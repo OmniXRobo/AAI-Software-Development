@@ -1,0 +1,128 @@
+{
+  "deployment_mode": "local_pc",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8790,
+    "session_hours": 8,
+    "idle_shutdown_minutes": 0
+  },
+  "workers": {
+    "count": 2,
+    "poll_seconds": 1.0
+  },
+  "storage": {
+    "database": "data/aai.db",
+    "workspaces": "workspaces",
+    "backups": "backups"
+  },
+  "llm": {
+    "endpoints": [
+      {
+        "id": "local-ollama",
+        "kind": "ollama",
+        "base_url": "http://127.0.0.1:11434",
+        "max_concurrency": 1,
+        "timeout_seconds": 600,
+        "enabled": true
+      }
+    ],
+    "models": [
+      {
+        "id": "coder",
+        "endpoint": "local-ollama",
+        "model": "qwen2.5-coder:14b",
+        "context_window": 32768,
+        "capabilities": [
+          "chat",
+          "code",
+          "json"
+        ],
+        "native_tools": false
+      },
+      {
+        "id": "embed",
+        "endpoint": "local-ollama",
+        "model": "nomic-embed-text",
+        "context_window": 8192,
+        "capabilities": [
+          "embeddings"
+        ]
+      }
+    ],
+    "routes": {
+      "default": [
+        "coder"
+      ],
+      "embeddings": [
+        "embed"
+      ]
+    },
+    "retries": 2,
+    "allowed_hosts": [
+      "127.0.0.1",
+      "localhost",
+      "::1"
+    ]
+  },
+  "harness": {
+    "max_steps": 40,
+    "max_repeat_actions": 3,
+    "max_consecutive_errors": 4,
+    "command_timeout_seconds": 600,
+    "max_output_chars": 20000,
+    "allowed_executables": [
+      "python",
+      "python3",
+      "pytest",
+      "pip",
+      "git",
+      "node",
+      "npm",
+      "npx",
+      "java",
+      "javac",
+      "mvn",
+      "gradle",
+      "dotnet",
+      "msbuild",
+      "php",
+      "composer",
+      "phpunit",
+      "ruff",
+      "go",
+      "cargo"
+    ]
+  },
+  "knowledge": {
+    "max_file_bytes": 1000000,
+    "ignore_dirs": [
+      ".git",
+      "node_modules",
+      "bin",
+      "obj",
+      "target",
+      "build",
+      "dist",
+      "__pycache__",
+      ".venv",
+      "venv",
+      "vendor",
+      ".idea",
+      ".vs"
+    ],
+    "use_embeddings": false
+  },
+  "approvals": {
+    "mode": "semi_automatic",
+    "gated_stages": [
+      "requirements",
+      "architecture",
+      "technology",
+      "production_release"
+    ]
+  },
+  "ui": {
+    "default_language": "en",
+    "theme": "light"
+  }
+}

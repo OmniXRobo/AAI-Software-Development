@@ -256,6 +256,11 @@ MIGRATIONS: list[str] = [
         created_by TEXT NOT NULL
     );
     """,
+    # 4: FTS rows addressed by rowid (fast re-index of changed files); embeddings by path index
+    """
+    ALTER TABLE code_files ADD COLUMN fts_rowid INTEGER;
+    CREATE INDEX embeddings_path ON embeddings(project_id, path);
+    """,
 ]
 
 

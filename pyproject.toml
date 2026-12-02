@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aai-software-factory"
+version = "1.0.0.dev0"
+description = "AAI Software Factory - offline, multi-agent enterprise software factory"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+dependencies = [
+  "fastapi==0.165.0",
+  "starlette==1.10.0",
+  "uvicorn==0.55.0",
+  "pydantic==2.14.4",
+  "httpx==0.29.0",
+  "keyring==25.7.0",
+]
+
+[project.scripts]
+aai = "aai.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["aai*"]
+
+[tool.setuptools.package-data]
+"aai.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

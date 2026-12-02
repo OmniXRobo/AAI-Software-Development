@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# AAI Software Factory 1.0 - offline install for Linux servers (enterprise server mode). No root needed.
+set -euo pipefail
+PKG="$(cd "$(dirname "$0")" && pwd)"
+DEST="${1:-$HOME/AAI_Software_Factory}"
+PY="${PYTHON:-python3}"
+"$PY" -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11+ required"'
+cd "$PKG" && python3 - <<'PYEOF'
+import hashlib, json, pathlib, sys
+m = json.load(open("MANIFEST.json"))
+bad = [n for n, h in m["files"].items() if n != "MANIFEST.json" and
+       (not pathlib.Path(n).exists() or hashlib.sha256(pathlib.Path(n).read_bytes()).hexdigest() != h)]
+sys.exit("Integrity check failed: %s" % bad[:5]) if bad else print("Integrity OK (%d files)" % len(m["files"]))
+PYEOF
+mkdir -p "$DEST" && cp -r "$PKG"/. "$DEST"/
+"$PY" -m venv "$DEST/runtime/venv"
+"$DEST/runtime/venv/bin/pip" install --no-index --find-links "$DEST/wheels" aai-software-factory
+export AAI_HOME="$DEST/home"
+"$DEST/runtime/venv/bin/aai" --home "$AAI_HOME" init
+"$DEST/runtime/venv/bin/aai" --home "$AAI_HOME" prereq > "$AAI_HOME/prerequisites.json" || true
+if [ -n "${AAI_ADMIN_USER:-}" ] && [ -n "${AAI_ADMIN_PASSWORD:-}" ]; then
+  "$DEST/runtime/venv/bin/aai" --home "$AAI_HOME" create-admin --username "$AAI_ADMIN_USER" --password-from-env
+else
+  echo "Create the first administrator:"
+  "$DEST/runtime/venv/bin/aai" --home "$AAI_HOME" create-admin
+fi
+echo "Installed. Start with: AAI_HOME=$AAI_HOME $DEST/runtime/venv/bin/aai serve"

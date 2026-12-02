@@ -1,0 +1,61 @@
+# AAI Software Factory
+
+Offline, multi-agent enterprise software factory. Python agents do the work; locally hosted LLMs
+(Ollama, vLLM, llama.cpp or any OpenAI-compatible local server) provide the intelligence.
+
+**Status: Version 1.0 in development — core milestone.** What is implemented and verified, and what
+is not yet, is tracked honestly in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
+and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
+
+## What works in this build
+
+- **Universal LLM Gateway** — Ollama and OpenAI-compatible adapters, per-purpose routing, fallback chains,
+  retries, per-endpoint concurrency queues, capability checks, usage accounting, approved-host allowlist.
+  Switching Qwen → GLM → DeepSeek is a configuration change.
+- **Agent Harness** — tool registry with JSON-schema validation, deterministic security policy (workspace
+  confinement, executable allowlist, no shell, minimal environment), one-action-per-step loop, untrusted-data
+  wrapping, secret redaction, loop detection with forced strategy change, bounded retries, checkpoints and
+  resume. A task succeeds **only** when its verification commands really exit 0.
+- **Master Orchestrator** — persistent task DAG, priorities, worker threads in the server (work continues when
+  browsers close), approval-gated stages that release the worker and resume automatically, one writer per
+  workspace, crash recovery, global kill switch.
+- **50 logical agents** as declarative definitions (instructions, tools, model route, limits, version) with
+  admin overrides; agents that need an enterprise adapter not yet built are reported unavailable instead of faked.
+- **Knowledge engine** — incremental code indexing (Python/Java/C#/PHP/JS/TS/SQL symbols), FTS5 search
+  including Arabic, camelCase-aware, reverse references, impact analysis, versioned business rules,
+  data-matrix cascades with cycle detection, decisions log, budgeted context building.
+- **Security** — PBKDF2 accounts with no default credentials, lockout, server-side sessions, CSRF, CSP,
+  role- and project-level authorization, stage-specific human approvals bound to artifact hashes,
+  tamper-evident audit log.
+- **Web dashboard** — English/Arabic, RTL/LTR, light/dark, live Agent Workflow with execution evidence
+  (diffs, real command output), approvals, projects, rules, data matrix, agents, LLM manager, technology/prerequisites,
+  GPU, users, roles, audit, settings, health, backup. Modules not yet built are labelled *planned*.
+- **Installer** — builder for `AAI_Software_Factory_V1.0_Master_Installer.zip` with pinned wheels, optional bundled
+  portable Python, SHA-256 manifest, SBOM; per-user Windows install (no admin), desktop shortcut, service scripts.
+
+## Quick start (development)
+
+```bash
+python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python -m pytest -q
+export AAI_HOME=./aai_home
+python -m aai init
+python -m aai create-admin
+python -m aai launch            # starts the service and opens the browser at http://127.0.0.1:8790
+```
+
+Configure model endpoints in **Local LLM Manager** (or `aai_home/config/aai.json`). Default: Ollama at
+`http://127.0.0.1:11434` with `qwen2.5-coder:14b`.
+
+## Build the offline installer
+
+```bash
+python installer/build_installer.py --target win_amd64 --python-version 3.12 \
+    --runtime-nupkg python.3.12.10.nupkg      # optional portable runtime
+```
+
+## Documentation
+
+See [docs/](docs/): analysis and recommendations, architecture, implementation plan and status, SkyGuard QA
+assessment and reuse matrix, security report, installation guide, known limitations.

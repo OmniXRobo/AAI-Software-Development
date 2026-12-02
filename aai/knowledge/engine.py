@@ -162,11 +162,11 @@ class KnowledgeEngine:
                 text = raw.decode("utf-8", errors="replace")
                 batch.append((rel, sha, lang, text, size))
                 if len(batch) >= 200:
-                    stats["symbols"] += self._write_batch(project_id, batch)
+                    stats["symbols"] += self._write_batch(project_id, batch, known)
                     stats["indexed"] += len(batch)
                     batch = []
         if batch:
-            stats["symbols"] += self._write_batch(project_id, batch)
+            stats["symbols"] += self._write_batch(project_id, batch, known)
             stats["indexed"] += len(batch)
         removed = [p for p in known if p not in seen]
         with self.db.transaction() as db:
@@ -179,22 +179,27 @@ class KnowledgeEngine:
         return stats
 
     def _delete_file(self, db: Database, project_id: int, path: str) -> None:
+        row = db.one("SELECT fts_rowid FROM code_files WHERE project_id=? AND path=?", (project_id, path))
+        if row and row["fts_rowid"] is not None:
+            db.execute("DELETE FROM code_fts WHERE rowid=?", (row["fts_rowid"],))
         db.execute("DELETE FROM code_files WHERE project_id=? AND path=?", (project_id, path))
         db.execute("DELETE FROM symbols WHERE project_id=? AND path=?", (project_id, path))
         db.execute("DELETE FROM file_refs WHERE project_id=? AND path=?", (project_id, path))
-        db.execute("DELETE FROM code_fts WHERE project_id=? AND path=?", (project_id, path))
         db.execute("DELETE FROM embeddings WHERE project_id=? AND path=?", (project_id, path))
 
-    def _write_batch(self, project_id: int, batch: list[tuple[str, str, str, str, int]]) -> int:
+    def _write_batch(self, project_id: int, batch: list[tuple[str, str, str, str, int]],
+                     known: dict[str, str]) -> int:
         n = 0
         now = now_iso()
         with self.db.transaction() as db:
             for rel, sha, lang, text, size in batch:
-                self._delete_file(db, project_id, rel)
-                db.execute("INSERT INTO code_files (project_id, path, sha256, language, size, lines, indexed_at)"
-                           " VALUES (?,?,?,?,?,?,?)", (project_id, rel, sha, lang, size, text.count("\n") + 1, now))
-                db.execute("INSERT INTO code_fts (project_id, path, content) VALUES (?,?,?)",
-                           (project_id, rel, text + "\n" + identifier_words(text)))
+                if rel in known:
+                    self._delete_file(db, project_id, rel)
+                fts = db.execute("INSERT INTO code_fts (project_id, path, content) VALUES (?,?,?)",
+                                 (project_id, rel, text + "\n" + identifier_words(text))).lastrowid
+                db.execute("INSERT INTO code_files (project_id, path, sha256, language, size, lines, indexed_at,"
+                           " fts_rowid) VALUES (?,?,?,?,?,?,?,?)",
+                           (project_id, rel, sha, lang, size, text.count("\n") + 1, now, fts))
                 syms = extract_symbols(lang, text)
                 db.executemany("INSERT INTO symbols (project_id, path, name, kind, line, signature) VALUES"
                                " (?,?,?,?,?,?)", [(project_id, rel, s[0], s[1], s[2], s[3]) for s in syms])
