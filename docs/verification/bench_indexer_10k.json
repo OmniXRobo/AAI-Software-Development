@@ -1,0 +1,46 @@
+{
+  "files": 10000,
+  "lines": 302519,
+  "generate_s": 0.62,
+  "full_index": {
+    "scanned": 10000,
+    "indexed": 10000,
+    "unchanged": 0,
+    "removed": 0,
+    "skipped_large": 0,
+    "symbols": 126071,
+    "seconds": 2.419
+  },
+  "noop_reindex": {
+    "scanned": 10000,
+    "indexed": 0,
+    "unchanged": 10000,
+    "removed": 0,
+    "skipped_large": 0,
+    "symbols": 0,
+    "seconds": 0.316
+  },
+  "one_file_reindex": {
+    "scanned": 10000,
+    "indexed": 1,
+    "unchanged": 9999,
+    "removed": 0,
+    "skipped_large": 0,
+    "symbols": 23,
+    "seconds": 0.263
+  },
+  "ten_percent_reindex": {
+    "scanned": 10000,
+    "indexed": 1000,
+    "unchanged": 9000,
+    "removed": 0,
+    "skipped_large": 0,
+    "symbols": 16266,
+    "seconds": 0.564
+  },
+  "search_ms": 9.41,
+  "symbol_lookup_ms": 0.01,
+  "context_build_ms": 4.51,
+  "db_size_mb": 41.2,
+  "peak_rss_mb": 28.8
+}

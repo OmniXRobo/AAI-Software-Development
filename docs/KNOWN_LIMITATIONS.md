@@ -1,0 +1,41 @@
+# Known Limitations — V1.0 development build
+
+Stated plainly so nobody relies on something that has not been proven.
+
+## Not verified
+1. **No real local LLM was used.** The build environment could not reach ollama.com or Hugging Face, so the
+   Ollama and OpenAI-compatible adapters were tested only against scripted test doubles. Quality of agent work
+   with real models (e.g. Qwen2.5-Coder 14B/32B) is unknown until tested on the target PC/server.
+2. **The Windows installer was built but not run on Windows.** `install.ps1`, the bundled Python 3.12 runtime,
+   Windows Credential Manager (keyring) and the `.cmd` service scripts are untested on Windows.
+3. Prerequisite detection was exercised on Linux only; Windows paths (registry, `Program Files`, `vswhere`)
+   are coded but untested.
+4. Arabic UI strings were written by the developer and need review by a native speaker.
+
+## By design in this build
+5. **No OS-level sandbox.** Agent commands are restricted by the policy engine (argv only, executable
+   allowlist, workspace confinement, minimal environment, proxy blackhole) but they run as the AAI user.
+   An allowlisted build tool (e.g. `mvn`, `npm`) can still execute project-defined scripts. For untrusted
+   repositories run AAI under a dedicated low-privilege Windows account or VM. A container/AppContainer sandbox
+   is in the backlog.
+6. Network blocking for agent commands is best-effort (proxy variables point to a dead port); a program that
+   ignores proxy settings can still open sockets. Use Windows Firewall rules for hard isolation.
+7. Code intelligence is regex/heuristic based (symbols, references, imports), not compiler-accurate.
+   Impact analysis can miss dynamic calls (reflection, DI by name, dynamic SQL).
+8. SQLite is the only storage backend. It suits a single PC or a small team server; PostgreSQL for larger
+   server mode is planned.
+9. Sign-in is local accounts only (no LDAP/Active Directory yet).
+10. HTTPS is not built in; server mode must sit behind a TLS reverse proxy (IIS/nginx). Default bind is 127.0.0.1.
+11. Agents needing unbuilt adapters (TFS, Playwright, JMeter, databases, Fuse/ActiveMQ, voice, maps,
+    reporting) are listed but unavailable and fail honestly if assigned.
+12. The 50 agents are logical roles over 7 capability profiles; they share one harness. Specialisation comes
+    from instructions, tools and models, not separate code bases.
+13. Context compression does not summarise: it shortens older observations and then drops the oldest
+    exchanges (keeping the task statement and the last six messages); very long tasks can lose detail.
+14. `fastapi`/`starlette` pull in `opentelemetry-api` (API only, no exporter, no network). It is listed in the SBOM.
+
+## Operational
+15. Closing the browser does not stop agents. The service keeps running until stopped; the optional idle
+    monitor (off by default) stops it only when there is no active work, no session and no recent heartbeat. To stop everything use `STOP_AAI.cmd` or the kill switch.
+16. Benchmarks used a synthetic repository (TEST_RESULTS.md); real enterprise code with very large files is
+    skipped above the configured size limit (default 1 MB per file).

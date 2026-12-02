@@ -1,0 +1,42 @@
+# Offline Dependencies
+
+The master installer contains everything needed to install and start AAI without network access. Nothing is
+downloaded at install time or run time. The dashboard uses no CDN (all CSS/JS/icons are local).
+
+## Bundled Python packages (Windows build, from SBOM.json)
+
+| Package | Version | License |
+|---|---|---|
+| fastapi | 0.165.0 | MIT |
+| starlette | 1.10.0 | BSD-3-Clause |
+| uvicorn | 0.55.0 | BSD-3-Clause |
+| pydantic / pydantic_core | 2.14.4 / 2.50.5 | MIT |
+| httpx / httpcore / h11 | 0.29.0 / 1.0.9 / 0.16.0 | BSD-3-Clause / BSD-3-Clause / MIT |
+| anyio, idna, certifi | 4.16.0, 3.20, 2026.11.20 | MIT, BSD-3-Clause, MPL-2.0 |
+| keyring (+ jaraco.*, more-itertools, pywin32-ctypes) | 25.7.0 | MIT / BSD-3-Clause |
+| SecretStorage, jeepney, cryptography, cffi, pycparser (Linux keyring backend; harmless on Windows) | various | BSD/Apache/MIT |
+| click, colorama | 8.5.1, 0.4.6 | BSD-3-Clause |
+| annotated-doc, annotated-types, typing_extensions, typing-inspection | various | MIT / PSF-2.0 |
+| opentelemetry-api | 1.45.3 | Apache-2.0 (API only; required by FastAPI/Starlette) |
+
+## Bundled runtime (Windows)
+
+CPython 3.12.10 x64 from the official NuGet `python` package, extracted to `runtime/python`. Its SHA-256 is
+recorded in SBOM.json. Linux packages use the system Python 3.11+.
+
+## Not bundled (by design)
+
+Local LLM server and model weights (several GB each, organisation-approved sources), development tools (JDK,
+.NET SDK, PHP, Node, Git), browsers. They are detected, not installed.
+
+## Reproducing the package
+
+On an internet-connected build machine:
+
+```
+python installer/build_installer.py --target win_amd64 --python-version 3.12 --runtime-nupkg python.3.12.10.nupkg
+python installer/build_installer.py --target manylinux2014_x86_64 --no-runtime
+```
+
+Each package includes `MANIFEST.json` (SHA-256 of every file), `SBOM.json`, and a `.zip.sha256` file next to the
+zip. The installer verifies the manifest before installing.

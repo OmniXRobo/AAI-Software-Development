@@ -1,0 +1,149 @@
+Run started:2026-12-02 20:52:45.924420+00:00
+
+Test results:
+>> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess
+   Location: aai/cli.py:23:0
+22	import socket
+23	import subprocess
+24	import sys
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: aai/cli.py:37:45
+36	    host = settings.get("server.host")
+37	    return f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{settings.get('server.port')}/"
+38	
+
+--------------------------------------------------
+>> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
+   Location: aai/cli.py:150:12
+149	        with open(log, "ab") as out:
+150	            subprocess.Popen([exe, "-m", "aai", "--home", str(settings.home), "serve"], stdout=out, stderr=out,
+151	                             stdin=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt",
+152	                             cwd=str(Path(__file__).resolve().parents[1]))
+153	        for _ in range(60):
+
+--------------------------------------------------
+>> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
+   Location: aai/cli.py:163:12
+162	        if cmd:
+163	            subprocess.Popen(cmd + [url])
+164	        else:
+
+--------------------------------------------------
+>> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess
+   Location: aai/harness/tools.py:14:0
+13	import os
+14	import subprocess
+15	import time
+
+--------------------------------------------------
+>> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
+   Location: aai/harness/tools.py:185:15
+184	                              timeout=min(int(timeout or policy.command_timeout), policy.command_timeout),
+185	                              shell=False, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+186	    except FileNotFoundError:
+187	        return ToolResult(False, f"Executable not found: {argv[0]}", {"exit_code": None})
+188	    except subprocess.TimeoutExpired:
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: aai/knowledge/engine.py:369:14
+368	    def data_matrix(self, project_id: int, screen: str | None = None) -> list[dict[str, Any]]:
+369	        sql = "SELECT * FROM data_matrix WHERE project_id=?" + (" AND screen=?" if screen else "") + \
+370	              " ORDER BY screen, field"
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: aai/orchestrator/engine.py:287:34
+286	                continue
+287	            bad = self.db.query(f"SELECT id FROM tasks WHERE id IN ({','.join('?' * len(deps))}) AND status IN"
+288	                                " ('failed','cancelled','rejected','blocked')", deps)
+289	            if bad:
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: aai/orchestrator/engine.py:307:41
+306	                if deps:
+307	                    done = self.db.one(f"SELECT COUNT(*) AS n FROM tasks WHERE id IN ({','.join('?' * len(deps))})"
+308	                                       " AND status='succeeded'", deps)["n"]
+309	                    if done < len(deps):
+
+--------------------------------------------------
+>> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess
+   Location: aai/prereq/detector.py:14:0
+13	import shutil
+14	import subprocess
+15	import sys
+
+--------------------------------------------------
+>> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
+   Location: aai/prereq/detector.py:82:12
+81	    try:
+82	        p = subprocess.run([exe] + cmd[1:], capture_output=True, text=True, timeout=20,
+83	                           stdin=subprocess.DEVNULL, errors="replace")
+84	        return True, exe, (p.stdout or "") + (p.stderr or "")
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: aai/security/secrets.py:66:12
+65	                self._keyring.delete_password(SERVICE, name)
+66	            except Exception:
+67	                pass
+68	            return
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 3854
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 8
+		Medium: 4
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 3
+		Medium: 1
+		High: 8
+Files skipped (0):

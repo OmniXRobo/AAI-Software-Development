@@ -1,0 +1,49 @@
+# Security Report — V1.0 development build
+
+Date 2026-12-02. Scope: AAI's own code (`aai/`, `installer/`). This is a developer self-assessment plus automated
+scanning, not an independent penetration test.
+
+## 1. Controls implemented
+
+| Threat | Control | Verified by |
+|---|---|---|
+| Default / weak credentials | No default account; first administrator created interactively by the installer; ≥12 chars, 3 character classes, common-password and username checks; PBKDF2-SHA256 600,000 iterations | tests |
+| Session theft | Random tokens stored only as SHA-256; HttpOnly, SameSite=Strict cookie (Secure flag when `server.tls` is set); expiry | tests |
+| CSRF | Per-session token required in `X-CSRF-Token` for every state-changing request | `test_api.py` |
+| XSS | Strict CSP (`default-src 'self'`, no inline script), DOM built with `textContent` only | code review, UI run |
+| Privilege escalation | RBAC on every endpoint, project-level access, stage approvers; administrators are not automatic business approvers | tests |
+| Self-approval | Requester cannot decide own approval; one decision per user | tests |
+| Tampered approvals | Approval bound to artifact SHA-256; changed artifact invalidates it | tests |
+| Audit tampering | Hash-chained audit log; `aai verify-audit` detects edits/deletions | tests |
+| Secrets in config/logs | Settings validation rejects secret-like keys; secrets in Windows Credential Manager / user-only file; redaction of logs, tool output and model input | tests |
+| Prompt injection | Untrusted wrapping of all repository/tool content; policy engine; human gates | tests (policy) |
+| Unrestricted agent execution | No shells, argv only, executable allowlist, workspace confinement incl. symlinks, `.git` protection, minimal env, timeouts, proxy blackhole | `test_harness.py` |
+| Data exfiltration to the internet | LLM gateway `allowed_hosts` (loopback by default), `trust_env=False`; agent commands get a dead proxy | tests |
+| Exposure on network | Binds 127.0.0.1 by default; server mode documented behind TLS reverse proxy | config |
+| Supply chain | Pinned versions, binary-only wheels, SHA-256 manifest of every packaged file, SBOM | build output |
+
+## 2. Scan results
+
+- **bandit**: 0 high. 4 medium reviewed as false positives: 3 × B608 (SQL strings built only from constant
+  `?` placeholders or fixed clauses; values are bound parameters) and 1 × B104 (a comparison with `"0.0.0.0"`
+  when building a browser URL, not a bind). 8 low: subprocess usage with argv lists (`shell=False`) and one
+  `try/except/pass` around keyring cleanup. Full output: `verification/bandit.txt`.
+- **pip-audit** on pinned runtime requirements: no known vulnerabilities (`verification/pip-audit.txt`).
+- Dependency note: `opentelemetry-api` is pulled in by FastAPI/Starlette. It is the API package only (no SDK,
+  no exporter) and makes no network calls; it is listed in the SBOM.
+
+## 3. Residual risks (see KNOWN_LIMITATIONS.md)
+
+1. No OS-level sandbox for agent commands; allowlisted build tools can run project scripts. Mitigation: run AAI
+   under a dedicated low-privilege account or VM for untrusted code; sandbox planned (M11).
+2. Network blocking for commands is advisory (proxy variables); use firewall rules for hard isolation.
+3. No built-in TLS; use a reverse proxy in server mode.
+4. Local accounts only; no MFA/LDAP yet.
+5. Prompt injection cannot be fully prevented; human approval gates are the final control for important stages
+   and production release.
+
+## 4. SkyGuard findings (not reused in AAI)
+
+See [SKYGUARD_ASSESSMENT.md §4](SKYGUARD_ASSESSMENT.md): default `admin/admin` (S-1), loopback "local program"
+authentication bypass (S-2, high when network access is enabled), no CSRF token (S-3). SkyGuard was not modified;
+fixing them there is recommended.
