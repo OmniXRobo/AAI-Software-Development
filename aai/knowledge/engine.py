@@ -100,6 +100,20 @@ def extract_refs(language: str, text: str) -> list[str]:
     return sorted({next(g for g in m.groups() if g) for m in pattern.finditer(text) if any(m.groups())})
 
 
+_IDENT = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]{3,}\b")
+_CAMEL = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+")
+
+
+def identifier_words(text: str) -> str:
+    """Split camelCase / snake_case identifiers so 'medical clearance' finds hasMedicalClearance."""
+    words: set[str] = set()
+    for ident in set(_IDENT.findall(text)):
+        parts = [w.lower() for chunk in ident.split("_") for w in _CAMEL.findall(chunk)]
+        if len(parts) > 1:
+            words.update(p for p in parts if len(p) > 2)
+    return " ".join(sorted(words))
+
+
 def fts_query(text: str) -> str:
     tokens = _FTS_TOKEN.findall(text)[:12]
     return " OR ".join(f'"{t}"' for t in tokens)
@@ -179,7 +193,8 @@ class KnowledgeEngine:
                 self._delete_file(db, project_id, rel)
                 db.execute("INSERT INTO code_files (project_id, path, sha256, language, size, lines, indexed_at)"
                            " VALUES (?,?,?,?,?,?,?)", (project_id, rel, sha, lang, size, text.count("\n") + 1, now))
-                db.execute("INSERT INTO code_fts (project_id, path, content) VALUES (?,?,?)", (project_id, rel, text))
+                db.execute("INSERT INTO code_fts (project_id, path, content) VALUES (?,?,?)",
+                           (project_id, rel, text + "\n" + identifier_words(text)))
                 syms = extract_symbols(lang, text)
                 db.executemany("INSERT INTO symbols (project_id, path, name, kind, line, signature) VALUES"
                                " (?,?,?,?,?,?)", [(project_id, rel, s[0], s[1], s[2], s[3]) for s in syms])

@@ -129,8 +129,13 @@ class Settings:
                     errors.append(f"Route {purpose} references unknown model {mid}")
         return errors
 
-    def update(self, patch: dict[str, Any]) -> None:
-        candidate = Settings(self.home, deep_merge(self.data, patch))
+    def update(self, patch: dict[str, Any], *, replace: tuple[str, ...] = ()) -> None:
+        """Merge ``patch`` into the settings; top-level keys listed in ``replace`` are replaced whole."""
+        merged = deep_merge(self.data, {k: v for k, v in patch.items() if k not in replace})
+        for k in replace:
+            if k in patch:
+                merged[k] = copy.deepcopy(patch[k])
+        candidate = Settings(self.home, merged)
         errors = candidate.validate()
         if errors:
             raise ValueError("; ".join(errors))
@@ -156,7 +161,11 @@ def load_settings(home: Path | None = None) -> Settings:
     cfg = home / "config" / "aai.json"
     data = copy.deepcopy(DEFAULTS)
     if cfg.exists():
-        data = deep_merge(DEFAULTS, json.loads(cfg.read_text(encoding="utf-8")))
+        user = json.loads(cfg.read_text(encoding="utf-8"))
+        data = deep_merge(DEFAULTS, user)
+        if "llm" in user:  # model registry is replaced as a whole so removed models/routes stay removed
+            data["llm"] = deep_merge({k: v for k, v in DEFAULTS["llm"].items()
+                                      if k not in ("endpoints", "models", "routes")}, user["llm"])
     settings = Settings(home, data)
     errors = settings.validate()
     if errors:

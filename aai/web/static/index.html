@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AAI Software Factory</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div id="login-view" class="login hidden">
+    <form id="login-form" class="card login-card" data-testid="login-form">
+      <img src="/static/icon.svg" alt="" class="login-logo">
+      <h1 data-i18n="product">AAI Software Factory</h1>
+      <p class="muted" data-i18n="tagline">Offline enterprise autonomous software factory</p>
+      <label><span data-i18n="username">User name</span>
+        <input id="login-username" data-testid="login-username" autocomplete="username" required></label>
+      <label><span data-i18n="password">Password</span>
+        <input id="login-password" data-testid="login-password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary" id="login-submit" data-testid="login-submit" type="submit" data-i18n="signin">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+      <p id="setup-hint" class="muted hidden" data-i18n="setup_hint">No administrator exists yet. Create one with: aai create-admin</p>
+      <div class="login-tools">
+        <button type="button" class="btn ghost" id="login-lang" data-testid="login-lang-toggle">العربية</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="app-view" class="shell hidden">
+    <aside id="sidebar" class="sidebar" data-testid="sidebar">
+      <div class="brand"><img src="/static/icon.svg" alt=""><span data-i18n="product">AAI Software Factory</span></div>
+      <nav id="nav" aria-label="Main"></nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button class="btn ghost" id="sidebar-toggle" data-testid="sidebar-toggle" aria-label="Toggle menu">☰</button>
+        <h2 id="page-title"></h2>
+        <div class="spacer"></div>
+        <span id="kill-indicator" class="pill danger hidden" data-i18n="agents_paused">Agents paused</span>
+        <button class="btn ghost" id="lang-toggle" data-testid="lang-toggle">العربية</button>
+        <button class="btn ghost" id="theme-toggle" data-testid="theme-toggle" aria-label="Theme">◐</button>
+        <span id="user-name" class="muted"></span>
+        <button class="btn ghost" id="logout" data-testid="logout-button" data-i18n="signout">Sign out</button>
+      </header>
+      <main id="page" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="/static/i18n.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

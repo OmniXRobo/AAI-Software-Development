@@ -1,0 +1,530 @@
+"""AAI web application: REST API + offline single-page dashboard.
+
+Security controls (spec sections 68-71):
+* Every API route except login/health requires a session; permissions and project access are
+  checked server-side per route.
+* Session cookie: HttpOnly, SameSite=Strict; state-changing requests also need the
+  ``X-CSRF-Token`` header matching the session.
+* Security headers with a strict Content-Security-Policy (no external origins: offline, no CDN).
+* No "local program" bypass and no default account.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .. import PRODUCT_NAME, __version__
+from ..agents.catalog import IMPLEMENTED_ADAPTERS
+from ..app import Factory
+from ..approvals.engine import ApprovalError
+from ..backup import create_backup, verify_backup
+from ..config import find_secret_keys
+from ..llm.types import ChatMessage, ChatRequest, LLMError
+from ..orchestrator.engine import OrchestratorError
+from ..prereq.detector import detect_all, gpu_status, system_resources
+from ..security.auth import AuthError, User
+from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
+    permissions_for
+
+STATIC = Path(__file__).parent / "static"
+COOKIE = "aai_session"
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=200)
+
+
+class PasswordIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = ""
+    scenario: str = "new_application"
+    technology: dict[str, Any] = {}
+    automation_mode: str | None = None
+    source_path: str | None = None
+
+
+class TaskIn(BaseModel):
+    project_id: int
+    title: str = Field(min_length=1, max_length=300)
+    agent_id: str
+    instructions: str = ""
+    stage: str | None = None
+    priority: int = Field(5, ge=1, le=9)
+    depends_on: list[int] = []
+    verify_commands: list[list[str]] = []
+    max_attempts: int = Field(2, ge=1, le=5)
+
+
+class ControlIn(BaseModel):
+    action: str
+
+
+class DecisionIn(BaseModel):
+    decision: str
+    artifact_sha: str
+    comment: str = ""
+
+
+class RuleIn(BaseModel):
+    rule_key: str
+    name: str
+    description: str
+    source: str = ""
+    body: dict[str, Any] = {}
+
+
+class RuleStatusIn(BaseModel):
+    status: str
+
+
+class MatrixIn(BaseModel):
+    screen: str
+    field: str
+    parent_fields: list[str] = []
+    body: dict[str, Any] = {}
+
+
+class UserIn(BaseModel):
+    username: str
+    password: str
+    display_name: str = ""
+    email: str | None = None
+    roles: list[str] = ["viewer"]
+    projects: list[Any] = []
+
+
+class UserPatch(BaseModel):
+    roles: list[str] | None = None
+    projects: list[Any] | None = None
+    active: bool | None = None
+    temporary_password: str | None = None
+
+
+class LLMTestIn(BaseModel):
+    purpose: str = "default"
+    prompt: str = "Reply with the single word: ready"
+
+
+class KillIn(BaseModel):
+    on: bool
+
+
+class Ctx:
+    def __init__(self, user: User, csrf: str) -> None:
+        self.user, self.csrf = user, csrf
+
+
+def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: bool = False) -> FastAPI:
+    f = factory
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        f.orchestrator.recover()
+        if start_workers:
+            f.orchestrator.start_workers(int(f.settings.get("workers.count", 2)),
+                                         float(f.settings.get("workers.poll_seconds", 1.0)))
+        yield
+        f.orchestrator.stop_workers()
+
+    app = FastAPI(title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
+    app.state.factory = f
+    heartbeat = {"last": time.time()}
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next: Callable) -> Response:
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data:; style-src 'self';"
+                                                       " script-src 'self'; connect-src 'self'; frame-ancestors"
+                                                       " 'none'; base-uri 'none'; form-action 'self'")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api") else "no-cache"
+        return response
+
+    @app.exception_handler(OrchestratorError)
+    @app.exception_handler(ApprovalError)
+    @app.exception_handler(AuthError)
+    @app.exception_handler(ValueError)
+    async def domain_error(_request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
+
+    # --- auth dependencies ---------------------------------------------------------
+    def session(request: Request) -> Ctx:
+        found = f.users.session_user(request.cookies.get(COOKIE))
+        if not found:
+            raise HTTPException(401, "Sign in required.")
+        user, csrf = found
+        if request.method not in ("GET", "HEAD") and request.headers.get("x-csrf-token") != csrf:
+            raise HTTPException(403, "Missing or invalid CSRF token.")
+        if user.must_change_password and request.url.path not in ("/api/auth/password", "/api/auth/me",
+                                                                    "/api/auth/logout"):
+            raise HTTPException(403, "Change your temporary password first.")
+        heartbeat["last"] = time.time()
+        return Ctx(user, csrf)
+
+    def need(permission: str) -> Callable[[Ctx], Ctx]:
+        def dep(ctx: Ctx = Depends(session)) -> Ctx:
+            if not has_permission(ctx.user.roles, permission):
+                f.audit.record(actor=ctx.user.username, action="access.denied", result="denied",
+                               details={"permission": permission})
+                raise HTTPException(403, f"Permission '{permission}' required.")
+            return ctx
+        return dep
+
+    def check_project(ctx: Ctx, project_id: int) -> None:
+        if not can_access_project(ctx.user.roles, ctx.user.projects, project_id):
+            raise HTTPException(403, "You are not assigned to this project.")
+
+    def visible_projects(ctx: Ctx) -> list[dict[str, Any]]:
+        return [p for p in f.orchestrator.projects() if can_access_project(ctx.user.roles, ctx.user.projects, p["id"])]
+
+    # --- public ----------------------------------------------------------------
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True, "product": PRODUCT_NAME, "version": __version__, "setup_required": f.users.count() == 0}
+
+    @app.post("/api/auth/login")
+    def login(body: LoginIn, response: Response, request: Request) -> dict[str, Any]:
+        try:
+            user = f.users.authenticate(body.username, body.password)
+        except AuthError as e:
+            f.audit.record(actor=body.username[:100], action="auth.login", result="failed",
+                           details={"ip": request.client.host if request.client else None})
+            raise HTTPException(401, str(e)) from None
+        token, csrf = f.users.create_session(user)
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure_cookie,
+                            max_age=int(f.settings.get("server.session_hours", 8)) * 3600, path="/")
+        f.audit.record(actor=user.username, action="auth.login",
+                       details={"ip": request.client.host if request.client else None})
+        return {"user": user.public(), "csrf": csrf, "permissions": sorted(permissions_for(user.roles))}
+
+    # --- session ------------------------------------------------------------------
+    @app.post("/api/auth/logout")
+    def logout(request: Request, response: Response, ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        f.users.end_session(request.cookies.get(COOKIE, ""))
+        response.delete_cookie(COOKIE, path="/")
+        f.audit.record(actor=ctx.user.username, action="auth.logout")
+        return {"ok": True}
+
+    @app.get("/api/auth/me")
+    def me(ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        return {"user": ctx.user.public(), "csrf": ctx.csrf, "permissions": sorted(permissions_for(ctx.user.roles))}
+
+    @app.post("/api/auth/password")
+    def change_password(body: PasswordIn, ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        f.users.authenticate(ctx.user.username, body.current_password)
+        f.users.set_password(ctx.user.id, body.new_password)
+        f.audit.record(actor=ctx.user.username, action="auth.password_change")
+        return {"ok": True, "message": "Password changed. Sign in again."}
+
+    @app.get("/api/heartbeat")
+    def beat(ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        return {"ok": True}
+
+    # --- dashboard ------------------------------------------------------------------
+    @app.get("/api/dashboard")
+    def dashboard(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        stats = f.orchestrator.stats()
+        agents = f.catalog.list()
+        stats["agents_total"] = len(agents)
+        stats["agents_available"] = sum(a["available"] for a in agents)
+        stats["llm_endpoints"] = [{"endpoint": e, "blocked": True} for e in f.gateway.blocked_endpoints()]
+        stats["llm_usage"] = f.gateway.usage_summary()[:10]
+        stats["recent_tasks"] = [{k: t[k] for k in ("id", "project_id", "title", "agent_id", "status", "stage",
+                                                    "created_at", "finished_at", "error")}
+                                 for t in f.orchestrator.tasks(limit=15)
+                                 if can_access_project(ctx.user.roles, ctx.user.projects, t["project_id"])]
+        stats["audit_chain"] = f.audit.verify()
+        stats["data_label"] = "live"  # the dashboard never shows demonstration data
+        return stats
+
+    # --- projects ---------------------------------------------------------------------
+    @app.get("/api/projects")
+    def list_projects(ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        return visible_projects(ctx)
+
+    @app.post("/api/projects")
+    def new_project(body: ProjectIn, ctx: Ctx = Depends(need("project.create"))) -> dict[str, Any]:
+        pid = f.orchestrator.create_project(created_by=ctx.user.username, **body.model_dump())
+        if "administrator" not in ctx.user.roles and pid not in ctx.user.projects:
+            f.users.update(ctx.user.id, projects=list(ctx.user.projects) + [pid])
+        return f.orchestrator.project(pid)
+
+    @app.get("/api/projects/{pid}")
+    def get_project(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        p = f.orchestrator.project(pid)
+        p["knowledge"] = f.knowledge.stats(pid)
+        p["workspace"] = str(f.orchestrator.workspace(pid))
+        return p
+
+    @app.post("/api/projects/{pid}/index")
+    def index_project(pid: int, ctx: Ctx = Depends(need("knowledge.index"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        stats = f.knowledge.index(pid, f.orchestrator.workspace(pid))
+        f.audit.record(actor=ctx.user.username, action="knowledge.index", project_id=pid, details=stats)
+        return stats
+
+    @app.get("/api/projects/{pid}/search")
+    def search(pid: int, q: str, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, pid)
+        return f.knowledge.search(pid, q, limit=30)
+
+    @app.get("/api/projects/{pid}/impact")
+    def impact(pid: int, symbol: str, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.knowledge.impact(pid, symbol)
+
+    @app.get("/api/projects/{pid}/rules")
+    def rules(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"rules": f.knowledge.rules(pid), "conflicts": f.knowledge.rule_conflicts(pid)}
+
+    @app.post("/api/projects/{pid}/rules")
+    def add_rule(pid: int, body: RuleIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        rid = f.knowledge.upsert_rule(pid, body.rule_key, body.name, body.description, body=body.body,
+                                      source=body.source, created_by=ctx.user.username)
+        f.audit.record(actor=ctx.user.username, action="rule.upsert", project_id=pid, target=body.rule_key)
+        return {"id": rid}
+
+    @app.post("/api/rules/{rid}/status")
+    def rule_status(rid: int, body: RuleStatusIn, ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        rule = f.db.one("SELECT project_id, rule_key FROM business_rules WHERE id=?", (rid,))
+        if not rule:
+            raise HTTPException(404, "Rule not found")
+        check_project(ctx, rule["project_id"])
+        if body.status == "approved" and not set(ctx.user.roles) & STAGE_APPROVERS["business_rules"]:
+            raise HTTPException(403, "Only business analysts or product owners approve business rules.")
+        if not has_permission(ctx.user.roles, "project.write") and body.status != "approved":
+            raise HTTPException(403, "Permission 'project.write' required.")
+        f.knowledge.set_rule_status(rid, body.status)
+        f.audit.record(actor=ctx.user.username, action="rule.status", project_id=rule["project_id"],
+                       target=rule["rule_key"], details={"status": body.status})
+        return {"ok": True}
+
+    @app.get("/api/projects/{pid}/matrix")
+    def matrix(pid: int, screen: str | None = None, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        rows = f.knowledge.data_matrix(pid, screen)
+        order: dict[str, Any] = {}
+        for s in sorted({r["screen"] for r in rows}):
+            try:
+                order[s] = f.knowledge.dependency_order(pid, s)
+            except ValueError as e:
+                order[s] = {"error": str(e)}
+        return {"rows": rows, "order": order}
+
+    @app.post("/api/projects/{pid}/matrix")
+    def add_matrix(pid: int, body: MatrixIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        f.knowledge.upsert_matrix_row(pid, body.screen, body.field, body.parent_fields, body.body)
+        f.audit.record(actor=ctx.user.username, action="matrix.upsert", project_id=pid,
+                       target=f"{body.screen}.{body.field}")
+        return {"ok": True}
+
+    # --- agents & tasks ----------------------------------------------------------------
+    @app.get("/api/agents")
+    def agents(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return {"agents": f.catalog.list(), "tools": f.registry.describe(),
+                "implemented_adapters": sorted(IMPLEMENTED_ADAPTERS)}
+
+    @app.get("/api/tasks")
+    def tasks(project_id: int | None = None, status: str | None = None,
+              ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        if project_id:
+            check_project(ctx, project_id)
+        return [t for t in f.orchestrator.tasks(project_id, status)
+                if can_access_project(ctx.user.roles, ctx.user.projects, t["project_id"])]
+
+    @app.post("/api/tasks")
+    def new_task(body: TaskIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        check_project(ctx, body.project_id)
+        tid = f.orchestrator.create_task(created_by=ctx.user.username, **body.model_dump())
+        return f.orchestrator.task(tid)
+
+    @app.get("/api/tasks/{tid}")
+    def get_task(tid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        t = f.orchestrator.task(tid)
+        check_project(ctx, t["project_id"])
+        cp = f.db.one("SELECT step, updated_at FROM checkpoints WHERE task_id=?", (tid,))
+        t["checkpoint"] = cp
+        return t
+
+    @app.get("/api/tasks/{tid}/events")
+    def task_events(tid: int, after: int = 0, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, f.orchestrator.task(tid)["project_id"])
+        return f.orchestrator.events(tid, after)
+
+    @app.post("/api/tasks/{tid}/control")
+    def control(tid: int, body: ControlIn, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
+        check_project(ctx, f.orchestrator.task(tid)["project_id"])
+        return {"status": f.orchestrator.control(tid, body.action, ctx.user.username)}
+
+    # --- approvals ---------------------------------------------------------------------
+    @app.get("/api/approvals")
+    def approvals(status: str | None = None, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        return [a for a in f.approvals.list(status=status)
+                if can_access_project(ctx.user.roles, ctx.user.projects, a["project_id"])]
+
+    @app.get("/api/approvals/{aid}")
+    def approval(aid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        a = f.approvals.get(aid)
+        check_project(ctx, a["project_id"])
+        if a["task_id"]:
+            t = f.orchestrator.task(a["task_id"])
+            a["artifact"] = {k: t[k] for k in ("title", "instructions", "agent_id", "stage", "verify_commands")}
+            a["current_sha"] = f.orchestrator.task_hash(a["task_id"])
+        return a
+
+    @app.post("/api/approvals/{aid}/decide")
+    def decide(aid: int, body: DecisionIn, ctx: Ctx = Depends(need("approval.decide"))) -> dict[str, Any]:
+        a = f.approvals.get(aid)
+        check_project(ctx, a["project_id"])
+        status = f.approvals.decide(aid, ctx.user, body.decision, artifact_sha=body.artifact_sha, comment=body.comment)
+        f.audit.record(actor=ctx.user.username, action="approval.decide", project_id=a["project_id"],
+                       target=f"approval:{aid}", details={"decision": body.decision, "status": status})
+        f.orchestrator.sync_approvals()
+        return {"status": status}
+
+    # --- LLM ---------------------------------------------------------------------------
+    @app.get("/api/llm")
+    def llm(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return {"config": f.settings.data["llm"], "health": f.gateway.health(), "usage": f.gateway.usage_summary(),
+                "blocked_endpoints": f.gateway.blocked_endpoints()}
+
+    @app.put("/api/llm")
+    def update_llm(body: dict[str, Any], ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        if find_secret_keys(body):
+            raise HTTPException(400, "Secrets cannot be stored in configuration; use the secret store.")
+        before = f.settings.data["llm"]
+        f.settings.update({"llm": body}, replace=("llm",))
+        f.reload_llm()
+        f.audit.record(actor=ctx.user.username, action="llm.config", details={"before": before, "after": body})
+        return {"ok": True}
+
+    @app.post("/api/llm/test")
+    def test_llm(body: LLMTestIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        try:
+            r = f.gateway.chat(body.purpose, ChatRequest([ChatMessage("user", body.prompt)], max_tokens=64))
+        except LLMError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "model": r.model_id, "reply": r.content[:500], "latency_ms": r.latency_ms,
+                "tokens": r.prompt_tokens + r.completion_tokens}
+
+    # --- system --------------------------------------------------------------------------
+    @app.get("/api/system/prerequisites")
+    def prereqs(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return detect_all(f.settings.data["llm"]["endpoints"])
+
+    @app.get("/api/system/health")
+    def system_health(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return {"version": __version__, "deployment_mode": f.settings.get("deployment_mode"),
+                "gpu": gpu_status(), "resources": system_resources(), "tasks": f.orchestrator.active_work(),
+                "active_sessions": f.users.active_session_count(), "kill_switch": f.orchestrator.kill_switch(),
+                "secret_backend": f.secrets.backend(), "workers": len(f.orchestrator._threads)}
+
+    @app.post("/api/system/kill-switch")
+    def kill(body: KillIn, ctx: Ctx = Depends(need("system.control"))) -> dict[str, Any]:
+        f.orchestrator.set_kill_switch(body.on, ctx.user.username)
+        return {"kill_switch": body.on}
+
+    @app.post("/api/system/backup")
+    def backup(ctx: Ctx = Depends(need("system.control"))) -> dict[str, Any]:
+        path = create_backup(f)
+        return {"file": path.name, "verification": verify_backup(path)}
+
+    @app.get("/api/settings")
+    def get_settings(ctx: Ctx = Depends(need("settings.write"))) -> dict[str, Any]:
+        return f.settings.data
+
+    @app.patch("/api/settings")
+    def patch_settings(body: dict[str, Any], ctx: Ctx = Depends(need("settings.write"))) -> dict[str, Any]:
+        if find_secret_keys(body):
+            raise HTTPException(400, "Secrets cannot be stored in configuration.")
+        f.settings.update(body)
+        f.audit.record(actor=ctx.user.username, action="settings.update", details=body)
+        return {"ok": True}
+
+    # --- users & audit ---------------------------------------------------------------------
+    @app.get("/api/users")
+    def users(ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        return {"users": f.users.list(), "roles": {r: sorted(p) for r, p in ROLE_PERMISSIONS.items()},
+                "permissions": PERMISSIONS, "stage_approvers": {k: sorted(v) for k, v in STAGE_APPROVERS.items()}}
+
+    @app.post("/api/users")
+    def add_user(body: UserIn, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        unknown = [r for r in body.roles if r not in ROLE_PERMISSIONS]
+        if unknown:
+            raise HTTPException(400, f"Unknown roles {unknown}")
+        u = f.users.create(body.username, body.password, display_name=body.display_name, roles=body.roles,
+                           projects=body.projects, email=body.email, must_change_password=True)
+        f.audit.record(actor=ctx.user.username, action="user.create", target=body.username,
+                       details={"roles": body.roles})
+        return u.public()
+
+    @app.patch("/api/users/{uid}")
+    def patch_user(uid: int, body: UserPatch, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active)
+        if body.temporary_password:
+            f.users.set_password(uid, body.temporary_password, temporary=True)
+        f.audit.record(actor=ctx.user.username, action="user.update", target=f"user:{uid}",
+                       details=body.model_dump(exclude={"temporary_password"}))
+        return {"ok": True}
+
+    @app.get("/api/audit")
+    def audit(limit: int = 200, ctx: Ctx = Depends(need("audit.read"))) -> dict[str, Any]:
+        return {"records": f.audit.list(limit=min(limit, 1000)), "chain": f.audit.verify()}
+
+    # --- static UI -----------------------------------------------------------------------
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/")
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    app.state.heartbeat = heartbeat
+    return app
+
+
+def idle_monitor(app: FastAPI, server: Any) -> threading.Thread:
+    """Shut the local service down only when no one is using it and no work needs it (spec 87).
+
+    Browser-close events are not trusted: the decision uses session heartbeats and task state.
+    Disabled when ``server.idle_shutdown_minutes`` is 0 (always the case in enterprise server mode).
+    """
+    f: Factory = app.state.factory
+    minutes = int(f.settings.get("server.idle_shutdown_minutes", 0))
+
+    def loop() -> None:
+        while minutes > 0 and f.settings.get("deployment_mode") == "local_pc":
+            time.sleep(30)
+            work = f.orchestrator.active_work()
+            busy = any(work.get(s, 0) for s in ("running", "queued", "pause_requested", "cancel_requested"))
+            scheduled = f.db.one("SELECT COUNT(*) AS n FROM schedules WHERE enabled=1")["n"]
+            idle_for = time.time() - app.state.heartbeat["last"]
+            if not busy and not scheduled and f.users.active_session_count(minutes) == 0 and idle_for > minutes * 60:
+                f.audit.record(actor="system", actor_type="system", action="service.idle_shutdown")
+                server.should_exit = True
+                return
+
+    th = threading.Thread(target=loop, name="idle-monitor", daemon=True)
+    th.start()
+    return th

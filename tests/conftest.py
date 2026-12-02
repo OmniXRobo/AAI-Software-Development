@@ -93,7 +93,8 @@ def home(tmp_path: Path) -> Path:
 
 
 def make_settings(home: Path, **override: Any) -> Settings:
-    data = deep_merge(DEFAULTS, {"llm": llm_config(), **override})
+    data = deep_merge(DEFAULTS, override)
+    data["llm"] = llm_config()
     data["harness"]["allowed_executables"] = sorted(set(data["harness"]["allowed_executables"]) |
                                                     {Path(sys.executable).name})
     s = Settings(home, data)

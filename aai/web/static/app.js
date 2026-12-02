@@ -1,0 +1,493 @@
+/* AAI Software Factory dashboard. Plain JavaScript, no external libraries or CDN (offline).
+   All DOM is built with createElement/textContent, never innerHTML with data (XSS-safe).
+   Every interactive element has a stable data-testid for Playwright. */
+(() => {
+  "use strict";
+  const S = { user: null, csrf: "", perms: new Set(), lang: localGet("aai.lang", "en"), timers: [] };
+
+  function localGet(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
+  function localSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
+  const t = (k) => (window.I18N[S.lang] && window.I18N[S.lang][k]) || window.I18N.en[k] || k;
+  const $ = (id) => document.getElementById(id);
+  const can = (p) => S.perms.has("*") || S.perms.has(p);
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "testid") el.dataset.testid = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "value") el.value = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+  const pill = (status) => h("span", { class: `pill s-${status}` }, status);
+  const fmt = (ts) => (ts ? new Date(ts).toLocaleString(S.lang === "ar" ? "ar-AE" : "en-GB") : "");
+
+  async function api(method, path, body) {
+    const opts = { method, headers: {}, credentials: "same-origin" };
+    if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+    if (method !== "GET") opts.headers["X-CSRF-Token"] = S.csrf;
+    const r = await fetch(path, opts);
+    let data = null;
+    try { data = await r.json(); } catch { data = null; }
+    if (r.status === 401 && path !== "/api/auth/login") { showLogin(); throw new Error(t("signin")); }
+    if (!r.ok) throw new Error((data && (data.detail || data.message)) || `HTTP ${r.status}`);
+    return data;
+  }
+  function toast(msg, isError) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.toggle("hidden", false);
+    el.style.background = isError ? "var(--bad)" : "";
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.add("hidden"), 4000);
+  }
+  async function guarded(fn) { try { await fn(); } catch (e) { toast(e.message, true); } }
+
+  // ---------------- language / theme ----------------
+  function applyLang() {
+    document.documentElement.lang = S.lang;
+    document.documentElement.dir = S.lang === "ar" ? "rtl" : "ltr";
+    document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    $("lang-toggle").textContent = t("lang_toggle");
+    $("login-lang").textContent = t("lang_toggle");
+  }
+  function toggleLang() { S.lang = S.lang === "ar" ? "en" : "ar"; localSet("aai.lang", S.lang); applyLang(); if (S.user) { buildNav(); route(); } }
+  function applyTheme(th) { document.documentElement.dataset.theme = th; localSet("aai.theme", th); }
+
+  // ---------------- navigation ----------------
+  // [route, i18n key, permission, implemented]
+  const MENU = [
+    ["g_overview", [["dashboard", "dashboard.view", true], ["workflow", "project.read", true], ["approvals", "project.read", true]]],
+    ["g_delivery", [["projects", "project.read", true], ["applications", "project.read", false], ["requirements", "project.read", false],
+      ["reverse", "project.read", false], ["modernization", "project.read", false], ["rules", "project.read", true],
+      ["matrix", "project.read", true], ["masterdata", "project.read", false], ["architecture", "project.read", false],
+      ["uiux", "project.read", false], ["workspace", "project.read", true], ["technology", "dashboard.view", true],
+      ["database", "project.read", false], ["integration", "project.read", false], ["sourcecontrol", "project.read", false],
+      ["tfs", "project.read", false], ["cicd", "project.read", false], ["deployments", "project.read", false]]],
+    ["g_quality", [["testing", "project.read", false], ["security", "project.read", false], ["performance", "project.read", false],
+      ["defects", "project.read", false], ["reports", "project.read", false], ["maps", "project.read", false]]],
+    ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],
+      ["voice", "dashboard.view", false], ["support", "project.read", false], ["scheduler", "dashboard.view", false]]],
+    ["g_admin", [["users", "users.manage", true], ["roles", "users.manage", true], ["audit", "audit.read", true],
+      ["settings", "settings.write", true], ["health", "dashboard.view", true], ["backup", "system.control", true],
+      ["versions", "dashboard.view", false], ["help", "dashboard.view", true]]],
+  ];
+  function buildNav() {
+    const nav = $("nav");
+    nav.replaceChildren();
+    for (const [group, items] of MENU) {
+      const visible = items.filter(([, perm]) => can(perm));
+      if (!visible.length) continue;
+      nav.append(h("div", { class: "nav-group" }, t(group)));
+      for (const [key, , impl] of visible) {
+        nav.append(h("a", { href: `#/${key}`, testid: `nav-${key}`, "data-route": key },
+          h("span", {}, t(key)), impl ? null : h("span", { class: "planned" }, t("planned"))));
+      }
+    }
+  }
+
+  const PAGES = {};
+  function route() {
+    S.timers.forEach(clearInterval); S.timers = [];
+    const [key, arg] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
+    document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === key));
+    $("page-title").textContent = t(key);
+    const page = $("page");
+    page.replaceChildren();
+    $("app-view").classList.remove("open");
+    const fn = PAGES[key] || plannedPage;
+    guarded(() => fn(page, arg, key));
+  }
+  function every(ms, fn) { S.timers.push(setInterval(() => guarded(fn), ms)); }
+
+  function plannedPage(page, _arg, key) {
+    page.append(h("div", { class: "card", testid: `planned-${key}` }, h("h3", {}, t("planned_title")),
+      h("p", { class: "muted" }, t("planned_body"))));
+  }
+
+  // ---------------- dashboard ----------------
+  PAGES.dashboard = async (page) => {
+    const render = async () => {
+      const d = await api("GET", "/api/dashboard");
+      $("kill-indicator").classList.toggle("hidden", !d.kill_switch);
+      const st = d.tasks_by_status || {};
+      const stats = [
+        ["total_projects", d.projects_total], ["active_projects", d.projects_active], ["running_agents", d.agents_running],
+        ["pending_approvals", d.approvals_pending], ["queued", st.queued || 0], ["succeeded", st.succeeded || 0],
+        ["failed", st.failed || 0], ["blocked", st.blocked || 0],
+        ["agents_available", `${d.agents_available} / ${d.agents_total}`],
+        ["audit_ok", d.audit_chain.ok ? `✔ ${d.audit_chain.checked}` : `✖ #${d.audit_chain.broken_at}`],
+      ];
+      const grid = h("div", { class: "grid", testid: "dashboard-stats" },
+        stats.map(([k, v]) => h("div", { class: "card stat", testid: `stat-${k}` }, h("div", { class: "value", dir: "ltr" }, v), h("div", { class: "label" }, t(k)))));
+      const recent = h("div", { class: "card" }, h("h3", {}, t("recent_tasks")), taskTable(d.recent_tasks));
+      const usage = h("div", { class: "card" }, h("h3", {}, t("llm_usage")),
+        d.llm_usage.length ? table(["model_id", "purpose", "calls", "ok_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"], d.llm_usage)
+          : h("p", { class: "empty" }, t("no_data")));
+      page.replaceChildren(grid, h("div", { class: "two" }, recent, usage));
+    };
+    await render();
+    every(5000, render);
+  };
+
+  function table(cols, rows, onClick, testid) {
+    if (!rows || !rows.length) return h("p", { class: "empty" }, t("no_data"));
+    return h("div", { class: "table-wrap" }, h("table", { testid },
+      h("thead", {}, h("tr", {}, cols.map((c) => h("th", {}, c)))),
+      h("tbody", {}, rows.map((r, i) => h("tr", { class: onClick ? "clickable" : "", onclick: onClick ? () => onClick(r) : null, testid: testid ? `${testid}-row-${i}` : null },
+        cols.map((c) => h("td", {}, c === "status" ? pill(r[c]) : (typeof r[c] === "object" && r[c] !== null ? JSON.stringify(r[c]) : (r[c] ?? "")))))))));
+  }
+  function taskTable(rows) {
+    return table(["id", "title", "agent_id", "stage", "status", "error"], rows, (r) => { location.hash = `#/workflow/${r.id}`; }, "tasks-table");
+  }
+
+  // ---------------- projects ----------------
+  PAGES.projects = async (page, arg) => {
+    if (arg) return projectDetail(page, Number(arg));
+    const projects = await api("GET", "/api/projects");
+    if (can("project.create")) {
+      const f = h("form", { class: "card", testid: "project-form" }, h("h3", {}, t("new_project")),
+        h("div", { class: "two" },
+          h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "project-name" })),
+          h("label", {}, h("span", {}, t("scenario")), h("select", { name: "scenario", testid: "project-scenario" },
+            ["new_application", "maintenance", "integration", "modernization"].map((s) => h("option", { value: s }, s)))),
+          h("label", {}, h("span", {}, t("language")), h("select", { name: "language", testid: "project-language" },
+            ["java", "dotnet", "php", "python", "javascript", "typescript", "other"].map((s) => h("option", { value: s }, s)))),
+          h("label", {}, h("span", {}, t("mode")), h("select", { name: "automation_mode", testid: "project-mode" },
+            ["semi_automatic", "fully_automatic"].map((s) => h("option", { value: s }, s))))),
+        h("label", {}, h("span", {}, t("description")), h("textarea", { name: "description", testid: "project-description" })),
+        h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path" })),
+        h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create")));
+      f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+        const fd = new FormData(f);
+        const p = await api("POST", "/api/projects", { name: fd.get("name"), scenario: fd.get("scenario"), description: fd.get("description"),
+          automation_mode: fd.get("automation_mode"), technology: { language: fd.get("language") }, source_path: fd.get("source_path") || null });
+        location.hash = `#/projects/${p.id}`;
+      }); });
+      page.append(f);
+    }
+    page.append(h("div", { class: "card" }, h("h3", {}, t("projects")),
+      table(["id", "name", "scenario", "automation_mode", "tasks", "open_tasks", "created_at"], projects, (p) => { location.hash = `#/projects/${p.id}`; }, "projects-table")));
+  };
+
+  async function projectDetail(page, pid) {
+    const p = await api("GET", `/api/projects/${pid}`);
+    const k = p.knowledge;
+    page.append(h("div", { class: "card" }, h("h3", {}, `${p.name}`),
+      h("p", { class: "muted" }, `${p.scenario} · ${p.automation_mode} · ${JSON.stringify(p.technology)}`),
+      h("p", {}, p.description),
+      h("p", { class: "muted" }, `Workspace: ${p.workspace}`),
+      h("p", {}, `${k.files} files · ${k.lines} lines · ${k.symbols} symbols`),
+      can("knowledge.index") ? h("button", { class: "btn", testid: "project-index-button", onclick: () => guarded(async () => {
+        const s = await api("POST", `/api/projects/${pid}/index`); toast(JSON.stringify(s)); route(); }) }, t("index_code")) : null));
+
+    const results = h("div");
+    const q = h("input", { placeholder: t("search"), testid: "knowledge-search-input" });
+    page.append(h("div", { class: "card" }, h("h3", {}, t("search")),
+      h("div", { class: "row" }, q,
+        h("button", { class: "btn", testid: "knowledge-search-button", onclick: () => guarded(async () => {
+          results.replaceChildren(table(["path", "snippet"], await api("GET", `/api/projects/${pid}/search?q=${encodeURIComponent(q.value)}`)));
+        }) }, t("search")),
+        h("button", { class: "btn", testid: "impact-button", onclick: () => guarded(async () => {
+          results.replaceChildren(h("pre", {}, JSON.stringify(await api("GET", `/api/projects/${pid}/impact?symbol=${encodeURIComponent(q.value)}`), null, 2)));
+        }) }, t("impact"))), results));
+
+    if (can("task.create")) page.append(await taskForm(pid));
+    page.append(h("div", { class: "card" }, h("h3", {}, t("recent_tasks")), taskTable(await api("GET", `/api/tasks?project_id=${pid}`))));
+  }
+
+  async function taskForm(pid) {
+    const { agents } = await api("GET", "/api/agents");
+    const f = h("form", { class: "card", testid: "task-form" }, h("h3", {}, t("new_task")),
+      h("div", { class: "two" },
+        h("label", {}, h("span", {}, t("title")), h("input", { name: "title", required: true, testid: "task-title" })),
+        h("label", {}, h("span", {}, t("agent")), h("select", { name: "agent_id", testid: "task-agent" },
+          agents.map((a) => h("option", { value: a.id, disabled: !a.available }, `${a.name}${a.available ? "" : " (needs " + a.missing_adapters.join(", ") + ")"}`))))),
+      h("label", {}, h("span", {}, t("instructions")), h("textarea", { name: "instructions", testid: "task-instructions" })),
+      h("label", {}, h("span", {}, t("verify")), h("textarea", { name: "verify", testid: "task-verify" })),
+      h("button", { class: "btn primary", type: "submit", testid: "task-create-button" }, t("create")));
+    f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+      const fd = new FormData(f);
+      const verify = String(fd.get("verify") || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split(/\s+/));
+      const task = await api("POST", "/api/tasks", { project_id: pid, title: fd.get("title"), agent_id: fd.get("agent_id"),
+        instructions: fd.get("instructions"), verify_commands: verify });
+      location.hash = `#/workflow/${task.id}`;
+    }); });
+    return f;
+  }
+
+  // ---------------- live agent workflow ----------------
+  const LANES = ["queued", "waiting_approval", "running", "paused", "succeeded", "failed", "blocked", "cancelled", "rejected"];
+  PAGES.workflow = async (page, arg) => {
+    let selected = arg ? Number(arg) : null;
+    let lastEvent = 0;
+    const lanesEl = h("div", { class: "lanes", testid: "workflow-lanes" });
+    const detail = h("div", { class: "card", testid: "task-detail" }, h("p", { class: "empty" }, t("no_data")));
+    const timeline = h("ul", { class: "timeline", testid: "task-timeline" });
+    page.append(h("div", { class: "card" }, lanesEl), detail);
+
+    const renderLanes = async () => {
+      const tasks = await api("GET", "/api/tasks");
+      lanesEl.replaceChildren(...LANES.map((lane) => {
+        const items = tasks.filter((x) => x.status === lane || (lane === "running" && /requested$/.test(x.status)));
+        return h("div", { class: "lane", testid: `lane-${lane}` }, h("h3", {}, `${lane} (${items.length})`),
+          items.slice(0, 40).map((x) => h("div", { class: `task-card${x.id === selected ? " selected" : ""}`, testid: `task-card-${x.id}`,
+            onclick: () => { location.hash = `#/workflow/${x.id}`; } },
+            h("div", { class: "t" }, `#${x.id} ${x.title}`), h("div", { class: "muted" }, `${x.agent_id} · ${x.stage}`),
+            x.error ? h("div", { class: "error" }, x.error.slice(0, 120)) : null)));
+      }));
+    };
+    const renderDetail = async () => {
+      if (!selected) return;
+      const task = await api("GET", `/api/tasks/${selected}`);
+      const actions = [];
+      const ctl = (a) => h("button", { class: "btn small", testid: `task-${a}-button`, onclick: () => guarded(async () => { await api("POST", `/api/tasks/${selected}/control`, { action: a }); await renderDetail(); }) }, t(a));
+      if (can("task.control")) {
+        if (["queued", "running"].includes(task.status)) actions.push(ctl("pause"));
+        if (task.status === "paused") actions.push(ctl("resume"));
+        if (["queued", "running", "waiting_approval", "paused", "failed"].includes(task.status)) actions.push(ctl("cancel"));
+        if (["failed", "cancelled", "blocked"].includes(task.status)) actions.push(ctl("retry"));
+      }
+      const verification = task.result && task.result.verification ? task.result.verification.map((v) =>
+        h("div", {}, h("strong", {}, `$ ${v.argv.join(" ")} → exit ${v.exit_code}`), h("pre", {}, v.output))) : [];
+      detail.replaceChildren(...[
+        h("div", { class: "row" }, h("h3", {}, `#${task.id} ${task.title}`), pill(task.status), ...actions),
+        h("p", { class: "muted" }, `${task.agent_id} · ${task.stage} · attempts ${task.attempts}/${task.max_attempts} · model ${task.model_used || "-"}` +
+          (task.checkpoint ? ` · checkpoint step ${task.checkpoint.step}` : "")),
+        task.instructions ? h("pre", {}, task.instructions) : null,
+        task.result ? h("p", {}, h("strong", {}, "Summary: "), task.result.summary || "", task.result.verified === false ? h("span", { class: "pill danger" }, " not verified") : null) : null,
+        task.error ? h("p", { class: "error" }, task.error) : null,
+        ...verification,
+        h("h3", {}, t("events")), timeline].filter(Boolean));
+      const events = await api("GET", `/api/tasks/${selected}/events?after=${lastEvent}`);
+      for (const ev of events) {
+        lastEvent = ev.id;
+        timeline.append(eventItem(ev));
+      }
+    };
+    await renderLanes(); await renderDetail();
+    every(2000, async () => { await renderLanes(); await renderDetail(); });
+  };
+
+  function eventItem(ev) {
+    const d = ev.data || {};
+    const parts = [h("span", { class: "kind" }, ev.kind), " ", h("span", { class: "muted" }, fmt(ev.ts))];
+    if (ev.kind === "action") parts.push(h("pre", {}, `${d.tool} ${JSON.stringify(d.args)}`));
+    else if (ev.kind === "observation") {
+      parts.push(" ", pill(d.ok ? "succeeded" : "failed"), h("pre", {}, d.output || ""));
+      if (d.data && d.data.diff) parts.push(diffView(d.data.diff));
+    } else if (ev.kind === "verification") {
+      for (const r of d.results || []) parts.push(h("pre", {}, `$ ${r.argv.join(" ")} → exit ${r.exit_code}\n${r.output}`));
+      if (!(d.results || []).length) parts.push(h("span", { class: "pill danger" }, " no verification commands"));
+    } else if (Object.keys(d).length) parts.push(h("pre", {}, JSON.stringify(d, null, 1)));
+    return h("li", { testid: `event-${ev.id}` }, ...parts);
+  }
+  function diffView(diff) {
+    return h("pre", {}, diff.split("\n").map((l) => h("div", { class: l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : "" }, l)));
+  }
+
+  // ---------------- approvals ----------------
+  PAGES.approvals = async (page, arg) => {
+    if (arg) return approvalDetail(page, Number(arg));
+    const rows = await api("GET", "/api/approvals");
+    page.append(h("div", { class: "card" }, table(["id", "title", "stage", "status", "requested_by", "requested_at"], rows,
+      (a) => { location.hash = `#/approvals/${a.id}`; }, "approvals-table")));
+  };
+  async function approvalDetail(page, aid) {
+    const a = await api("GET", `/api/approvals/${aid}`);
+    const comment = h("textarea", { testid: "approval-comment" });
+    const decide = (d) => guarded(async () => {
+      const r = await api("POST", `/api/approvals/${aid}/decide`, { decision: d, artifact_sha: a.artifact_hash, comment: comment.value });
+      toast(`${d}: ${r.status}`); route();
+    });
+    page.append(h("div", { class: "card" }, h("div", { class: "row" }, h("h3", {}, a.title), pill(a.status)),
+      h("p", { class: "muted" }, `stage ${a.stage} · requested by ${a.requested_by} · ${fmt(a.requested_at)}`),
+      h("p", { class: "muted" }, `artifact ${a.artifact_ref} · sha256 ${a.artifact_hash.slice(0, 16)}…` +
+        (a.current_sha && a.current_sha !== a.artifact_hash ? " · CHANGED since request" : "")),
+      a.artifact ? h("pre", {}, JSON.stringify(a.artifact, null, 2)) : null,
+      table(["username", "role", "decision", "comment", "ts"], a.decisions),
+      a.status === "pending" && can("approval.decide") ? h("div", {},
+        h("label", {}, h("span", {}, t("comment")), comment),
+        h("div", { class: "row" }, h("button", { class: "btn primary", testid: "approve-button", onclick: () => decide("approve") }, t("approve")),
+          h("button", { class: "btn danger", testid: "reject-button", onclick: () => decide("reject") }, t("reject")))) : null));
+  }
+
+  // ---------------- business rules / data matrix / workspace ----------------
+  async function projectPicker(page, onPick) {
+    const projects = await api("GET", "/api/projects");
+    const sel = h("select", { testid: "project-picker" }, projects.map((p) => h("option", { value: p.id }, p.name)));
+    const body = h("div");
+    sel.addEventListener("change", () => guarded(() => onPick(Number(sel.value), body)));
+    page.append(h("div", { class: "card row" }, h("span", {}, t("projects")), sel), body);
+    if (projects.length) await onPick(Number(sel.value), body);
+    else body.append(h("p", { class: "empty" }, t("no_data")));
+  }
+  PAGES.rules = (page) => projectPicker(page, async (pid, body) => {
+    const { rules, conflicts } = await api("GET", `/api/projects/${pid}/rules`);
+    body.replaceChildren(
+      conflicts.length ? h("div", { class: "notice" }, `Possible duplicates: ${JSON.stringify(conflicts)}`) : "",
+      h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", { testid: "rules-table" },
+        h("thead", {}, h("tr", {}, ["rule_key", "version", "name", "description", "source", "status", ""].map((c) => h("th", {}, c)))),
+        h("tbody", {}, rules.map((r) => h("tr", {}, h("td", {}, r.rule_key), h("td", {}, r.version), h("td", {}, r.name), h("td", {}, r.description),
+          h("td", {}, r.source), h("td", {}, pill(r.status)),
+          h("td", {}, r.status === "draft" ? h("button", { class: "btn small", testid: `rule-approve-${r.id}`, onclick: () => guarded(async () => {
+            await api("POST", `/api/rules/${r.id}/status`, { status: "approved" }); route(); }) }, t("approve")) : null))))))));
+  });
+  PAGES.matrix = (page) => projectPicker(page, async (pid, body) => {
+    const m = await api("GET", `/api/projects/${pid}/matrix`);
+    body.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Cascade order"), h("pre", {}, JSON.stringify(m.order, null, 2)),
+      table(["screen", "field", "parent_fields", "body", "status"], m.rows, null, "matrix-table")));
+  });
+  PAGES.workspace = (page) => projectPicker(page, async (pid, body) => {
+    body.replaceChildren(await taskForm(pid), h("div", { class: "card" }, taskTable(await api("GET", `/api/tasks?project_id=${pid}`))));
+  });
+
+  // ---------------- agents / LLM / GPU / technology ----------------
+  PAGES.agents = async (page) => {
+    const { agents, tools } = await api("GET", "/api/agents");
+    page.append(h("div", { class: "card" }, table(["id", "name", "stage", "profile", "model_purpose", "available", "missing_adapters", "version"], agents, null, "agents-table")),
+      h("div", { class: "card" }, h("h3", {}, "Tools"), table(["name", "mode", "description"], tools)));
+  };
+  PAGES.llm = async (page) => {
+    const d = await api("GET", "/api/llm");
+    page.append(h("div", { class: "card" }, h("h3", {}, "Endpoints"),
+      table(["endpoint", "kind", "base_url", "ok", "models", "missing_models", "error", "latency_ms"], d.health, null, "llm-health")));
+    page.append(h("div", { class: "card" }, h("h3", {}, t("llm_usage")), table(["model_id", "purpose", "calls", "ok_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"], d.usage)));
+    if (can("llm.manage")) {
+      const purpose = h("input", { value: "default", testid: "llm-test-purpose" });
+      const out = h("pre", { testid: "llm-test-output" });
+      const cfg = h("textarea", { testid: "llm-config-editor", rows: 18 }, JSON.stringify(d.config, null, 2));
+      page.append(h("div", { class: "card" }, h("h3", {}, t("test_model")), h("div", { class: "row" }, purpose,
+        h("button", { class: "btn", testid: "llm-test-button", onclick: () => guarded(async () => {
+          out.textContent = JSON.stringify(await api("POST", "/api/llm/test", { purpose: purpose.value }), null, 2); }) }, t("test_model"))), out),
+        h("div", { class: "card" }, h("h3", {}, "Configuration (endpoints, models, routes)"), cfg,
+          h("button", { class: "btn primary", testid: "llm-config-save", onclick: () => guarded(async () => {
+            await api("PUT", "/api/llm", JSON.parse(cfg.value)); toast("Saved"); route(); }) }, t("save"))));
+    }
+  };
+  PAGES.gpu = async (page) => {
+    const render = async () => {
+      const d = await api("GET", "/api/system/health");
+      page.replaceChildren(h("div", { class: "card" }, h("h3", {}, "GPU"),
+        d.gpu.available ? table(["name", "utilization_pct", "memory_used_mb", "memory_total_mb", "temperature_c"], d.gpu.gpus, null, "gpu-table") : h("p", { class: "muted" }, d.gpu.note)),
+        h("div", { class: "card" }, h("h3", {}, "Resources"), h("pre", {}, JSON.stringify(d.resources, null, 2))));
+    };
+    await render(); every(5000, render);
+  };
+  PAGES.technology = async (page) => {
+    page.append(h("p", { class: "muted" }, "Detecting installed tools by running them…"));
+    const d = await api("GET", "/api/system/prerequisites");
+    page.replaceChildren(h("div", { class: "card" }, h("h3", {}, "System"), h("pre", {}, JSON.stringify(d.system))),
+      h("div", { class: "card" }, h("h3", {}, "Prerequisites"), table(["name", "category", "status", "version", "path", "reason", "resolution"], d.items, null, "prereq-table"),
+        h("button", { class: "btn", testid: "prereq-recheck", onclick: () => route() }, t("refresh"))),
+      h("div", { class: "card" }, h("h3", {}, "LLM endpoints"), table(["id", "url", "reachable", "error"], d.llm_endpoints)));
+  };
+
+  // ---------------- admin ----------------
+  PAGES.health = async (page) => {
+    const d = await api("GET", "/api/system/health");
+    page.append(h("div", { class: "card" }, h("pre", { testid: "health-json" }, JSON.stringify(d, null, 2))));
+    if (can("system.control")) page.append(h("div", { class: "card row" },
+      h("button", { class: d.kill_switch ? "btn primary" : "btn danger", testid: "kill-switch-button", onclick: () => guarded(async () => {
+        await api("POST", "/api/system/kill-switch", { on: !d.kill_switch }); route(); }) }, d.kill_switch ? t("kill_off") : t("kill_on"))));
+  };
+  PAGES.backup = async (page) => {
+    const out = h("pre");
+    page.append(h("div", { class: "card" }, h("button", { class: "btn primary", testid: "backup-button", onclick: () => guarded(async () => {
+      out.textContent = JSON.stringify(await api("POST", "/api/system/backup"), null, 2); }) }, t("backup_now")), out,
+      h("p", { class: "muted" }, "Restore runs offline with the service stopped: aai restore <file>")));
+  };
+  PAGES.users = async (page) => {
+    const d = await api("GET", "/api/users");
+    const f = h("form", { class: "card", testid: "user-form" }, h("h3", {}, t("users")),
+      h("div", { class: "two" }, h("label", {}, h("span", {}, t("username")), h("input", { name: "username", required: true, testid: "user-username" })),
+        h("label", {}, h("span", {}, "Temporary password"), h("input", { name: "password", type: "password", required: true, testid: "user-password" })),
+        h("label", {}, h("span", {}, "Roles"), h("select", { name: "roles", multiple: true, testid: "user-roles" }, Object.keys(d.roles).map((r) => h("option", { value: r }, r)))),
+        h("label", {}, h("span", {}, "Project ids (comma separated)"), h("input", { name: "projects", testid: "user-projects" }))),
+      h("button", { class: "btn primary", type: "submit", testid: "user-create-button" }, t("create")));
+    f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+      const fd = new FormData(f);
+      await api("POST", "/api/users", { username: fd.get("username"), password: fd.get("password"), roles: fd.getAll("roles"),
+        projects: String(fd.get("projects") || "").split(",").map((x) => x.trim()).filter(Boolean).map(Number) });
+      route();
+    }); });
+    page.append(f, h("div", { class: "card" }, table(["id", "username", "roles", "projects", "active", "last_login_at", "locked_until"], d.users, null, "users-table")));
+  };
+  PAGES.roles = async (page) => {
+    const d = await api("GET", "/api/users");
+    page.append(h("div", { class: "card" }, h("h3", {}, "Permission matrix"),
+      table(["role", "permissions"], Object.entries(d.roles).map(([role, perms]) => ({ role, permissions: perms.join(", ") })), null, "permission-matrix")),
+      h("div", { class: "card" }, h("h3", {}, "Approvers per stage"),
+        table(["stage", "roles"], Object.entries(d.stage_approvers).map(([stage, roles]) => ({ stage, roles: roles.join(", ") })))));
+  };
+  PAGES.audit = async (page) => {
+    const d = await api("GET", "/api/audit");
+    page.append(h("div", { class: d.chain.ok ? "card" : "card notice" }, d.chain.ok ? `${t("audit_ok")} (${d.chain.checked})` : `Audit chain broken at record ${d.chain.broken_at}`),
+      h("div", { class: "card" }, table(["id", "ts", "actor", "actor_type", "action", "target", "result", "details"], d.records, null, "audit-table")));
+  };
+  PAGES.settings = async (page) => {
+    const d = await api("GET", "/api/settings");
+    const ed = h("textarea", { rows: 24, testid: "settings-editor" }, JSON.stringify(d, null, 2));
+    page.append(h("div", { class: "card" }, h("p", { class: "muted" }, "Secrets are not stored here; values with secret-like keys are rejected."), ed,
+      h("button", { class: "btn primary", testid: "settings-save", onclick: () => guarded(async () => {
+        await api("PATCH", "/api/settings", JSON.parse(ed.value)); toast("Saved"); }) }, t("save"))));
+  };
+  PAGES.help = async (page) => {
+    page.append(h("div", { class: "card" }, h("h3", {}, t("help")),
+      h("p", {}, "Documentation is installed with AAI in the docs folder: INSTALLATION_GUIDE.md, ARCHITECTURE.md, IMPLEMENTATION_STATUS.md, KNOWN_LIMITATIONS.md."),
+      h("p", {}, "Workflow: create a project → index its source → create agent tasks with verification commands → approve gated stages → watch execution evidence on Agent Workflow.")));
+  };
+
+  // ---------------- session ----------------
+  function showLogin() {
+    $("app-view").classList.add("hidden");
+    $("login-view").classList.remove("hidden");
+    api("GET", "/api/health").then((d) => $("setup-hint").classList.toggle("hidden", !d.setup_required)).catch(() => {});
+  }
+  async function enter(me) {
+    S.user = me.user; S.csrf = me.csrf; S.perms = new Set(me.permissions);
+    $("user-name").textContent = me.user.display_name;
+    $("login-view").classList.add("hidden");
+    $("app-view").classList.remove("hidden");
+    if (me.user.must_change_password) return changePassword();
+    buildNav(); route();
+  }
+  function changePassword() {
+    const page = $("page");
+    const cur = h("input", { type: "password", testid: "pw-current" }), nw = h("input", { type: "password", testid: "pw-new" });
+    page.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Choose a new password"),
+      h("label", {}, h("span", {}, "Current"), cur), h("label", {}, h("span", {}, "New (12+ characters, mixed)"), nw),
+      h("button", { class: "btn primary", testid: "pw-save", onclick: () => guarded(async () => {
+        await api("POST", "/api/auth/password", { current_password: cur.value, new_password: nw.value }); showLogin(); }) }, t("save"))));
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    applyTheme(localGet("aai.theme", window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+    applyLang();
+    $("lang-toggle").addEventListener("click", toggleLang);
+    $("login-lang").addEventListener("click", toggleLang);
+    $("theme-toggle").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+    $("sidebar-toggle").addEventListener("click", () => {
+      const shell = $("app-view");
+      if (window.innerWidth <= 900) shell.classList.toggle("open"); else shell.classList.toggle("collapsed");
+    });
+    $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); showLogin(); }));
+    $("login-form").addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+      $("login-error").textContent = "";
+      try {
+        await enter(await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value }));
+      } catch (err) { $("login-error").textContent = err.message; }
+    }); });
+    window.addEventListener("hashchange", () => { if (S.user) route(); });
+    setInterval(() => { if (S.user) api("GET", "/api/heartbeat").catch(() => {}); }, 60000);
+    api("GET", "/api/auth/me").then(enter).catch(showLogin);
+  });
+})();

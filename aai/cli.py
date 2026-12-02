@@ -1,0 +1,273 @@
+"""AAI command line: service lifecycle, setup and maintenance.
+
+    aai init                     create AAI_HOME with default configuration
+    aai create-admin             create the first administrator (interactive, no default password)
+    aai serve                    run the web server and agent workers in the foreground
+    aai launch                   start the service if needed, wait for health, open the browser
+    aai stop | status            stop the background service / show its state
+    aai prereq                   detect prerequisites (JSON)
+    aai index <project_id>       index a project's workspace
+    aai backup | restore <zip>   backup and restore (restore with the service stopped)
+    aai verify-audit             verify the audit hash chain
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import webbrowser
+from pathlib import Path
+
+import httpx
+
+from . import PRODUCT_NAME, __version__
+from .config import default_home, load_settings
+
+
+def _url(settings) -> str:
+    host = settings.get("server.host")
+    return f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{settings.get('server.port')}/"
+
+
+def _pid_file(settings) -> Path:
+    return settings.home / "data" / "aai.pid"
+
+
+def _healthy(url: str) -> bool:
+    try:
+        return httpx.get(url + "api/health", timeout=2, trust_env=False).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def _port_free(host: str, port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def cmd_init(args) -> int:
+    settings = load_settings(args.home)
+    settings.save()
+    for key in ("workspaces", "backups"):
+        settings.path(key).mkdir(parents=True, exist_ok=True)
+    settings.path("database").parent.mkdir(parents=True, exist_ok=True)
+    from .storage.db import Database
+    Database(settings.path("database")).close()
+    print(f"Initialised {PRODUCT_NAME} {__version__} at {settings.home}")
+    return 0
+
+
+def cmd_create_admin(args) -> int:
+    from .app import Factory
+    f = Factory.from_home(args.home)
+    username = args.username or input("Administrator user name: ").strip()
+    password = os.environ.get("AAI_ADMIN_PASSWORD") if args.password_from_env else None
+    if not password:
+        password = getpass.getpass("Password (12+ characters, mixed): ")
+        if password != getpass.getpass("Repeat password: "):
+            print("Passwords do not match.")
+            return 1
+    try:
+        u = f.users.create(username, password, display_name=args.display_name or username, roles=["administrator"],
+                           projects=["*"])
+    except Exception as e:
+        print(f"Error: {e}")
+        return 1
+    f.audit.record(actor="installer", actor_type="system", action="user.create_admin", target=u.username)
+    print(f"Administrator '{u.username}' created.")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    from .app import Factory
+    from .web.server import create_app, idle_monitor
+
+    settings = load_settings(args.home)
+    host, port = settings.get("server.host"), int(settings.get("server.port"))
+    if not _port_free(host, port):
+        print(f"Port {port} on {host} is already in use. Is AAI already running? Change server.port in "
+              f"{settings.config_path}.")
+        return 2
+    f = Factory(settings)
+    app = create_app(f, secure_cookie=bool(settings.get("server.tls")))
+    _pid_file(settings).parent.mkdir(parents=True, exist_ok=True)
+    _pid_file(settings).write_text(str(os.getpid()))
+    config = uvicorn.Config(app, host=host, port=port, log_level="info", proxy_headers=False,
+                            server_header=False, date_header=False)
+    server = uvicorn.Server(config)
+    idle_monitor(app, server)
+    try:
+        server.run()
+    finally:
+        _pid_file(settings).unlink(missing_ok=True)
+    return 0
+
+
+def _browser_cmd(settings) -> list[str] | None:
+    pref = settings.get("ui.browser", "edge")
+    candidates = {"edge": ["msedge", "microsoft-edge"], "chrome": ["chrome", "google-chrome"]}.get(pref, [])
+    for c in candidates:
+        exe = shutil.which(c)
+        if exe:
+            return [exe]
+    if os.name == "nt":
+        for base in (os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("PROGRAMFILES", ""),
+                     os.environ.get("LOCALAPPDATA", "")):
+            for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+                p = Path(base) / rel
+                if base and p.exists():
+                    return [str(p)]
+    return None
+
+
+def cmd_launch(args) -> int:
+    settings = load_settings(args.home)
+    url = _url(settings)
+    if not _healthy(url):
+        py = Path(sys.executable)
+        pyw = py.with_name("pythonw.exe")
+        exe = str(pyw if os.name == "nt" and pyw.exists() else py)
+        log = settings.home / "logs" / "service.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        flags = 0
+        if os.name == "nt":
+            flags = subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000008  # DETACHED_PROCESS
+        with open(log, "ab") as out:
+            subprocess.Popen([exe, "-m", "aai", "--home", str(settings.home), "serve"], stdout=out, stderr=out,
+                             stdin=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt",
+                             cwd=str(Path(__file__).resolve().parents[1]))
+        for _ in range(60):
+            if _healthy(url):
+                break
+            time.sleep(0.5)
+        else:
+            print(f"The service did not become healthy. See {log}")
+            return 1
+    if not args.no_browser:
+        cmd = _browser_cmd(settings)
+        if cmd:
+            subprocess.Popen(cmd + [url])
+        else:
+            webbrowser.open(url)
+    print(f"{PRODUCT_NAME} is running at {url}")
+    return 0
+
+
+def cmd_stop(args) -> int:
+    settings = load_settings(args.home)
+    pid_file = _pid_file(settings)
+    if not pid_file.exists():
+        print("AAI is not running (no pid file).")
+        return 0
+    pid = int(pid_file.read_text())
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError as e:
+        print(f"Could not stop process {pid}: {e}")
+        pid_file.unlink(missing_ok=True)
+        return 1
+    for _ in range(40):
+        if not _healthy(_url(settings)):
+            break
+        time.sleep(0.25)
+    print("AAI stopped. Running tasks resume from their checkpoints at next start.")
+    return 0
+
+
+def cmd_status(args) -> int:
+    settings = load_settings(args.home)
+    url = _url(settings)
+    print(json.dumps({"url": url, "healthy": _healthy(url), "home": str(settings.home),
+                      "pid_file": _pid_file(settings).exists()}, indent=2))
+    return 0
+
+
+def cmd_prereq(args) -> int:
+    from .prereq.detector import detect_all
+    settings = load_settings(args.home)
+    print(json.dumps(detect_all(settings.data["llm"]["endpoints"]), indent=2))
+    return 0
+
+
+def cmd_index(args) -> int:
+    from .app import Factory
+    f = Factory.from_home(args.home)
+    print(json.dumps(f.knowledge.index(args.project_id, f.orchestrator.workspace(args.project_id)), indent=2))
+    return 0
+
+
+def cmd_backup(args) -> int:
+    from .app import Factory
+    from .backup import create_backup, verify_backup
+    f = Factory.from_home(args.home)
+    path = create_backup(f, include_workspaces=args.workspaces)
+    print(json.dumps({"file": str(path), "verification": verify_backup(path)}, indent=2))
+    return 0
+
+
+def cmd_restore(args) -> int:
+    from .backup import restore_backup
+    settings = load_settings(args.home)
+    if _healthy(_url(settings)):
+        print("Stop AAI before restoring (aai stop).")
+        return 1
+    print(json.dumps(restore_backup(Path(args.file), settings.home), indent=2))
+    return 0
+
+
+def cmd_verify_audit(args) -> int:
+    from .app import Factory
+    result = Factory.from_home(args.home).audit.verify()
+    print(json.dumps(result))
+    return 0 if result["ok"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="aai", description=f"{PRODUCT_NAME} {__version__}")
+    p.add_argument("--home", type=Path, default=None, help="AAI_HOME (default: $AAI_HOME or ./aai_home)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init").set_defaults(fn=cmd_init)
+    ca = sub.add_parser("create-admin")
+    ca.add_argument("--username")
+    ca.add_argument("--display-name")
+    ca.add_argument("--password-from-env", action="store_true", help="read AAI_ADMIN_PASSWORD (installer use)")
+    ca.set_defaults(fn=cmd_create_admin)
+    sub.add_parser("serve").set_defaults(fn=cmd_serve)
+    la = sub.add_parser("launch")
+    la.add_argument("--no-browser", action="store_true")
+    la.set_defaults(fn=cmd_launch)
+    sub.add_parser("stop").set_defaults(fn=cmd_stop)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    sub.add_parser("prereq").set_defaults(fn=cmd_prereq)
+    ix = sub.add_parser("index")
+    ix.add_argument("project_id", type=int)
+    ix.set_defaults(fn=cmd_index)
+    bk = sub.add_parser("backup")
+    bk.add_argument("--workspaces", action="store_true")
+    bk.set_defaults(fn=cmd_backup)
+    rs = sub.add_parser("restore")
+    rs.add_argument("file")
+    rs.set_defaults(fn=cmd_restore)
+    sub.add_parser("verify-audit").set_defaults(fn=cmd_verify_audit)
+    args = p.parse_args(argv)
+    if args.home is None:
+        args.home = default_home()
+    return int(args.fn(args) or 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
