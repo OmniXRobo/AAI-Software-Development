@@ -1,0 +1,164 @@
+"""Application configuration.
+
+Configuration lives in ``<AAI_HOME>/config/aai.json``. Every server address, model endpoint,
+storage location and worker count is configurable, so moving from a local PC to an enterprise
+server is a configuration change (spec section 10). Secrets are never stored in this file:
+values whose key looks like a secret are rejected by ``Settings.validate``; secrets go in the
+secret store (``aai.security.secrets``).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+DEFAULT_PORT = 8765  # SkyGuard QA also defaults to 8765; AAI uses 8790 to avoid conflicts.
+AAI_PORT = 8790
+
+_SECRET_KEY = re.compile(r"(^|[_-])(pat|token|password|passwd|secret|api[_-]?key|apikey)$", re.I)
+
+DEFAULTS: dict[str, Any] = {
+    "deployment_mode": "local_pc",  # local_pc | enterprise_server
+    "server": {"host": "127.0.0.1", "port": AAI_PORT, "session_hours": 8, "idle_shutdown_minutes": 0},
+    "workers": {"count": 2, "poll_seconds": 1.0},
+    "storage": {"database": "data/aai.db", "workspaces": "workspaces", "backups": "backups"},
+    "llm": {
+        # Endpoints are inference servers; models are registered against an endpoint.
+        "endpoints": [
+            {"id": "local-ollama", "kind": "ollama", "base_url": "http://127.0.0.1:11434",
+             "max_concurrency": 1, "timeout_seconds": 600, "enabled": True},
+        ],
+        "models": [
+            {"id": "coder", "endpoint": "local-ollama", "model": "qwen2.5-coder:14b",
+             "context_window": 32768, "capabilities": ["chat", "code", "json"], "native_tools": False},
+            {"id": "embed", "endpoint": "local-ollama", "model": "nomic-embed-text",
+             "context_window": 8192, "capabilities": ["embeddings"]},
+        ],
+        # Routes map a purpose (an agent or a task kind) to an ordered list of model ids.
+        "routes": {"default": ["coder"], "embeddings": ["embed"]},
+        "retries": 2,
+        # The gateway refuses endpoints whose host is not in this list (offline guarantee).
+        "allowed_hosts": ["127.0.0.1", "localhost", "::1"],
+    },
+    "harness": {
+        "max_steps": 40,
+        "max_repeat_actions": 3,
+        "max_consecutive_errors": 4,
+        "command_timeout_seconds": 600,
+        "max_output_chars": 20000,
+        "allowed_executables": [
+            "python", "python3", "pytest", "pip", "git", "node", "npm", "npx",
+            "java", "javac", "mvn", "gradle", "dotnet", "msbuild", "php", "composer",
+            "phpunit", "ruff", "go", "cargo",
+        ],
+    },
+    "knowledge": {
+        "max_file_bytes": 1_000_000,
+        "ignore_dirs": [".git", "node_modules", "bin", "obj", "target", "build", "dist",
+                        "__pycache__", ".venv", "venv", "vendor", ".idea", ".vs"],
+        "use_embeddings": False,
+    },
+    "approvals": {"mode": "semi_automatic",  # fully_automatic | semi_automatic
+                  "gated_stages": ["requirements", "architecture", "technology", "production_release"]},
+    "ui": {"default_language": "en", "theme": "light"},
+}
+
+
+def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def find_secret_keys(data: Any, path: str = "") -> list[str]:
+    found: list[str] = []
+    if isinstance(data, dict):
+        for k, v in data.items():
+            p = f"{path}.{k}" if path else str(k)
+            if isinstance(k, str) and _SECRET_KEY.search(k) and v not in (None, ""):
+                found.append(p)
+            found.extend(find_secret_keys(v, p))
+    elif isinstance(data, list):
+        for i, v in enumerate(data):
+            found.extend(find_secret_keys(v, f"{path}[{i}]"))
+    return found
+
+
+@dataclass
+class Settings:
+    home: Path
+    data: dict[str, Any]
+
+    @property
+    def config_path(self) -> Path:
+        return self.home / "config" / "aai.json"
+
+    def path(self, key: str) -> Path:
+        p = Path(self.data["storage"][key])
+        return p if p.is_absolute() else self.home / p
+
+    def get(self, dotted: str, default: Any = None) -> Any:
+        cur: Any = self.data
+        for part in dotted.split("."):
+            if not isinstance(cur, dict) or part not in cur:
+                return default
+            cur = cur[part]
+        return cur
+
+    def validate(self) -> list[str]:
+        errors = [f"Secret-like key not allowed in config: {k}" for k in find_secret_keys(self.data)]
+        if self.data.get("deployment_mode") not in ("local_pc", "enterprise_server"):
+            errors.append("deployment_mode must be local_pc or enterprise_server")
+        model_ids = {m["id"] for m in self.data["llm"]["models"]}
+        endpoint_ids = {e["id"] for e in self.data["llm"]["endpoints"]}
+        for m in self.data["llm"]["models"]:
+            if m.get("endpoint") not in endpoint_ids:
+                errors.append(f"Model {m['id']} references unknown endpoint {m.get('endpoint')}")
+        for purpose, chain in self.data["llm"]["routes"].items():
+            for mid in chain:
+                if mid not in model_ids:
+                    errors.append(f"Route {purpose} references unknown model {mid}")
+        return errors
+
+    def update(self, patch: dict[str, Any]) -> None:
+        candidate = Settings(self.home, deep_merge(self.data, patch))
+        errors = candidate.validate()
+        if errors:
+            raise ValueError("; ".join(errors))
+        self.data = candidate.data
+        self.save()
+
+    def save(self) -> None:
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.config_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
+        tmp.replace(self.config_path)
+
+
+def default_home() -> Path:
+    env = os.environ.get("AAI_HOME")
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path.cwd() / "aai_home"
+
+
+def load_settings(home: Path | None = None) -> Settings:
+    home = (home or default_home()).resolve()
+    cfg = home / "config" / "aai.json"
+    data = copy.deepcopy(DEFAULTS)
+    if cfg.exists():
+        data = deep_merge(DEFAULTS, json.loads(cfg.read_text(encoding="utf-8")))
+    settings = Settings(home, data)
+    errors = settings.validate()
+    if errors:
+        raise ValueError("Invalid configuration: " + "; ".join(errors))
+    return settings

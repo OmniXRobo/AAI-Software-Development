@@ -1,0 +1,339 @@
+"""SQLite storage for local PC mode.
+
+One file, WAL journal, numbered migrations. All access goes through ``Database`` so a
+PostgreSQL implementation can replace it in enterprise server mode without touching callers
+(the SQL used here is deliberately portable apart from FTS5, which is isolated in
+``aai.knowledge.indexer``).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def loads(text: str | None, default: Any = None) -> Any:
+    if text in (None, ""):
+        return default
+    return json.loads(text)
+
+
+MIGRATIONS: list[str] = [
+    # 1: platform core
+    """
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name TEXT NOT NULL,
+        email TEXT,
+        password_hash TEXT NOT NULL,
+        roles TEXT NOT NULL DEFAULT '[]',
+        projects TEXT NOT NULL DEFAULT '[]',
+        department TEXT,
+        active INTEGER NOT NULL DEFAULT 1,
+        failed_logins INTEGER NOT NULL DEFAULT 0,
+        locked_until TEXT,
+        must_change_password INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT
+    );
+    CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        csrf_token TEXT NOT NULL
+    );
+    CREATE TABLE audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        actor_type TEXT NOT NULL,
+        project_id INTEGER,
+        action TEXT NOT NULL,
+        target TEXT,
+        result TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '{}',
+        prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL
+    );
+    CREATE TABLE projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        scenario TEXT NOT NULL DEFAULT 'new_application',
+        technology TEXT NOT NULL DEFAULT '{}',
+        automation_mode TEXT NOT NULL DEFAULT 'semi_automatic',
+        source_path TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        parent_id INTEGER REFERENCES tasks(id),
+        title TEXT NOT NULL,
+        instructions TEXT NOT NULL DEFAULT '',
+        agent_id TEXT NOT NULL,
+        stage TEXT NOT NULL DEFAULT 'development',
+        status TEXT NOT NULL DEFAULT 'queued',
+        priority INTEGER NOT NULL DEFAULT 5,
+        depends_on TEXT NOT NULL DEFAULT '[]',
+        verify_commands TEXT NOT NULL DEFAULT '[]',
+        requires_approval INTEGER NOT NULL DEFAULT 0,
+        approval_id INTEGER,
+        result TEXT,
+        error TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 2,
+        model_used TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT,
+        heartbeat_at TEXT,
+        worker TEXT
+    );
+    CREATE INDEX tasks_status ON tasks(status, priority);
+    CREATE TABLE task_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL REFERENCES tasks(id),
+        ts TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        data TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX task_events_task ON task_events(task_id, id);
+    CREATE TABLE checkpoints (
+        task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+        step INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE approvals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        task_id INTEGER REFERENCES tasks(id),
+        stage TEXT NOT NULL,
+        title TEXT NOT NULL,
+        artifact_ref TEXT NOT NULL,
+        artifact_hash TEXT NOT NULL,
+        policy TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'pending',
+        requested_by TEXT NOT NULL,
+        requested_at TEXT NOT NULL,
+        decided_at TEXT
+    );
+    CREATE TABLE approval_decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        approval_id INTEGER NOT NULL REFERENCES approvals(id),
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        username TEXT NOT NULL,
+        role TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        comment TEXT NOT NULL DEFAULT '',
+        artifact_hash TEXT NOT NULL,
+        ts TEXT NOT NULL,
+        UNIQUE(approval_id, user_id)
+    );
+    CREATE TABLE llm_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        endpoint_id TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        ok INTEGER NOT NULL,
+        error TEXT
+    );
+    """,
+    # 2: knowledge engine
+    """
+    CREATE TABLE code_files (
+        project_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        language TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        lines INTEGER NOT NULL,
+        indexed_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, path)
+    );
+    CREATE TABLE symbols (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        line INTEGER NOT NULL,
+        signature TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX symbols_name ON symbols(project_id, name);
+    CREATE INDEX symbols_path ON symbols(project_id, path);
+    CREATE TABLE file_refs (
+        project_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        ref TEXT NOT NULL
+    );
+    CREATE INDEX file_refs_path ON file_refs(project_id, path);
+    CREATE INDEX file_refs_ref ON file_refs(project_id, ref);
+    CREATE VIRTUAL TABLE code_fts USING fts5(project_id UNINDEXED, path, content, tokenize='unicode61');
+    CREATE TABLE embeddings (
+        project_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        chunk INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        model TEXT NOT NULL,
+        vector TEXT NOT NULL,
+        PRIMARY KEY (project_id, path, chunk)
+    );
+    CREATE TABLE business_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        rule_key TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '{}',
+        source TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'draft',
+        owner TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(project_id, rule_key, version)
+    );
+    CREATE TABLE data_matrix (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        screen TEXT NOT NULL,
+        field TEXT NOT NULL,
+        parent_fields TEXT NOT NULL DEFAULT '[]',
+        body TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'draft',
+        created_at TEXT NOT NULL,
+        UNIQUE(project_id, screen, field)
+    );
+    CREATE TABLE decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        ts TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        author TEXT NOT NULL
+    );
+    """,
+    # 3: system state (kill switch, scheduler)
+    """
+    CREATE TABLE system_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        name TEXT NOT NULL,
+        interval_minutes INTEGER NOT NULL,
+        task_template TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        next_run_at TEXT NOT NULL,
+        last_run_at TEXT,
+        created_by TEXT NOT NULL
+    );
+    """,
+]
+
+
+class Database:
+    """Thread-safe SQLite wrapper (one connection, serialized with a lock)."""
+
+    def __init__(self, path: Path | str) -> None:
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys=ON")
+        if self.path != ":memory:":
+            self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA busy_timeout=5000")
+        self.migrate()
+
+    def migrate(self) -> int:
+        with self._lock:
+            version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+            for i, script in enumerate(MIGRATIONS[version:], start=version + 1):
+                self._conn.execute("BEGIN")
+                try:
+                    for statement in [s.strip() for s in script.split(";") if s.strip()]:
+                        self._conn.execute(statement)
+                    self._conn.execute(f"PRAGMA user_version={i}")
+                    self._conn.execute("COMMIT")
+                except Exception:
+                    self._conn.execute("ROLLBACK")
+                    raise
+            return len(MIGRATIONS)
+
+    def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
+        with self._lock:
+            return self._conn.execute(sql, tuple(params))
+
+    def executemany(self, sql: str, rows: Iterable[Iterable[Any]]) -> None:
+        with self._lock:
+            self._conn.executemany(sql, [tuple(r) for r in rows])
+
+    def query(self, sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, tuple(params)).fetchall()]
+
+    def one(self, sql: str, params: Iterable[Any] = ()) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(sql, tuple(params)).fetchone()
+            return dict(row) if row else None
+
+    def transaction(self) -> "_Tx":
+        return _Tx(self)
+
+    def backup_to(self, target: Path) -> None:
+        with self._lock:
+            dest = sqlite3.connect(str(target))
+            try:
+                self._conn.backup(dest)
+            finally:
+                dest.close()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+
+class _Tx:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def __enter__(self) -> Database:
+        self.db._lock.acquire()
+        self.db._conn.execute("BEGIN IMMEDIATE")
+        return self.db
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        try:
+            self.db._conn.execute("ROLLBACK" if exc_type else "COMMIT")
+        finally:
+            self.db._lock.release()

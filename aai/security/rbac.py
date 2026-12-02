@@ -1,0 +1,91 @@
+"""Role-based and project-level access control (spec section 71).
+
+Permissions are checked in the backend for every API call; the UI only hides what the user
+cannot do. Custom roles can be added to ``ROLE_PERMISSIONS`` through settings in a later
+milestone; the built-in roles below follow the spec's list.
+"""
+
+from __future__ import annotations
+
+from typing import Iterable
+
+ALL = "*"
+
+PERMISSIONS = {
+    "dashboard.view": "View dashboards",
+    "project.read": "Read projects, tasks, knowledge",
+    "project.create": "Create projects",
+    "project.write": "Edit project data, rules and data matrix",
+    "task.create": "Create agent tasks",
+    "task.control": "Pause, resume, cancel, retry tasks",
+    "knowledge.index": "Index source code",
+    "approval.decide": "Decide approvals (stage-restricted, see STAGE_APPROVERS)",
+    "llm.manage": "Manage LLM endpoints, models and routes",
+    "settings.write": "Change system settings",
+    "users.manage": "Manage users and roles",
+    "audit.read": "Read the audit log",
+    "system.control": "Kill switch, backups, service control",
+}
+
+ROLE_PERMISSIONS: dict[str, set[str]] = {
+    "administrator": {ALL},
+    "business_analyst": {"dashboard.view", "project.read", "project.write", "task.create", "approval.decide"},
+    "product_owner": {"dashboard.view", "project.read", "project.create", "project.write", "task.create",
+                      "approval.decide"},
+    "project_manager": {"dashboard.view", "project.read", "project.create", "task.create", "task.control",
+                        "approval.decide"},
+    "ui_ux_designer": {"dashboard.view", "project.read", "task.create", "approval.decide"},
+    "developer": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
+                  "knowledge.index"},
+    "technical_lead": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
+                       "knowledge.index", "approval.decide", "llm.manage"},
+    "database_engineer": {"dashboard.view", "project.read", "project.write", "task.create"},
+    "integration_engineer": {"dashboard.view", "project.read", "project.write", "task.create"},
+    "qa_engineer": {"dashboard.view", "project.read", "task.create"},
+    "qa_lead": {"dashboard.view", "project.read", "task.create", "task.control", "approval.decide"},
+    "security_engineer": {"dashboard.view", "project.read", "audit.read", "approval.decide"},
+    "release_manager": {"dashboard.view", "project.read", "task.control", "approval.decide"},
+    "support_engineer": {"dashboard.view", "project.read", "task.create"},
+    "viewer": {"dashboard.view", "project.read"},
+}
+
+# Which roles may approve which lifecycle stage. Administrators are deliberately NOT
+# automatic approvers of business stages: approval must come from the accountable role.
+STAGE_APPROVERS: dict[str, set[str]] = {
+    "requirements": {"business_analyst", "product_owner"},
+    "business_rules": {"business_analyst", "product_owner"},
+    "architecture": {"technical_lead"},
+    "technology": {"technical_lead"},
+    "ui_ux": {"ui_ux_designer", "product_owner"},
+    "database_design": {"technical_lead", "database_engineer"},
+    "test_cases": {"qa_lead"},
+    "modernization": {"technical_lead", "product_owner"},
+    "user_acceptance": {"product_owner", "business_analyst"},
+    "tool_action": {"technical_lead", "administrator"},
+    "production_release": {"release_manager"},
+}
+
+
+def permissions_for(roles: Iterable[str]) -> set[str]:
+    out: set[str] = set()
+    for role in roles:
+        out |= ROLE_PERMISSIONS.get(role, set())
+    return out
+
+
+def has_permission(roles: Iterable[str], permission: str) -> bool:
+    perms = permissions_for(roles)
+    return ALL in perms or permission in perms
+
+
+def can_access_project(roles: Iterable[str], user_projects: Iterable[int], project_id: int) -> bool:
+    roles = list(roles)
+    if "administrator" in roles:
+        return True
+    return project_id in set(user_projects) or ALL in set(map(str, user_projects))
+
+
+def can_approve_stage(roles: Iterable[str], stage: str) -> list[str]:
+    """Return the roles of this user that may approve the stage (empty list: not allowed)."""
+    allowed = STAGE_APPROVERS.get(stage, set())
+    return sorted(set(roles) & allowed)

@@ -1,0 +1,156 @@
+"""The 50 logical agents of spec section 19 as declarative definitions.
+
+Logical agents share one harness implementation (spec allows this). Each definition has its
+own instructions, tool grants, model route (purpose), limits and version, all overridable by
+administrators in ``<AAI_HOME>/config/agents.json`` without code changes.
+
+``needs`` lists enterprise adapters an agent requires. An agent whose adapter is not yet
+implemented or configured is reported as unavailable and the orchestrator will not run it,
+instead of pretending (spec section 103: no faked integrations).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+from ..harness.loop import AgentSpec
+
+READ = {"list_files", "read_file", "search_code", "record_decision", "finish"}
+ANALYST = READ | {"propose_business_rule"}
+DEV = READ | {"write_file", "edit_file", "run_command", "git_diff"}
+ORCH = READ | {"delegate"}
+
+PROFILES: dict[str, dict[str, Any]] = {
+    "orchestrator": {"tools": ORCH, "read_only": True,
+                     "instructions": "Break the objective into concrete sub-tasks, assign each to the most suitable "
+                                     "agent with delegate, include verification commands for code tasks, and finish "
+                                     "with the plan summary. Do not write code yourself."},
+    "analyst": {"tools": ANALYST, "read_only": True,
+                "instructions": "Analyse the provided sources and produce structured, traceable findings. Separate "
+                                "VERIFIED facts (with file/line source) from INFERRED ones and UNKNOWNS. Save business "
+                                "rules as drafts with propose_business_rule; never invent thresholds."},
+    "designer": {"tools": DEV, "read_only": False,
+                 "instructions": "Produce design artifacts as files in the workspace (Markdown, JSON, HTML prototypes). "
+                                 "Every interactive UI element must have a stable, unique data-testid."},
+    "developer": {"tools": DEV, "read_only": False,
+                  "instructions": "Implement the change in the project's existing language, framework and style. Keep "
+                                  "code human-readable, parameterise SQL, never hardcode secrets, add or update tests, "
+                                  "and run the build/tests yourself before finish."},
+    "reviewer": {"tools": READ | {"run_command", "git_diff"}, "read_only": True,
+                 "instructions": "Independently review the change against requirements, business rules, security, "
+                                 "maintainability and tests. Use real tool output as evidence. Finish with a list of "
+                                 "issues (severity, file, line, fix). Do not modify files."},
+    "tester": {"tools": DEV, "read_only": False,
+               "instructions": "Write and run automated tests. Report real results only; never mark a test passed "
+                               "unless it executed and passed. Do not weaken assertions to make tests pass."},
+    "operator": {"tools": READ, "read_only": True,
+                 "instructions": "Report the current state using real data only."},
+}
+
+# id, name, stage, profile, needs
+_AGENTS: list[tuple[str, str, str, str, list[str]]] = [
+    ("master_orchestrator", "Master Orchestrator Agent", "planning", "orchestrator", []),
+    ("business_requirements", "Business Requirements Agent", "requirements", "analyst", []),
+    ("reverse_engineering", "Reverse Engineering Agent", "requirements", "analyst", []),
+    ("legacy_discovery", "Legacy Application Discovery Agent", "requirements", "analyst", ["browser_automation"]),
+    ("modernization_advisory", "Modernization Advisory Agent", "architecture", "analyst", []),
+    ("business_rules_discovery", "Business Rules Discovery Agent", "business_rules", "analyst", []),
+    ("business_rules_validation", "Business Rules Validation Agent", "business_rules", "analyst", []),
+    ("data_matrix", "Data Matrix and Lookup Agent", "business_rules", "analyst", []),
+    ("cross_app_dependency", "Cross-Application Dependency Agent", "architecture", "analyst", []),
+    ("product_planning", "Product Planning Agent", "planning", "analyst", []),
+    ("sprint_planning", "Sprint Planning Agent", "planning", "analyst", []),
+    ("enterprise_architecture", "Enterprise Architecture Agent", "architecture", "designer", []),
+    ("technology_selection", "Technology Selection Agent", "technology", "analyst", []),
+    ("technology_compatibility", "Technology Compatibility Agent", "technology", "analyst", []),
+    ("ui_ux_design", "UI/UX Design Agent", "ui_ux", "designer", []),
+    ("frontend_development", "Frontend Development Agent", "development", "developer", []),
+    ("backend_development", "Backend Development Agent", "development", "developer", []),
+    ("database_development", "Database Development Agent", "development", "developer", []),
+    ("enterprise_integration", "Enterprise Integration Agent", "development", "developer", []),
+    ("data_synchronization", "Data Synchronization Agent", "development", "developer", []),
+    ("autonomous_coding", "Autonomous Coding Agent", "development", "developer", []),
+    ("code_review", "Code Review Agent", "review", "reviewer", []),
+    ("build_compilation", "Build and Compilation Agent", "build", "developer", []),
+    ("debugging_self_healing", "Debugging and Self-Healing Agent", "build", "developer", []),
+    ("test_case_generation", "Test Case Generation Agent", "testing", "tester", []),
+    ("playwright_automation", "Playwright Automation Agent", "testing", "tester", ["browser_automation"]),
+    ("api_testing", "API Testing Agent", "testing", "tester", []),
+    ("database_testing", "Database Testing Agent", "testing", "tester", ["database_connections"]),
+    ("integration_testing", "Integration Testing Agent", "testing", "tester", []),
+    ("data_reconciliation", "Data Reconciliation Agent", "testing", "tester", ["database_connections"]),
+    ("regression_testing", "Regression Testing Agent", "testing", "tester", []),
+    ("security_testing", "Security Testing Agent", "security", "reviewer", []),
+    ("enterprise_authorization", "Enterprise Authorization Agent", "security", "reviewer", []),
+    ("performance_load_testing", "Performance and Load Testing Agent", "testing", "tester", ["load_tools"]),
+    ("change_impact", "Change Request and Impact Analysis Agent", "planning", "analyst", []),
+    ("tfs_management", "TFS Management Agent", "planning", "operator", ["tfs"]),
+    ("ci_cd", "CI/CD Agent", "deployment", "operator", ["ci_server"]),
+    ("deployment", "Deployment Agent", "deployment", "operator", ["deployment_targets"]),
+    ("offline_map_gis", "Offline Map and GIS Agent", "development", "developer", []),
+    ("report_generation", "Report Generation Agent", "development", "developer", []),
+    ("documentation", "Documentation Agent", "documentation", "designer", []),
+    ("production_chatbot", "Production Chatbot Agent", "support", "operator", ["chatbot_runtime"]),
+    ("ai_app_operations", "AI Application Operations Agent", "support", "operator", ["business_function_registry"]),
+    ("production_support", "Production Support Agent", "support", "analyst", []),
+    ("email_approval", "Email and Approval Agent", "approvals", "operator", ["smtp"]),
+    ("model_benchmarking", "Model Benchmarking Agent", "operations", "operator", []),
+    ("agent_health_recovery", "Agent Health and Recovery Agent", "operations", "operator", []),
+    ("prerequisite_dependency", "Prerequisite and Dependency Agent", "operations", "operator", []),
+    ("data_migration", "Data Migration Agent", "development", "developer", ["database_connections"]),
+    ("enterprise_qa", "Enterprise Quality Assurance Agent", "review", "reviewer", []),
+]
+
+# Adapters implemented and usable in this build (updated as milestones land).
+IMPLEMENTED_ADAPTERS: set[str] = set()
+
+
+def default_catalog() -> dict[str, dict[str, Any]]:
+    out = {}
+    for aid, name, stage, profile, needs in _AGENTS:
+        p = PROFILES[profile]
+        out[aid] = {"id": aid, "name": name, "stage": stage, "profile": profile, "needs": needs,
+                    "instructions": p["instructions"], "tools": sorted(p["tools"]), "read_only": p["read_only"],
+                    "model_purpose": aid, "max_steps": 40, "version": "1.0"}
+    return out
+
+
+class AgentCatalog:
+    def __init__(self, overrides_path: Path | None = None) -> None:
+        self.path = overrides_path
+        self.reload()
+
+    def reload(self) -> None:
+        self.agents = default_catalog()
+        if self.path and self.path.exists():
+            overrides = json.loads(self.path.read_text(encoding="utf-8"))
+            for aid, patch in overrides.items():
+                base = self.agents.get(aid, {"id": aid, "needs": [], "profile": "operator", "stage": "custom"})
+                base.update({k: v for k, v in patch.items() if k != "id"})
+                self.agents[aid] = base
+
+    def availability(self, aid: str) -> tuple[bool, list[str]]:
+        missing = [n for n in self.agents[aid].get("needs", []) if n not in IMPLEMENTED_ADAPTERS]
+        return not missing, missing
+
+    def list(self) -> list[dict[str, Any]]:
+        out = []
+        for aid, a in self.agents.items():
+            ok, missing = self.availability(aid)
+            out.append({**copy.deepcopy(a), "available": ok, "missing_adapters": missing})
+        return out
+
+    def spec(self, aid: str, harness_cfg: dict[str, Any] | None = None) -> AgentSpec:
+        if aid not in self.agents:
+            raise KeyError(f"Unknown agent '{aid}'")
+        a = self.agents[aid]
+        h = harness_cfg or {}
+        return AgentSpec(id=aid, name=a["name"], instructions=a["instructions"], tools=set(a["tools"]),
+                         model_purpose=a.get("model_purpose", aid),
+                         max_steps=int(a.get("max_steps", h.get("max_steps", 40))),
+                         max_repeat_actions=int(h.get("max_repeat_actions", 3)),
+                         max_consecutive_errors=int(h.get("max_consecutive_errors", 4)),
+                         read_only=bool(a.get("read_only", False)), version=str(a.get("version", "1.0")))

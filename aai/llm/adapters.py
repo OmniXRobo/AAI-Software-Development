@@ -1,0 +1,227 @@
+"""Inference-engine adapters.
+
+Model-specific and engine-specific differences live here only (spec section 14). Agents never
+see an engine's wire format.
+
+* ``OllamaAdapter``: Ollama native API (``/api/chat``, ``/api/tags``, ``/api/embed``).
+* ``OpenAICompatibleAdapter``: any OpenAI-style server - vLLM, llama.cpp ``llama-server``,
+  LM Studio, TGI, LocalAI (``/v1/chat/completions``, ``/v1/models``, ``/v1/embeddings``).
+
+All HTTP clients use ``trust_env=False`` so system proxy variables can never route model
+traffic outside the intranet.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Iterator
+
+import httpx
+
+from .types import ChatMessage, ChatRequest, ChatResponse, LLMError, ToolCall
+
+
+class Adapter:
+    kind = "base"
+
+    def __init__(self, endpoint: dict[str, Any], *, transport: httpx.BaseTransport | None = None) -> None:
+        self.endpoint = endpoint
+        self.base_url = endpoint["base_url"].rstrip("/")
+        self.timeout = float(endpoint.get("timeout_seconds", 600))
+        self._client = httpx.Client(base_url=self.base_url, timeout=self.timeout, trust_env=False,
+                                    transport=transport, headers=self._headers())
+
+    def _headers(self) -> dict[str, str]:
+        key = self.endpoint.get("_api_key")  # injected from the secret store, never from config
+        return {"Authorization": f"Bearer {key}"} if key else {}
+
+    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            r = self._client.post(path, json=body)
+        except httpx.TimeoutException as e:
+            raise LLMError(f"Timeout calling {self.base_url}{path}") from e
+        except httpx.HTTPError as e:
+            raise LLMError(f"Cannot reach {self.base_url}{path}: {e}") from e
+        if r.status_code >= 500 or r.status_code == 429:
+            raise LLMError(f"{self.base_url}{path} returned HTTP {r.status_code}: {r.text[:300]}")
+        if r.status_code >= 400:
+            raise LLMError(f"{self.base_url}{path} returned HTTP {r.status_code}: {r.text[:300]}", retryable=False)
+        try:
+            return r.json()
+        except ValueError as e:
+            raise LLMError(f"{self.base_url}{path} returned non-JSON") from e
+
+    def _get(self, path: str) -> dict[str, Any]:
+        try:
+            r = self._client.get(path, timeout=10)
+            r.raise_for_status()
+            return r.json()
+        except (httpx.HTTPError, ValueError) as e:
+            raise LLMError(f"{self.base_url}{path}: {e}") from e
+
+    # interface
+    def chat(self, model: dict[str, Any], req: ChatRequest) -> ChatResponse:  # pragma: no cover
+        raise NotImplementedError
+
+    def stream_chat(self, model: dict[str, Any], req: ChatRequest) -> Iterator[str]:  # pragma: no cover
+        raise NotImplementedError
+
+    def embed(self, model: dict[str, Any], texts: list[str]) -> list[list[float]]:  # pragma: no cover
+        raise NotImplementedError
+
+    def list_models(self) -> list[str]:  # pragma: no cover
+        raise NotImplementedError
+
+    def close(self) -> None:
+        self._client.close()
+
+
+def _messages_openai(messages: list[ChatMessage], native_tools: bool) -> list[dict[str, Any]]:
+    out = []
+    for m in messages:
+        if m.role == "tool" and not native_tools:
+            out.append({"role": "user", "content": m.content})
+            continue
+        d: dict[str, Any] = {"role": m.role, "content": m.content}
+        if m.tool_calls and native_tools:
+            d["tool_calls"] = [{"id": c.id or f"call_{i}", "type": "function",
+                                "function": {"name": c.name, "arguments": json.dumps(c.arguments)}}
+                               for i, c in enumerate(m.tool_calls)]
+        if m.role == "tool":
+            d["tool_call_id"] = m.tool_call_id
+        out.append(d)
+    return out
+
+
+def _parse_args(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        val = json.loads(raw or "{}")
+        return val if isinstance(val, dict) else {"value": val}
+    except (TypeError, ValueError):
+        return {"_unparsed": str(raw)}
+
+
+class OpenAICompatibleAdapter(Adapter):
+    kind = "openai_compatible"
+
+    def chat(self, model: dict[str, Any], req: ChatRequest) -> ChatResponse:
+        native = bool(model.get("native_tools")) and bool(req.tools)
+        body: dict[str, Any] = {"model": model["model"], "temperature": req.temperature,
+                                "messages": _messages_openai(req.messages, native)}
+        if req.max_tokens:
+            body["max_tokens"] = req.max_tokens
+        if native:
+            body["tools"] = [t.openai() for t in req.tools]
+        if req.json_mode and not native:
+            body["response_format"] = {"type": "json_object"}
+        t0 = time.monotonic()
+        data = self._post("/v1/chat/completions", body)
+        try:
+            msg = data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as e:
+            raise LLMError("Unexpected chat response shape") from e
+        calls = [ToolCall(c["function"]["name"], _parse_args(c["function"].get("arguments")), c.get("id", ""))
+                 for c in (msg.get("tool_calls") or [])]
+        usage = data.get("usage") or {}
+        return ChatResponse(content=msg.get("content") or "", tool_calls=calls,
+                            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                            completion_tokens=int(usage.get("completion_tokens") or 0),
+                            latency_ms=int((time.monotonic() - t0) * 1000), raw=data)
+
+    def stream_chat(self, model: dict[str, Any], req: ChatRequest) -> Iterator[str]:
+        body = {"model": model["model"], "temperature": req.temperature, "stream": True,
+                "messages": _messages_openai(req.messages, False)}
+        with self._client.stream("POST", "/v1/chat/completions", json=body) as r:
+            if r.status_code >= 400:
+                raise LLMError(f"HTTP {r.status_code}", retryable=r.status_code >= 500)
+            for line in r.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(payload)["choices"][0].get("delta", {}).get("content")
+                except (ValueError, KeyError, IndexError):
+                    continue
+                if delta:
+                    yield delta
+
+    def embed(self, model: dict[str, Any], texts: list[str]) -> list[list[float]]:
+        data = self._post("/v1/embeddings", {"model": model["model"], "input": texts})
+        return [d["embedding"] for d in sorted(data["data"], key=lambda d: d.get("index", 0))]
+
+    def list_models(self) -> list[str]:
+        return [m["id"] for m in self._get("/v1/models").get("data", [])]
+
+
+class OllamaAdapter(Adapter):
+    kind = "ollama"
+
+    def chat(self, model: dict[str, Any], req: ChatRequest) -> ChatResponse:
+        native = bool(model.get("native_tools")) and bool(req.tools)
+        msgs = []
+        for m in req.messages:
+            if m.role == "tool" and not native:
+                msgs.append({"role": "user", "content": m.content})
+                continue
+            d: dict[str, Any] = {"role": m.role, "content": m.content}
+            if m.tool_calls and native:
+                d["tool_calls"] = [{"function": {"name": c.name, "arguments": c.arguments}} for c in m.tool_calls]
+            msgs.append(d)
+        options: dict[str, Any] = {"temperature": req.temperature, "num_ctx": int(model.get("context_window", 8192))}
+        if req.max_tokens:
+            options["num_predict"] = req.max_tokens
+        body: dict[str, Any] = {"model": model["model"], "messages": msgs, "stream": False, "options": options}
+        if native:
+            body["tools"] = [t.openai() for t in req.tools]
+        if req.json_mode and not native:
+            body["format"] = "json"
+        t0 = time.monotonic()
+        data = self._post("/api/chat", body)
+        msg = data.get("message") or {}
+        calls = [ToolCall(c["function"]["name"], _parse_args(c["function"].get("arguments")))
+                 for c in (msg.get("tool_calls") or [])]
+        return ChatResponse(content=msg.get("content") or "", tool_calls=calls,
+                            prompt_tokens=int(data.get("prompt_eval_count") or 0),
+                            completion_tokens=int(data.get("eval_count") or 0),
+                            latency_ms=int((time.monotonic() - t0) * 1000), raw=data)
+
+    def stream_chat(self, model: dict[str, Any], req: ChatRequest) -> Iterator[str]:
+        body = {"model": model["model"], "stream": True,
+                "messages": [{"role": "user" if m.role == "tool" else m.role, "content": m.content}
+                             for m in req.messages]}
+        with self._client.stream("POST", "/api/chat", json=body) as r:
+            if r.status_code >= 400:
+                raise LLMError(f"HTTP {r.status_code}", retryable=r.status_code >= 500)
+            for line in r.iter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except ValueError:
+                    continue
+                text = (chunk.get("message") or {}).get("content")
+                if text:
+                    yield text
+                if chunk.get("done"):
+                    break
+
+    def embed(self, model: dict[str, Any], texts: list[str]) -> list[list[float]]:
+        data = self._post("/api/embed", {"model": model["model"], "input": texts})
+        return data["embeddings"]
+
+    def list_models(self) -> list[str]:
+        return [m["name"] for m in self._get("/api/tags").get("models", [])]
+
+
+ADAPTERS: dict[str, type[Adapter]] = {
+    "ollama": OllamaAdapter,
+    "openai_compatible": OpenAICompatibleAdapter,
+    "vllm": OpenAICompatibleAdapter,
+    "llama_cpp": OpenAICompatibleAdapter,
+    "lm_studio": OpenAICompatibleAdapter,
+}

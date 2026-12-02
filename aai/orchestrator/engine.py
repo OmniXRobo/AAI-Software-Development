@@ -1,0 +1,437 @@
+"""Master Orchestrator and workflow engine (spec sections 18, 20, 89, 91).
+
+* Persistent task queue with priorities and dependencies (DAG) in the database.
+* Worker threads run tasks in the server process, so work continues when browsers close.
+* Approval-gated stages wait in ``waiting_approval``; the worker is released and takes other
+  tasks; the task is re-queued automatically once the approval is granted.
+* Write-capable tasks of the same project are serialised (one writer per workspace) so
+  concurrent agents cannot corrupt the same files; read-only tasks run in parallel.
+* Heartbeats, per-step checkpoints, bounded retries; on restart, tasks that were running are
+  re-queued and resume from their checkpoint.
+* Global kill switch pauses all agents immediately.
+"""
+
+from __future__ import annotations
+
+import shutil
+import socket
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Any
+
+from ..agents.catalog import AgentCatalog
+from ..approvals.engine import ApprovalEngine, artifact_hash
+from ..harness.loop import AgentRunner
+from ..harness.policy import Policy
+from ..harness.tools import ToolContext, ToolRegistry
+from ..knowledge.engine import KnowledgeEngine
+from ..security.audit import AuditLog
+from ..storage.db import Database, dumps, loads, now_iso
+
+STATUSES = ("queued", "waiting_approval", "running", "paused", "succeeded", "failed", "cancelled", "blocked",
+            "rejected")
+FINAL = {"succeeded", "failed", "cancelled", "rejected", "blocked"}
+
+
+class OrchestratorError(Exception):
+    pass
+
+
+class _TaskHooks:
+    def __init__(self, orch: "Orchestrator", task_id: int) -> None:
+        self.orch, self.task_id = orch, task_id
+
+    def emit(self, kind: str, data: dict[str, Any]) -> None:
+        self.orch.add_event(self.task_id, kind, data)
+
+    def checkpoint(self, step: int, state: dict[str, Any]) -> None:
+        self.orch.db.execute("INSERT INTO checkpoints (task_id, step, state, updated_at) VALUES (?,?,?,?) ON CONFLICT"
+                             "(task_id) DO UPDATE SET step=excluded.step, state=excluded.state, updated_at="
+                             "excluded.updated_at", (self.task_id, step, dumps(state), now_iso()))
+        self.orch.db.execute("UPDATE tasks SET heartbeat_at=? WHERE id=?", (now_iso(), self.task_id))
+
+    def control(self) -> str | None:
+        if self.orch.kill_switch():
+            return "pause"
+        row = self.orch.db.one("SELECT status FROM tasks WHERE id=?", (self.task_id,))
+        return {"cancel_requested": "cancel", "pause_requested": "pause"}.get(row["status"]) if row else "cancel"
+
+
+class Orchestrator:
+    def __init__(self, db: Database, *, gateway: Any, registry: ToolRegistry, catalog: AgentCatalog,
+                 knowledge: KnowledgeEngine, approvals: ApprovalEngine, audit: AuditLog, workspaces: Path,
+                 harness_cfg: dict[str, Any], approvals_cfg: dict[str, Any]) -> None:
+        self.db = db
+        self.gateway = gateway
+        self.registry = registry
+        self.catalog = catalog
+        self.knowledge = knowledge
+        self.approvals = approvals
+        self.audit = audit
+        self.workspaces = Path(workspaces)
+        self.harness_cfg = harness_cfg
+        self.approvals_cfg = approvals_cfg
+        self.runner = AgentRunner(gateway, registry)
+        self._claim_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._threads: list[threading.Thread] = []
+        self.worker_prefix = socket.gethostname()
+
+    # --- projects ---------------------------------------------------------------
+    def create_project(self, *, name: str, description: str = "", scenario: str = "new_application",
+                       technology: dict[str, Any] | None = None, automation_mode: str | None = None,
+                       source_path: str | None = None, created_by: str) -> int:
+        if scenario not in ("maintenance", "integration", "modernization", "new_application"):
+            raise OrchestratorError("Unknown scenario")
+        mode = automation_mode or self.approvals_cfg.get("mode", "semi_automatic")
+        if mode not in ("fully_automatic", "semi_automatic"):
+            raise OrchestratorError("Unknown automation mode")
+        if self.db.one("SELECT id FROM projects WHERE name=?", (name,)):
+            raise OrchestratorError("A project with this name already exists.")
+        cur = self.db.execute("INSERT INTO projects (name, description, scenario, technology, automation_mode,"
+                              " source_path, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                              (name, description, scenario, dumps(technology or {}), mode, source_path, created_by,
+                               now_iso()))
+        pid = int(cur.lastrowid)
+        ws = self.workspace(pid)
+        if source_path:
+            src = Path(source_path).expanduser().resolve()
+            if not src.is_dir():
+                raise OrchestratorError(f"Source folder not found: {source_path}")
+            # Agents work on an isolated copy; the original source is never modified.
+            shutil.copytree(src, ws, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".venv", "node_modules"))
+        ws.mkdir(parents=True, exist_ok=True)
+        self.audit.record(actor=created_by, action="project.create", project_id=pid, target=name,
+                          details={"scenario": scenario, "mode": mode})
+        return pid
+
+    def workspace(self, project_id: int) -> Path:
+        return self.workspaces / f"project-{project_id}"
+
+    def project(self, project_id: int) -> dict[str, Any]:
+        row = self.db.one("SELECT * FROM projects WHERE id=?", (project_id,))
+        if not row:
+            raise OrchestratorError("Project not found")
+        row["technology"] = loads(row["technology"], {})
+        return row
+
+    def projects(self) -> list[dict[str, Any]]:
+        rows = self.db.query("SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id) AS tasks,"
+                             " (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id AND t.status IN"
+                             " ('queued','running','waiting_approval','paused')) AS open_tasks FROM projects p"
+                             " ORDER BY p.id DESC")
+        for r in rows:
+            r["technology"] = loads(r["technology"], {})
+        return rows
+
+    # --- tasks ------------------------------------------------------------------
+    def create_task(self, *, project_id: int, title: str, agent_id: str, instructions: str = "",
+                    stage: str | None = None, priority: int = 5, depends_on: list[int] | None = None,
+                    verify_commands: list[list[str]] | None = None, created_by: str, parent_id: int | None = None,
+                    max_attempts: int = 2, requires_approval: bool | None = None) -> int:
+        project = self.project(project_id)
+        if agent_id not in self.catalog.agents:
+            raise OrchestratorError(f"Unknown agent '{agent_id}'")
+        stage = stage or self.catalog.agents[agent_id]["stage"]
+        for dep in depends_on or []:
+            if not self.db.one("SELECT id FROM tasks WHERE id=? AND project_id=?", (dep, project_id)):
+                raise OrchestratorError(f"Dependency #{dep} not found in this project")
+        for cmd in verify_commands or []:
+            if not isinstance(cmd, list) or not all(isinstance(c, str) for c in cmd):
+                raise OrchestratorError("verify_commands must be a list of argv lists")
+        if requires_approval is None:
+            gated = set(self.approvals_cfg.get("gated_stages", []))
+            requires_approval = stage == "production_release" or (
+                project["automation_mode"] == "semi_automatic" and stage in gated)
+        status = "waiting_approval" if requires_approval else "queued"
+        cur = self.db.execute("INSERT INTO tasks (project_id, parent_id, title, instructions, agent_id, stage, status,"
+                              " priority, depends_on, verify_commands, requires_approval, max_attempts, created_by,"
+                              " created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                              (project_id, parent_id, title, instructions, agent_id, stage, status, priority,
+                               dumps(depends_on or []), dumps(verify_commands or []), int(requires_approval),
+                               max_attempts, created_by, now_iso()))
+        tid = int(cur.lastrowid)
+        if requires_approval:
+            aid = self.approvals.request(project_id=project_id, stage=stage, title=f"Task #{tid}: {title}",
+                                         artifact_ref=f"task:{tid}", artifact_sha=self.task_hash(tid),
+                                         requested_by=created_by, task_id=tid)
+            self.db.execute("UPDATE tasks SET approval_id=? WHERE id=?", (aid, tid))
+        self.add_event(tid, "created", {"by": created_by, "status": status, "agent": agent_id})
+        self.audit.record(actor=created_by, actor_type="agent" if created_by == "agent" else "user",
+                          action="task.create", project_id=project_id, target=f"task:{tid}",
+                          details={"agent": agent_id, "stage": stage, "approval": bool(requires_approval)})
+        return tid
+
+    def task_hash(self, task_id: int) -> str:
+        t = self.db.one("SELECT title, instructions, agent_id, stage, verify_commands FROM tasks WHERE id=?",
+                        (task_id,))
+        return artifact_hash(dumps(t))
+
+    def update_task_plan(self, task_id: int, *, instructions: str, actor: str) -> None:
+        """Changing an approved/pending plan invalidates its approval and requests a new one."""
+        t = self.task(task_id)
+        if t["status"] not in ("queued", "waiting_approval", "paused", "failed"):
+            raise OrchestratorError("Only tasks that are not running or finished can be changed.")
+        self.db.execute("UPDATE tasks SET instructions=? WHERE id=?", (instructions, task_id))
+        if t["approval_id"]:
+            if self.approvals.invalidate_if_changed(t["approval_id"], self.task_hash(task_id)):
+                aid = self.approvals.request(project_id=t["project_id"], stage=t["stage"],
+                                             title=f"Task #{task_id}: {t['title']} (changed)",
+                                             artifact_ref=f"task:{task_id}", artifact_sha=self.task_hash(task_id),
+                                             requested_by=actor, task_id=task_id)
+                self.db.execute("UPDATE tasks SET approval_id=?, status='waiting_approval' WHERE id=?", (aid, task_id))
+        self.add_event(task_id, "plan_changed", {"by": actor})
+        self.audit.record(actor=actor, action="task.update", project_id=t["project_id"], target=f"task:{task_id}")
+
+    def task(self, task_id: int) -> dict[str, Any]:
+        t = self.db.one("SELECT * FROM tasks WHERE id=?", (task_id,))
+        if not t:
+            raise OrchestratorError("Task not found")
+        for k in ("depends_on", "verify_commands"):
+            t[k] = loads(t[k], [])
+        t["result"] = loads(t["result"], None)
+        return t
+
+    def tasks(self, project_id: int | None = None, status: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+        sql, params = "SELECT * FROM tasks WHERE 1=1", []
+        if project_id:
+            sql += " AND project_id=?"
+            params.append(project_id)
+        if status:
+            sql += " AND status=?"
+            params.append(status)
+        rows = self.db.query(sql + " ORDER BY id DESC LIMIT ?", params + [limit])
+        for t in rows:
+            t["depends_on"] = loads(t["depends_on"], [])
+            t["verify_commands"] = loads(t["verify_commands"], [])
+            t["result"] = loads(t["result"], None)
+        return rows
+
+    def events(self, task_id: int, after_id: int = 0) -> list[dict[str, Any]]:
+        rows = self.db.query("SELECT * FROM task_events WHERE task_id=? AND id>? ORDER BY id", (task_id, after_id))
+        for r in rows:
+            r["data"] = loads(r["data"], {})
+        return rows
+
+    def add_event(self, task_id: int, kind: str, data: dict[str, Any]) -> None:
+        self.db.execute("INSERT INTO task_events (task_id, ts, kind, data) VALUES (?,?,?,?)",
+                        (task_id, now_iso(), kind, dumps(data)))
+
+    def control(self, task_id: int, action: str, actor: str) -> str:
+        t = self.task(task_id)
+        transitions = {
+            "cancel": {"queued": "cancelled", "waiting_approval": "cancelled", "paused": "cancelled",
+                       "running": "cancel_requested", "failed": "cancelled"},
+            "pause": {"queued": "paused", "running": "pause_requested"},
+            "resume": {"paused": "queued"},
+            "retry": {"failed": "queued", "cancelled": "queued", "blocked": "queued"},
+        }
+        new = transitions.get(action, {}).get(t["status"])
+        if not new:
+            raise OrchestratorError(f"Cannot {action} a task that is {t['status']}.")
+        if action == "retry":
+            self.db.execute("UPDATE tasks SET status='queued', attempts=0, error=NULL WHERE id=?", (task_id,))
+            self.db.execute("DELETE FROM checkpoints WHERE task_id=?", (task_id,))
+        else:
+            self.db.execute("UPDATE tasks SET status=? WHERE id=?", (new, task_id))
+        self.add_event(task_id, action, {"by": actor})
+        self.audit.record(actor=actor, action=f"task.{action}", project_id=t["project_id"], target=f"task:{task_id}")
+        return new
+
+    # --- system controls ---------------------------------------------------------
+    def kill_switch(self) -> bool:
+        row = self.db.one("SELECT value FROM system_state WHERE key='kill_switch'")
+        return bool(row and row["value"] == "on")
+
+    def set_kill_switch(self, on: bool, actor: str) -> None:
+        self.db.execute("INSERT INTO system_state (key, value, updated_at) VALUES ('kill_switch', ?, ?) ON CONFLICT(key)"
+                        " DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                        ("on" if on else "off", now_iso()))
+        self.audit.record(actor=actor, action="system.kill_switch", details={"on": on})
+
+    def recover(self) -> int:
+        """Called at startup: anything left running by a crash/restart is re-queued to resume."""
+        rows = self.db.query("SELECT id, status FROM tasks WHERE status IN ('running','cancel_requested',"
+                             "'pause_requested')")
+        for r in rows:
+            new = {"running": "queued", "cancel_requested": "cancelled", "pause_requested": "paused"}[r["status"]]
+            self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (new, r["id"]))
+            self.add_event(r["id"], "recovered", {"previous": r["status"], "now": new})
+        if rows:
+            self.audit.record(actor="system", actor_type="system", action="orchestrator.recover",
+                              details={"tasks": [r["id"] for r in rows]})
+        return len(rows)
+
+    def sync_approvals(self) -> None:
+        for t in self.db.query("SELECT id, approval_id, project_id FROM tasks WHERE status='waiting_approval'"):
+            if not t["approval_id"]:
+                continue
+            a = self.approvals.get(t["approval_id"])
+            if a["status"] == "approved":
+                if a["artifact_hash"] != self.task_hash(t["id"]):
+                    self.approvals.invalidate_if_changed(t["approval_id"], self.task_hash(t["id"]))
+                    continue
+                self.db.execute("UPDATE tasks SET status='queued' WHERE id=?", (t["id"],))
+                self.add_event(t["id"], "approved", {"approval_id": a["id"]})
+            elif a["status"] == "rejected":
+                self.db.execute("UPDATE tasks SET status='rejected', finished_at=? WHERE id=?", (now_iso(), t["id"]))
+                self.add_event(t["id"], "rejected", {"approval_id": a["id"]})
+
+    def _block_dependents(self) -> None:
+        for t in self.db.query("SELECT id, depends_on FROM tasks WHERE status='queued'"):
+            deps = loads(t["depends_on"], [])
+            if not deps:
+                continue
+            bad = self.db.query(f"SELECT id FROM tasks WHERE id IN ({','.join('?' * len(deps))}) AND status IN"
+                                " ('failed','cancelled','rejected','blocked')", deps)
+            if bad:
+                self.db.execute("UPDATE tasks SET status='blocked', error=? WHERE id=?",
+                                (f"Dependency failed: {[b['id'] for b in bad]}", t["id"]))
+                self.add_event(t["id"], "blocked", {"dependencies": [b["id"] for b in bad]})
+
+    # --- execution ----------------------------------------------------------------
+    def claim(self, worker: str) -> dict[str, Any] | None:
+        if self.kill_switch():
+            return None
+        with self._claim_lock:
+            self.sync_approvals()
+            self._block_dependents()
+            busy_writers = {r["project_id"] for r in self.db.query(
+                "SELECT t.project_id, t.agent_id FROM tasks t WHERE t.status IN ('running','cancel_requested',"
+                "'pause_requested')") if not self.catalog.agents.get(r["agent_id"], {}).get("read_only")}
+            for t in self.db.query("SELECT * FROM tasks WHERE status='queued' ORDER BY priority ASC, id ASC"):
+                deps = loads(t["depends_on"], [])
+                if deps:
+                    done = self.db.one(f"SELECT COUNT(*) AS n FROM tasks WHERE id IN ({','.join('?' * len(deps))})"
+                                       " AND status='succeeded'", deps)["n"]
+                    if done < len(deps):
+                        continue
+                writer = not self.catalog.agents.get(t["agent_id"], {}).get("read_only")
+                if writer and t["project_id"] in busy_writers:
+                    continue
+                self.db.execute("UPDATE tasks SET status='running', worker=?, started_at=COALESCE(started_at, ?),"
+                                " heartbeat_at=?, attempts=attempts+1 WHERE id=? AND status='queued'",
+                                (worker, now_iso(), now_iso(), t["id"]))
+                return self.task(t["id"])
+        return None
+
+    def execute(self, task: dict[str, Any]) -> str:
+        tid = task["id"]
+        hooks = _TaskHooks(self, tid)
+        ok, missing = self.catalog.availability(task["agent_id"])
+        if not ok:
+            return self._finish(task, "failed", error=f"Agent needs adapters that are not configured in this build:"
+                                                       f" {missing}. See KNOWN_LIMITATIONS.md.", retry=False)
+        agent = self.catalog.spec(task["agent_id"], self.harness_cfg)
+        policy = Policy(self.workspace(task["project_id"]), agent.tools,
+                        set(self.harness_cfg.get("allowed_executables", [])),
+                        int(self.harness_cfg.get("command_timeout_seconds", 600)),
+                        int(self.harness_cfg.get("max_output_chars", 20000)), read_only=agent.read_only)
+        ctx = ToolContext(policy, task_id=tid, project_id=task["project_id"],
+                          services={"knowledge": self.knowledge, "orchestrator": self})
+        checkpoint = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (tid,))
+        resume = loads(checkpoint["state"]) if checkpoint else None
+        run_task = dict(task)
+        if not resume:
+            try:
+                run_task["context"] = self.knowledge.build_context(task["project_id"],
+                                                                   f"{task['title']} {task['instructions']}")
+            except Exception:
+                run_task["context"] = ""
+        hooks.emit("started", {"agent": agent.id, "attempt": task["attempts"], "resume": bool(resume)})
+        try:
+            result = self.runner.run(agent, run_task, ctx, hooks, resume_state=resume)
+        except Exception as e:
+            hooks.emit("crash", {"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]})
+            return self._finish(task, "failed", error=f"Harness error: {e}")
+        if result.status in ("paused", "cancelled"):
+            self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (result.status, tid))
+            hooks.emit(result.status, {"step": result.steps})
+            return result.status
+        payload = {"summary": result.summary, "steps": result.steps, "verification": result.verification,
+                   "verified": bool(result.verification) and all(v["ok"] for v in result.verification)}
+        self.db.execute("UPDATE tasks SET model_used=? WHERE id=?", (result.model_used, tid))
+        if result.status == "succeeded":
+            return self._finish(task, "succeeded", result=payload)
+        return self._finish(task, "failed", result=payload, error=result.error)
+
+    def _finish(self, task: dict[str, Any], status: str, *, result: dict[str, Any] | None = None,
+                error: str | None = None, retry: bool = True) -> str:
+        tid = task["id"]
+        fresh = self.task(tid)
+        if status == "failed" and retry and fresh["attempts"] < fresh["max_attempts"]:
+            self.db.execute("UPDATE tasks SET status='queued', worker=NULL, error=? WHERE id=?", (error, tid))
+            self.db.execute("DELETE FROM checkpoints WHERE task_id=?", (tid,))
+            self.add_event(tid, "retry_scheduled", {"error": error, "attempt": fresh["attempts"]})
+            return "queued"
+        self.db.execute("UPDATE tasks SET status=?, result=?, error=?, finished_at=?, worker=NULL WHERE id=?",
+                        (status, dumps(result) if result else None, error, now_iso(), tid))
+        self.add_event(tid, status, {"error": error} if error else {})
+        self.audit.record(actor=f"agent:{task['agent_id']}", actor_type="agent", action="task.finish",
+                          project_id=task["project_id"], target=f"task:{tid}", result=status,
+                          details={"error": error})
+        return status
+
+    def run_once(self, worker: str = "inline") -> str | None:
+        task = self.claim(worker)
+        return self.execute(task) if task else None
+
+    def run_until_idle(self, max_tasks: int = 100) -> list[str]:
+        out = []
+        for _ in range(max_tasks):
+            r = self.run_once()
+            if r is None:
+                break
+            out.append(r)
+        return out
+
+    def start_workers(self, count: int, poll_seconds: float = 1.0) -> None:
+        self._stop.clear()
+        for i in range(count):
+            name = f"{self.worker_prefix}-w{i + 1}"
+            th = threading.Thread(target=self._worker_loop, args=(name, poll_seconds), name=name, daemon=True)
+            th.start()
+            self._threads.append(th)
+
+    def _worker_loop(self, name: str, poll: float) -> None:
+        while not self._stop.is_set():
+            try:
+                task = self.claim(name)
+                if task is None:
+                    self._stop.wait(poll)
+                    continue
+                self.execute(task)
+            except Exception:  # keep the worker alive; the error is in the task events
+                traceback.print_exc()
+                self._stop.wait(poll)
+
+    def stop_workers(self, timeout: float = 5.0) -> None:
+        self._stop.set()
+        for th in self._threads:
+            th.join(timeout)
+        self._threads.clear()
+
+    def active_work(self) -> dict[str, int]:
+        rows = self.db.query("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
+        return {r["status"]: r["n"] for r in rows}
+
+    def stats(self) -> dict[str, Any]:
+        by_status = self.active_work()
+        projects = self.db.query("SELECT scenario, technology, status FROM projects")
+        tech: dict[str, int] = {}
+        for p in projects:
+            lang = (loads(p["technology"], {}) or {}).get("language", "unspecified")
+            tech[lang] = tech.get(lang, 0) + 1
+        return {
+            "projects_total": len(projects),
+            "projects_active": sum(1 for p in projects if p["status"] == "active"),
+            "projects_by_scenario": {s: sum(1 for p in projects if p["scenario"] == s)
+                                     for s in ("maintenance", "integration", "modernization", "new_application")},
+            "projects_by_language": tech,
+            "tasks_by_status": by_status,
+            "agents_running": by_status.get("running", 0),
+            "approvals_pending": self.db.one("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'")["n"],
+            "kill_switch": self.kill_switch(),
+        }

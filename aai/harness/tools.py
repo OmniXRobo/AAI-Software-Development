@@ -1,0 +1,299 @@
+"""Tool registry and built-in tools (spec section 12).
+
+A tool is registered with a name, a JSON-schema for its arguments, a mode (read / write /
+execute / control) and a handler. The harness validates arguments, asks the policy, executes,
+and records the real result as evidence. Tool output is always returned to the model wrapped
+as untrusted data.
+"""
+
+from __future__ import annotations
+
+import difflib
+import fnmatch
+import os
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from ..llm.types import ToolSpec
+from .policy import Policy, PolicyError
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    output: str
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ToolContext:
+    policy: Policy
+    task_id: int | None = None
+    project_id: int | None = None
+    services: dict[str, Any] = field(default_factory=dict)  # knowledge, orchestrator, ...
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    mode: str  # read | write | execute | control
+    handler: Callable[[ToolContext, dict[str, Any]], ToolResult]
+
+    def spec(self) -> ToolSpec:
+        return ToolSpec(self.name, self.description, self.parameters)
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, Tool] = {}
+
+    def register(self, tool: Tool) -> None:
+        if tool.name in self._tools:
+            raise ValueError(f"Tool {tool.name} already registered")
+        self._tools[tool.name] = tool
+
+    def get(self, name: str) -> Tool | None:
+        return self._tools.get(name)
+
+    def names(self) -> list[str]:
+        return sorted(self._tools)
+
+    def specs(self, names: set[str]) -> list[ToolSpec]:
+        return [t.spec() for n, t in sorted(self._tools.items()) if n in names]
+
+    def describe(self) -> list[dict[str, Any]]:
+        return [{"name": t.name, "mode": t.mode, "description": t.description} for t in self._tools.values()]
+
+    def execute(self, ctx: ToolContext, name: str, args: dict[str, Any]) -> ToolResult:
+        tool = self._tools.get(name)
+        if tool is None:
+            return ToolResult(False, f"Unknown tool '{name}'. Available: {', '.join(sorted(ctx.policy.allowed_tools))}")
+        try:
+            ctx.policy.check_tool(name, tool.mode)
+            problems = validate_args(tool.parameters, args)
+            if problems:
+                return ToolResult(False, "Invalid arguments: " + "; ".join(problems))
+            return tool.handler(ctx, args)
+        except PolicyError as e:
+            return ToolResult(False, f"BLOCKED by policy: {e}", {"blocked": True})
+        except Exception as e:  # tool bugs must not kill the loop; the error is evidence
+            return ToolResult(False, f"Tool error: {type(e).__name__}: {e}")
+
+
+_TYPES = {"string": str, "integer": int, "boolean": bool, "array": list, "object": dict, "number": (int, float)}
+
+
+def validate_args(schema: dict[str, Any], args: Any) -> list[str]:
+    if not isinstance(args, dict):
+        return ["arguments must be an object"]
+    problems = []
+    props = schema.get("properties", {})
+    for req in schema.get("required", []):
+        if req not in args:
+            problems.append(f"missing '{req}'")
+    for key, value in args.items():
+        if key not in props:
+            problems.append(f"unknown argument '{key}'")
+            continue
+        expected = _TYPES.get(props[key].get("type", ""))
+        if expected and not isinstance(value, expected):
+            problems.append(f"'{key}' must be {props[key]['type']}")
+        if props[key].get("type") == "array" and isinstance(value, list):
+            item_t = _TYPES.get(props[key].get("items", {}).get("type", ""))
+            if item_t and not all(isinstance(v, item_t) for v in value):
+                problems.append(f"'{key}' items must be {props[key]['items']['type']}")
+    return problems
+
+
+def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required}
+
+
+# --- built-in tool handlers ----------------------------------------------------
+
+def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    root = ctx.policy.resolve(args.get("path", "."))
+    pattern = args.get("pattern", "*")
+    if not root.is_dir():
+        return ToolResult(False, f"Not a directory: {args.get('path', '.')}")
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"})
+        for f in sorted(filenames):
+            rel = Path(dirpath, f).relative_to(ctx.policy.workspace).as_posix()
+            if fnmatch.fnmatch(f, pattern):
+                out.append(rel)
+            if len(out) >= 500:
+                return ToolResult(True, "\n".join(out) + "\n... (truncated at 500 files)", {"count": len(out)})
+    return ToolResult(True, "\n".join(out) or "(no files)", {"count": len(out)})
+
+
+def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    p = ctx.policy.resolve(args["path"])
+    if not p.is_file():
+        return ToolResult(False, f"File not found: {args['path']}")
+    if p.stat().st_size > 2_000_000:
+        return ToolResult(False, "File larger than 2 MB; read a line range.")
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    start = max(1, int(args.get("start_line", 1)))
+    end = min(len(lines), int(args.get("end_line", start + 399)))
+    body = "\n".join(f"{i:>5}| {lines[i - 1]}" for i in range(start, end + 1))
+    more = f"\n... ({len(lines) - end} more lines)" if end < len(lines) else ""
+    return ToolResult(True, body + more, {"lines": len(lines)})
+
+
+def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    p = ctx.policy.resolve(args["path"], for_write=True)
+    before = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(args["content"], encoding="utf-8")
+    diff = _diff(args["path"], before, args["content"])
+    return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).", {"diff": diff})
+
+
+def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    p = ctx.policy.resolve(args["path"], for_write=True)
+    if not p.is_file():
+        return ToolResult(False, f"File not found: {args['path']}")
+    text = p.read_text(encoding="utf-8")
+    count = text.count(args["old_text"])
+    if count == 0:
+        return ToolResult(False, "old_text not found; read the file again and copy the exact text.")
+    if count > 1:
+        return ToolResult(False, f"old_text occurs {count} times; include more surrounding lines to make it unique.")
+    new = text.replace(args["old_text"], args["new_text"], 1)
+    p.write_text(new, encoding="utf-8")
+    return ToolResult(True, f"Edited {args['path']}.", {"diff": _diff(args["path"], text, new)})
+
+
+def _diff(path: str, a: str, b: str) -> str:
+    return "".join(difflib.unified_diff(a.splitlines(True), b.splitlines(True), f"a/{path}", f"b/{path}"))[:20000]
+
+
+def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: str = ".") -> ToolResult:
+    argv = policy.check_command(argv)
+    workdir = policy.resolve(cwd)
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(argv, cwd=workdir, env=policy.command_env(), capture_output=True, text=True,
+                              timeout=min(int(timeout or policy.command_timeout), policy.command_timeout),
+                              shell=False, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return ToolResult(False, f"Executable not found: {argv[0]}", {"exit_code": None})
+    except subprocess.TimeoutExpired:
+        return ToolResult(False, f"Command timed out after {timeout or policy.command_timeout}s", {"exit_code": None})
+    out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+    limit = policy.max_output_chars
+    if len(out) > limit:
+        out = out[: limit // 2] + "\n... (output truncated) ...\n" + out[-limit // 2:]
+    return ToolResult(proc.returncode == 0, f"exit code {proc.returncode}\n{out}",
+                      {"exit_code": proc.returncode, "argv": argv,
+                       "duration_ms": int((time.monotonic() - t0) * 1000)})
+
+
+def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd", "."))
+
+
+def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    knowledge = ctx.services.get("knowledge")
+    if knowledge is not None and ctx.project_id is not None:
+        hits = knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))
+        if hits:
+            return ToolResult(True, "\n".join(f"{h['path']}: {h['snippet']}" for h in hits), {"hits": len(hits)})
+    # Fallback: plain substring scan of the workspace.
+    needle = args["query"].lower()
+    hits = []
+    for dirpath, dirnames, filenames in os.walk(ctx.policy.workspace):
+        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}]
+        for f in filenames:
+            p = Path(dirpath, f)
+            try:
+                if p.stat().st_size > 1_000_000:
+                    continue
+                for n, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                    if needle in line.lower():
+                        hits.append(f"{p.relative_to(ctx.policy.workspace).as_posix()}:{n}: {line.strip()[:200]}")
+                        if len(hits) >= int(args.get("limit", 20)):
+                            return ToolResult(True, "\n".join(hits), {"hits": len(hits)})
+            except OSError:
+                continue
+    return ToolResult(True, "\n".join(hits) or "(no matches)", {"hits": len(hits)})
+
+
+def _git_diff(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    policy = Policy(ctx.policy.workspace, {"git_diff"}, {"git"}, ctx.policy.command_timeout,
+                    ctx.policy.max_output_chars)
+    return run_argv(policy, ["git", "diff", "--stat", "--patch"] if args.get("patch", True) else ["git", "status",
+                                                                                                    "--short"])
+
+
+def _delegate(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    orch = ctx.services.get("orchestrator")
+    if orch is None or ctx.project_id is None:
+        return ToolResult(False, "Delegation is not available in this context.")
+    child = orch.create_task(project_id=ctx.project_id, title=args["title"], instructions=args["instructions"],
+                             agent_id=args["agent_id"], parent_id=ctx.task_id, created_by="agent",
+                             verify_commands=args.get("verify_commands", []))
+    return ToolResult(True, f"Created sub-task #{child} for agent {args['agent_id']}.", {"task_id": child})
+
+
+def _record_decision(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    knowledge = ctx.services.get("knowledge")
+    if knowledge is None or ctx.project_id is None:
+        return ToolResult(False, "Knowledge store not available.")
+    did = knowledge.add_decision(ctx.project_id, args["title"], args["body"], author=f"agent:task{ctx.task_id}")
+    return ToolResult(True, f"Decision #{did} recorded.", {"decision_id": did})
+
+
+def _propose_business_rule(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    knowledge = ctx.services.get("knowledge")
+    if knowledge is None or ctx.project_id is None:
+        return ToolResult(False, "Knowledge store not available.")
+    rid = knowledge.upsert_rule(ctx.project_id, args["rule_key"], args["name"], args["description"],
+                                body=args.get("details", {}), source=args.get("source", ""),
+                                created_by=f"agent:task{ctx.task_id}")
+    return ToolResult(True, f"Rule {args['rule_key']} saved as draft (id {rid}); a human must approve it.",
+                      {"rule_id": rid})
+
+
+def _finish(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    return ToolResult(True, "finish requested", {"summary": args.get("summary", "")})
+
+
+def builtin_registry() -> ToolRegistry:
+    reg = ToolRegistry()
+    s, i, a = {"type": "string"}, {"type": "integer"}, {"type": "array", "items": {"type": "string"}}
+    reg.register(Tool("list_files", "List files under a workspace directory.",
+                      _obj({"path": s, "pattern": s}, []), "read", _list_files))
+    reg.register(Tool("read_file", "Read a text file with line numbers (optionally a line range).",
+                      _obj({"path": s, "start_line": i, "end_line": i}, ["path"]), "read", _read_file))
+    reg.register(Tool("write_file", "Create or overwrite a text file with the full content.",
+                      _obj({"path": s, "content": s}, ["path", "content"]), "write", _write_file))
+    reg.register(Tool("edit_file", "Replace one exact, unique occurrence of old_text with new_text in a file.",
+                      _obj({"path": s, "old_text": s, "new_text": s}, ["path", "old_text", "new_text"]), "write",
+                      _edit_file))
+    reg.register(Tool("search_code", "Search the project's code index (or workspace text) for a query.",
+                      _obj({"query": s, "limit": i}, ["query"]), "read", _search_code))
+    reg.register(Tool("run_command", "Run an allowed build/test tool as an argv list (no shell). Returns exit code"
+                      " and output.", _obj({"argv": a, "cwd": s, "timeout_seconds": i}, ["argv"]), "execute",
+                      _run_command))
+    reg.register(Tool("git_diff", "Show the current uncommitted changes in the workspace.",
+                      _obj({"patch": {"type": "boolean"}}, []), "read", _git_diff))
+    reg.register(Tool("delegate", "Create a sub-task for another agent.",
+                      _obj({"title": s, "instructions": s, "agent_id": s, "verify_commands": {"type": "array"}},
+                           ["title", "instructions", "agent_id"]), "control", _delegate))
+    reg.register(Tool("record_decision", "Record a project decision in persistent knowledge.",
+                      _obj({"title": s, "body": s}, ["title", "body"]), "control", _record_decision))
+    reg.register(Tool("propose_business_rule", "Save a discovered or proposed business rule as a draft for human"
+                      " approval.", _obj({"rule_key": s, "name": s, "description": s, "source": s,
+                                          "details": {"type": "object"}},
+                                         ["rule_key", "name", "description"]), "control", _propose_business_rule))
+    reg.register(Tool("finish", "Declare the task complete. The harness then runs the verification commands; the"
+                      " task succeeds only if they pass.", _obj({"summary": s}, ["summary"]), "control", _finish))
+    return reg

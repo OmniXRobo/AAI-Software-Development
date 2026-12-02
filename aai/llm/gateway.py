@@ -1,0 +1,195 @@
+"""Universal LLM Gateway (spec sections 14-15).
+
+Agents ask for a *purpose* (``"default"``, ``"code_review"``, an agent id ...), never a model.
+The gateway resolves the purpose to an ordered chain of registered models (route), then for
+each model: checks capabilities, waits for a slot on the model's endpoint (per-endpoint
+concurrency = GPU queue), calls the adapter with retries and backoff, records usage, and falls
+back to the next model on failure.
+
+Changing from Qwen to GLM or DeepSeek is a route/model configuration change only.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any, Callable, Iterator
+from urllib.parse import urlparse
+
+import httpx
+
+from ..storage.db import Database, now_iso
+from .adapters import ADAPTERS, Adapter
+from .types import ChatRequest, ChatResponse, LLMError, estimate_tokens
+
+_sleep: Callable[[float], None] = time.sleep  # tests replace it
+
+
+class Gateway:
+    def __init__(self, llm_config: dict[str, Any], db: Database | None = None, *,
+                 transports: dict[str, httpx.BaseTransport] | None = None,
+                 adapters: dict[str, Adapter] | None = None,
+                 secrets: Callable[[str], str | None] | None = None) -> None:
+        self.db = db
+        self._transports = transports or {}
+        self._injected = adapters or {}
+        self._secrets = secrets or (lambda _name: None)
+        self._lock = threading.Lock()
+        self.reload(llm_config)
+
+    # --- configuration ---------------------------------------------------
+    def reload(self, llm_config: dict[str, Any]) -> None:
+        with self._lock:
+            self.config = llm_config
+            self.endpoints = {e["id"]: e for e in llm_config["endpoints"]}
+            self.models = {m["id"]: m for m in llm_config["models"]}
+            self.routes: dict[str, list[str]] = dict(llm_config.get("routes", {}))
+            self.retries = int(llm_config.get("retries", 2))
+            allowed = set(llm_config.get("allowed_hosts", []))
+            self._adapters: dict[str, Adapter] = {}
+            self._slots: dict[str, threading.BoundedSemaphore] = {}
+            for eid, ep in self.endpoints.items():
+                self._slots[eid] = threading.BoundedSemaphore(max(1, int(ep.get("max_concurrency", 1))))
+                if eid in self._injected:
+                    self._adapters[eid] = self._injected[eid]
+                    continue
+                host = urlparse(ep["base_url"]).hostname or ""
+                if host not in allowed:
+                    # Offline guarantee: an endpoint outside the approved host list is never called.
+                    continue
+                cls = ADAPTERS.get(ep.get("kind", ""))
+                if cls is None or not ep.get("enabled", True):
+                    continue
+                ep = dict(ep)
+                key = self._secrets(f"llm.{eid}.api_key")
+                if key:
+                    ep["_api_key"] = key
+                self._adapters[eid] = cls(ep, transport=self._transports.get(eid))
+
+    def blocked_endpoints(self) -> list[str]:
+        return [eid for eid in self.endpoints if eid not in self._adapters]
+
+    def chain(self, purpose: str) -> list[str]:
+        return self.routes.get(purpose) or self.routes.get("default", [])
+
+    def model_for(self, purpose: str) -> dict[str, Any] | None:
+        chain = self.chain(purpose)
+        return self.models.get(chain[0]) if chain else None
+
+    def compatibility_warnings(self, purpose: str, required: list[str]) -> list[str]:
+        warnings = []
+        for mid in self.chain(purpose):
+            caps = set(self.models.get(mid, {}).get("capabilities", []))
+            missing = [c for c in required if c not in caps]
+            if missing:
+                warnings.append(f"Model {mid} lacks capabilities {missing} needed for {purpose}")
+        return warnings
+
+    # --- calls -------------------------------------------------------------
+    def chat(self, purpose: str, req: ChatRequest, *, required: list[str] | None = None,
+             slot_timeout: float = 3600.0) -> ChatResponse:
+        errors: list[str] = []
+        chain = self.chain(purpose)
+        if not chain:
+            raise LLMError(f"No model route configured for '{purpose}'", retryable=False)
+        for mid in chain:
+            model = self.models.get(mid)
+            if not model:
+                errors.append(f"{mid}: not registered")
+                continue
+            caps = set(model.get("capabilities", []))
+            if required and not set(required) <= caps:
+                errors.append(f"{mid}: missing capabilities {sorted(set(required) - caps)}")
+                continue
+            adapter = self._adapters.get(model["endpoint"])
+            if adapter is None:
+                errors.append(f"{mid}: endpoint {model['endpoint']} not available or not in allowed hosts")
+                continue
+            slot = self._slots[model["endpoint"]]
+            if not slot.acquire(timeout=slot_timeout):
+                errors.append(f"{mid}: endpoint queue timeout")
+                continue
+            try:
+                for attempt in range(self.retries + 1):
+                    try:
+                        resp = adapter.chat(model, req)
+                        resp.model_id, resp.endpoint_id = mid, model["endpoint"]
+                        if not resp.prompt_tokens:
+                            resp.prompt_tokens = sum(estimate_tokens(m.content) for m in req.messages)
+                        if not resp.completion_tokens:
+                            resp.completion_tokens = estimate_tokens(resp.content)
+                        self._usage(mid, model["endpoint"], purpose, resp, None)
+                        return resp
+                    except LLMError as e:
+                        self._usage(mid, model["endpoint"], purpose, None, str(e))
+                        errors.append(f"{mid} attempt {attempt + 1}: {e}")
+                        if not e.retryable:
+                            break
+                        if attempt < self.retries:
+                            _sleep(min(2 ** attempt, 30))
+            finally:
+                slot.release()
+        raise LLMError("All models failed for '" + purpose + "': " + " | ".join(errors))
+
+    def stream(self, purpose: str, req: ChatRequest) -> Iterator[str]:
+        model = self.model_for(purpose)
+        if not model or model["endpoint"] not in self._adapters:
+            raise LLMError(f"No available model for '{purpose}'", retryable=False)
+        slot = self._slots[model["endpoint"]]
+        slot.acquire()
+        try:
+            yield from self._adapters[model["endpoint"]].stream_chat(model, req)
+        finally:
+            slot.release()
+
+    def embed(self, texts: list[str], purpose: str = "embeddings") -> tuple[str, list[list[float]]]:
+        for mid in self.chain(purpose):
+            model = self.models.get(mid)
+            if not model or "embeddings" not in model.get("capabilities", []):
+                continue
+            adapter = self._adapters.get(model["endpoint"])
+            if adapter is None:
+                continue
+            with self._slots[model["endpoint"]]:
+                return mid, adapter.embed(model, texts)
+        raise LLMError("No embeddings model available", retryable=False)
+
+    def health(self) -> list[dict[str, Any]]:
+        out = []
+        for eid, ep in self.endpoints.items():
+            item: dict[str, Any] = {"endpoint": eid, "kind": ep.get("kind"), "base_url": ep["base_url"]}
+            adapter = self._adapters.get(eid)
+            if adapter is None:
+                item.update(ok=False, error="disabled or host not in allowed_hosts")
+            else:
+                t0 = time.monotonic()
+                try:
+                    item.update(ok=True, models=adapter.list_models(),
+                                latency_ms=int((time.monotonic() - t0) * 1000))
+                except LLMError as e:
+                    item.update(ok=False, error=str(e))
+            registered = [m["id"] for m in self.models.values() if m["endpoint"] == eid]
+            item["registered_models"] = registered
+            if item.get("ok"):
+                served = set(item.get("models", []))
+                item["missing_models"] = [self.models[m]["model"] for m in registered
+                                          if self.models[m]["model"] not in served]
+            out.append(item)
+        return out
+
+    def _usage(self, mid: str, eid: str, purpose: str, resp: ChatResponse | None, error: str | None) -> None:
+        if self.db is None:
+            return
+        self.db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens,"
+                        " latency_ms, ok, error) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (now_iso(), mid, eid, purpose, resp.prompt_tokens if resp else 0,
+                         resp.completion_tokens if resp else 0, resp.latency_ms if resp else 0,
+                         int(resp is not None), error))
+
+    def usage_summary(self) -> list[dict[str, Any]]:
+        if self.db is None:
+            return []
+        return self.db.query("SELECT model_id, purpose, COUNT(*) AS calls, SUM(ok) AS ok_calls,"
+                             " SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,"
+                             " CAST(AVG(latency_ms) AS INTEGER) AS avg_latency_ms"
+                             " FROM llm_usage GROUP BY model_id, purpose ORDER BY calls DESC")
