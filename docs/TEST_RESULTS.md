@@ -52,7 +52,7 @@ Raw: [bench_indexer_10k.json](verification/bench_indexer_10k.json), [bench_index
 
 | Check | Result |
 |---|---|
-| Build Windows package (`--target win_amd64`, bundled Python 3.12.10 runtime) | Built: 22 MB, 1,370 files, MANIFEST + SBOM |
+| Build Windows package (`--target win_amd64`, bundled Python 3.12.10 runtime) | Built: 22 MB, 1,395 files, MANIFEST + SBOM |
 | Build Linux package (`--target manylinux2014_x86_64 --no-runtime`) | Built: 8.9 MB |
 | Clean offline Linux install: `env -i`, proxies pointed at a dead port, `pip --no-index` | **Passed**: install → init → create-admin → launch on port 8791 → sign-in → stop |
 | Windows install (`INSTALL_AAI.cmd`) | **Not run** (no Windows machine in the build environment) |
