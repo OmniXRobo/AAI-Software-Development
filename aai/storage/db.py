@@ -329,6 +329,49 @@ MIGRATIONS: list[str] = [
         updated_at TEXT NOT NULL
     );
     """,
+    # 7: production support assistant (documentation-grounded chat, public widget channels, tickets)
+    """
+    CREATE TABLE support_channels (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        allowed_origins TEXT NOT NULL DEFAULT '[]',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE support_conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        channel_id INTEGER REFERENCES support_channels(id),
+        visitor TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE support_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES support_conversations(id),
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        sources TEXT NOT NULL DEFAULT '[]',
+        answered INTEGER,
+        ts TEXT NOT NULL
+    );
+    CREATE INDEX idx_support_messages_conv ON support_messages(conversation_id);
+    CREATE TABLE support_tickets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        conversation_id INTEGER REFERENCES support_conversations(id),
+        summary TEXT NOT NULL,
+        contact TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        change_request_id INTEGER,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

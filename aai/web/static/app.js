@@ -76,7 +76,7 @@
     ["g_quality", [["testing", "project.read", false], ["security", "project.read", false], ["performance", "project.read", false],
       ["defects", "project.read", false], ["reports", "project.read", false], ["maps", "project.read", false]]],
     ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],
-      ["voice", "dashboard.view", false], ["support", "project.read", false], ["scheduler", "project.read", true]]],
+      ["voice", "task.create", true], ["support", "project.read", true], ["scheduler", "project.read", true]]],
     ["g_admin", [["users", "users.manage", true], ["roles", "users.manage", true], ["audit", "audit.read", true],
       ["settings", "settings.write", true], ["health", "dashboard.view", true], ["backup", "system.control", true],
       ["versions", "dashboard.view", false], ["help", "dashboard.view", true]]],
@@ -455,6 +455,72 @@
     }));
     return h("div", { class: "row voice", testid: "voice-input" }, btn, lang, status);
   }
+
+
+  // ---------------- voice input status / test ----------------
+  PAGES.voice = async (page) => {
+    const st = await api("GET", "/api/voice/status");
+    const box = h("textarea", { rows: 4, testid: "voice-test-text" });
+    page.append(h("div", { class: "card", testid: "voice-page" }, h("h3", {}, t("voice")),
+      h("p", {}, pill(st.available ? "succeeded" : "failed"), " ", st.reason),
+      h("p", { class: "muted" }, `${t("voice_models_dir")}: `, h("code", {}, st.models_dir)),
+      h("p", { class: "muted" }, `${t("voice_models")}: ${(st.models || []).join(", ") || "-"}`),
+      h("p", { class: "muted" }, t("voice_setup"))),
+      h("div", { class: "card" }, h("h3", {}, t("voice_try")), voiceInput(box), box));
+  };
+
+  // ---------------- production support assistant ----------------
+  PAGES.support = (page) => projectPicker(page, async (pid, body) => {
+    const data = await api("GET", `/api/projects/${pid}/support`);
+    const parts = [];
+    let conv = null;
+    const log = h("div", { class: "chat-log", testid: "support-log" });
+    const q = h("textarea", { rows: 2, placeholder: t("support_question"), testid: "support-question" });
+    const ask = () => guarded(async () => {
+      const question = q.value.trim(); if (!question) return;
+      log.append(h("div", { class: "chat-msg user" }, question)); q.value = "";
+      const r = await api("POST", `/api/projects/${pid}/support/ask`, { question, conversation_id: conv });
+      conv = r.conversation_id;
+      log.append(h("div", { class: `chat-msg bot${r.answered ? "" : " unanswered"}`, testid: "support-answer" }, r.answer,
+        r.sources.length ? h("div", { class: "muted small" }, r.sources.map((x) => `[${x.n}] ${x.source} - ${x.heading}`).join(" · ")) : null));
+      log.scrollTop = log.scrollHeight;
+    });
+    parts.push(h("div", { class: "card", testid: "support-chat" }, h("h3", {}, t("support_chat")), h("p", { class: "muted" }, t("support_intro")),
+      log, voiceInput(q), q, h("div", { class: "row" }, h("button", { class: "btn primary", testid: "support-ask", onclick: ask }, t("support_ask")),
+        h("button", { class: "btn", testid: "support-ticket", onclick: () => guarded(async () => {
+          const summary = q.value.trim() || (log.lastChild ? log.lastChild.textContent : "");
+          if (!summary) throw new Error(t("support_question"));
+          const r = await api("POST", `/api/projects/${pid}/support/tickets`, { summary, conversation_id: conv });
+          toast(`${t("ticket")} #${r.id}`); route(); }) }, t("support_raise_ticket")))));
+    const manage = can("support.manage");
+    parts.push(h("div", { class: "card", testid: "support-tickets" }, h("h3", {}, t("tickets")),
+      data.tickets.length ? h("div", { class: "table-wrap" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["id", "summary", "contact", "status", "created_by", "created_at", ""].map((c) => h("th", {}, c)))),
+        h("tbody", {}, data.tickets.map((tk) => h("tr", {}, h("td", {}, tk.id), h("td", {}, tk.summary), h("td", {}, tk.contact || ""),
+          h("td", {}, pill(tk.status), tk.change_request_id ? ` CR-${tk.change_request_id}` : ""), h("td", {}, tk.created_by), h("td", {}, fmt(tk.created_at)),
+          h("td", {}, manage && tk.status === "open" ? h("div", { class: "row" },
+            h("button", { class: "btn small", testid: `ticket-cr-${tk.id}`, onclick: () => guarded(async () => {
+              const r = await api("POST", `/api/support/tickets/${tk.id}/change-request`); toast(`CR-${r.change_request_id}`); route(); }) }, t("support_to_cr")),
+            h("button", { class: "btn small", onclick: () => guarded(async () => {
+              await api("POST", `/api/support/tickets/${tk.id}/close`, { note: "" }); route(); }) }, t("close"))) : "")))))) :
+        h("p", { class: "empty" }, t("no_data"))));
+    if (manage) {
+      const name = h("input", { placeholder: t("name"), testid: "channel-name", value: "Help widget" });
+      const origins = h("textarea", { rows: 2, placeholder: "https://transport.company.local", testid: "channel-origins" });
+      const out = h("div", { testid: "channel-snippet" });
+      parts.push(h("div", { class: "card", testid: "support-channels" }, h("h3", {}, t("support_widget")),
+        h("p", { class: "muted" }, t("support_widget_intro")),
+        table(["id", "name", "allowed_origins", "enabled", "created_by"], data.channels.map((c) => ({ ...c, allowed_origins: c.allowed_origins.join(", ") })), null, "channels-table"),
+        name, origins, h("div", { class: "row" }, h("button", { class: "btn", testid: "channel-create", onclick: () => guarded(async () => {
+          const r = await api("POST", `/api/projects/${pid}/support/channels`, { name: name.value, allowed_origins: origins.value.split(/[\s,]+/).filter(Boolean) });
+          const snippet = `<script src="${location.origin}/static/support-widget.js" data-aai-channel="${r.token}" data-title="Help" defer></script>`;
+          out.replaceChildren(h("div", { class: "notice" }, t("support_token_once")), h("pre", { testid: "channel-snippet-code" }, snippet));
+        }) }, t("support_create_channel"))), out));
+    }
+    if (data.conversations.length) parts.push(h("div", { class: "card" }, h("h3", {}, t("support_conversations")),
+      table(["id", "visitor", "questions", "unanswered", "updated_at"], data.conversations, null, "conversations-table")));
+    body.replaceChildren(...parts);
+  });
 
   // ---------------- delivery pipeline (request -> production) ----------------
   PAGES.pipeline = (page, arg) => projectPicker(page, async (pid, body) => {

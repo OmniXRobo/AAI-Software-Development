@@ -140,6 +140,34 @@ class StageActionIn(BaseModel):
     note: str = Field("", max_length=4000)
 
 
+class SupportAskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    conversation_id: int | None = None
+
+
+class PublicAskIn(SupportAskIn):
+    visitor: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
+class SupportChannelIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    allowed_origins: list[str] = Field(min_length=1, max_length=20)
+
+
+class TicketIn(BaseModel):
+    summary: str = Field(min_length=1, max_length=4000)
+    conversation_id: int | None = None
+    contact: str | None = Field(default=None, max_length=200)
+
+
+class NoteIn(BaseModel):
+    note: str = Field("", max_length=4000)
+
+
+class PublicTicketIn(TicketIn):
+    visitor: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
 class ChangeRequestIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1, max_length=20000)
@@ -532,6 +560,107 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         p = f.pipelines.get(pid)
         check_project(ctx, p["project_id"])
         return p
+
+    # --- production support assistant (M13) -----------------------------------------------------
+    def support_conv_for(ctx: Ctx, cid: int) -> dict[str, Any]:
+        conv = f.support.conversation(cid)
+        check_project(ctx, conv["project_id"])
+        return conv
+
+    @app.get("/api/projects/{pid}/support")
+    def support_overview(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"channels": f.support.channels(pid), "tickets": f.support.tickets(pid),
+                "conversations": f.support.conversations(pid)}
+
+    @app.post("/api/projects/{pid}/support/ask")
+    def support_ask(pid: int, body: SupportAskIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.support.ask(pid, body.question, visitor=ctx.user.username, audience="staff",
+                             conversation_id=body.conversation_id)
+
+    @app.get("/api/support/conversations/{cid}")
+    def support_conversation(cid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        return support_conv_for(ctx, cid)
+
+    @app.post("/api/projects/{pid}/support/channels")
+    def support_new_channel(pid: int, body: SupportChannelIn, ctx: Ctx = Depends(need("support.manage"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.support.create_channel(pid, name=body.name, allowed_origins=body.allowed_origins,
+                                        user=ctx.user.username)
+
+    @app.post("/api/support/channels/{cid}/enabled")
+    def support_channel_enabled(cid: int, body: EnabledIn, ctx: Ctx = Depends(need("support.manage"))) -> dict[str, Any]:
+        row = f.db.one("SELECT project_id FROM support_channels WHERE id=?", (cid,))
+        if not row:
+            raise HTTPException(404, "Channel not found")
+        check_project(ctx, row["project_id"])
+        f.support.set_channel_enabled(cid, body.enabled, ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/projects/{pid}/support/tickets")
+    def support_new_ticket(pid: int, body: TicketIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"id": f.support.create_ticket(pid, summary=body.summary, user=ctx.user.username,
+                                              conversation_id=body.conversation_id, contact=body.contact)}
+
+    @app.post("/api/support/tickets/{tid}/close")
+    def support_close_ticket(tid: int, body: NoteIn, ctx: Ctx = Depends(need("support.manage"))) -> dict[str, Any]:
+        check_project(ctx, f.support.ticket(tid)["project_id"])
+        f.support.close_ticket(tid, user=ctx.user.username, note=body.note or "")
+        return {"ok": True}
+
+    @app.post("/api/support/tickets/{tid}/change-request")
+    def support_ticket_cr(tid: int, ctx: Ctx = Depends(need("support.manage"))) -> dict[str, Any]:
+        check_project(ctx, f.support.ticket(tid)["project_id"])
+        if not has_permission(ctx.user.roles, "task.create"):
+            raise HTTPException(403, "Permission 'task.create' required.")
+        return {"change_request_id": f.support.ticket_to_change_request(tid, user=ctx.user)}
+
+    # Public endpoints for the widget embedded in the delivered application. No AAI session: the channel token,
+    # an origin allow-list (CORS) and a rate limit apply; answers use only the public documentation set.
+    def public_channel(request: Request, token: str) -> tuple[dict[str, Any], dict[str, str]]:
+        channel = f.support.channel_by_token(token)
+        origin = request.headers.get("origin")
+        if not channel or not f.support.origin_allowed(channel, origin):
+            raise HTTPException(404, "Unknown support channel.")
+        cors = {"Access-Control-Allow-Origin": origin or "", "Vary": "Origin",
+                "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type",
+                "Access-Control-Max-Age": "600"}
+        ip = request.client.host if request.client else "?"
+        if request.method != "OPTIONS" and not f.support.limiter.allow(f"{channel['id']}:{ip}"):
+            raise HTTPException(429, "Too many questions, please wait a minute.", headers=cors)
+        return channel, cors
+
+    @app.options("/api/public/support/{token}/{action}")
+    def public_preflight(token: str, action: str, request: Request) -> Response:
+        _channel, cors = public_channel(request, token)
+        return Response(status_code=204, headers=cors)
+
+    @app.post("/api/public/support/{token}/ask")
+    def public_ask(token: str, body: PublicAskIn, request: Request) -> JSONResponse:
+        channel, cors = public_channel(request, token)
+        try:
+            out = f.support.ask(channel["project_id"], body.question, visitor=f"public:{body.visitor}",
+                                audience="public", conversation_id=body.conversation_id, channel_id=channel["id"])
+        except ValueError as e:
+            return JSONResponse({"ok": False, "message": str(e)}, status_code=400, headers=cors)
+        return JSONResponse(out, headers=cors)
+
+    @app.post("/api/public/support/{token}/ticket")
+    def public_ticket(token: str, body: PublicTicketIn, request: Request) -> JSONResponse:
+        channel, cors = public_channel(request, token)
+        conv = body.conversation_id
+        if conv:
+            row = f.db.one("SELECT visitor, channel_id FROM support_conversations WHERE id=?", (conv,))
+            if not row or row["visitor"] != f"public:{body.visitor}" or row["channel_id"] != channel["id"]:
+                conv = None
+        try:
+            tid = f.support.create_ticket(channel["project_id"], summary=body.summary, user=f"public:{body.visitor}",
+                                          conversation_id=conv, contact=body.contact)
+        except ValueError as e:
+            return JSONResponse({"ok": False, "message": str(e)}, status_code=400, headers=cors)
+        return JSONResponse({"id": tid}, headers=cors)
 
     @app.get("/api/voice/status")
     def voice_status(ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:

@@ -22,6 +22,7 @@ from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
 from .storage.db import Database
+from .support.engine import SupportEngine
 from .voice.transcriber import VoiceService
 
 
@@ -56,6 +57,8 @@ class Factory:
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
                                         max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
+        self.support = SupportEngine(self.db, gateway=self.gateway, orchestrator=self.orchestrator,
+                                     pipelines=self.pipelines, audit=self.audit, cfg=settings.data.get("support", {}))
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
 
     def adapter_status(self) -> dict[str, tuple[bool, str]]:

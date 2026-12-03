@@ -26,28 +26,30 @@ PERMISSIONS = {
     "audit.read": "Read the audit log",
     "system.control": "Kill switch, backups, service control",
     "integrations.manage": "Add, change, test and remove connections to external systems (TFS, web apps)",
+    "support.manage": "Manage production support: widget channels, tickets, send tickets back as change requests",
 }
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "administrator": {ALL},
     "business_analyst": {"dashboard.view", "project.read", "project.write", "task.create", "approval.decide"},
     "product_owner": {"dashboard.view", "project.read", "project.create", "project.write", "task.create",
-                      "approval.decide"},
+                      "approval.decide", "support.manage"},
     "project_manager": {"dashboard.view", "project.read", "project.create", "task.create", "task.control",
                         "approval.decide"},
     "ui_ux_designer": {"dashboard.view", "project.read", "task.create", "approval.decide"},
     "developer": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
                   "knowledge.index", "approval.decide"},  # stage-restricted: change requests only
     "technical_lead": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
-                       "knowledge.index", "approval.decide", "llm.manage", "integrations.manage"},
+                       "knowledge.index", "approval.decide", "llm.manage", "integrations.manage",
+                       "support.manage"},
     "database_engineer": {"dashboard.view", "project.read", "project.write", "task.create"},
     "integration_engineer": {"dashboard.view", "project.read", "project.write", "task.create",
                              "integrations.manage"},
     "qa_engineer": {"dashboard.view", "project.read", "task.create", "approval.decide"},  # sign-offs only
     "qa_lead": {"dashboard.view", "project.read", "task.create", "task.control", "approval.decide"},
     "security_engineer": {"dashboard.view", "project.read", "audit.read", "approval.decide"},
-    "release_manager": {"dashboard.view", "project.read", "task.control", "approval.decide"},
-    "support_engineer": {"dashboard.view", "project.read", "task.create"},
+    "release_manager": {"dashboard.view", "project.read", "task.control", "approval.decide", "support.manage"},
+    "support_engineer": {"dashboard.view", "project.read", "task.create", "support.manage"},
     "viewer": {"dashboard.view", "project.read"},
 }
 

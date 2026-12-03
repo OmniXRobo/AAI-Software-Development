@@ -139,3 +139,11 @@ pre { background: var(--surface-2); padding: .6rem; border-radius: 8px; overflow
 /* voice input */
 .voice { margin: .3rem 0; }
 .row select.voice-lang { flex: 0 0 auto; width: auto; }
+
+/* support assistant chat */
+.chat-log { display: flex; flex-direction: column; gap: .5rem; max-height: 420px; overflow-y: auto; margin: .5rem 0; }
+.chat-msg { padding: .5rem .7rem; border-radius: 10px; max-width: 85%; white-space: pre-wrap; word-break: break-word; }
+.chat-msg.user { align-self: flex-end; background: var(--primary); color: var(--primary-text); }
+.chat-msg.bot { align-self: flex-start; background: var(--surface-2); }
+.chat-msg.unanswered { border-inline-start: 3px solid var(--warn); }
+.small { font-size: .8rem; margin-top: .3rem; }
