@@ -5,6 +5,7 @@ The text is assembled from facts only. When a fact list is empty the agent says 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 L = {
@@ -55,8 +56,17 @@ L = {
 }
 
 
+# English singular forms for counts of one ("1 agent has", not "1 agents have").
+EN_SINGULAR = [(re.compile(r"\b1 agents have\b"), "1 agent has"), (re.compile(r"\b1 (past |open )?(task|blocker|file|minute|agent)s\b"), r"1 \1\2"),
+               (re.compile(r"\b1 action items\b"), "1 action item")]
+
+
 def t(lang: str, key: str, **kw: Any) -> str:
-    return L.get(lang, L["en"])[key].format(**kw)
+    text = L.get(lang, L["en"])[key].format(**kw)
+    if lang not in L or lang == "en":
+        for rx, rep in EN_SINGULAR:
+            text = rx.sub(rep, text)
+    return text
 
 
 def _refs(items: list[dict[str, Any]], fmt) -> str:

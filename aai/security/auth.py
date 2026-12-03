@@ -66,7 +66,7 @@ def verify_password(password: str, stored: str) -> bool:
 def password_problems(password: str, username: str = "") -> list[str]:
     problems = []
     if len(password) < 12:
-        problems.append("Use at least 12 characters.")
+        problems.append(f"Use at least 12 characters (this one has {len(password)}).")
     if password.lower() in _COMMON or (len(username) >= 4 and username.lower() in password.lower()):
         problems.append("Choose a password that is not common and does not contain the user name.")
     classes = sum(bool(any(f(c) for c in password)) for f in (str.islower, str.isupper, str.isdigit,

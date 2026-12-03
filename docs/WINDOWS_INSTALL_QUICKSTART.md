@@ -23,11 +23,20 @@ Python is **not** needed: the package contains its own Python runtime.
    `.sha256` file.
 3. Right-click the zip → **Extract All**.
 4. Open the extracted `AAI_Software_Factory` folder and double-click **`INSTALL_AAI.cmd`**.
-5. Wait for the 16 steps. At step 12 type a user name and a strong password (12+ characters, letters, digits and
-   a symbol) for the first administrator. There is no default account.
+5. Wait for the 16 steps. At step 12 type a user name and a strong password for the first administrator: at
+   least 12 characters, mixing three of lower case, upper case, digits and symbols. There is no default account.
 6. The dashboard opens in the browser at `http://127.0.0.1:8790`. Sign in.
 7. Go to **Technology** to see which development tools were found, and to **LLM** to point AAI at Ollama
    (`http://127.0.0.1:11434`) and press **Test**.
 
 AAI is installed in `%USERPROFILE%\AAI_Software_Factory`. Use the desktop shortcut or `START_AAI.cmd` to start it,
 and `STOP_AAI.cmd` to stop it. Closing the browser does not stop running agents.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| Step 14: "The service stopped during start-up (exit code ... 0xC0000005)" | Install the Microsoft Visual C++ 2015-2022 Redistributable (x64), then double-click `START_AAI.cmd` |
+| Step 14: "did not become healthy within the time limit" | Double-click `START_AAI.cmd` again (the first start can be slow while antivirus scans new files); if it fails, send `home\logs\service.log` |
+| Edge or Chrome "not found" (packages before 2026-12-03) | Detection bug, fixed; AAI still starts |
+| Voice input or spoken replies "cannot be loaded" | Usually the same old C++ runtime; the message says so |

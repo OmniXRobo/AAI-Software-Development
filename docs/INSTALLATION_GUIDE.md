@@ -19,6 +19,16 @@ rights are needed.
    the dashboard.
 5. Log: `%TEMP%\AAI_install.log`. To install elsewhere run
    `powershell -ExecutionPolicy Bypass -File install.ps1 -InstallDir D:\AAI_Software_Factory`.
+6. Unattended install (no one at the console): set the password in the `AAI_ADMIN_PASSWORD` environment variable
+   and run `INSTALL_AAI.cmd -AdminUser <name> -NoLaunch`. Without `-AdminUser` and without a console the installer
+   stops with a message instead of waiting.
+
+If step 14 reports that the service stopped, the installer now shows the exit code and the last lines of
+`home\logs\service.log`. Exit code 0xC0000005 means a native crash, usually an old Microsoft Visual C++ runtime:
+install the Microsoft Visual C++ 2015-2022 Redistributable (x64) 14.40 or later, then run `START_AAI.cmd`. The
+first start can take a few minutes while antivirus software scans the new files; AAI waits up to 3 minutes
+(`AAI_START_TIMEOUT` seconds to change it). For llama.cpp's `llama-server.exe` on such a PC, copy the
+`msvcp140*.dll`, `vcruntime140*.dll` and `concrt140.dll` files from `runtime\python` next to it.
 
 Data (database, configuration, workspaces, backups, logs) lives in the `home` folder inside the install folder
 (`AAI_HOME`).
@@ -32,7 +42,7 @@ Data (database, configuration, workspaces, backups, logs) lives in the `home` fo
 | `RESTART_AAI.cmd`, `STATUS_AAI.cmd` | Restart / show status |
 | `VALIDATE_AAI.cmd` | Re-run prerequisite detection, verify the audit chain and show service health |
 | `BACKUP_AAI.cmd` / `RESTORE_AAI.cmd` | Checksummed backup / restore (secrets are not included) |
-| `UNINSTALL_AAI.cmd` | Remove the program; data in `home` is kept unless you run `UNINSTALL_AAI.cmd /all` |
+| `UNINSTALL_AAI.cmd` | Remove the program, runtime and desktop shortcut; data in `home` is kept unless you run `UNINSTALL_AAI.cmd /all` (`/quiet` skips the final pause) |
 
 Closing the browser does not stop agents.
 

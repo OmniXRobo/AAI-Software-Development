@@ -80,3 +80,8 @@ Stated plainly so nobody relies on something that has not been proven.
     model. Chat instructions were verified with the rule planner (no model); the local-model planner's quality is
     unknown. There is no step debugger, no graphical dependency graph and no live terminal streaming. Files over
     5 MB are not opened or checkpointed. Edits are refused while an agent task of the project runs (no merging).
+30. Windows: the package was tested once on Windows Server 2022 (CPU only, llama.cpp, 1.5B model). The fixes from
+    that test (wheels, C++ runtime, browser detection, unattended install, uninstaller) were verified on the Linux
+    build host only, not yet re-run on Windows. Not yet tested: Windows 11, Ollama on Windows, 7B+ models, GPU, a
+    real microphone, minutes export on Windows. Removing the old C++ runtime problem for llama.cpp needs the DLLs
+    copied next to `llama-server.exe` by hand.

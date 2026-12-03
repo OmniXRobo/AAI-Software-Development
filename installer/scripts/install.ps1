@@ -2,7 +2,9 @@
 # Run through INSTALL_AAI.cmd. Every step reports a clear status; nothing is downloaded.
 param(
     [string]$InstallDir = (Join-Path $env:USERPROFILE "AAI_Software_Factory"),
-    [switch]$NoLaunch
+    [switch]$NoLaunch,
+    # Unattended install: first administrator name; the password is read from the AAI_ADMIN_PASSWORD variable.
+    [string]$AdminUser = ""
 )
 $ErrorActionPreference = "Stop"
 $Package = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -93,6 +95,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path $prFile) | Out-Null
 $pr = Get-Content $prFile -Raw | ConvertFrom-Json
 foreach ($i in $pr.items) {
     if ($i.status -eq "installed") { Ok ("{0} {1}" -f $i.name, $i.version) }
+    elseif ($i.status -eq "outdated") { Warn ("{0} is {1}: {2} {3}" -f $i.name, $i.version, $i.reason, $i.resolution) }
     else { Warn ("{0} not found - {1}" -f $i.name, $i.resolution) }
 }
 foreach ($e in $pr.llm_endpoints) { if ($e.reachable) { Ok "LLM endpoint $($e.url) reachable" } else { Warn "LLM endpoint $($e.url) not reachable - start Ollama or set the endpoint in Local LLM Manager" } }
@@ -105,9 +108,20 @@ Ok "Service runs as your user on http://127.0.0.1:8790 (change in config\aai.jso
 Step 12 "Creating the first administrator"
 $hasUsers = & $vpy -c "import sys,sqlite3;c=sqlite3.connect(sys.argv[1]);print(c.execute('select count(*) from users').fetchone()[0])" (Join-Path $env:AAI_HOME "data\aai.db")
 if ([int]$hasUsers -eq 0) {
+    $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+    if ($AdminUser -ne "") {
+        if (-not $env:AAI_ADMIN_PASSWORD) { Fail "-AdminUser needs the password in the AAI_ADMIN_PASSWORD environment variable." }
+        & $vpy -m aai --home $env:AAI_HOME create-admin --username $AdminUser --password-from-env
+        $code = $LASTEXITCODE
+        Remove-Item Env:\AAI_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+        if ($code -ne 0) { Fail "Creating the administrator failed (password rules: 12+ characters, letters, digits and a symbol)." }
+        Ok "Administrator '$AdminUser' created"
+    } elseif (-not $interactive) {
+        Fail "No one is at the console to create the first administrator. Run again with -AdminUser <name> and the password in AAI_ADMIN_PASSWORD."
+    } else {
     $u = Read-Host "Administrator user name"
     while ($true) {
-        $p1 = Read-Host "Password (12+ characters, mixed)" -AsSecureString
+        $p1 = Read-Host "Password (at least 12 characters; mix 3 of: lower case, upper case, digits, symbols)" -AsSecureString
         $p2 = Read-Host "Repeat password" -AsSecureString
         $b1 = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($p1))
         $b2 = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($p2))
@@ -118,6 +132,7 @@ if ([int]$hasUsers -eq 0) {
         Remove-Item Env:\AAI_ADMIN_PASSWORD
         $b1 = $null; $b2 = $null
         if ($code -eq 0) { break }
+    }
     }
 } else { Ok "Existing accounts kept" }
 

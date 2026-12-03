@@ -60,6 +60,67 @@ def wheel_metadata(wheel: Path) -> dict[str, str]:
     return {"name": msg["Name"], "version": msg["Version"], "license": lic, "homepage": msg.get("Home-page") or ""}
 
 
+def _norm(name: str) -> str:
+    return name.lower().replace("_", "-").replace(".", "-")
+
+
+def pinned(path: Path) -> dict[str, str]:
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if "==" in line:
+            n, v = line.split("==", 1)
+            out[_norm(n)] = v.strip()
+    return out
+
+
+def pyproject_deps() -> dict[str, str]:
+    import tomllib
+
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    return {_norm(d.split("==")[0]): d.split("==")[1].strip() for d in deps}
+
+
+def check_wheels(wheels: Path) -> None:
+    """Every dependency of the AAI package and every pinned requirement must have its exact wheel in the package;
+    otherwise the offline install fails on the target PC (this happened with piper-tts and tzdata)."""
+    have = {}
+    for w in wheels.glob("*.whl"):
+        name, version = w.name.split("-")[:2]
+        have.setdefault(_norm(name), set()).add(version)
+    req = pinned(ROOT / "requirements.txt")
+    problems = [f"{n}=={v} is in pyproject.toml but not pinned in requirements.txt"
+                for n, v in pyproject_deps().items() if req.get(n) != v]
+    problems += [f"{n}=={v} has no wheel in wheels/" for n, v in req.items() if v not in have.get(n, set())]
+    if problems:
+        raise SystemExit("Package check failed:\n  " + "\n  ".join(problems))
+    print(f"Package check: all {len(req)} pinned dependencies have wheels")
+
+
+VC_RUNTIME = "msvc-runtime==14.51.36231"
+VC_DLLS = ("msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll",
+           "msvcp140_codecvt_ids.dll", "vcruntime140.dll", "vcruntime140_1.dll", "concrt140.dll")
+
+
+def bundle_vc_runtime(dest: Path, python_version: str, target: str, out: Path) -> str:
+    """Put the Microsoft C++ runtime 14.51 next to the bundled python.exe. PCs with an older MSVCP140 (14.0-14.3x)
+    otherwise fail to load onnxruntime (Piper, Whisper) and the service can crash with 0xC0000005."""
+    tmp = out / "vcruntime"
+    shutil.rmtree(tmp, ignore_errors=True)
+    run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--platform", target, "--python-version",
+         python_version, "--implementation", "cp", "--no-deps", VC_RUNTIME, "-d", str(tmp)])
+    wheel = next(tmp.glob("msvc_runtime-*.whl"))
+    with zipfile.ZipFile(wheel) as z:
+        names = {Path(n).name.lower(): n for n in z.namelist() if "/data/Scripts/" in n}
+        for dll in VC_DLLS:
+            if dll not in names:
+                raise SystemExit(f"{wheel.name} has no {dll}")
+            (dest / dll).write_bytes(z.read(names[dll]))
+        (dest / "VC_RUNTIME_LICENSE.txt").write_bytes(
+            z.read(next(n for n in z.namelist() if n.endswith("licenses/LICENSE"))))
+    return f"Microsoft C++ runtime {VC_RUNTIME.split('==')[1]} from {wheel.name} (sha256 {sha256(wheel)})"
+
+
 def make_ico(path: Path) -> None:
     """Write a 64x64 product icon (.ico with embedded PNG) without third-party libraries."""
     import struct
@@ -126,6 +187,7 @@ def main() -> int:
         run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--platform", args.target,
              "--python-version", args.python_version, "--implementation", "cp", "--no-deps",
              "pywin32-ctypes==0.2.3", "colorama==0.4.6", "-d", str(stage / "wheels")])
+    check_wheels(stage / "wheels")
     # 3. portable runtime
     runtime_note = "not bundled: the installer uses an existing Python 3.11+ on the PC"
     if args.runtime_nupkg and not args.no_runtime:
@@ -136,6 +198,9 @@ def main() -> int:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_bytes(z.read(name))
         runtime_note = f"bundled from {args.runtime_nupkg.name} (sha256 {sha256(args.runtime_nupkg)})"
+        if args.target.startswith("win"):
+            runtime_note += "; " + bundle_vc_runtime(stage / "runtime" / "python", args.python_version, args.target,
+                                                      args.out)
     # 4. scripts, config, docs
     for item in (ROOT / "installer" / "scripts").iterdir():
         shutil.copy2(item, stage / item.name)

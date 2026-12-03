@@ -31,11 +31,14 @@ class SpeechError(ValueError):
 
 
 def engine_status() -> tuple[bool, str]:
-    try:
-        import piper  # noqa: F401
-    except Exception as exc:  # pragma: no cover - depends on the installed wheels
-        return False, f"speech engine not installed ({type(exc).__name__}: {exc})"
-    return True, "Piper installed"
+    import importlib.util
+
+    if importlib.util.find_spec("piper") is None:
+        return False, "speech engine not installed (piper is missing)"
+    from ..native_probe import probe  # native libraries are loaded in a child process first (see native_probe)
+
+    loads, why = probe("piper")
+    return (True, "Piper installed") if loads else (False, why)
 
 
 class SpeechService:

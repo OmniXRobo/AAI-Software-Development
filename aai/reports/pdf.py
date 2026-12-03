@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from ..browsers import launch_candidates
+
 
 class PdfError(RuntimeError):
     pass
@@ -22,7 +24,7 @@ def html_to_pdf(html: str, *, landscape: bool = False, executable_path: str | No
         raise PdfError(f"Playwright is not installed ({e})") from e
     exe = executable_path or os.environ.get("AAI_BROWSER_EXECUTABLE")
     candidates: list[dict[str, Any]] = ([{"executable_path": exe}] if exe else
-                                        [{"channel": "msedge"}, {"channel": "chrome"}, {}])
+                                        [{"channel": "msedge"}, {"channel": "chrome"}] + launch_candidates())
     errors = []
     with sync_playwright() as p:
         browser = None
