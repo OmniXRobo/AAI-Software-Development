@@ -12,6 +12,7 @@ from .harness.tools import builtin_registry
 from .knowledge.engine import KnowledgeEngine
 from .llm.gateway import Gateway
 from .orchestrator.engine import Orchestrator
+from .orchestrator.scheduler import Scheduler
 from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
@@ -37,6 +38,7 @@ class Factory:
                                          catalog=self.catalog, knowledge=self.knowledge, approvals=self.approvals,
                                          audit=self.audit, workspaces=settings.path("workspaces"),
                                          harness_cfg=settings.data["harness"], approvals_cfg=settings.data["approvals"])
+        self.scheduler = Scheduler(self.db, self.orchestrator, self.audit)
 
     @classmethod
     def from_home(cls, home: Path | None = None, **kwargs: Any) -> "Factory":

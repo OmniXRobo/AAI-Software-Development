@@ -75,7 +75,7 @@
     ["g_quality", [["testing", "project.read", false], ["security", "project.read", false], ["performance", "project.read", false],
       ["defects", "project.read", false], ["reports", "project.read", false], ["maps", "project.read", false]]],
     ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],
-      ["voice", "dashboard.view", false], ["support", "project.read", false], ["scheduler", "dashboard.view", false]]],
+      ["voice", "dashboard.view", false], ["support", "project.read", false], ["scheduler", "project.read", true]]],
     ["g_admin", [["users", "users.manage", true], ["roles", "users.manage", true], ["audit", "audit.read", true],
       ["settings", "settings.write", true], ["health", "dashboard.view", true], ["backup", "system.control", true],
       ["versions", "dashboard.view", false], ["help", "dashboard.view", true]]],
@@ -348,6 +348,42 @@
   });
   PAGES.workspace = (page) => projectPicker(page, async (pid, body) => {
     body.replaceChildren(await taskForm(pid), h("div", { class: "card" }, taskTable(await api("GET", `/api/tasks?project_id=${pid}`))));
+  });
+
+  PAGES.scheduler = (page) => projectPicker(page, async (pid, body) => {
+    const rows = await api("GET", `/api/schedules?project_id=${pid}`);
+    const parts = [];
+    if (can("task.create")) {
+      const { agents } = await api("GET", "/api/agents");
+      const f = h("form", { class: "card", testid: "schedule-form" }, h("h3", {}, t("new_schedule")),
+        h("div", { class: "two" },
+          h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "schedule-name" })),
+          h("label", {}, h("span", {}, t("interval_minutes")), h("input", { name: "interval", type: "number", min: "5", value: "1440", required: true, testid: "schedule-interval" })),
+          h("label", {}, h("span", {}, t("title")), h("input", { name: "title", required: true, testid: "schedule-title" })),
+          h("label", {}, h("span", {}, t("agent")), h("select", { name: "agent_id", testid: "schedule-agent" },
+            agents.map((a) => h("option", { value: a.id, disabled: !a.available }, a.name))))),
+        h("label", {}, h("span", {}, t("instructions")), h("textarea", { name: "instructions", testid: "schedule-instructions" })),
+        h("label", {}, h("span", {}, t("verify")), h("textarea", { name: "verify", testid: "schedule-verify" })),
+        h("button", { class: "btn primary", type: "submit", testid: "schedule-create-button" }, t("create")));
+      f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+        const fd = new FormData(f);
+        const verify = String(fd.get("verify") || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split(/\s+/));
+        await api("POST", "/api/schedules", { project_id: pid, name: fd.get("name"), interval_minutes: Number(fd.get("interval")),
+          template: { title: fd.get("title"), agent_id: fd.get("agent_id"), instructions: fd.get("instructions"), verify_commands: verify } });
+        route();
+      }); });
+      parts.push(f);
+    }
+    const list = rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "schedules-table" },
+      h("thead", {}, h("tr", {}, ["id", "name", "interval_minutes", "agent", "next_run_at", "last_run_at", "last_task", ""].map((c) => h("th", {}, c)))),
+      h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, r.id), h("td", {}, r.name), h("td", {}, r.interval_minutes),
+        h("td", {}, r.task_template.agent_id), h("td", {}, fmt(r.next_run_at)), h("td", {}, fmt(r.last_run_at)),
+        h("td", {}, r.last_task_id ? h("a", { href: `#/workflow/${r.last_task_id}` }, `#${r.last_task_id} `, pill(r.last_task_status || "")) : ""),
+        h("td", {}, can("task.control") ? h("button", { class: "btn small", testid: `schedule-toggle-${r.id}`, onclick: () => guarded(async () => {
+          await api("POST", `/api/schedules/${r.id}/enabled`, { enabled: !r.enabled }); route(); }) }, r.enabled ? t("disable") : t("enable")) : (r.enabled ? t("enable") : t("disable")))))))) :
+      h("p", { class: "empty" }, t("no_data"));
+    parts.push(h("div", { class: "card" }, h("h3", {}, t("scheduler")), list));
+    body.replaceChildren(...parts);
   });
 
   // ---------------- agents / LLM / GPU / technology ----------------

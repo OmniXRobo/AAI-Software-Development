@@ -261,6 +261,26 @@ MIGRATIONS: list[str] = [
     ALTER TABLE code_files ADD COLUMN fts_rowid INTEGER;
     CREATE INDEX embeddings_path ON embeddings(project_id, path);
     """,
+    # 5: scheduler bookkeeping (no overlapping runs; last outcome) and adapter connections
+    """
+    ALTER TABLE schedules ADD COLUMN last_task_id INTEGER;
+    ALTER TABLE schedules ADD COLUMN created_at TEXT;
+    CREATE TABLE connections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id),
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        config TEXT NOT NULL DEFAULT '{}',
+        secret_ref TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_test_at TEXT,
+        last_test_ok INTEGER,
+        last_test_message TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(kind, name)
+    );
+    """,
 ]
 
 

@@ -148,3 +148,22 @@ def test_kill_switch_and_backup(client, factory):
     assert factory.orchestrator.kill_switch()
     b = client.post("/api/system/backup").json()
     assert b["verification"]["ok"] is True
+
+
+def test_schedules_api(client, factory):
+    login(client, "admin", "Adm1n!Passw0rd")
+    p = client.post("/api/projects", json={"name": "Sched", "automation_mode": "fully_automatic"}).json()
+    bad = client.post("/api/schedules", json={"project_id": p["id"], "name": "x", "interval_minutes": 1,
+                                              "template": {"title": "t", "agent_id": "code_review"}})
+    assert bad.status_code == 422
+    s = client.post("/api/schedules", json={"project_id": p["id"], "name": "Nightly", "interval_minutes": 1440,
+                                            "template": {"title": "Review", "agent_id": "code_review"}}).json()
+    assert s["enabled"] is True and s["interval_minutes"] == 1440
+    assert [x["id"] for x in client.get(f"/api/schedules?project_id={p['id']}").json()] == [s["id"]]
+    assert client.post(f"/api/schedules/{s['id']}/enabled", json={"enabled": False}).json()["enabled"] is False
+    # viewer cannot create
+    client.post("/api/auth/logout")
+    login(client, "viewer", "V1ewer!OnlyPass")
+    r = client.post("/api/schedules", json={"project_id": p["id"], "name": "n", "interval_minutes": 60,
+                                            "template": {"title": "t", "agent_id": "code_review"}})
+    assert r.status_code == 403

@@ -92,6 +92,18 @@ class RuleStatusIn(BaseModel):
     status: str
 
 
+class ScheduleIn(BaseModel):
+    project_id: int
+    name: str = Field(min_length=1, max_length=200)
+    interval_minutes: int = Field(ge=5, le=60 * 24 * 31)
+    first_run_at: str | None = None
+    template: dict[str, Any]
+
+
+class EnabledIn(BaseModel):
+    enabled: bool
+
+
 class MatrixIn(BaseModel):
     screen: str
     field: str
@@ -138,7 +150,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if start_workers:
             f.orchestrator.start_workers(int(f.settings.get("workers.count", 2)),
                                          float(f.settings.get("workers.poll_seconds", 1.0)))
+            f.scheduler.start(float(f.settings.get("workers.scheduler_poll_seconds", 30)))
         yield
+        f.scheduler.stop()
         f.orchestrator.stop_workers()
 
     app = FastAPI(title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
@@ -428,6 +442,33 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             return {"ok": False, "error": str(e)}
         return {"ok": True, "model": r.model_id, "reply": r.content[:500], "latency_ms": r.latency_ms,
                 "tokens": r.prompt_tokens + r.completion_tokens}
+
+    # --- scheduler -----------------------------------------------------------------------
+    @app.get("/api/schedules")
+    def schedules(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        if project_id:
+            check_project(ctx, project_id)
+        return [s for s in f.scheduler.list(project_id)
+                if can_access_project(ctx.user.roles, ctx.user.projects, s["project_id"])]
+
+    @app.post("/api/schedules")
+    def new_schedule(body: ScheduleIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        check_project(ctx, body.project_id)
+        sid = f.scheduler.create(project_id=body.project_id, name=body.name, interval_minutes=body.interval_minutes,
+                                 template=body.template, created_by=ctx.user.username, first_run_at=body.first_run_at)
+        return f.scheduler.get(sid)
+
+    @app.post("/api/schedules/{sid}/enabled")
+    def schedule_enabled(sid: int, body: EnabledIn, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
+        check_project(ctx, f.scheduler.get(sid)["project_id"])
+        f.scheduler.set_enabled(sid, body.enabled, ctx.user.username)
+        return f.scheduler.get(sid)
+
+    @app.delete("/api/schedules/{sid}")
+    def schedule_delete(sid: int, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
+        check_project(ctx, f.scheduler.get(sid)["project_id"])
+        f.scheduler.delete(sid, ctx.user.username)
+        return {"ok": True}
 
     # --- system --------------------------------------------------------------------------
     @app.get("/api/system/prerequisites")
