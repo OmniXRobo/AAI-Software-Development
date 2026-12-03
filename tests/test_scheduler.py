@@ -12,9 +12,9 @@ def _project(f):
 def test_due_schedule_creates_a_real_task_and_never_overlaps(factory):
     s, o = factory.scheduler, factory.orchestrator
     pid = _project(factory)
-    now = datetime.now(timezone.utc)
     sid = s.create(project_id=pid, name="Nightly review", interval_minutes=60, created_by="admin",
                    template={"title": "Review", "agent_id": "code_review"})
+    now = datetime.now(timezone.utc)  # after create: the first run is due "now" as stored by create()
     first = s.tick(now)
     assert len(first) == 1 and "task_id" in first[0]
     tid = first[0]["task_id"]

@@ -216,6 +216,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=(), payment=()"
         response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api") else "no-cache"
         return response
 
@@ -531,6 +532,25 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         p = f.pipelines.get(pid)
         check_project(ctx, p["project_id"])
         return p
+
+    @app.get("/api/voice/status")
+    def voice_status(ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        return f.voice.status()
+
+    @app.post("/api/voice/transcribe")
+    async def voice_transcribe(request: Request, language: str | None = None,
+                               ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        from starlette.concurrency import run_in_threadpool
+        from ..voice.transcriber import MAX_AUDIO_BYTES
+        if int(request.headers.get("content-length") or 0) > MAX_AUDIO_BYTES:
+            raise HTTPException(413, "Recording too long.")
+        data = await request.body()
+        result = await run_in_threadpool(f.voice.transcribe, data, language)
+        # The audio is not kept; only the fact that a transcription happened is audited (not the text).
+        f.audit.record(actor=ctx.user.username, action="voice.transcribe",
+                       details={"seconds": result["seconds"], "language": result["language"],
+                                "model": result["model"], "chars": len(result["text"])})
+        return result
 
     @app.get("/api/pipelines/options")
     def pipeline_options(ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:

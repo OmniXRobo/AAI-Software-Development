@@ -67,6 +67,9 @@ DEFAULTS: dict[str, Any] = {
     "approvals": {"mode": "semi_automatic",  # fully_automatic | semi_automatic
                   "gated_stages": ["requirements", "architecture", "technology", "production_release"]},
     "ui": {"default_language": "en", "theme": "light"},
+    # Offline voice input: a CTranslate2 Whisper model folder copied into models_dir (nothing is downloaded).
+    "voice": {"enabled": True, "models_dir": "models/whisper", "model": None, "language": "auto",
+              "device": "cpu", "compute_type": "int8", "cpu_threads": 0, "beam_size": 5},
 }
 
 

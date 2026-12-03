@@ -22,6 +22,7 @@ from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
 from .storage.db import Database
+from .voice.transcriber import VoiceService
 
 
 class Factory:
@@ -55,6 +56,7 @@ class Factory:
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
                                         max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
+        self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
 
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""

@@ -9,3 +9,11 @@ keyring==25.7.0
 # Browser automation adapter (uses the PC's installed Edge/Chrome; no browser download needed)
 playwright==1.65.3
 greenlet==3.5.6
+# Offline voice input (speech-to-text with a local Whisper model; the model folder is copied in separately)
+faster-whisper==1.2.1
+ctranslate2==4.9.1
+av==19.0.2
+onnxruntime==1.32.0
+tokenizers==0.23.3
+huggingface_hub==2.5.0
+numpy==2.5.5

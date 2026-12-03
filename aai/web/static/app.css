@@ -135,3 +135,7 @@ pre { background: var(--surface-2); padding: .6rem; border-radius: 8px; overflow
 .stages .opts { display: grid; gap: .35rem; }
 .stages .opts label { display: flex; flex-direction: row; justify-content: flex-start; gap: .5rem; align-items: center; margin: 0; }
 .stages .opts input[type=radio] { width: auto; flex: 0 0 auto; margin: 0; }
+
+/* voice input */
+.voice { margin: .3rem 0; }
+.row select.voice-lang { flex: 0 0 auto; width: auto; }

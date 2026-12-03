@@ -32,7 +32,8 @@
 
   async function api(method, path, body) {
     const opts = { method, headers: {}, credentials: "same-origin" };
-    if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+    if (body instanceof Blob) { opts.headers["Content-Type"] = body.type || "application/octet-stream"; opts.body = body; }
+    else if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
     if (method !== "GET") opts.headers["X-CSRF-Token"] = S.csrf;
     const r = await fetch(path, opts);
     let data = null;
@@ -388,6 +389,73 @@
     body.replaceChildren(...parts);
   });
 
+
+  // ---------------- offline voice input ----------------
+  // Records from the microphone, converts to 16 kHz mono 16-bit WAV in the browser and asks the server to
+  // transcribe it with the local speech model. The text goes into the target box for the person to check.
+  function encodeWav(chunks, inRate) {
+    let len = 0; for (const c of chunks) len += c.length;
+    const all = new Float32Array(len); let off = 0; for (const c of chunks) { all.set(c, off); off += c.length; }
+    const ratio = inRate / 16000, outLen = Math.floor(all.length / ratio), pcm = new Int16Array(outLen);
+    for (let i = 0; i < outLen; i++) {  // average the input samples that fall into each output sample
+      const a = Math.floor(i * ratio), b = Math.min(all.length, Math.floor((i + 1) * ratio));
+      let sum = 0; for (let j = a; j < b; j++) sum += all[j];
+      const v = Math.max(-1, Math.min(1, sum / Math.max(1, b - a)));
+      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
+    dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, "data");
+    dv.setUint32(40, pcm.length * 2, true); new Int16Array(buf, 44).set(pcm);
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
+  function voiceInput(target) {
+    const status = h("span", { class: "muted", testid: "voice-status" });
+    const lang = h("select", { testid: "voice-language", class: "voice-lang" },
+      ["auto", "en", "ar"].map((l) => h("option", { value: l }, t(`voice_lang_${l}`))));
+    const btn = h("button", { class: "btn", type: "button", testid: "voice-button", disabled: true }, "\u{1F3A4} " + t("voice_record"));
+    let rec = null;
+    if (!voiceInput.cache || Date.now() - voiceInput.cache.at > 60000) voiceInput.cache = { at: Date.now(), p: api("GET", "/api/voice/status") };
+    voiceInput.cache.p.then((st) => {
+      if (st.available) { btn.disabled = false; status.textContent = `${t("voice_ready")} (${st.model})`; }
+      else { status.textContent = `${t("voice_unavailable")}: ${st.reason}`; }
+    }).catch((e) => { status.textContent = e.message; });
+    const stop = async () => {
+      const r = rec; rec = null;
+      r.proc.disconnect(); r.src.disconnect(); r.stream.getTracks().forEach((tr) => tr.stop());
+      await r.ctx.close();
+      btn.textContent = "\u{1F3A4} " + t("voice_record"); btn.classList.remove("danger");
+      btn.disabled = true; status.textContent = t("voice_transcribing");
+      try {
+        const res = await api("POST", `/api/voice/transcribe?language=${lang.value}`, encodeWav(r.chunks, r.ctx.sampleRate));
+        target.value = (target.value ? target.value.trimEnd() + "\n" : "") + res.text;
+        target.dispatchEvent(new Event("input"));
+        status.textContent = `${t("voice_done")} (${res.seconds}s, ${res.language})`;
+      } catch (e) { status.textContent = e.message; toast(e.message, true); }
+      btn.disabled = false;
+    };
+    btn.addEventListener("click", () => guarded(async () => {
+      if (rec) return stop();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error(t("voice_no_mic"));
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      const ctx = new AudioContext();
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const chunks = [];
+      proc.onaudioprocess = (ev) => chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+      src.connect(proc); proc.connect(ctx.destination);
+      rec = { stream, ctx, src, proc, chunks, started: Date.now() };
+      btn.textContent = "\u23F9 " + t("voice_stop"); btn.classList.add("danger");
+      status.textContent = t("voice_listening");
+      const r0 = rec;
+      setTimeout(() => { if (rec === r0) stop(); }, 590000);  // server limit is 10 minutes
+    }));
+    return h("div", { class: "row voice", testid: "voice-input" }, btn, lang, status);
+  }
+
   // ---------------- delivery pipeline (request -> production) ----------------
   PAGES.pipeline = (page, arg) => projectPicker(page, async (pid, body) => {
     const list = await api("GET", `/api/pipelines?project_id=${pid}`);
@@ -396,7 +464,7 @@
     if (!active && can("task.create")) {
       const req = h("textarea", { rows: 6, testid: "pipeline-request", placeholder: t("pipeline_request_hint") });
       parts.push(h("div", { class: "card", testid: "pipeline-start" }, h("h3", {}, t("start_pipeline")),
-        h("p", { class: "muted" }, t("pipeline_intro")), req,
+        h("p", { class: "muted" }, t("pipeline_intro")), voiceInput(req), req,
         h("div", { class: "row" }, h("button", { class: "btn primary", testid: "pipeline-start-button", onclick: () => guarded(async () => {
           await api("POST", "/api/pipelines", { project_id: pid, request: req.value }); route(); }) }, t("start_pipeline")))));
     }
@@ -471,7 +539,7 @@
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
       h("div", { class: "card", testid: "change-requests" }, h("h3", {}, t("change_requests")),
         table(["id", "title", "status", "message", "created_by"], p.change_requests, null, "cr-table"),
-        h("div", { class: "act" }, crTitle, crPrompt, h("div", { class: "row" },
+        h("div", { class: "act" }, crTitle, voiceInput(crPrompt), crPrompt, h("div", { class: "row" },
           h("button", { class: "btn", testid: "cr-create", onclick: () => post("change-requests", { title: crTitle.value, prompt: crPrompt.value }) }, t("new_cr"))))));
   }
 

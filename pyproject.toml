@@ -18,6 +18,9 @@ dependencies = [
   "playwright==1.65.3",
 ]
 
+[project.optional-dependencies]
+voice = ["faster-whisper==1.2.1"]
+
 [project.scripts]
 aai = "aai.cli:main"
 
