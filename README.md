@@ -58,4 +58,4 @@ python installer/build_installer.py --target win_amd64 --python-version 3.12 \
 ## Documentation
 
 See [docs/](docs/): analysis and recommendations, architecture, implementation plan and status, SkyGuard QA
-assessment and reuse matrix, security report, installation guide, known limitations.
+assessment and reuse matrix, security report, installation guide ([Windows quick start](docs/WINDOWS_INSTALL_QUICKSTART.md)), known limitations.

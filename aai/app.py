@@ -9,6 +9,9 @@ from .agents.catalog import AgentCatalog
 from .approvals.engine import ApprovalEngine
 from .config import Settings, load_settings
 from .harness.tools import builtin_registry
+from .integrations import browser as browser_adapter
+from .integrations import tfs as tfs_adapter
+from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
 from .llm.gateway import Gateway
 from .orchestrator.engine import Orchestrator
@@ -29,7 +32,13 @@ class Factory:
         self.secrets = SecretStore(settings.home)
         self.gateway = gateway or Gateway(settings.data["llm"], self.db, secrets=self.secrets.get)
         self.registry = builtin_registry()
+        browser_adapter.register(self.registry)
+        tfs_adapter.register(self.registry)
+        self.connections = ConnectionStore(self.db, self.secrets, self.audit)
+        self.connections.testers["tfs"] = tfs_adapter.tester
+        self.connections.testers["web_app"] = self._test_web_app
         self.catalog = AgentCatalog(settings.home / "config" / "agents.json")
+        self.catalog.adapter_status = self.adapter_status
         self.knowledge = KnowledgeEngine(self.db, max_file_bytes=int(settings.get("knowledge.max_file_bytes")),
                                          ignore_dirs=settings.get("knowledge.ignore_dirs"), gateway=self.gateway,
                                          use_embeddings=bool(settings.get("knowledge.use_embeddings")))
@@ -38,7 +47,30 @@ class Factory:
                                          catalog=self.catalog, knowledge=self.knowledge, approvals=self.approvals,
                                          audit=self.audit, workspaces=settings.path("workspaces"),
                                          harness_cfg=settings.data["harness"], approvals_cfg=settings.data["approvals"])
+        self.orchestrator.services.update({"connections": self.connections, "audit": self.audit})
         self.scheduler = Scheduler(self.db, self.orchestrator, self.audit)
+
+    def adapter_status(self) -> dict[str, tuple[bool, str]]:
+        """Available = adapter code usable here AND an enabled connection configured (no pretending)."""
+        configured = self.connections.kinds_configured()
+        pw_ok, pw_msg = browser_adapter.playwright_status()
+        return {
+            "browser_automation": (pw_ok and "web_app" in configured,
+                                   pw_msg if not pw_ok else ("ready" if "web_app" in configured
+                                                             else "no web application connection configured")),
+            "tfs": ("tfs" in configured, "ready" if "tfs" in configured else "no TFS connection configured"),
+        }
+
+    def _test_web_app(self, config: dict[str, Any], secret: str | None) -> tuple[bool, str]:
+        """Open the application's start page in the configured browser and report title and HTTP status."""
+        sess = browser_adapter.BrowserSession({"name": "test", "config": config}, secret)
+        try:
+            resp = sess.page.goto(config["base_url"], wait_until="domcontentloaded")
+            status = resp.status if resp else None
+            ok = status is not None and status < 400
+            return ok, f"HTTP {status}, title '{sess.page.title()}'"
+        finally:
+            sess.close()
 
     @classmethod
     def from_home(cls, home: Path | None = None, **kwargs: Any) -> "Factory":

@@ -74,6 +74,7 @@ class Orchestrator:
         self.harness_cfg = harness_cfg
         self.approvals_cfg = approvals_cfg
         self.runner = AgentRunner(gateway, registry)
+        self.services: dict[str, Any] = {}  # extra services for tools (connections, audit, ...)
         self._claim_lock = threading.Lock()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -330,7 +331,8 @@ class Orchestrator:
                         int(self.harness_cfg.get("command_timeout_seconds", 600)),
                         int(self.harness_cfg.get("max_output_chars", 20000)), read_only=agent.read_only)
         ctx = ToolContext(policy, task_id=tid, project_id=task["project_id"],
-                          services={"knowledge": self.knowledge, "orchestrator": self})
+                          services={**self.services, "knowledge": self.knowledge, "orchestrator": self,
+                                    "cleanups": []})
         checkpoint = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (tid,))
         resume = loads(checkpoint["state"]) if checkpoint else None
         run_task = dict(task)
@@ -346,6 +348,12 @@ class Orchestrator:
         except Exception as e:
             hooks.emit("crash", {"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]})
             return self._finish(task, "failed", error=f"Harness error: {e}")
+        finally:
+            for cleanup in ctx.services.get("cleanups", []):  # e.g. close the task's browser
+                try:
+                    cleanup()
+                except Exception:
+                    traceback.print_exc()
         if result.status in ("paused", "cancelled"):
             self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (result.status, tid))
             hooks.emit(result.status, {"step": result.steps})

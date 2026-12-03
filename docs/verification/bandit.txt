@@ -1,4 +1,4 @@
-Run started:2026-12-02 20:52:45.924420+00:00
+Run started:2026-12-03 02:13:00.409387+00:00
 
 Test results:
 >> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
@@ -65,6 +65,28 @@ Test results:
 188	    except subprocess.TimeoutExpired:
 
 --------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: aai/integrations/browser.py:138:12
+137	                    getattr(obj, meth)()
+138	            except Exception:
+139	                pass
+140	        self._pw = self._browser = self._page = None
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: aai/integrations/browser.py:217:4
+216	        s.page.wait_for_load_state("domcontentloaded", timeout=5000)
+217	    except Exception:
+218	        pass
+219	    return _summary(s.snapshot(), s.blocked)
+
+--------------------------------------------------
 >> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
    Severity: Medium   Confidence: Low
    CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
@@ -79,22 +101,32 @@ Test results:
    Severity: Medium   Confidence: Low
    CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
    More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
-   Location: aai/orchestrator/engine.py:287:34
-286	                continue
-287	            bad = self.db.query(f"SELECT id FROM tasks WHERE id IN ({','.join('?' * len(deps))}) AND status IN"
-288	                                " ('failed','cancelled','rejected','blocked')", deps)
-289	            if bad:
+   Location: aai/orchestrator/engine.py:288:34
+287	                continue
+288	            bad = self.db.query(f"SELECT id FROM tasks WHERE id IN ({','.join('?' * len(deps))}) AND status IN"
+289	                                " ('failed','cancelled','rejected','blocked')", deps)
+290	            if bad:
 
 --------------------------------------------------
 >> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
    Severity: Medium   Confidence: Low
    CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
    More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
-   Location: aai/orchestrator/engine.py:307:41
-306	                if deps:
-307	                    done = self.db.one(f"SELECT COUNT(*) AS n FROM tasks WHERE id IN ({','.join('?' * len(deps))})"
-308	                                       " AND status='succeeded'", deps)["n"]
-309	                    if done < len(deps):
+   Location: aai/orchestrator/engine.py:308:41
+307	                if deps:
+308	                    done = self.db.one(f"SELECT COUNT(*) AS n FROM tasks WHERE id IN ({','.join('?' * len(deps))})"
+309	                                       " AND status='succeeded'", deps)["n"]
+310	                    if done < len(deps):
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: aai/orchestrator/scheduler.py:77:14
+76	    def list(self, project_id: int | None = None) -> list[dict[str, Any]]:
+77	        sql = "SELECT id FROM schedules" + (" WHERE project_id=?" if project_id else "") + " ORDER BY id"
+78	        return [self.get(r["id"]) for r in self.db.query(sql, (project_id,) if project_id else ())]
 
 --------------------------------------------------
 >> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
@@ -131,19 +163,19 @@ Test results:
 --------------------------------------------------
 
 Code scanned:
-	Total lines of code: 3854
+	Total lines of code: 4638
 	Total lines skipped (#nosec): 0
 	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
 
 Run metrics:
 	Total issues (by severity):
 		Undefined: 0
-		Low: 8
-		Medium: 4
+		Low: 10
+		Medium: 5
 		High: 0
 	Total issues (by confidence):
 		Undefined: 0
-		Low: 3
+		Low: 4
 		Medium: 1
-		High: 8
+		High: 10
 Files skipped (0):

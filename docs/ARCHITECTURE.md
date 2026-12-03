@@ -35,7 +35,8 @@ enabled schedules, no active sessions and no heartbeat for the configured minute
 | `aai/llm` | gateway, adapters (Ollama, OpenAI-compatible), JSON repair |
 | `aai/harness` | agent loop, tools, policy engine |
 | `aai/agents` | catalog of 50 logical agents (declarative, overridable by `config/agents.json`) |
-| `aai/orchestrator` | projects, tasks, DAG, workers, control, recovery |
+| `aai/orchestrator` | projects, tasks, DAG, workers, control, recovery, scheduler |
+| `aai/integrations` | connection registry, browser automation adapter, TFS adapter |
 | `aai/approvals` | hash-bound approvals and stage gating |
 | `aai/knowledge` | indexer, search, impact, context, business rules, data matrix, decisions |
 | `aai/prereq` | detection of existing tools, GPU and resources |
@@ -50,13 +51,13 @@ enabled schedules, no active sessions and no heartbeat for the configured minute
 |---|---|---|
 | 1. Presentation (dashboard, workflow, approvals, EN/AR) | SPA with dashboard, projects, Agent Workflow, approvals, rules, matrix, agents, LLM, GPU, technology, health, backup, users, roles, audit, settings | Workspace chat, voice, maps, reports, QA pages |
 | 2. API & security gateway | FastAPI, sessions, CSRF, CSP, RBAC, project access, audit | LDAP/AD, TLS built-in (use reverse proxy) |
-| 3. Orchestration | Persistent queue, DAG, workers, approvals gates, pause/resume/cancel/retry, kill switch, recovery | Scheduler execution, multi-node workers |
-| 4. Agent layer (50 agents) | Catalog + shared harness; 38 runnable, 12 flagged unavailable (missing adapters) | Adapters that unlock the 12 |
+| 3. Orchestration | Persistent queue, DAG, workers, approvals gates, pause/resume/cancel/retry, kill switch, recovery, interval scheduler | Multi-node workers |
+| 4. Agent layer (50 agents) | Catalog + shared harness; 38 need no adapter, 3 unlocked by browser/TFS connections, 9 flagged unavailable | Adapters that unlock the 9 |
 | 5. Agent harness & tool policy | Tool registry, policy engine, verification gate, loop/stall detection, checkpoints | OS sandbox (AppContainer/container) |
 | 6. LLM gateway & local models | Routes, fallback, limits, capability checks, health, usage | Managed model start/stop, benchmarking runs |
 | 7. Knowledge & context | Incremental index, FTS5, symbols, impact, context builder, embeddings hook | Compiler-grade parsers, cross-repo graph |
 | 8. Business rules & data matrix | Versioned rules, approval by BA/PO, duplicate detection; matrix with cascade ordering and cycle detection | Rule execution/validation against data, UI editors for complex rules |
-| 9. Enterprise integration adapters | Interfaces defined; none built | TFS, Git PR, DB2/SQL Server/Oracle, Fuse/ActiveMQ, SMTP |
+| 9. Enterprise integration adapters | Connection registry; browser automation (Playwright + Edge/Chrome); TFS work items | Git PR, DB2/SQL Server/Oracle, Fuse/ActiveMQ, SMTP |
 | 10. QA engine | Generic test-running via harness (pytest/npm/mvn/dotnet test) | Playwright, JMeter, comparison, OCR (SkyGuard reuse) |
 | 11. Storage | SQLite WAL, backup/restore | PostgreSQL for server mode |
 | 12. Observability & audit | Task events, audit chain, health, usage | Metrics export, log shipping |

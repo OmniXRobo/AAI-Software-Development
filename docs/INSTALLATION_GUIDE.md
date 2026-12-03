@@ -50,6 +50,19 @@ cd AAI_Software_Factory
 2. In the dashboard open **LLM**, set the endpoint (default `http://127.0.0.1:11434`, kind `ollama`), the model
    names and routes, then **Test**. Remote hosts must be added to *allowed hosts* explicitly.
 
+## Optional: connect TFS and legacy web applications
+
+Open **Integration Manager** (administrators, technical leads, integration engineers):
+
+- **TFS**: kind `tfs`, collection URL (e.g. `https://tfs.local/tfs/DefaultCollection`), project, and a personal
+  access token with *Work Items (read)*, plus *write* only if agents should create work items (then tick
+  `allow_write`). Press **Test**.
+- **Legacy web application**: kind `web_app`, start URL, environment (production connections are read-only),
+  browser (auto uses Edge, then Chrome), the test user name and password. Press **Test**: it opens the page in the
+  real browser and shows the HTTP status and page title.
+
+Passwords and tokens are stored in Windows Credential Manager, never in the configuration file.
+
 ## Team server mode (optional)
 
 In `AAI_HOME/config/aai.json` set `"deployment_mode": "enterprise_server"` and, under `"server"`, `"tls": true`

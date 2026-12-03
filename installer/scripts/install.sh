@@ -12,7 +12,8 @@ bad = [n for n, h in m["files"].items() if n != "MANIFEST.json" and
        (not pathlib.Path(n).exists() or hashlib.sha256(pathlib.Path(n).read_bytes()).hexdigest() != h)]
 sys.exit("Integrity check failed: %s" % bad[:5]) if bad else print("Integrity OK (%d files)" % len(m["files"]))
 PYEOF
-mkdir -p "$DEST" && cp -r "$PKG"/. "$DEST"/
+mkdir -p "$DEST"
+if [ "$(cd "$DEST" && pwd)" != "$PKG" ]; then cp -r "$PKG"/. "$DEST"/; fi
 "$PY" -m venv "$DEST/runtime/venv"
 "$DEST/runtime/venv/bin/pip" install --no-index --find-links "$DEST/wheels" aai-software-factory
 export AAI_HOME="$DEST/home"

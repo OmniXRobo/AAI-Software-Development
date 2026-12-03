@@ -8,9 +8,9 @@ Ordered roughly by value. Milestone references are from IMPLEMENTATION_PLAN.md.
    record quality and speed in TEST_RESULTS.md.
 3. Native-speaker review of Arabic UI strings.
 
-## Enterprise adapters (unlock the 12 unavailable agents)
-4. TFS / Azure DevOps Server adapter (work items, test plans, sync) — reuse SkyGuard `tfs/` (M7).
-5. Playwright browser automation with installed Edge/Chrome — reuse SkyGuard `automation/` (M7).
+## Enterprise adapters (unlock the 9 remaining unavailable agents)
+4. TFS: test plans, test results and two-way sync; NTLM sign-in (work item read/create/comment done).
+5. Browser automation: visual comparison, OCR, iframe-aware snapshots (explore/record/replay done).
 6. Database connections: SQL Server, DB2, Oracle, PostgreSQL; read-only by default (M9).
 7. JMeter load testing (M7), Red Hat Fuse / ActiveMQ (M9), CI server and deployment targets (M9), SMTP (M10).
 8. Business function registry and production chatbot runtime (M13).
@@ -20,7 +20,7 @@ Ordered roughly by value. Milestone references are from IMPLEMENTATION_PLAN.md.
 10. Firewall-level network isolation for agent commands.
 11. PostgreSQL storage for team server mode; LDAP/Active Directory sign-in; MFA.
 12. Windows service wrapper for 24/7 server mode.
-13. Scheduler execution (table exists), recurring analyses and nightly regression.
+13. Scheduler notifications and calendar-style (cron) schedules (interval scheduling done).
 14. Signed patch packages with automatic backup, migration and rollback (M12).
 15. Managed start/stop of llama-server/Ollama models; model benchmarking agent with recorded results (M4).
 

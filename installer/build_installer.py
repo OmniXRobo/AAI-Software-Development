@@ -114,7 +114,10 @@ def main() -> int:
     run([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", str(stage / "wheels"),
          str(ROOT)])
     # 2. dependency wheels for the target platform
-    run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--platform", args.target,
+    # Linux: newer wheels (e.g. greenlet) are only published with glibc 2.28 tags, so accept those too.
+    platforms = [args.target] + (["manylinux_2_28_x86_64"] if args.target.startswith("manylinux") else [])
+    plat_args = [a for p in platforms for a in ("--platform", p)]
+    run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", *plat_args,
          "--python-version", args.python_version, "--implementation", "cp", "-r", str(ROOT / "requirements.txt"),
          "-d", str(stage / "wheels")])
     # pip evaluates environment markers for the BUILD machine, so Windows-only dependencies of the

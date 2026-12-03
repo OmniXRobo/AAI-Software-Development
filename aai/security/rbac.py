@@ -25,6 +25,7 @@ PERMISSIONS = {
     "users.manage": "Manage users and roles",
     "audit.read": "Read the audit log",
     "system.control": "Kill switch, backups, service control",
+    "integrations.manage": "Add, change, test and remove connections to external systems (TFS, web apps)",
 }
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -38,9 +39,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "developer": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
                   "knowledge.index"},
     "technical_lead": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
-                       "knowledge.index", "approval.decide", "llm.manage"},
+                       "knowledge.index", "approval.decide", "llm.manage", "integrations.manage"},
     "database_engineer": {"dashboard.view", "project.read", "project.write", "task.create"},
-    "integration_engineer": {"dashboard.view", "project.read", "project.write", "task.create"},
+    "integration_engineer": {"dashboard.view", "project.read", "project.write", "task.create",
+                             "integrations.manage"},
     "qa_engineer": {"dashboard.view", "project.read", "task.create"},
     "qa_lead": {"dashboard.view", "project.read", "task.create", "task.control", "approval.decide"},
     "security_engineer": {"dashboard.view", "project.read", "audit.read", "approval.decide"},

@@ -70,8 +70,8 @@
       ["reverse", "project.read", false], ["modernization", "project.read", false], ["rules", "project.read", true],
       ["matrix", "project.read", true], ["masterdata", "project.read", false], ["architecture", "project.read", false],
       ["uiux", "project.read", false], ["workspace", "project.read", true], ["technology", "dashboard.view", true],
-      ["database", "project.read", false], ["integration", "project.read", false], ["sourcecontrol", "project.read", false],
-      ["tfs", "project.read", false], ["cicd", "project.read", false], ["deployments", "project.read", false]]],
+      ["database", "project.read", false], ["integration", "project.read", true], ["sourcecontrol", "project.read", false],
+      ["tfs", "project.read", true], ["cicd", "project.read", false], ["deployments", "project.read", false]]],
     ["g_quality", [["testing", "project.read", false], ["security", "project.read", false], ["performance", "project.read", false],
       ["defects", "project.read", false], ["reports", "project.read", false], ["maps", "project.read", false]]],
     ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],
@@ -385,6 +385,70 @@
     parts.push(h("div", { class: "card" }, h("h3", {}, t("scheduler")), list));
     body.replaceChildren(...parts);
   });
+
+  // ---------------- integrations (connections to TFS, legacy web apps) ----------------
+  const CONN_FIELDS = {
+    web_app: [["base_url", "text", "https://legacy-app.local/"], ["environment", ["test", "uat", "development", "production"]],
+      ["browser", ["auto", "msedge", "chrome", "chromium"]], ["executable_path", "text", "optional: full path to msedge.exe / chrome.exe"], ["username", "text", ""], ["allowed_hosts", "text", "other.host.local (comma separated)"]],
+    tfs: [["collection_url", "text", "https://tfs.local/tfs/DefaultCollection"], ["project", "text", "Fleet"],
+      ["api_version", "text", "5.0"], ["allow_write", "checkbox"], ["verify_tls", "checkbox", true]],
+  };
+  async function integrationPage(page, fixedKind) {
+    const [data, projects] = await Promise.all([api("GET", "/api/connections"), api("GET", "/api/projects")]);
+    const rows = data.connections.filter((c) => !fixedKind || c.kind === fixedKind);
+    page.append(h("div", { class: "card", testid: "adapter-status" }, h("h3", {}, t("adapters")),
+      Object.entries(data.adapters).filter(([k]) => !fixedKind || (fixedKind === "tfs") === (k === "tfs")).map(([k, v]) =>
+        h("p", {}, h("strong", {}, k), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
+      h("p", { class: "muted" }, `${t("secret_backend")}: ${data.secret_backend}`)));
+    if (can("integrations.manage")) {
+      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs"]).map((k) => h("option", { value: k }, k)));
+      const fields = h("div", { class: "two" });
+      const renderFields = () => {
+        fields.replaceChildren(...CONN_FIELDS[kindSel.value].map(([name, type, hint]) => h("label", {}, h("span", {}, name),
+          Array.isArray(type) ? h("select", { name: `cfg_${name}`, testid: `conn-${name}` }, type.map((o) => h("option", { value: o }, o)))
+            : type === "checkbox" ? h("input", { type: "checkbox", name: `cfg_${name}`, checked: hint === true, testid: `conn-${name}` })
+              : h("input", { name: `cfg_${name}`, placeholder: hint, testid: `conn-${name}` }))));
+      };
+      kindSel.addEventListener("change", renderFields); renderFields();
+      const f = h("form", { class: "card", testid: "connection-form" }, h("h3", {}, t("new_connection")),
+        h("div", { class: "two" },
+          h("label", {}, h("span", {}, "kind"), kindSel),
+          h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "conn-name" })),
+          h("label", {}, h("span", {}, t("projects")), h("select", { name: "project_id", testid: "conn-project" },
+            h("option", { value: "" }, t("all_projects")), projects.map((p) => h("option", { value: p.id }, p.name)))),
+          h("label", {}, h("span", {}, t("secret_label")), h("input", { name: "secret", type: "password", autocomplete: "new-password", testid: "conn-secret" }))),
+        fields, h("button", { class: "btn primary", type: "submit", testid: "conn-create-button" }, t("create")));
+      f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+        const fd = new FormData(f); const config = {};
+        for (const [name, type] of CONN_FIELDS[kindSel.value]) {
+          const el = f.elements[`cfg_${name}`];
+          if (type === "checkbox") config[name] = el.checked;
+          else if (name === "allowed_hosts") config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+          else if (el.value) config[name] = el.value;
+        }
+        await api("POST", "/api/connections", { kind: kindSel.value, name: fd.get("name"), project_id: fd.get("project_id") ? Number(fd.get("project_id")) : null,
+          secret: fd.get("secret") || null, config });
+        toast(t("saved")); route();
+      }); });
+      page.append(f);
+    }
+    const pname = (id) => (id ? (projects.find((p) => p.id === id) || {}).name || `#${id}` : t("all_projects"));
+    page.append(h("div", { class: "card" }, h("h3", {}, t("connections")), rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "connections-table" },
+      h("thead", {}, h("tr", {}, ["id", "kind", "name", "project", "target", "secret", "last_test", ""].map((c) => h("th", {}, c)))),
+      h("tbody", {}, rows.map((c) => h("tr", { testid: `conn-row-${c.id}` }, h("td", {}, c.id), h("td", {}, c.kind), h("td", {}, c.name), h("td", {}, pname(c.project_id)),
+        h("td", {}, c.config.base_url || `${c.config.collection_url} / ${c.config.project}`, c.config.environment ? ` (${c.config.environment})` : ""),
+        h("td", {}, c.has_secret ? "stored" : "none"),
+        h("td", { testid: `conn-test-result-${c.id}` }, c.last_test_at ? [pill(c.last_test_ok ? "succeeded" : "failed"), " ", c.last_test_message || ""] : ""),
+        h("td", {}, can("integrations.manage") ? [
+          h("button", { class: "btn small", testid: `conn-test-${c.id}`, onclick: () => guarded(async () => {
+            const r = await api("POST", `/api/connections/${c.id}/test`); toast(r.message, !r.ok); route(); }) }, t("test")),
+          h("button", { class: "btn small", testid: `conn-toggle-${c.id}`, onclick: () => guarded(async () => {
+            await api("PATCH", `/api/connections/${c.id}`, { enabled: !c.enabled }); route(); }) }, c.enabled ? t("disable") : t("enable")),
+          h("button", { class: "btn small", testid: `conn-delete-${c.id}`, onclick: () => guarded(async () => {
+            await api("DELETE", `/api/connections/${c.id}`); route(); }) }, t("delete"))] : null)))))) : h("p", { class: "empty" }, t("no_data"))));
+  }
+  PAGES.integration = (page) => integrationPage(page, null);
+  PAGES.tfs = (page) => integrationPage(page, "tfs");
 
   // ---------------- agents / LLM / GPU / technology ----------------
   PAGES.agents = async (page) => {

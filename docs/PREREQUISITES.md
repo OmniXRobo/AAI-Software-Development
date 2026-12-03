@@ -4,12 +4,12 @@
 
 | Item | Requirement |
 |---|---|
-| OS | Windows 10/11 x64 (target) or Linux x86_64 (verified) |
+| OS | Windows 10/11 x64 (target) or Linux x86_64 with glibc 2.28+ (e.g. RHEL 8+, Ubuntu 20.04+) (verified) |
 | Rights | Normal user; no administrator rights needed (per-user install) |
 | Python | None on Windows when the package bundles the runtime (default build); Linux needs Python 3.11+ |
-| Disk | ~150 MB for AAI; plus space for project workspaces, index (~4 MB per 1,000 source files) and backups |
+| Disk | ~300 MB for AAI; plus space for project workspaces, index (~4 MB per 1,000 source files) and backups |
 | Memory | 4 GB for AAI itself; local models need their own memory (see below) |
-| Browser | Microsoft Edge or Google Chrome (installed) |
+| Browser | Microsoft Edge or Google Chrome (installed); also used by the browser automation agents |
 
 ## Required for AI work (not bundled)
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..harness.loop import AgentSpec
 
@@ -104,16 +104,38 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
     ("enterprise_qa", "Enterprise Quality Assurance Agent", "review", "reviewer", []),
 ]
 
-# Adapters implemented and usable in this build (updated as milestones land).
-IMPLEMENTED_ADAPTERS: set[str] = set()
+# Adapters whose code exists in this build. An adapter is *available* only when its code is usable
+# and a connection is configured (see Factory.adapter_status); the rest stay unavailable honestly.
+IMPLEMENTED_ADAPTERS: set[str] = {"browser_automation", "tfs"}
+
+# Tools and extra instructions granted to an agent when it needs an adapter.
+NEED_TOOLS: dict[str, set[str]] = {
+    "browser_automation": {"browser_open", "browser_snapshot", "browser_click", "browser_fill",
+                           "browser_fill_secret", "browser_select", "browser_screenshot", "browser_export_script"},
+    "tfs": {"tfs_query_work_items", "tfs_get_work_items", "tfs_create_work_item", "tfs_add_comment"},
+}
+NEED_INSTRUCTIONS: dict[str, str] = {
+    "browser_automation": "Use the browser tools to explore the configured web application. Base every finding on"
+                          " what the snapshot shows; take screenshots as evidence. Fill credentials only with"
+                          " browser_fill_secret. Do not submit forms that create, change or delete data unless"
+                          " the task explicitly asks for it.",
+    "tfs": "Use the TFS tools for work items. Quote work item ids for every statement. Create or comment on work"
+           " items only when the task asks for it; report the ids TFS returns.",
+}
 
 
 def default_catalog() -> dict[str, dict[str, Any]]:
     out = {}
     for aid, name, stage, profile, needs in _AGENTS:
         p = PROFILES[profile]
+        tools = set(p["tools"])
+        instructions = p["instructions"]
+        for n in needs:
+            tools |= NEED_TOOLS.get(n, set())
+            if n in NEED_INSTRUCTIONS:
+                instructions += " " + NEED_INSTRUCTIONS[n]
         out[aid] = {"id": aid, "name": name, "stage": stage, "profile": profile, "needs": needs,
-                    "instructions": p["instructions"], "tools": sorted(p["tools"]), "read_only": p["read_only"],
+                    "instructions": instructions, "tools": sorted(tools), "read_only": p["read_only"],
                     "model_purpose": aid, "max_steps": 40, "version": "1.0"}
     return out
 
@@ -121,6 +143,8 @@ def default_catalog() -> dict[str, dict[str, Any]]:
 class AgentCatalog:
     def __init__(self, overrides_path: Path | None = None) -> None:
         self.path = overrides_path
+        # Returns {adapter: (available, reason)}; set by the Factory. Without it only code presence counts.
+        self.adapter_status: Callable[[], dict[str, tuple[bool, str]]] | None = None
         self.reload()
 
     def reload(self) -> None:
@@ -133,7 +157,9 @@ class AgentCatalog:
                 self.agents[aid] = base
 
     def availability(self, aid: str) -> tuple[bool, list[str]]:
-        missing = [n for n in self.agents[aid].get("needs", []) if n not in IMPLEMENTED_ADAPTERS]
+        status = self.adapter_status() if self.adapter_status else {}
+        missing = [n for n in self.agents[aid].get("needs", [])
+                   if n not in IMPLEMENTED_ADAPTERS or (n in status and not status[n][0])]
         return not missing, missing
 
     def list(self) -> list[dict[str, Any]]:

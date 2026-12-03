@@ -167,3 +167,19 @@ def test_schedules_api(client, factory):
     r = client.post("/api/schedules", json={"project_id": p["id"], "name": "n", "interval_minutes": 60,
                                             "template": {"title": "t", "agent_id": "code_review"}})
     assert r.status_code == 403
+
+
+def test_connections_api_hides_secrets_and_checks_permission(client, factory):
+    login(client, "admin", "Adm1n!Passw0rd")
+    r = client.post("/api/connections", json={"kind": "tfs", "name": "main-tfs", "secret": "pat-SECRET-1",
+                                              "config": {"collection_url": "https://tfs.local/tfs/Default",
+                                                         "project": "Fleet"}})
+    assert r.status_code == 200 and r.json()["has_secret"] is True
+    listing = client.get("/api/connections")
+    assert "pat-SECRET-1" not in listing.text
+    assert listing.json()["adapters"]["tfs"]["available"] is True
+    assert client.post("/api/connections", json={"kind": "nope", "name": "x", "config": {}}).status_code == 400
+    assert factory.connections.secret(r.json()["id"]) == "pat-SECRET-1"
+    client.post("/api/auth/logout")
+    login(client, "dev", "Dev3loper!Pass")
+    assert client.delete(f"/api/connections/{r.json()['id']}").status_code == 403

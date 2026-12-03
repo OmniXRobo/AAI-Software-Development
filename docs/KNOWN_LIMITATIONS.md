@@ -26,8 +26,13 @@ Stated plainly so nobody relies on something that has not been proven.
    server mode is planned.
 9. Sign-in is local accounts only (no LDAP/Active Directory yet).
 10. HTTPS is not built in; server mode must sit behind a TLS reverse proxy (IIS/nginx). Default bind is 127.0.0.1.
-11. Agents needing unbuilt adapters (TFS, Playwright, JMeter, databases, Fuse/ActiveMQ, voice, maps,
-    reporting) are listed but unavailable and fail honestly if assigned.
+11. Agents needing unbuilt adapters (JMeter, databases, Fuse/ActiveMQ, CI, deployment, voice, maps, reporting,
+    SMTP) are listed but unavailable and fail honestly if assigned.
+17. The TFS adapter was tested only against a REST test double; it supports personal access tokens, not
+    Windows (NTLM/Kerberos) sign-in. Test plans/test results sync is not built yet.
+18. Browser automation was verified with Chromium on Linux; the Windows Edge channel is untested. The browser
+    snapshot is heuristic (selectors from data-testid/id/name/text) and may miss controls inside iframes or
+    canvas-drawn screens.
 12. The 50 agents are logical roles over 7 capability profiles; they share one harness. Specialisation comes
     from instructions, tools and models, not separate code bases.
 13. Context compression does not summarise: it shortens older observations and then drops the oldest

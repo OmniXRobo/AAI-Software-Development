@@ -19,15 +19,16 @@ scanning, not an independent penetration test.
 | Prompt injection | Untrusted wrapping of all repository/tool content; policy engine; human gates | tests (policy) |
 | Unrestricted agent execution | No shells, argv only, executable allowlist, workspace confinement incl. symlinks, `.git` protection, minimal env, timeouts, proxy blackhole | `test_harness.py` |
 | Data exfiltration to the internet | LLM gateway `allowed_hosts` (loopback by default), `trust_env=False`; agent commands get a dead proxy | tests |
+| External systems (TFS, legacy web apps) | Credentials only in the secret store, never returned by the API or shown to models; browser restricted to the connection's hosts; production web apps read-only by default; TFS writes need `allow_write` and are audited; `integrations.manage` permission | `test_integrations.py`, `test_api.py` |
 | Exposure on network | Binds 127.0.0.1 by default; server mode documented behind TLS reverse proxy | config |
 | Supply chain | Pinned versions, binary-only wheels, SHA-256 manifest of every packaged file, SBOM | build output |
 
 ## 2. Scan results
 
-- **bandit**: 0 high. 4 medium reviewed as false positives: 3 × B608 (SQL strings built only from constant
+- **bandit**: 0 high. 5 medium reviewed as false positives: 4 × B608 (SQL strings built only from constant
   `?` placeholders or fixed clauses; values are bound parameters) and 1 × B104 (a comparison with `"0.0.0.0"`
-  when building a browser URL, not a bind). 8 low: subprocess usage with argv lists (`shell=False`) and one
-  `try/except/pass` around keyring cleanup. Full output: `verification/bandit.txt`.
+  when building a browser URL, not a bind). 10 low: subprocess usage with argv lists (`shell=False`) and
+  `try/except/pass` around keyring and browser cleanup. Full output: `verification/bandit.txt`.
 - **pip-audit** on pinned runtime requirements: no known vulnerabilities (`verification/pip-audit.txt`).
 - Dependency note: `opentelemetry-api` is pulled in by FastAPI/Starlette. It is the API package only (no SDK,
   no exporter) and makes no network calls; it is listed in the SBOM.

@@ -16,6 +16,10 @@ What AAI can work with today, and how well it was checked.
 Local LLM servers: Ollama API, and OpenAI-compatible APIs (vLLM, llama.cpp `llama-server`, LM Studio). Verified
 against wire-compatible test doubles only.
 
+Web applications for discovery/automation agents: any site Edge/Chrome can open (verified with Chromium
+against a local test app). TFS: TFS 2018 Update 2+ / Azure DevOps Server via REST API 5.0 with a personal access
+token (verified against a test double only).
+
 Browsers for the dashboard: Chromium-based (Edge, Chrome) verified with Chromium; Firefox expected to work, not
 tested.
 

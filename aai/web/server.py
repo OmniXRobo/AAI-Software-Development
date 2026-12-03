@@ -32,6 +32,7 @@ from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..orchestrator.engine import OrchestratorError
 from ..prereq.detector import detect_all, gpu_status, system_resources
 from ..security.auth import AuthError, User
+from ..integrations.connections import ConnectionError_
 from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
 
@@ -98,6 +99,20 @@ class ScheduleIn(BaseModel):
     interval_minutes: int = Field(ge=5, le=60 * 24 * 31)
     first_run_at: str | None = None
     template: dict[str, Any]
+
+
+class ConnectionIn(BaseModel):
+    kind: str
+    name: str = Field(min_length=1, max_length=100)
+    project_id: int | None = None
+    config: dict[str, Any]
+    secret: str | None = Field(None, max_length=4000)
+
+
+class ConnectionPatch(BaseModel):
+    config: dict[str, Any] | None = None
+    secret: str | None = Field(None, max_length=4000)
+    enabled: bool | None = None
 
 
 class EnabledIn(BaseModel):
@@ -468,6 +483,52 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def schedule_delete(sid: int, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
         check_project(ctx, f.scheduler.get(sid)["project_id"])
         f.scheduler.delete(sid, ctx.user.username)
+        return {"ok": True}
+
+    # --- integrations --------------------------------------------------------------------
+    @app.get("/api/connections")
+    def connections(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        if project_id:
+            check_project(ctx, project_id)
+        rows = [c for c in f.connections.list(project_id)
+                if c["project_id"] is None or can_access_project(ctx.user.roles, ctx.user.projects, c["project_id"])]
+        status = {k: {"available": v[0], "reason": v[1]} for k, v in f.adapter_status().items()}
+        return {"connections": rows, "adapters": status, "secret_backend": f.secrets.backend()}
+
+    @app.post("/api/connections")
+    def new_connection(body: ConnectionIn, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        if body.project_id:
+            check_project(ctx, body.project_id)
+        try:
+            cid = f.connections.create(kind=body.kind, name=body.name, project_id=body.project_id, config=body.config,
+                                       secret=body.secret, created_by=ctx.user.username)
+        except ConnectionError_ as e:
+            raise HTTPException(400, str(e)) from None
+        return f.connections.get(cid)
+
+    @app.patch("/api/connections/{cid}")
+    def patch_connection(cid: int, body: ConnectionPatch, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        try:
+            f.connections.update(cid, actor=ctx.user.username, config=body.config, secret=body.secret,
+                                 enabled=body.enabled)
+        except ConnectionError_ as e:
+            raise HTTPException(400, str(e)) from None
+        return f.connections.get(cid)
+
+    @app.post("/api/connections/{cid}/test")
+    def test_connection(cid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        try:
+            ok, message = f.connections.test(cid, actor=ctx.user.username)
+        except ConnectionError_ as e:
+            raise HTTPException(404, str(e)) from None
+        return {"ok": ok, "message": message}
+
+    @app.delete("/api/connections/{cid}")
+    def delete_connection(cid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        try:
+            f.connections.delete(cid, actor=ctx.user.username)
+        except ConnectionError_ as e:
+            raise HTTPException(404, str(e)) from None
         return {"ok": True}
 
     # --- system --------------------------------------------------------------------------

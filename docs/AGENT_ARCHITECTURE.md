@@ -18,10 +18,12 @@ Administrators can override instructions, tools, model route and limits in `<AAI
 
 Read tools: `list_files`, `read_file`, `search_code`, `record_decision`, `finish`.
 
-**Availability.** 38 agents can run today. 12 are reported *unavailable* because an adapter they need is not
-built: `browser_automation` (Legacy Discovery, Playwright Automation), `database_connections` (Database Testing,
-Data Reconciliation, Data Migration), `load_tools`, `tfs`, `ci_server`, `deployment_targets`,
-`chatbot_runtime`, `business_function_registry`, `smtp`. The orchestrator refuses to run them and says why.
+**Availability.** 38 agents need no adapter. Legacy Discovery and Playwright Automation (`browser_automation`)
+and TFS Management (`tfs`) become available when an enabled connection of that kind is configured; they get the
+adapter's tools and extra instructions automatically. 9 agents still need unbuilt adapters:
+`database_connections` (Database Testing, Data Reconciliation, Data Migration), `load_tools`, `ci_server`,
+`deployment_targets`, `chatbot_runtime`, `business_function_registry`, `smtp`. The orchestrator refuses to run
+unavailable agents and says why.
 
 ## 2. The loop (`aai/harness/loop.py`)
 

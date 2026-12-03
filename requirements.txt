@@ -6,3 +6,6 @@ pydantic==2.14.4
 httpx==0.29.0
 # Windows Credential Manager for secrets (falls back to a user-only file when unavailable)
 keyring==25.7.0
+# Browser automation adapter (uses the PC's installed Edge/Chrome; no browser download needed)
+playwright==1.65.3
+greenlet==3.5.6

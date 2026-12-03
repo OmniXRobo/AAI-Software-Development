@@ -18,6 +18,7 @@ downloaded at install time or run time. The dashboard uses no CDN (all CSS/JS/ic
 | click, colorama | 8.5.1, 0.4.6 | BSD-3-Clause |
 | annotated-doc, annotated-types, typing_extensions, typing-inspection | various | MIT / PSF-2.0 |
 | opentelemetry-api | 1.45.3 | Apache-2.0 (API only; required by FastAPI/Starlette) |
+| playwright (+ greenlet) | 1.65.3 (3.5.6) | Apache-2.0 (MIT/PSF). Includes its Node driver; **no browser is bundled** — it uses the installed Edge/Chrome |
 
 ## Bundled runtime (Windows)
 

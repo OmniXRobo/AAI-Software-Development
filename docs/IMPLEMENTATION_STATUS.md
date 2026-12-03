@@ -1,6 +1,6 @@
 # Implementation Status — AAI Software Factory V1.0 (development build 1.0.0-dev)
 
-Last updated: 2026-12-02. Branch `claude/project-thread-ba55is`.
+Last updated: 2026-12-03. Branch `claude/project-thread-ba55is`.
 
 This file is the single source of truth for **what exists and how it was verified**. Legend:
 
@@ -50,7 +50,7 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | Orchestrator: persistent queue, DAG dependencies, one writer per project, parallel read-only agents, worker threads, pause/resume/cancel/retry, kill switch, recovery on restart | Implemented + verified | `test_orchestrator.py` (13 tests) |
 | Agents continue when the browser is closed (server-side workers; idle shutdown only when no active work) | Implemented + verified | `test_orchestrator.py`, `aai/web/server.py` idle monitor |
 | Independent review: approvals cannot be decided by the requester; reviewer profile is read-only | Implemented + verified | `test_orchestrator.py`, approvals tests |
-| Agent catalog: 50 logical agents across 7 capability profiles | Implemented | `aai/agents/catalog.py`. Agents that need an unbuilt adapter (TFS, Playwright, JMeter, DB, Fuse, voice …) are shown as unavailable |
+| Agent catalog: 50 logical agents across 7 capability profiles | Implemented | `aai/agents/catalog.py`. 38 run with no adapter. Legacy Discovery, Playwright Automation and TFS Management become available once a connection is configured. The other 9 still need unbuilt adapters (databases, JMeter, CI, deployment, chatbot, SMTP, function registry) and are shown as unavailable |
 | Approvals bound to artifact SHA-256; invalidated when the artifact changes; stage approver roles; any/count/roles policies | Implemented + verified | approvals tests |
 
 ## Knowledge
@@ -71,6 +71,8 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | FastAPI REST API (auth, projects, tasks, events, approvals, rules, matrix, LLM, settings, users, audit, system) | Implemented + verified | `test_api.py` (11 tests) |
 | Offline SPA (no CDN), English + Arabic with RTL, light/dark | Implemented + verified in Chromium | `docs/verification/ui_*.png` |
 | Agent Workflow page (lanes, live timeline from persisted events, diffs, controls) | Implemented + verified E2E | `ui_agent_workflow.png` |
+| Integration Manager / TFS pages (connections, adapter status, Test button) | Implemented + verified in Chromium | `ui_integration.png` |
+| Scheduler page | Implemented + verified in Chromium | `ui_scheduler.png` |
 | Development Workspace chat, Voice Command Center, Maps, Reports, QA pages | Planned (menus labelled Planned) | IMPLEMENTATION_PLAN.md |
 
 ## Operations and installer
@@ -84,10 +86,19 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | Windows offline install (`INSTALL_AAI.cmd` → `install.ps1`, per-user, no admin) | Built, **not executed on Windows** | Ready to test on a Windows PC |
 | Patch / update mechanism | Planned (M12) | |
 
+## Scheduling and integrations (added 2026-12-03)
+
+| Area | Status | Evidence / notes |
+|---|---|---|
+| Scheduler (M5): recurring agent tasks, no overlap, no catch-up storm, kill switch, audit; API + UI | Implemented + verified | `tests/test_scheduler.py` (4), `test_api.py`, `ui_scheduler.png` |
+| Connection registry (web apps, TFS); credentials only in the secret store; per-project or global; Test button | Implemented + verified | `tests/test_integrations.py`, `test_api.py` |
+| Browser automation adapter (Playwright + installed Edge/Chrome): open, snapshot, click, fill, fill secret, select, screenshot, export replayable script; host allowlist blocks all other hosts; production connections read-only | Implemented + **verified with real Chromium** against a local test web app (login, cascading lookup screen, blocked third-party request, recorded script replayed and fails on a wrong password) | `tests/test_integrations.py` |
+| Windows Edge channel (`msedge`) | **Not verified** (no Windows here) | Uses Playwright's standard `channel="msedge"` |
+| TFS / Azure DevOps Server adapter: WIQL query, read work items, create work item, add comment (writes only with `allow_write`), PAT auth | Implemented, verified only against a **REST test double** | No TFS server reachable here; NTLM/Windows auth not supported |
+
 ## Not yet built (summary)
 
-TFS/Azure DevOps adapter, Git branch/PR workflow adapter, build adapters (Maven/Gradle/MSBuild/dotnet as
+Git branch/PR workflow adapter, build adapters (Maven/Gradle/MSBuild/dotnet as
 first-class tools rather than allowlisted commands), database adapters (SQL Server, DB2, Oracle, PostgreSQL),
-Playwright/QA engine, JMeter, security testing, Red Hat Fuse/ActiveMQ, voice, maps, PDF reporting, email,
-scheduler execution, PostgreSQL storage for server mode, LDAP/AD sign-in, patch installer. See
+QA engine beyond browser automation (test case management, comparison/OCR), JMeter, security testing, Red Hat Fuse/ActiveMQ, voice, maps, PDF reporting, email, PostgreSQL storage for server mode, LDAP/AD sign-in, patch installer. See
 IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
