@@ -27,26 +27,28 @@ PERMISSIONS = {
     "system.control": "Kill switch, backups, service control",
     "integrations.manage": "Add, change, test and remove connections to external systems (TFS, web apps)",
     "support.manage": "Manage production support: widget channels, tickets, send tickets back as change requests",
+    "standup.run": "Prepare and run AI stand-up meetings, record action items and blockers, approve minutes",
+    "agents.manage": "Edit agent identities (display name, role title, icon, avatar, voice)",
 }
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "administrator": {ALL},
     "business_analyst": {"dashboard.view", "project.read", "project.write", "task.create", "approval.decide"},
     "product_owner": {"dashboard.view", "project.read", "project.create", "project.write", "task.create",
-                      "approval.decide", "support.manage"},
+                      "approval.decide", "support.manage", "standup.run"},
     "project_manager": {"dashboard.view", "project.read", "project.create", "task.create", "task.control",
-                        "approval.decide"},
+                        "approval.decide", "standup.run", "agents.manage"},
     "ui_ux_designer": {"dashboard.view", "project.read", "task.create", "approval.decide"},
     "developer": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
                   "knowledge.index", "approval.decide"},  # stage-restricted: change requests only
     "technical_lead": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
                        "knowledge.index", "approval.decide", "llm.manage", "integrations.manage",
-                       "support.manage"},
+                       "support.manage", "standup.run", "agents.manage"},
     "database_engineer": {"dashboard.view", "project.read", "project.write", "task.create"},
     "integration_engineer": {"dashboard.view", "project.read", "project.write", "task.create",
                              "integrations.manage"},
     "qa_engineer": {"dashboard.view", "project.read", "task.create", "approval.decide"},  # sign-offs only
-    "qa_lead": {"dashboard.view", "project.read", "task.create", "task.control", "approval.decide"},
+    "qa_lead": {"dashboard.view", "project.read", "task.create", "task.control", "approval.decide", "standup.run"},
     "security_engineer": {"dashboard.view", "project.read", "audit.read", "approval.decide"},
     "release_manager": {"dashboard.view", "project.read", "task.control", "approval.decide", "support.manage"},
     "support_engineer": {"dashboard.view", "project.read", "task.create", "support.manage"},

@@ -23,6 +23,10 @@ from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
 from .storage.db import Database
+from .notify import Notifier
+from .standup.blockers import BlockerEngine
+from .standup.identities import IdentityStore
+from .standup.meetings import MeetingEngine
 from .support.engine import SupportEngine
 from .voice.transcriber import VoiceService
 
@@ -63,6 +67,15 @@ class Factory:
         self.support = SupportEngine(self.db, gateway=self.gateway, orchestrator=self.orchestrator,
                                      pipelines=self.pipelines, audit=self.audit, cfg=settings.data.get("support", {}))
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
+        self.notifier = Notifier(self.db)
+        self.identities = IdentityStore(self.db, self.catalog, self.audit)
+        self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
+                                      notifier=self.notifier, identities=self.identities,
+                                      cfg=settings.data.get("standup", {}))
+        self.meetings = MeetingEngine(self.db, blockers=self.blockers, identities=self.identities,
+                                      notifier=self.notifier, orchestrator=self.orchestrator, pipelines=self.pipelines,
+                                      connections=self.connections, gateway=self.gateway, audit=self.audit)
+        self.scheduler.extra_ticks += [self.blockers.sync, self.meetings.tick]
 
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""

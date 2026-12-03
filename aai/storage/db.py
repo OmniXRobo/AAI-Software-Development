@@ -372,6 +372,147 @@ MIGRATIONS: list[str] = [
         updated_at TEXT NOT NULL
     );
     """,
+    # 8: agent identities, sprints, stand-up meetings, action items, blockers, notifications
+    """
+    CREATE TABLE agent_identities (
+        agent_id TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL,
+        role_title TEXT NOT NULL DEFAULT '',
+        department TEXT NOT NULL DEFAULT '',
+        specialization TEXT NOT NULL DEFAULT '',
+        icon TEXT NOT NULL DEFAULT '',
+        avatar TEXT,
+        voice_id TEXT,
+        gender TEXT NOT NULL DEFAULT '',
+        language TEXT NOT NULL DEFAULT 'auto',
+        speaking_rate REAL NOT NULL DEFAULT 1.0,
+        speaking_style TEXT NOT NULL DEFAULT '',
+        preferences TEXT NOT NULL DEFAULT '',
+        updated_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE sprints (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        name TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE meetings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id),
+        sprint_id INTEGER REFERENCES sprints(id),
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        organizer TEXT NOT NULL,
+        status TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'en',
+        previous_meeting_id INTEGER,
+        period_start TEXT,
+        period_end TEXT NOT NULL,
+        participants TEXT NOT NULL DEFAULT '[]',
+        human_participants TEXT NOT NULL DEFAULT '[]',
+        agenda TEXT NOT NULL DEFAULT '[]',
+        cursor INTEGER NOT NULL DEFAULT 0,
+        summary TEXT NOT NULL DEFAULT '{}',
+        minutes_status TEXT NOT NULL DEFAULT 'none',
+        minutes_approved_by TEXT,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        ended_at TEXT,
+        paused_seconds INTEGER NOT NULL DEFAULT 0,
+        paused_at TEXT
+    );
+    CREATE INDEX idx_meetings_project ON meetings(project_id, id);
+    CREATE TABLE meeting_turns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        meeting_id INTEGER NOT NULL REFERENCES meetings(id),
+        speaker_type TEXT NOT NULL,
+        speaker_id TEXT NOT NULL,
+        speaker_name TEXT NOT NULL,
+        topic TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'en',
+        evidence TEXT NOT NULL DEFAULT '[]',
+        ts TEXT NOT NULL
+    );
+    CREATE INDEX idx_turns_meeting ON meeting_turns(meeting_id, id);
+    CREATE TABLE action_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id),
+        meeting_id INTEGER REFERENCES meetings(id),
+        text TEXT NOT NULL,
+        owner_type TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        due_date TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        related TEXT,
+        tfs_id INTEGER,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        closed_at TEXT
+    );
+    CREATE TABLE blockers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_key TEXT NOT NULL UNIQUE,
+        project_id INTEGER REFERENCES projects(id),
+        sprint_id INTEGER,
+        task_id INTEGER,
+        agent_id TEXT,
+        kind TEXT NOT NULL,
+        waiting_on_type TEXT NOT NULL,
+        waiting_on TEXT NOT NULL,
+        blocking_ref TEXT,
+        description TEXT NOT NULL,
+        root_cause TEXT NOT NULL DEFAULT '',
+        severity TEXT NOT NULL DEFAULT 'medium',
+        priority INTEGER NOT NULL DEFAULT 5,
+        required_action TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'open',
+        tfs_id INTEGER,
+        escalation_level INTEGER NOT NULL DEFAULT 0,
+        last_notified_at TEXT,
+        created_at TEXT NOT NULL,
+        resolved_at TEXT,
+        resolution_evidence TEXT,
+        manual INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL DEFAULT 'system'
+    );
+    CREATE INDEX idx_blockers_project ON blockers(project_id, status);
+    CREATE TABLE notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipient_type TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        project_id INTEGER,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        link TEXT,
+        created_at TEXT NOT NULL,
+        read_by TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE TABLE standup_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        time_of_day TEXT NOT NULL,
+        timezone TEXT NOT NULL,
+        weekdays TEXT NOT NULL DEFAULT '[0,1,2,3,4]',
+        language TEXT NOT NULL DEFAULT 'en',
+        recipients TEXT NOT NULL DEFAULT '[]',
+        reminder_minutes INTEGER NOT NULL DEFAULT 15,
+        auto_report INTEGER NOT NULL DEFAULT 1,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        next_run_at TEXT NOT NULL,
+        last_run_at TEXT,
+        last_meeting_id INTEGER,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

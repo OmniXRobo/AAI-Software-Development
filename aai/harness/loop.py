@@ -207,7 +207,8 @@ class AgentRunner:
             hooks.emit("observation", {"step": state["step"], "tool": call.name, "ok": result.ok,
                                        "output": output[:4000], "data": {k: v for k, v in result.data.items()
                                                                           if k in ("exit_code", "diff", "blocked",
-                                                                                   "task_id", "count", "hits")}})
+                                                                                   "task_id", "count", "hits",
+                                                                                   "work_item_id", "rowcount")}})
             state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
             if state["consecutive_errors"] >= agent.max_consecutive_errors:
                 return self._fail(hooks, state, f"{state['consecutive_errors']} consecutive tool errors; last: "

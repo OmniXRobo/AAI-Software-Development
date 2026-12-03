@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 112 passed, 0 failed (2026-12-03)
+## 1. Automated tests — 117 passed, 1 skipped (2026-12-03, milestone 1 of the V1.0 completion)
 
-`python -m pytest -q` → `112 passed` in 46 s (with a local PostgreSQL 16 test server; without it, 1 PostgreSQL test is skipped) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `117 passed, 1 skipped` in 46 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -17,6 +17,7 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_pipeline.py` | 4 | full lifecycle to production: stories with acceptance criteria and test cases with steps/test data in TFS (linked), role checks at every gate, technology answer, verified build, review verdict, real deploy command + health check, real load test, manual + PO sign-off, production approval and deploy, audit chain; change request (impact → developer approval → rebuild, new test-deploy approval); failed system test returns to development with details; missing TFS blocks honestly and skip is recorded |
 | `tests/test_scheduler.py` | 4 | due runs create real tasks, no overlap, no catch-up storm, kill switch, disable, validation, approval gates still apply |
 | `tests/test_integrations.py` | 8 | **real Chromium** against a local legacy web app: discovery agent signs in with stored credentials (never exposed), sees the lookup screen, third-party request blocked, other-host navigation refused, screenshot saved; automation agent records a script that replays successfully and fails with a wrong password; production connection blocks clicks; connection Test reports real HTTP status; TFS query/create/comment against a REST test double, writes refused unless allowed |
+| `tests/test_standup.py` | 6 | stand-up facts from real task history (failure then fix, files, verification, dependencies), controlled turns, dependency turns, EN/AR answers, no-model honesty, permission-checked instructions, minutes (Arabic HTML, CSV), TFS publishing, meeting memory, blocker resolution evidence and escalation, schedules, API |
 | `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
 | `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
 | `tests/test_database.py` | 24 | read-query checker (allowed and 11 blocked forms incl. data-modifying CTE, SELECT INTO, FOR UPDATE, pg_sleep, OPENROWSET, file reads), write checker, config validation (production schema-only, never writable); SQLite read-only session, masking, row limit, timeout; agent run: list/describe/query, DELETE refused, write refused then allowed and audited; production schema only; **real PostgreSQL 16**: tables, keys, read-only session refuses CREATE even for a login that could write, statement timeout |
@@ -106,3 +107,12 @@ Real server, Chromium via Playwright:
 - **Database**: a PostgreSQL connection was created through the Database Manager form with a SELECT-only login;
   Test reported "Connected to postgresql; 2 tables/views visible; read-only session"
   ([ui_database_connection.png](verification/ui_database_connection.png)).
+
+## 9. AI stand-up meetings in the browser (2026-12-03)
+
+Real server and orchestrator; a scripted model test double produced the task history (real files and real
+verification commands), then the model was made unavailable. Screenshots: `ui_standup_room.png` (cards and
+transcript), `ui_standup_arabic.png` (Arabic transcript of a bilingual meeting), `ui_standup_minutes.png` (ended,
+minutes approved), `ui_blockers.png` (chain to root blocker), `ui_agent_identities.png`, `ui_standup_overview.png`.
+The Arabic PDF minutes (`standup_minutes_ar_sample.pdf`) were rendered by Chromium. No console errors other than
+the expected 401 before sign-in.

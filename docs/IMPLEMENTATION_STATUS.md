@@ -131,3 +131,16 @@ IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
 | Help widget for the delivered app (one script tag): end users ask questions from the public doc set and raise tickets; channel token stored hashed; origin allow-list (CORS); rate limit; text inserted as text only (no HTML) | Implemented + verified in Chromium across two origins | `ui_support_widget.png`. Needs the AAI server reachable from users (team server mode with HTTPS) |
 | Support tickets → change request into the delivery pipeline (impact analysis, approval, re-implement, retest) | Implemented + verified | `test_ticket_becomes_change_request_in_pipeline`, `ui_support_tickets.png` |
 | Database connections for agents: SQL Server, Oracle, PostgreSQL, MySQL/MariaDB, SQLite; tools `db_list_tables`, `db_describe_table`, `db_query` (one SELECT, row limit, timeout, masking), `db_execute` (dev/test only, `allow_write`, audited); production = schema only by default | Implemented. **SQLite and PostgreSQL verified against real servers**; SQL Server, Oracle and MySQL **not verified** (no servers here) | `tests/test_database.py` (24), `ui_database_connection.png` (real PostgreSQL 16, read-only login) |
+
+## AI stand-ups, blockers, agent identities (V1.0 completion, milestone 1, 2026-12-03)
+
+| Area | Status | Evidence / notes |
+|---|---|---|
+| AI Scrum Master agent; meetings prepared from frozen execution facts (6 questions per agent, evidence per statement, no fabricated estimates) | Implemented + verified | `tests/test_standup.py`, `docs/AI_STANDUP_MEETINGS.md` |
+| Controlled turn-taking (next/skip/select/mute/pause/end), agent-to-agent turns from real task dependencies only | Implemented + verified | `ui_standup_room.png` |
+| Manager questions (EN/AR intents from facts; local model grounded on facts, says when unavailable) and permission-checked instructions | Implemented + verified | Free-form model answers not verified with a real model |
+| Minutes: EN / AR (RTL) / bilingual HTML, PDF via Edge/Chromium, CSV; approval; publish action items to TFS (comment on existing #id or new Task) | Implemented + verified (TFS test double) | `standup_minutes_ar_sample.pdf` |
+| Meeting memory vs the previous meeting's timestamp; asynchronous reports; schedules with time zones and reminders (no auto microphone) | Implemented + verified | |
+| Blocker Management: derived from live state, resolution evidence, chains to root, cycle detection, escalation, notifications | Implemented + verified | `ui_blockers.png` |
+| Agent Identity Manager (immutable id, AI badge, example team) | Implemented + verified | `ui_agent_identities.png` |
+| Spoken replies with installed offline Windows voices | Partial: implemented, **not verified on Windows** | Bundled neural TTS (Piper) still pending |

@@ -102,6 +102,7 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
     ("prerequisite_dependency", "Prerequisite and Dependency Agent", "operations", "operator", []),
     ("data_migration", "Data Migration Agent", "development", "developer", ["database_connections"]),
     ("enterprise_qa", "Enterprise Quality Assurance Agent", "review", "reviewer", []),
+    ("scrum_master", "AI Scrum Master Agent", "planning", "operator", []),
 ]
 
 # Adapters whose code exists in this build. An adapter is *available* only when its code is usable

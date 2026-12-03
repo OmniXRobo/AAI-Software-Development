@@ -228,7 +228,7 @@ def _create(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                                  tags=args.get("tags", ""), parent_id=args.get("parent_id"))
     finally:
         client.close()
-    return ToolResult(True, f"Created {args['type']} #{res['id']} in TFS", res)
+    return ToolResult(True, f"Created {args['type']} #{res['id']} in TFS", {**res, "work_item_id": res["id"]})
 
 
 def _comment(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -238,7 +238,7 @@ def _comment(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         res = client.add_comment(int(args["id"]), args["text"])
     finally:
         client.close()
-    return ToolResult(True, f"Comment added to #{res['id']} (revision {res['rev']})", res)
+    return ToolResult(True, f"Comment added to #{res['id']} (revision {res['rev']})", {**res, "work_item_id": res["id"]})
 
 
 def register(reg: ToolRegistry) -> None:

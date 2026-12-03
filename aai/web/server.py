@@ -32,6 +32,7 @@ from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..orchestrator.engine import OrchestratorError
 from ..prereq.detector import detect_all, gpu_status, system_resources
 from ..security.auth import AuthError, User
+from ..standup.meetings import KINDS as MEETING_KINDS
 from ..integrations.connections import ConnectionError_
 from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
@@ -138,6 +139,65 @@ class ConfirmIn(BaseModel):
 class StageActionIn(BaseModel):
     stage: str
     note: str = Field("", max_length=4000)
+
+
+class MeetingIn(BaseModel):
+    kind: str = "daily"
+    language: str = "en"
+    title: str | None = Field(default=None, max_length=200)
+
+
+class MeetingAgentIn(BaseModel):
+    agent_id: str | None = None
+
+
+class MeetingAskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    target: str = "all"
+
+
+class MeetingInstructIn(BaseModel):
+    action: str
+    args: dict[str, Any] = {}
+
+
+class ActionItemIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    owner_type: str = "user"
+    owner: str = Field(min_length=1, max_length=100)
+    due_date: str | None = None
+    related: str | None = Field(default=None, max_length=200)
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+class SprintIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    goal: str = ""
+    start_date: str
+    end_date: str
+
+
+class StandupScheduleIn(BaseModel):
+    time_of_day: str
+    timezone: str = "Asia/Dubai"
+    weekdays: list[int] = [0, 1, 2, 3, 4]
+    language: str = "en"
+    recipients: list[str] = ["project_manager"]
+    reminder_minutes: int = Field(default=15, ge=0, le=240)
+    auto_report: bool = True
+
+
+class BlockerIn(BaseModel):
+    description: str = Field(min_length=1, max_length=2000)
+    waiting_on_type: str
+    waiting_on: str = Field(min_length=1, max_length=200)
+    severity: str = "medium"
+    required_action: str = ""
+    agent_id: str | None = None
+    task_id: int | None = None
 
 
 class SupportAskIn(BaseModel):
@@ -254,6 +314,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.exception_handler(ValueError)
     async def domain_error(_request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
+
+    @app.exception_handler(PermissionError)
+    async def forbidden_error(_request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=403)
 
     # --- auth dependencies ---------------------------------------------------------
     def session(request: Request) -> Ctx:
@@ -616,6 +680,209 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if not has_permission(ctx.user.roles, "task.create"):
             raise HTTPException(403, "Permission 'task.create' required.")
         return {"change_request_id": f.support.ticket_to_change_request(tid, user=ctx.user)}
+
+    # --- agent identities, AI stand-ups, blockers, notifications ------------------------------
+    @app.get("/api/agents/identities")
+    def identities(ctx: Ctx = Depends(need("dashboard.view"))) -> list[dict[str, Any]]:
+        return f.identities.list()
+
+    @app.patch("/api/agents/identities/{aid}")
+    def identity_update(aid: str, body: dict[str, Any], ctx: Ctx = Depends(need("agents.manage"))) -> dict[str, Any]:
+        return f.identities.update(aid, body, actor=ctx.user.username)
+
+    @app.post("/api/agents/identities/{aid}/reset")
+    def identity_reset(aid: str, ctx: Ctx = Depends(need("agents.manage"))) -> dict[str, Any]:
+        f.identities.reset(aid, actor=ctx.user.username)
+        return f.identities.get(aid)
+
+    @app.post("/api/agents/identities-example-team")
+    def identity_example(ctx: Ctx = Depends(need("agents.manage"))) -> dict[str, Any]:
+        return {"applied": f.identities.apply_example_team(actor=ctx.user.username)}
+
+    def meeting_for(ctx: Ctx, mid: int) -> dict[str, Any]:
+        m = f.meetings.get(mid)
+        check_project(ctx, m["project_id"])
+        return m
+
+    @app.get("/api/projects/{pid}/standup")
+    def standup_overview(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"meetings": f.meetings.history(pid), "sprints": f.meetings.sprints(pid),
+                "active_sprint": f.meetings.active_sprint(pid), "schedules": f.meetings.schedules(pid),
+                "action_items": f.meetings.action_items(pid, status="open"),
+                "open_blockers": len(f.blockers.list(pid)),
+                "kinds": {k: v for k, v in MEETING_KINDS.items() if k != "async"}}
+
+    @app.post("/api/projects/{pid}/standup/meetings")
+    def standup_prepare(pid: int, body: MeetingIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        mid = f.meetings.prepare(pid, organizer=ctx.user.username, kind=body.kind, language=body.language,
+                                 title=body.title, humans=[ctx.user.username])
+        return f.meetings.view(mid)
+
+    @app.post("/api/projects/{pid}/standup/async-report")
+    def standup_async(pid: int, body: MeetingIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.meetings.view(f.meetings.async_report(pid, organizer=ctx.user.username, language=body.language))
+
+    @app.get("/api/meetings/{mid}")
+    def meeting_view(mid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        return f.meetings.view(mid)
+
+    @app.post("/api/meetings/{mid}/control/{op}")
+    def meeting_control(mid: int, op: str, body: MeetingAgentIn | None = None,
+                        ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        me, u = f.meetings, ctx.user.username
+        if op in ("start", "pause", "resume", "end", "skip"):
+            return getattr(me, op)(mid, actor=u)
+        if op == "next":
+            return me.advance(mid, actor=u)
+        if op in ("select", "mute", "unmute") and body and body.agent_id:
+            if op == "select":
+                return me.select(mid, body.agent_id, actor=u)
+            return me.mute(mid, body.agent_id, op == "mute", actor=u)
+        raise HTTPException(400, "Unknown meeting control")
+
+    @app.post("/api/meetings/{mid}/ask")
+    def meeting_ask(mid: int, body: MeetingAskIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        return f.meetings.ask(mid, actor=ctx.user.username, question=body.question, target=body.target)
+
+    @app.post("/api/meetings/{mid}/instruct")
+    def meeting_instruct(mid: int, body: MeetingInstructIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        if body.args.get("task_id"):
+            check_project(ctx, f.orchestrator.task(int(body.args["task_id"]))["project_id"])
+        return f.meetings.instruct(mid, actor=ctx.user.username, roles=ctx.user.roles, action=body.action,
+                                   args=body.args)
+
+    @app.get("/api/meetings/{mid}/compare")
+    def meeting_compare(mid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        return f.meetings.compare(mid)
+
+    @app.get("/api/meetings/{mid}/minutes")
+    def meeting_minutes(mid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        return f.meetings.minutes(mid)
+
+    @app.get("/api/meetings/{mid}/minutes.{fmt}")
+    async def meeting_minutes_file(mid: int, fmt: str, lang: str = "en",
+                                   ctx: Ctx = Depends(need("project.read"))) -> Response:
+        from starlette.concurrency import run_in_threadpool
+        meeting_for(ctx, mid)
+        if lang not in ("en", "ar", "bilingual"):
+            raise HTTPException(400, "lang must be en, ar or bilingual")
+        name = f"meeting-{mid}-minutes-{lang}"
+        if fmt == "csv":
+            return Response(f.meetings.action_items_csv(mid), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": f'attachment; filename="meeting-{mid}-action-items.csv"'})
+        page = f.meetings.minutes_html(mid, lang)
+        if fmt == "html":
+            return Response(page, media_type="text/html; charset=utf-8",
+                            headers={"Content-Disposition": f'attachment; filename="{name}.html"'})
+        if fmt == "pdf":
+            from ..reports.pdf import html_to_pdf
+            pdf = await run_in_threadpool(html_to_pdf, page)
+            return Response(pdf, media_type="application/pdf",
+                            headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'})
+        raise HTTPException(404, "Unknown format")
+
+    @app.post("/api/meetings/{mid}/minutes/approve")
+    def meeting_approve(mid: int, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        f.meetings.approve_minutes(mid, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/meetings/{mid}/publish-tfs")
+    def meeting_publish(mid: int, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        meeting_for(ctx, mid)
+        return {"results": f.meetings.publish_action_items(mid, actor=ctx.user.username)}
+
+    @app.post("/api/meetings/{mid}/action-items")
+    def meeting_action_item(mid: int, body: ActionItemIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        m = meeting_for(ctx, mid)
+        return {"id": f.meetings.add_action_item(m["project_id"], mid, actor=ctx.user.username, text=body.text,
+                                                 owner_type=body.owner_type, owner=body.owner, due_date=body.due_date,
+                                                 related=body.related)}
+
+    @app.post("/api/action-items/{iid}/status")
+    def action_item_status(iid: int, body: StatusIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        row = f.db.one("SELECT project_id FROM action_items WHERE id=?", (iid,))
+        if not row:
+            raise HTTPException(404, "Action item not found")
+        check_project(ctx, row["project_id"])
+        f.meetings.set_action_status(iid, body.status, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/projects/{pid}/sprints")
+    def new_sprint(pid: int, body: SprintIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"id": f.meetings.create_sprint(pid, name=body.name, goal=body.goal, start_date=body.start_date,
+                                               end_date=body.end_date, actor=ctx.user.username)}
+
+    @app.post("/api/projects/{pid}/standup/schedules")
+    def new_standup_schedule(pid: int, body: StandupScheduleIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"id": f.meetings.create_schedule(pid, actor=ctx.user.username, time_of_day=body.time_of_day,
+                                                 tz=body.timezone, weekdays=body.weekdays, language=body.language,
+                                                 recipients=body.recipients, reminder_minutes=body.reminder_minutes,
+                                                 auto_report=body.auto_report)}
+
+    @app.delete("/api/standup/schedules/{sid}")
+    def delete_standup_schedule(sid: int, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        row = f.db.one("SELECT project_id FROM standup_schedules WHERE id=?", (sid,))
+        if not row:
+            raise HTTPException(404, "Schedule not found")
+        check_project(ctx, row["project_id"])
+        f.meetings.delete_schedule(sid, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.get("/api/projects/{pid}/blockers")
+    def blockers(pid: int, status: str | None = "open", sync: bool = False,
+                 ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, pid)
+        if sync:
+            f.blockers.sync(pid)
+        return f.blockers.list(pid, status=status or None)
+
+    @app.post("/api/projects/{pid}/blockers")
+    def new_blocker(pid: int, body: BlockerIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"id": f.blockers.create_manual(project_id=pid, description=body.description,
+                                               waiting_on_type=body.waiting_on_type, waiting_on=body.waiting_on,
+                                               severity=body.severity, user=ctx.user.username, agent_id=body.agent_id,
+                                               task_id=body.task_id, required_action=body.required_action)}
+
+    def blocker_for(ctx: Ctx, bid: int) -> dict[str, Any]:
+        b = f.db.one("SELECT * FROM blockers WHERE id=?", (bid,))
+        if not b:
+            raise HTTPException(404, "Blocker not found")
+        if b["project_id"]:
+            check_project(ctx, b["project_id"])
+        return b
+
+    @app.post("/api/blockers/{bid}/resolve")
+    def resolve_blocker(bid: int, body: NoteIn, ctx: Ctx = Depends(need("standup.run"))) -> dict[str, Any]:
+        blocker_for(ctx, bid)
+        f.blockers.resolve_manual(bid, user=ctx.user.username, evidence=body.note or "")
+        return {"ok": True}
+
+    @app.get("/api/blockers/{bid}/chain")
+    def blocker_chain(bid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        blocker_for(ctx, bid)
+        return f.blockers.chain(bid)
+
+    @app.get("/api/notifications")
+    def notifications(unread: bool = False, ctx: Ctx = Depends(session)) -> list[dict[str, Any]]:
+        return f.notifier.for_user(ctx.user.username, ctx.user.roles, unread_only=unread)
+
+    @app.post("/api/notifications/{nid}/read")
+    def notification_read(nid: int, ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        f.notifier.mark_read(nid, ctx.user.username)
+        return {"ok": True}
 
     # Public endpoints for the widget embedded in the delivered application. No AAI session: the channel token,
     # an origin allow-list (CORS) and a rate limit apply; answers use only the public documentation set.

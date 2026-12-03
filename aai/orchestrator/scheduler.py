@@ -34,6 +34,7 @@ class Scheduler:
         self.db, self.orch, self.audit = db, orchestrator, audit
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self.extra_ticks: list[Any] = []  # other periodic jobs (blocker sync, stand-up schedules)
 
     # --- management -------------------------------------------------------------
     def create(self, *, project_id: int, name: str, interval_minutes: int, template: dict[str, Any],
@@ -133,11 +134,12 @@ class Scheduler:
 
         def loop() -> None:
             while not self._stop.is_set():
-                try:
-                    self.tick()
-                except Exception:  # keep the scheduler alive; failures are audited per schedule
-                    import traceback
-                    traceback.print_exc()
+                for fn in [self.tick, *self.extra_ticks]:
+                    try:
+                        fn()
+                    except Exception:  # keep the scheduler alive; failures are audited per schedule
+                        import traceback
+                        traceback.print_exc()
                 self._stop.wait(poll_seconds)
 
         self._thread = threading.Thread(target=loop, name="scheduler", daemon=True)

@@ -72,6 +72,8 @@ DEFAULTS: dict[str, Any] = {
     # Offline voice input: a CTranslate2 Whisper model folder copied into models_dir (nothing is downloaded).
     "voice": {"enabled": True, "models_dir": "models/whisper", "model": None, "language": "auto",
               "device": "cpu", "compute_type": "int8", "cpu_threads": 0, "beam_size": 5},
+    # AI stand-ups and blockers: unresolved blockers escalate to project managers, then administrators.
+    "standup": {"escalation_hours": [24, 72]},
 }
 
 

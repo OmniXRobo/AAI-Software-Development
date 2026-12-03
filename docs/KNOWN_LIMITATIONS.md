@@ -66,3 +66,9 @@ Stated plainly so nobody relies on something that has not been proven.
 26. Database connections: SQL Server, Oracle and MySQL code paths were not tested against real servers here
     (SQLite and PostgreSQL were). SQL Server has no read-only session switch, so use a read-only login there.
     SQL Server TLS options and Windows (integrated) authentication are not supported yet. DB2 is not built.
+27. AI stand-ups: agent answers to free-form questions need a local model and were verified only with the model
+    unavailable (the agent then says so). Spoken replies use installed Windows voices through the browser and
+    were not verified on Windows 11; Arabic needs the Windows Arabic speech pack. Action-item publishing was
+    verified only against the TFS REST test double. Stand-up minutes PDF uses the installed Edge (verified with
+    Chromium here). Meeting turns are generated from execution history; a project with no recorded activity has
+    nothing to report.
