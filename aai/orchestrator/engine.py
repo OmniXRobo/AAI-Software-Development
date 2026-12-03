@@ -342,6 +342,13 @@ class Orchestrator:
                                                                    f"{task['title']} {task['instructions']}")
             except Exception:
                 run_task["context"] = ""
+        cps = self.services.get("checkpoints")
+        if cps is not None and not resume and not cps.for_task(tid):
+            try:  # the review baseline for this task's changes (Development Workspace)
+                cps.create(task["project_id"], label=f"Before task #{tid} {task['title']}"[:200],
+                           actor=f"agent:{agent.id}", task_id=tid)
+            except Exception as e:  # a failed snapshot must not stop the work; it is recorded
+                hooks.emit("checkpoint_failed", {"error": str(e)})
         hooks.emit("started", {"agent": agent.id, "attempt": task["attempts"], "resume": bool(resume)})
         try:
             result = self.runner.run(agent, run_task, ctx, hooks, resume_state=resume)
@@ -424,6 +431,12 @@ class Orchestrator:
     def active_work(self) -> dict[str, int]:
         rows = self.db.query("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
         return {r["status"]: r["n"] for r in rows}
+
+    def busy_task(self, project_id: int) -> int | None:
+        """The task currently changing this project's workspace, if any."""
+        row = self.db.one("SELECT id FROM tasks WHERE project_id=? AND status IN ('running','pause_requested',"
+                          "'cancel_requested') LIMIT 1", (project_id,))
+        return row["id"] if row else None
 
     def stats(self) -> dict[str, Any]:
         by_status = self.active_work()

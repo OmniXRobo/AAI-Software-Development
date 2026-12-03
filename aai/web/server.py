@@ -29,6 +29,7 @@ from ..approvals.engine import ApprovalError
 from ..backup import create_backup, verify_backup
 from ..config import find_secret_keys
 from ..llm.types import ChatMessage, ChatRequest, LLMError
+from ..harness.policy import PolicyError
 from ..orchestrator.engine import OrchestratorError
 from ..prereq.detector import detect_all, gpu_status, system_resources
 from ..security.auth import AuthError, User
@@ -139,6 +140,36 @@ class ConfirmIn(BaseModel):
 class StageActionIn(BaseModel):
     stage: str
     note: str = Field("", max_length=4000)
+
+
+class WsFileIn(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+    content: str
+
+
+class WsRunIn(BaseModel):
+    argv: list[str] = Field(min_length=1, max_length=50)
+    cwd: str = "."
+
+
+class WsReviewIn(BaseModel):
+    action: str
+    paths: list[str] | None = None
+    keep: list[int] | None = None
+
+
+class WsConversationIn(BaseModel):
+    title: str = Field(default="Conversation", max_length=200)
+    participants: list[str] = []
+
+
+class WsMessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    target: str = "all"
+
+
+class WsPlanIn(BaseModel):
+    accept: bool
 
 
 class SpeakIn(BaseModel):
@@ -319,6 +350,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.exception_handler(ApprovalError)
     @app.exception_handler(AuthError)
     @app.exception_handler(ValueError)
+    @app.exception_handler(PolicyError)
     async def domain_error(_request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
 
@@ -687,6 +719,133 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if not has_permission(ctx.user.roles, "task.create"):
             raise HTTPException(403, "Permission 'task.create' required.")
         return {"change_request_id": f.support.ticket_to_change_request(tid, user=ctx.user)}
+
+    # --- Development Workspace ----------------------------------------------------------------
+    @app.get("/api/projects/{pid}/ws/tree")
+    def ws_tree(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"files": f.ws_files.tree(pid), "busy_task": f.orchestrator.busy_task(pid)}
+
+    @app.get("/api/projects/{pid}/ws/file")
+    def ws_read(pid: int, path: str, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        out = f.ws_files.read(pid, path)
+        out["outline"] = f.ws_files.outline(pid, path)
+        return out
+
+    @app.put("/api/projects/{pid}/ws/file")
+    def ws_write(pid: int, body: WsFileIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.ws_files.write(pid, body.path, body.content, actor=ctx.user.username, checkpoints=f.checkpoints)
+
+    @app.get("/api/projects/{pid}/ws/search")
+    def ws_search(pid: int, q: str, kind: str = "text", regex: bool = False,
+                  ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, pid)
+        if kind == "files":
+            return [{"path": p} for p in f.ws_files.find_files(pid, q)]
+        if kind == "symbols":
+            return f.ws_files.symbols(pid, q)
+        return f.ws_files.grep(pid, q, regex=regex)
+
+    @app.get("/api/projects/{pid}/ws/deps")
+    def ws_deps(pid: int, path: str, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.ws_files.dependencies(pid, path)
+
+    @app.post("/api/projects/{pid}/ws/run")
+    def ws_run(pid: int, body: WsRunIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.ws_files.run(pid, body.argv, actor=ctx.user.username, cwd=body.cwd)
+
+    @app.get("/api/projects/{pid}/ws/checkpoints")
+    def ws_checkpoints(pid: int, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, pid)
+        return f.checkpoints.list(pid)
+
+    @app.post("/api/projects/{pid}/ws/checkpoints")
+    def ws_new_checkpoint(pid: int, body: NoteIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"id": f.checkpoints.create(pid, label=body.note or "Manual checkpoint", actor=ctx.user.username)}
+
+    def checkpoint_for(ctx: Ctx, cid: int) -> dict[str, Any]:
+        cp = f.checkpoints.get(cid)
+        check_project(ctx, cp["project_id"])
+        return cp
+
+    @app.get("/api/ws/checkpoints/{cid}/changes")
+    def ws_changes(cid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        cp = checkpoint_for(ctx, cid)
+        return {"checkpoint": {k: cp[k] for k in ("id", "label", "task_id", "created_at", "created_by")},
+                "changes": f.checkpoints.changes(cid)}
+
+    @app.get("/api/ws/checkpoints/{cid}/diff")
+    def ws_diff(cid: int, path: str, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        checkpoint_for(ctx, cid)
+        return f.checkpoints.file_diff(cid, path)
+
+    @app.post("/api/ws/checkpoints/{cid}/review")
+    def ws_review(cid: int, body: WsReviewIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        cp = checkpoint_for(ctx, cid)
+        u = ctx.user.username
+        if body.action == "accept":
+            new = f.checkpoints.create(cp["project_id"], label=f"Accepted changes since checkpoint #{cid}", actor=u)
+            f.audit.record(actor=u, action="workspace.accept", project_id=cp["project_id"], target=f"checkpoint:{cid}")
+            return {"accepted_into": new}
+        if body.action == "reject":
+            files = f.checkpoints.restore(cid, actor=u, paths=body.paths)
+            f.audit.record(actor=u, action="workspace.reject", project_id=cp["project_id"], target=f"checkpoint:{cid}",
+                           details={"files": files})
+            return {"restored": files}
+        if body.action == "revert":
+            files = f.checkpoints.restore(cid, actor=u)
+            f.audit.record(actor=u, action="workspace.revert", project_id=cp["project_id"], target=f"checkpoint:{cid}",
+                           details={"files": len(files)})
+            return {"restored": files}
+        if body.action == "select" and body.paths and len(body.paths) == 1:
+            res = f.checkpoints.apply_selected(cid, body.paths[0], body.keep or [], actor=u)
+            f.audit.record(actor=u, action="workspace.accept_selected", project_id=cp["project_id"],
+                           target=body.paths[0], details=res)
+            return res
+        raise HTTPException(400, "action must be accept, reject, revert or select (with one path)")
+
+    @app.get("/api/tasks/{tid}/checkpoint")
+    def task_checkpoint(tid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, f.orchestrator.task(tid)["project_id"])
+        cp = f.checkpoints.for_task(tid)
+        return {"checkpoint_id": cp["id"] if cp else None}
+
+    @app.get("/api/projects/{pid}/ws/conversations")
+    def ws_conversations(pid: int, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, pid)
+        return f.chat.conversations(pid)
+
+    @app.post("/api/projects/{pid}/ws/conversations")
+    def ws_new_conversation(pid: int, body: WsConversationIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.chat.get(f.chat.create(pid, title=body.title, participants=body.participants, actor=ctx.user.username))
+
+    def conversation_for(ctx: Ctx, cid: int) -> dict[str, Any]:
+        c = f.chat.get(cid)
+        check_project(ctx, c["project_id"])
+        return c
+
+    @app.get("/api/ws/conversations/{cid}")
+    def ws_conversation(cid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        return conversation_for(ctx, cid)
+
+    @app.post("/api/ws/conversations/{cid}/messages")
+    def ws_post(cid: int, body: WsMessageIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        conversation_for(ctx, cid)
+        return f.chat.post(cid, actor=ctx.user.username, text=body.text, target=body.target)
+
+    @app.post("/api/ws/messages/{mid}/plan")
+    def ws_plan(mid: int, body: WsPlanIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        row = f.db.one("SELECT conversation_id FROM ws_messages WHERE id=?", (mid,))
+        if not row:
+            raise HTTPException(404, "Message not found")
+        conversation_for(ctx, row["conversation_id"])
+        return f.chat.confirm(mid, actor=ctx.user.username, roles=ctx.user.roles, accept=body.accept)
 
     # --- agent identities, AI stand-ups, blockers, notifications ------------------------------
     @app.get("/api/agents/identities")

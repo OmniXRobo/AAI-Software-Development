@@ -810,7 +810,7 @@
   }
 
   // Shared helpers for feature modules loaded after this file (standup.js).
-  window.AAI = { h, api, t, pill, fmt, toast, guarded, table, projectPicker, voiceInput, can, every, route, PAGES, S };
+  window.AAI = { h, api, t, pill, fmt, toast, guarded, table, projectPicker, voiceInput, can, every, route, PAGES, S, taskForm, taskTable };
 
   document.addEventListener("DOMContentLoaded", () => {
     applyTheme(localGet("aai.theme", window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));

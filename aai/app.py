@@ -29,6 +29,9 @@ from .standup.identities import IdentityStore
 from .standup.meetings import MeetingEngine
 from .support.engine import SupportEngine
 from .voice.speech import SpeechService
+from .workspace.chat import AgentChat
+from .workspace.checkpoints import CheckpointStore
+from .workspace.files import WorkspaceFiles
 from .voice.transcriber import VoiceService
 
 
@@ -78,6 +81,14 @@ class Factory:
                                       notifier=self.notifier, orchestrator=self.orchestrator, pipelines=self.pipelines,
                                       connections=self.connections, gateway=self.gateway, audit=self.audit)
         self.scheduler.extra_ticks += [self.blockers.sync, self.meetings.tick]
+        self.checkpoints = CheckpointStore(self.db, settings.home / "checkpoints", self.orchestrator.workspace,
+                                           self.orchestrator.busy_task)
+        self.orchestrator.services["checkpoints"] = self.checkpoints
+        self.ws_files = WorkspaceFiles(workspace_of=self.orchestrator.workspace, knowledge=self.knowledge,
+                                       busy=self.orchestrator.busy_task, harness_cfg=settings.data["harness"],
+                                       audit=self.audit)
+        self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
+                              meetings=self.meetings, gateway=self.gateway, audit=self.audit)
 
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""

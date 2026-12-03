@@ -74,7 +74,9 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | Integration Manager / TFS pages (connections, adapter status, Test button) | Implemented + verified in Chromium | `ui_integration.png` |
 | Scheduler page | Implemented + verified in Chromium | `ui_scheduler.png` |
 | Voice page, Production Support page, Database Manager page | Implemented + verified in Chromium | `ui_voice_input.png`, `ui_support_*.png`, `ui_database_connection.png` |
-| Development Workspace chat, spoken replies, Maps, Reports, QA pages | Planned (menus labelled Planned) | IMPLEMENTATION_PLAN.md |
+| Development Workspace: explorer, editor with highlighting, text/file/symbol search, outline and dependencies, checkpoints before every agent task, side-by-side review (accept, reject, keep selected blocks, revert), terminal with allow-listed commands, task checklist, execution logs, project context | Implemented + verified in Chromium (scripted model) | `test_workspace.py`, `ui_workspace_*.png`, DEVELOPMENT_WORKSPACE.md |
+| Workspace agent chat (individual and group, voice or text, resumable history); instructions become a validated Master Orchestrator plan that runs only after a person confirms; pauses at a safe step, never deployment tasks | Implemented + verified with the rule planner; local-model planner verified only by unit test double | `test_workspace.py`, `ui_workspace_chat_*.png` |
+| Maps, Reports, QA pages | Planned (menus labelled Planned) | IMPLEMENTATION_PLAN.md |
 
 ## Operations and installer
 

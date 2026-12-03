@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 119 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–2)
+## 1. Automated tests — 124 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–3)
 
-`python -m pytest -q` → `119 passed, 1 skipped` in 57 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `124 passed, 1 skipped` in 46 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -18,6 +18,7 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_scheduler.py` | 4 | due runs create real tasks, no overlap, no catch-up storm, kill switch, disable, validation, approval gates still apply |
 | `tests/test_integrations.py` | 8 | **real Chromium** against a local legacy web app: discovery agent signs in with stored credentials (never exposed), sees the lookup screen, third-party request blocked, other-host navigation refused, screenshot saved; automation agent records a script that replays successfully and fails with a wrong password; production connection blocks clicks; connection Test reports real HTTP status; TFS query/create/comment against a REST test double, writes refused unless allowed |
 | `tests/test_standup.py` | 6 | stand-up facts from real task history (failure then fix, files, verification, dependencies), controlled turns, dependency turns, EN/AR answers, no-model honesty, permission-checked instructions, minutes (Arabic HTML, CSV), TFS publishing, meeting memory, blocker resolution evidence and escalation, schedules, API |
+| `tests/test_workspace.py` | 5 | explorer, editor, search, safe paths (`..` and `.git` refused); checkpoint before an agent task; accept selected blocks, reject a file, revert, safety checkpoint undo; writes, reviews and commands refused while a task runs; chat answers and the example "stop … and investigate …" instruction turned into a confirmed plan (pause + new task); API permissions |
 | `tests/test_speech.py` | 2 | real Piper engine with a generated test-tone voice: English and Arabic phonemes, diacritizer, WAV output, voice and gender choice, settings override, API voice from the agent identity |
 | `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
 | `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
@@ -117,3 +118,23 @@ transcript), `ui_standup_arabic.png` (Arabic transcript of a bilingual meeting),
 minutes approved), `ui_blockers.png` (chain to root blocker), `ui_agent_identities.png`, `ui_standup_overview.png`.
 The Arabic PDF minutes (`standup_minutes_ar_sample.pdf`) were rendered by Chromium. No console errors other than
 the expected 401 before sign-in.
+
+## 10. Development Workspace in the browser (2026-12-03)
+
+Real server and orchestrator; a scripted model test double wrote the files of task #1 and kept task #2 ("Reporting
+module") running slowly; the planner calls to the model were refused, so the rule planner was used. Steps and
+results:
+
+1. While task #2 ran, the page showed it and refused edits (`ui_workspace_busy.png`).
+2. Chat to the Backend Development Agent: "Development Agent, stop working on the reporting module temporarily and
+   investigate the driver eligibility defect." The Master Orchestrator proposed: pause task #2, create
+   "Investigate the driver eligibility defect" with priority 1 (`ui_workspace_chat_plan.png`). After Confirm,
+   task #2 paused at its next step and task #3 was created and ran (`ui_workspace_chat_applied.png`).
+3. Text search for `MAX_HOURS` found 2 lines; the file opened with highlighting; "Index project now" filled the
+   outline and showed `test_eligibility.py` as an importer; two lines were edited and saved (checkpoint #4)
+   (`ui_workspace_editor.png`).
+4. Changes against checkpoint #4 showed 2 blocks side by side (`ui_workspace_diff.png`). Block 2 was unticked and
+   "Keep selected blocks" applied: the file kept `MAX_HOURS = 12` and the comment went back to the original.
+5. Terminal: `python3 -m pytest -q` → exit code 0, 2 passed (`ui_workspace_terminal.png`).
+6. Tasks checklist (`ui_workspace_tasks.png`) and the execution log of task #3 (9 events); Arabic dark view
+   (`ui_workspace_ar_dark.png`). No console errors other than the expected 401 before sign-in.
