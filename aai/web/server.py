@@ -11,6 +11,7 @@ Security controls (spec sections 68-71):
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -37,6 +38,7 @@ from ..security.auth import AuthError, User
 from ..standup.meetings import KINDS as MEETING_KINDS
 from ..integrations.connections import ConnectionError_
 from ..integrations.email import EmailError
+from ..operations.registry import OpsError
 from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
 
@@ -295,6 +297,11 @@ class UserIn(BaseModel):
 
 class EmailTestIn(BaseModel):
     to: str
+
+
+class FunctionCallIn(BaseModel):
+    params: dict[str, Any] = {}
+    approval_id: int | None = None
 
 
 class UserPatch(BaseModel):
@@ -635,6 +642,16 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             t = f.orchestrator.task(a["task_id"])
             a["artifact"] = {k: t[k] for k in ("title", "instructions", "agent_id", "stage", "verify_commands")}
             a["current_sha"] = f.orchestrator.task_hash(a["task_id"])
+        elif (a["artifact_ref"] or "").startswith("function:"):  # a business function call waiting for approval
+            req = f.db.one("SELECT name, params, actor FROM ops_calls WHERE approval_id=? ORDER BY id LIMIT 1", (aid,))
+            try:
+                fn = f.functions.get(int(a["artifact_ref"].split(":", 1)[1]))
+            except (OpsError, ValueError):
+                fn = {}
+            a["artifact"] = {"function": fn.get("name"), "description": fn.get("description"),
+                             "kind": fn.get("kind"), "target": fn.get("path") or fn.get("command"),
+                             "method": fn.get("method"), "parameters": json.loads(req["params"]) if req else None,
+                             "requested_by": req["actor"] if req else a["requested_by"]}
         else:  # pipeline approvals reference documents in the project workspace: show what is being approved
             ws = f.orchestrator.workspace(a["project_id"]).resolve()
             docs = []
@@ -664,6 +681,42 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             return f.mailer.approval_email(a, actor=ctx.user.username, reminder=True)
         except EmailError as e:
             raise HTTPException(400, str(e)) from None
+
+    # --- business functions (AI Application Operations) --------------------------------
+    def ops(fn: Any, *a: Any, **kw: Any) -> Any:
+        try:
+            return fn(*a, **kw)
+        except OpsError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/projects/{pid}/functions")
+    def functions(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"functions": f.functions.list(pid), "calls": f.functions.calls(pid)}
+
+    @app.post("/api/projects/{pid}/functions")
+    def new_function(pid: int, body: dict[str, Any], ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"id": ops(f.functions.create, pid, body, actor=ctx.user.username)}
+
+    @app.patch("/api/functions/{fid}")
+    def toggle_function(fid: int, body: dict[str, Any], ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_project(ctx, ops(f.functions.get, fid)["project_id"])
+        f.functions.set_enabled(fid, bool(body.get("enabled")), actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.delete("/api/functions/{fid}")
+    def delete_function(fid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_project(ctx, ops(f.functions.get, fid)["project_id"])
+        f.functions.delete(fid, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/functions/{fid}/call")
+    def call_function(fid: int, body: FunctionCallIn, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
+        fn = ops(f.functions.get, fid)
+        check_project(ctx, fn["project_id"])
+        return ops(f.functions.call, fn["project_id"], fn["name"], body.params, actor=ctx.user.username,
+                   approval_id=body.approval_id)
 
     # --- e-mail ------------------------------------------------------------------------
     @app.get("/api/email/log")

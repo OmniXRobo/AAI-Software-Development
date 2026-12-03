@@ -18,6 +18,8 @@ from .integrations import deploy as deploy_mod
 from .integrations import email as email_adapter
 from .integrations import loadtest as loadtest_adapter
 from .integrations import tfs as tfs_adapter
+from .operations import registry as ops_registry
+from .support import agent_tools as support_tools
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
 from .llm.benchmark import BenchmarkEngine
@@ -58,6 +60,8 @@ class Factory:
         email_adapter.register(self.registry)
         loadtest_adapter.register(self.registry)
         ci_adapter.register(self.registry)
+        support_tools.register(self.registry)
+        ops_registry.register(self.registry)
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
@@ -92,6 +96,9 @@ class Factory:
         self.notifier.mailers.append(lambda note: self._background(self.mailer.on_notification, note))
         self.approvals.listeners.append(lambda aid: self._background(self._email_approval, aid))
         self.orchestrator.services.update({"mailer": self.mailer, "approvals": self.approvals})
+        self.functions = ops_registry.FunctionRegistry(self.db, connections=self.connections, approvals=self.approvals,
+                                                       audit=self.audit, workspace_of=self.orchestrator.workspace)
+        self.orchestrator.services.update({"support": self.support, "functions": self.functions})
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,
@@ -144,7 +151,15 @@ class Factory:
             "ci_server": ("ci_server" in configured, "ready" if "ci_server" in configured
                           else "no CI server (Jenkins or TFS build) connection configured"),
             "deployment_targets": self._deploy_status(),
+            "chatbot_runtime": (True, "built-in support assistant (answers only from each project's approved"
+                                      " documentation)"),
+            "business_function_registry": self._functions_status(),
         }
+
+    def _functions_status(self) -> tuple[bool, str]:
+        n = self.functions.enabled_count() if hasattr(self, "functions") else 0
+        return (n > 0, f"ready: {n} business function(s) registered" if n else
+                "no business functions registered (Integration Manager → Business functions)")
 
     def _deploy_status(self) -> tuple[bool, str]:
         n = len(ci_adapter.deploy_targets(self.connections, None))

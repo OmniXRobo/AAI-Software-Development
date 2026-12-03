@@ -619,6 +619,33 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_email_log_ts ON email_log(ts);
     """,
+    # 12: business function registry (AI Application Operations Agent)
+    """
+    CREATE TABLE business_functions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        definition TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(project_id, name)
+    );
+    CREATE TABLE ops_calls (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        function_id INTEGER,
+        name TEXT NOT NULL,
+        params TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        status TEXT NOT NULL,
+        code INTEGER,
+        output TEXT,
+        approval_id INTEGER,
+        ts TEXT NOT NULL
+    );
+    CREATE INDEX idx_ops_calls_project ON ops_calls(project_id, id);
+    """,
 ]
 
 
