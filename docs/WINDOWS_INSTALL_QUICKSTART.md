@@ -38,5 +38,6 @@ and `STOP_AAI.cmd` to stop it. Closing the browser does not stop running agents.
 |---|---|
 | Step 14: "The service stopped during start-up (exit code ... 0xC0000005)" | Install the Microsoft Visual C++ 2015-2022 Redistributable (x64), then double-click `START_AAI.cmd` |
 | Step 14: "did not become healthy within the time limit" | Double-click `START_AAI.cmd` again (the first start can be slow while antivirus scans new files); if it fails, send `home\logs\service.log` |
+| "Port 8790 ... is already in use" (another program, for example a SkyGuard service, uses the port) | Packages from 2026-12-03 move AAI to the next free port by themselves and say which. With an older package: change `"port": 8790` in `home\config\aai.json` to `8791`, then run `START_AAI.cmd` |
 | Edge or Chrome "not found" (packages before 2026-12-03) | Detection bug, fixed; AAI still starts |
 | Voice input or spoken replies "cannot be loaded" | Usually the same old C++ runtime; the message says so |

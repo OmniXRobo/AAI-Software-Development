@@ -103,7 +103,11 @@ Step 10 "Missing items are optional for starting AAI; they become required when 
 Ok "Details: $prFile (re-check any time on the Technology Manager page)"
 
 Step 11 "Configuring local services"
-Ok "Service runs as your user on http://127.0.0.1:8790 (change in config\aai.json)"
+$portOut = @(& $vpy -m aai --home $env:AAI_HOME ensure-port)
+if ($LASTEXITCODE -ne 0) { Fail ("No free network port for AAI. " + ($portOut -join " ")) }
+$portOut | Select-Object -SkipLast 1 | ForEach-Object { Warn $_ }
+$port = $portOut | Select-Object -Last 1
+Ok "Service runs as your user on http://127.0.0.1:$port (a free port is chosen if another program uses the default)"
 
 Step 12 "Creating the first administrator"
 $hasUsers = & $vpy -c "import sys,sqlite3;c=sqlite3.connect(sys.argv[1]);print(c.execute('select count(*) from users').fetchone()[0])" (Join-Path $env:AAI_HOME "data\aai.db")
