@@ -76,3 +76,7 @@ Stated plainly so nobody relies on something that has not been proven.
     generated test-tone voice. The public Piper voices include an Arabic male voice but no Arabic female voice;
     use the Windows Arabic voice or a custom voice. Piper (piper-tts) is GPL-3.0 licensed: needs legal review
     before AAI is distributed outside the organisation. Microphone/speaker selection inside the page is not built.
+29. Development Workspace: verified in Chromium with a scripted model; not yet on Windows 11 or with a real local
+    model. Chat instructions were verified with the rule planner (no model); the local-model planner's quality is
+    unknown. There is no step debugger, no graphical dependency graph and no live terminal streaming. Files over
+    5 MB are not opened or checkpointed. Edits are refused while an agent task of the project runs (no merging).

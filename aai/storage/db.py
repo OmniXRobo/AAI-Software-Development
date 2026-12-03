@@ -513,6 +513,42 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL
     );
     """,
+    # 9: development workspace: checkpoints, per-project agent conversations
+    """
+    CREATE TABLE ws_checkpoints (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        label TEXT NOT NULL,
+        task_id INTEGER,
+        manifest TEXT NOT NULL,
+        files INTEGER NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_ws_cp_project ON ws_checkpoints(project_id, id);
+    CREATE TABLE ws_conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        title TEXT NOT NULL,
+        participants TEXT NOT NULL DEFAULT '[]',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE ws_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES ws_conversations(id),
+        author_type TEXT NOT NULL,
+        author TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL,
+        plan TEXT,
+        status TEXT NOT NULL DEFAULT 'posted',
+        evidence TEXT NOT NULL DEFAULT '[]',
+        ts TEXT NOT NULL
+    );
+    CREATE INDEX idx_ws_msg_conv ON ws_messages(conversation_id, id);
+    """,
 ]
 
 

@@ -1,0 +1,297 @@
+/* Development Workspace: file explorer, editor with syntax highlighting, search (text, files, symbols), dependencies,
+   agent chat (one agent or a group, voice or text, confirmed orchestrator plans), change review against checkpoints
+   (side by side, accept / reject / accept selected blocks / revert), terminal, task checklist and execution logs.
+   All text is inserted with textContent. */
+(() => {
+  "use strict";
+  const { h, api, t, pill, fmt, toast, guarded, projectPicker, voiceInput, can, every, PAGES, taskForm } = window.AAI;
+
+  Object.assign(window.I18N.en, {
+    ws_files: "Files", ws_search: "Search", ws_text: "Text", ws_filenames: "File names", ws_symbols: "Symbols",
+    ws_save: "Save", ws_saved: "Saved; checkpoint", ws_outline: "Outline", ws_deps: "Dependencies", ws_imports: "Imports",
+    ws_imported_by: "Imported by", ws_not_indexed: "This file is not in the project index yet.", ws_index: "Index project now", ws_indexed: "Project indexed",
+    ws_chat: "Agent chat", ws_new_conv: "New conversation", ws_to: "To", ws_send: "Send", ws_everyone: "All agents in this conversation",
+    ws_confirm: "Confirm plan", ws_decline: "Decline", ws_changes: "Changes", ws_terminal: "Terminal", ws_tasks: "Tasks",
+    ws_logs: "Execution log", ws_context: "Project context", ws_checkpoint: "Compare with checkpoint", ws_accept_all: "Accept all",
+    ws_reject: "Reject file", ws_reject_all: "Reject all", ws_apply_sel: "Keep selected blocks", ws_revert: "Revert workspace to checkpoint",
+    ws_new_cp: "New checkpoint", ws_run: "Run", ws_busy: "An agent task is running in this project; editing is paused until it finishes or is paused:",
+    ws_no_changes: "No changes since this checkpoint.", ws_open: "Open a file from the list.", ws_participants: "Agents",
+  });
+  Object.assign(window.I18N.ar, {
+    ws_files: "الملفات", ws_search: "بحث", ws_text: "نص", ws_filenames: "أسماء الملفات", ws_symbols: "الرموز",
+    ws_save: "حفظ", ws_saved: "تم الحفظ؛ نقطة استعادة", ws_outline: "المخطط", ws_deps: "الاعتماديات", ws_imports: "يستورد",
+    ws_imported_by: "مستورد من", ws_not_indexed: "هذا الملف غير موجود في فهرس المشروع بعد.", ws_index: "فهرسة المشروع الآن", ws_indexed: "تمت فهرسة المشروع",
+    ws_chat: "محادثة الوكلاء", ws_new_conv: "محادثة جديدة", ws_to: "إلى", ws_send: "إرسال", ws_everyone: "جميع الوكلاء في المحادثة",
+    ws_confirm: "تأكيد الخطة", ws_decline: "رفض", ws_changes: "التغييرات", ws_terminal: "الطرفية", ws_tasks: "المهام",
+    ws_logs: "سجل التنفيذ", ws_context: "سياق المشروع", ws_checkpoint: "مقارنة مع نقطة الاستعادة", ws_accept_all: "قبول الكل",
+    ws_reject: "رفض الملف", ws_reject_all: "رفض الكل", ws_apply_sel: "إبقاء الأجزاء المحددة", ws_revert: "إرجاع مساحة العمل إلى نقطة الاستعادة",
+    ws_new_cp: "نقطة استعادة جديدة", ws_run: "تشغيل", ws_busy: "توجد مهمة وكيل قيد التشغيل؛ التعديل متوقف حتى تنتهي أو يتم إيقافها:",
+    ws_no_changes: "لا توجد تغييرات منذ نقطة الاستعادة.", ws_open: "افتح ملفاً من القائمة.", ws_participants: "الوكلاء",
+  });
+
+  // ---------------- syntax highlighting (no external library) ----------------
+  const KW = {
+    python: "def class return if elif else for while in import from as with try except finally raise pass break continue lambda yield None True False and or not is async await global",
+    java: "public private protected class interface enum extends implements static final void return if else for while do switch case break continue new try catch finally throw throws import package this super null true false int long double boolean char byte short float var",
+    csharp: "public private protected internal class interface enum struct static readonly void return if else for foreach while do switch case break continue new try catch finally throw using namespace this base null true false int long double bool char string var async await get set",
+    javascript: "function const let var return if else for while do switch case break continue new try catch finally throw class extends import from export default this null true false undefined async await typeof instanceof of in",
+    php: "function class public private protected static return if else elseif foreach for while switch case break continue new try catch finally throw namespace use echo null true false array",
+    sql: "select from where and or not insert into values update set delete create table view index join left right inner outer on group by order having as null is in like between distinct union all primary key foreign references begin end declare procedure function return",
+  };
+  KW.typescript = KW.javascript + " interface type enum implements private public readonly";
+  const kwSets = Object.fromEntries(Object.entries(KW).map(([k, v]) => [k, new Set(v.split(" "))]));
+  // links that act as buttons (the CSP blocks javascript: URLs)
+  const A = (attrs, ...kids) => h("a", { ...attrs, href: "#", role: "button", onclick: (e) => { e.preventDefault(); attrs.onclick(e); } }, ...kids);
+  function highlight(code, lang) {
+    const frag = document.createDocumentFragment();
+    if (code.length > 300000 || !kwSets[lang] && !["html", "xml", "json", "css"].includes(lang)) { frag.append(code); return frag; }
+    const hash = ["python", "shell", "yaml"].includes(lang), dash = lang === "sql";
+    const rx = new RegExp([
+      hash ? "#[^\\n]*" : dash ? "--[^\\n]*" : "\\/\\/[^\\n]*", "\\/\\*[\\s\\S]*?\\*\\/", "<!--[\\s\\S]*?-->",
+      "\"(?:\\\\.|[^\"\\\\\\n])*\"", "'(?:\\\\.|[^'\\\\\\n])*'", "`(?:\\\\.|[^`\\\\])*`", "\\b\\d+(?:\\.\\d+)?\\b", "[A-Za-z_][A-Za-z0-9_]*",
+    ].join("|"), "g");
+    const kws = kwSets[lang] || new Set();
+    let last = 0, m;
+    while ((m = rx.exec(code))) {
+      if (m.index > last) frag.append(code.slice(last, m.index));
+      const s = m[0];
+      let cls = null;
+      if (/^(\/\/|#|--|\/\*|<!--)/.test(s)) cls = "tk-c";
+      else if (/^["'`]/.test(s)) cls = "tk-s";
+      else if (/^\d/.test(s)) cls = "tk-n";
+      else if (kws.has(lang === "sql" ? s.toLowerCase() : s)) cls = "tk-k";
+      frag.append(cls ? h("span", { class: cls }, s) : s);
+      last = m.index + s.length;
+    }
+    frag.append(code.slice(last));
+    return frag;
+  }
+  function editor(content, lang, readOnly) {
+    const pre = h("pre", { class: "ed-hl", "aria-hidden": "true" });
+    const ta = h("textarea", { class: "ed-ta", spellcheck: "false", testid: "ws-editor", readonly: readOnly || null, wrap: "off" });
+    ta.value = content;
+    const paint = () => { pre.replaceChildren(highlight(ta.value + "\n", lang)); pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
+    ta.addEventListener("input", paint);
+    ta.addEventListener("scroll", () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; });
+    ta.addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); ta.setRangeText("    ", ta.selectionStart, ta.selectionEnd, "end"); paint(); } });
+    paint();
+    return { el: h("div", { class: "ed" }, pre, ta), ta, goto(line) {
+      const lines = ta.value.split("\n"); let pos = 0;
+      for (let i = 0; i < Math.max(0, line - 1) && i < lines.length; i++) pos += lines[i].length + 1;
+      ta.focus(); ta.setSelectionRange(pos, pos); ta.scrollTop = Math.max(0, (line - 5) * 19.5); } };
+  }
+
+  // ---------------- page ----------------
+  PAGES.workspace = (page) => projectPicker(page, async (pid, body) => {
+    const write = can("project.write"), chatOk = can("task.create");
+    const S = { file: null, ed: null, conv: null, cp: null, task: null };
+    const busy = h("div", { class: "notice hidden", testid: "ws-busy" });
+    const tree = h("div", { class: "ws-tree", testid: "ws-tree" });
+    const results = h("div", { class: "ws-results", testid: "ws-results" });
+    const q = h("input", { placeholder: t("ws_search"), testid: "ws-q" });
+    const mode = h("select", { testid: "ws-mode" }, [["text", t("ws_text")], ["files", t("ws_filenames")], ["symbols", t("ws_symbols")]].map(([v, l]) => h("option", { value: v }, l)));
+    const edHead = h("div", { class: "row ws-edhead" });
+    const edBox = h("div", { class: "ws-edbox", testid: "ws-editor-box" }, h("p", { class: "empty" }, t("ws_open")));
+    const side = h("div", { class: "ws-side", testid: "ws-outline" });
+
+    async function loadTree() {
+      const d = await api("GET", `/api/projects/${pid}/ws/tree`);
+      busy.classList.toggle("hidden", !d.busy_task);
+      busy.textContent = d.busy_task ? `${t("ws_busy")} #${d.busy_task}` : "";
+      let lastDir = null;
+      tree.replaceChildren(...d.files.flatMap((f) => {
+        const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+        const out = [];
+        if (dir !== lastDir) { out.push(h("div", { class: "ws-dir" }, dir || "/")); lastDir = dir; }
+        out.push(A({ class: `ws-file${S.file === f.path ? " active" : ""}`, testid: `ws-file-${f.path}`,
+          onclick: () => guarded(() => openFile(f.path)) }, f.path.slice(dir ? dir.length + 1 : 0)));
+        return out;
+      }));
+      return d;
+    }
+    async function openFile(path, line) {
+      const d = await api("GET", `/api/projects/${pid}/ws/file?path=${encodeURIComponent(path)}`);
+      S.file = path;
+      edHead.replaceChildren(h("b", { testid: "ws-path" }, path), h("span", { class: "muted small" }, ` ${d.language || ""} · ${d.size} B`),
+        write && !d.binary ? h("button", { class: "btn small primary", testid: "ws-save", onclick: () => guarded(async () => {
+          const r = await api("PUT", `/api/projects/${pid}/ws/file`, { path, content: S.ed.ta.value });
+          toast(`${t("ws_saved")} #${r.checkpoint}`); await loadCps(); }) }, t("ws_save")) : null);
+      if (d.binary) { edBox.replaceChildren(h("p", { class: "muted" }, "Binary file")); S.ed = null; }
+      else { S.ed = editor(d.content, d.language, !write); edBox.replaceChildren(S.ed.el); if (line) S.ed.goto(line); }
+      const deps = await api("GET", `/api/projects/${pid}/ws/deps?path=${encodeURIComponent(path)}`);
+      side.replaceChildren(h("h4", {}, t("ws_outline")),
+        d.outline.length ? h("ul", { class: "ws-list" }, d.outline.map((s) => h("li", {}, A({ onclick: () => S.ed && S.ed.goto(s.line) }, `${s.kind} ${s.name}`), h("span", { class: "muted small" }, ` :${s.line}`)))) : h("p", { class: "muted small" }, deps.indexed ? "—" : t("ws_not_indexed")),
+        h("h4", {}, t("ws_deps")), depsView(deps));
+      tree.querySelectorAll(".ws-file").forEach((a) => a.classList.toggle("active", a.dataset.testid === `ws-file-${path}`));
+    }
+    function depsView(d) {
+      if (!d.indexed) return h("div", {}, h("p", { class: "muted small" }, t("ws_not_indexed")),
+        can("knowledge.index") ? h("button", { class: "btn small", testid: "ws-index", onclick: () => guarded(async () => {
+          await api("POST", `/api/projects/${pid}/index`); toast(t("ws_indexed")); if (S.file) await openFile(S.file); }) }, t("ws_index")) : null);
+      const link = (p) => A({ onclick: () => guarded(() => openFile(p)) }, p);
+      return h("div", { class: "ws-deps", testid: "ws-deps" },
+        h("div", { class: "muted small" }, t("ws_imports")),
+        h("ul", { class: "ws-list" }, d.imports.map((i) => h("li", {}, i.ref, i.files.length ? [" → ", ...i.files.map(link)] : h("span", { class: "muted small" }, " (external)")))),
+        h("div", { class: "muted small" }, t("ws_imported_by")),
+        h("ul", { class: "ws-list" }, d.imported_by.map((p) => h("li", {}, link(p)))));
+    }
+    const doSearch = () => guarded(async () => {
+      if (!q.value.trim()) { results.replaceChildren(); return; }
+      const r = await api("GET", `/api/projects/${pid}/ws/search?kind=${mode.value}&q=${encodeURIComponent(q.value)}`);
+      results.replaceChildren(...(r.length ? r.slice(0, 200).map((x) => A({ class: "ws-hit",
+        onclick: () => guarded(() => openFile(x.path, x.line)) }, h("b", {}, x.name ? `${x.kind} ${x.name}` : x.path),
+        x.line ? h("span", { class: "muted small" }, ` ${x.name ? x.path + ":" : ":"}${x.line} `) : null, x.text ? h("code", {}, x.text) : null)) : [h("p", { class: "empty" }, t("no_data"))]));
+    });
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") doSearch(); });
+
+    // ---------------- chat ----------------
+    const ids = await api("GET", "/api/agents/identities");
+    const nameOf = Object.fromEntries(ids.map((i) => [i.agent_id, i.display_name]));
+    const convSel = h("select", { testid: "ws-conv" });
+    const target = h("select", { testid: "ws-target" });
+    const chatLog = h("div", { class: "chat-log", testid: "ws-chat-log" });
+    const msg = h("textarea", { rows: 2, testid: "ws-msg", placeholder: "Development Agent, ..." });
+    const partSel = h("select", { multiple: true, size: 5, testid: "ws-participants" }, ids.map((i) => h("option", { value: i.agent_id }, `${i.display_name} (${i.agent_id})`)));
+    async function loadConvs(select) {
+      const cs = await api("GET", `/api/projects/${pid}/ws/conversations`);
+      convSel.replaceChildren(...cs.map((c) => h("option", { value: c.id }, `${c.title} (${c.participants.map((p) => nameOf[p] || p).join(", ")})`)));
+      if (select) convSel.value = select;
+      if (cs.length) await loadConv(Number(convSel.value));
+      else {  // no conversation yet: pick any agent; the first message starts a conversation with it
+        S.conv = null;
+        target.replaceChildren(...ids.map((i) => h("option", { value: i.agent_id }, i.display_name)));
+        chatLog.replaceChildren(h("p", { class: "empty" }, t("no_data")));
+      }
+    }
+    function drawConv(c) {
+      S.conv = c;
+      target.replaceChildren(h("option", { value: "all" }, t("ws_everyone")), ...c.participants.map((p) => h("option", { value: p }, nameOf[p] || p)));
+      chatLog.replaceChildren(...c.messages.map((m) => h("div", { class: `chat-msg ${m.author_type === "human" ? "user" : "bot"}`, testid: `ws-msg-${m.id}` },
+        h("div", { class: "small" }, h("b", {}, m.author_name), m.author_type === "agent" ? h("span", { class: "su-ai" }, "AI") : null,
+          h("span", { class: "muted" }, ` ${m.target && m.author_type === "human" ? "→ " + (nameOf[m.target] || m.target) + " · " : ""}${fmt(m.ts)}`)),
+        h("div", { dir: "auto" }, m.text),
+        m.evidence.length ? h("div", { class: "muted small" }, m.evidence.join(" · ")) : null,
+        m.status === "proposed" && chatOk ? h("div", { class: "row" },
+          h("button", { class: "btn small primary", testid: `ws-plan-yes-${m.id}`, onclick: () => guarded(async () => { drawConv(await api("POST", `/api/ws/messages/${m.id}/plan`, { accept: true })); }) }, t("ws_confirm")),
+          h("button", { class: "btn small", testid: `ws-plan-no-${m.id}`, onclick: () => guarded(async () => { drawConv(await api("POST", `/api/ws/messages/${m.id}/plan`, { accept: false })); }) }, t("ws_decline"))) :
+          m.plan ? h("div", { class: "muted small" }, pill(m.status), ` ${m.plan.planner}`) : null)));
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+    async function loadConv(id) { drawConv(await api("GET", `/api/ws/conversations/${id}`)); }
+    convSel.addEventListener("change", () => guarded(() => loadConv(Number(convSel.value))));
+    const send = () => guarded(async () => {
+      if (!msg.value.trim()) return;
+      if (!S.conv) {
+        const who = target.value;
+        const nc = await api("POST", `/api/projects/${pid}/ws/conversations`, { title: nameOf[who] || who, participants: [who] });
+        await loadConvs(nc.id); target.value = who;
+      }
+      const c = await api("POST", `/api/ws/conversations/${S.conv.id}/messages`, { text: msg.value, target: target.value });
+      msg.value = ""; drawConv(c);
+    });
+    msg.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); });
+    const chat = h("div", { class: "card ws-chat", testid: "ws-chat" }, h("h3", {}, t("ws_chat")), h("div", { class: "row" }, convSel),
+      chatLog, chatOk ? [h("div", { class: "row" }, h("span", {}, t("ws_to")), target), voiceInput(msg), msg,
+        h("button", { class: "btn primary", testid: "ws-send", onclick: send }, t("ws_send")),
+        h("details", {}, h("summary", { testid: "ws-new-conv" }, t("ws_new_conv")), h("label", {}, h("span", {}, t("ws_participants")), partSel),
+          h("button", { class: "btn small", testid: "ws-conv-create", onclick: () => guarded(async () => {
+            const participants = [...partSel.selectedOptions].map((o) => o.value);
+            const c = await api("POST", `/api/projects/${pid}/ws/conversations`, { title: participants.map((p) => nameOf[p] || p).join(", ") || "Conversation", participants });
+            await loadConvs(c.id); }) }, t("ws_new_conv")))] : null);
+
+    // ---------------- bottom panel: changes / terminal / tasks / logs / context ----------------
+    const tabs = h("div", { class: "row ws-tabs" });
+    const panel = h("div", { class: "ws-panel", testid: "ws-panel" });
+    const cpSel = h("select", { testid: "ws-cp" });
+    async function loadCps(select) {
+      const cps = await api("GET", `/api/projects/${pid}/ws/checkpoints`);
+      cpSel.replaceChildren(...cps.map((c) => h("option", { value: c.id }, `#${c.id} ${c.label} · ${fmt(c.created_at)}`)));
+      if (select) cpSel.value = select;
+      return cps;
+    }
+    async function changesTab() {
+      const cps = await loadCps(S.cp);
+      if (!cps.length) return panel.replaceChildren(h("p", { class: "empty" }, t("no_data")));
+      const cid = Number(cpSel.value); S.cp = cid;
+      const d = await api("GET", `/api/ws/checkpoints/${cid}/changes`);
+      const diffBox = h("div", { testid: "ws-diff" });
+      const review = (body) => guarded(async () => { const r = await api("POST", `/api/ws/checkpoints/${cid}/review`, body); toast(JSON.stringify(r).slice(0, 200)); await loadTree(); await changesTab(); if (S.file) await openFile(S.file).catch(() => {}); });
+      const showDiff = (path) => guarded(async () => {
+        const fd = await api("GET", `/api/ws/checkpoints/${cid}/diff?path=${encodeURIComponent(path)}`);
+        if (fd.binary) return diffBox.replaceChildren(h("p", {}, `${path}: binary (${fd.old_size} → ${fd.new_size} bytes)`));
+        const boxes = [];
+        diffBox.replaceChildren(h("h4", {}, path), h("div", { class: "ws-sbs" },
+          h("div", { class: "muted small" }, "checkpoint"), h("div", { class: "muted small" }, "now"),
+          ...fd.hunks.flatMap((hk) => {
+            const cb = h("input", { type: "checkbox", checked: true, testid: `ws-hunk-${hk.id}` }); cb.dataset.id = hk.id; boxes.push(cb);
+            return [h("div", { class: "ws-hunk-head" }, h("label", { class: "inline" }, cb, ` block ${hk.id + 1} · ${hk.tag} · line ${hk.old_start} → ${hk.new_start}`)),
+              h("pre", { class: "ws-old" }, hk.old.join("") || " "), h("pre", { class: "ws-new" }, hk.new.join("") || " ")];
+          })),
+          write ? h("div", { class: "row" },
+            h("button", { class: "btn small primary", testid: "ws-apply-selected", onclick: () => review({ action: "select", paths: [path], keep: boxes.filter((b) => b.checked).map((b) => Number(b.dataset.id)) }) }, t("ws_apply_sel")),
+            h("button", { class: "btn small", testid: "ws-reject-file", onclick: () => review({ action: "reject", paths: [path] }) }, t("ws_reject"))) : null);
+      });
+      panel.replaceChildren(h("div", { class: "row" }, h("span", {}, t("ws_checkpoint")), cpSel,
+        write ? [h("button", { class: "btn small", testid: "ws-accept-all", onclick: () => review({ action: "accept" }) }, t("ws_accept_all")),
+          h("button", { class: "btn small", testid: "ws-reject-all", onclick: () => review({ action: "reject", paths: d.changes.map((c) => c.path) }) }, t("ws_reject_all")),
+          h("button", { class: "btn small danger", testid: "ws-revert", onclick: () => review({ action: "revert" }) }, t("ws_revert")),
+          h("button", { class: "btn small", testid: "ws-new-cp", onclick: () => guarded(async () => { const r = await api("POST", `/api/projects/${pid}/ws/checkpoints`, { note: "Manual checkpoint" }); S.cp = r.id; await changesTab(); }) }, t("ws_new_cp"))] : null),
+        d.changes.length ? h("ul", { class: "ws-list", testid: "ws-changes" }, d.changes.map((c) => h("li", {}, pill(c.status), " ",
+          A({ testid: `ws-change-${c.path}`, onclick: () => showDiff(c.path) }, c.path)))) : h("p", { class: "empty" }, t("ws_no_changes")),
+        diffBox);
+    }
+    cpSel.addEventListener("change", () => { S.cp = Number(cpSel.value); guarded(changesTab); });
+    function terminalTab() {
+      const cmd = h("input", { testid: "ws-cmd", placeholder: "python -m pytest -q" });
+      const out = h("pre", { class: "ws-term", testid: "ws-term-out" });
+      const run = () => guarded(async () => {
+        const argv = (cmd.value.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((a) => a.replace(/^["']|["']$/g, ""));
+        out.textContent = `$ ${cmd.value}\n…`;
+        const r = await api("POST", `/api/projects/${pid}/ws/run`, { argv });
+        out.textContent = `$ ${cmd.value}\n${r.output}\n(${r.duration_ms} ms)`; out.classList.toggle("bad", !r.ok);
+      });
+      cmd.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+      panel.replaceChildren(h("p", { class: "muted small" }, "Build, test and debug commands from the allowed list run in the project workspace (no shell)."),
+        h("div", { class: "row" }, cmd, h("button", { class: "btn", testid: "ws-run", onclick: run }, t("ws_run"))), out);
+    }
+    async function tasksTab() {
+      const rows = await api("GET", `/api/tasks?project_id=${pid}`);
+      panel.replaceChildren(h("ul", { class: "ws-check", testid: "ws-tasks" }, rows.map((r) => h("li", {},
+        h("span", { class: `ws-tick s-${r.status}` }, r.status === "succeeded" ? "☑" : "☐"), ` #${r.id} ${r.title} `, h("span", { class: "muted small" }, nameOf[r.agent_id] || r.agent_id), " ", pill(r.status),
+        " ", A({ onclick: () => { S.task = r.id; show("logs"); } }, t("ws_logs")),
+        " ", A({ onclick: () => guarded(async () => { const c = await api("GET", `/api/tasks/${r.id}/checkpoint`); if (!c.checkpoint_id) throw new Error("No checkpoint for this task"); S.cp = c.checkpoint_id; show("changes"); }) }, t("ws_changes"))))),
+        can("task.create") ? await taskForm(pid) : null);
+    }
+    async function logsTab() {
+      if (!S.task) { panel.replaceChildren(h("p", { class: "empty" }, t("no_data"))); return; }
+      const ev = await api("GET", `/api/tasks/${S.task}/events`);
+      panel.replaceChildren(h("h4", {}, `#${S.task}`), h("div", { class: "ws-log", testid: "ws-log" }, ev.map((e) => h("div", { class: `ws-ev k-${e.kind}` },
+        h("span", { class: "muted small" }, `${fmt(e.ts)} `), h("b", {}, e.kind), " ",
+        h("code", {}, (e.kind === "verification" ? (e.data.results || []).map((r) => `$ ${(r.argv || []).join(" ")} → ${r.ok ? "ok" : "FAILED"}\n${(r.output || "").slice(0, 2000)}`).join("\n") :
+          e.kind === "observation" ? `${e.data.tool}: ${(e.data.output || "").slice(0, 1500)}` : JSON.stringify(e.data).slice(0, 1500)))))));
+    }
+    async function contextTab() {
+      const [p, tr] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/projects/${pid}/ws/tree`)]);
+      const docs = tr.files.filter((f) => f.path.startsWith("docs/"));
+      panel.replaceChildren(h("p", {}, h("b", {}, p.name), ` · ${p.scenario} · ${p.automation_mode}`), p.description ? h("p", { dir: "auto" }, p.description) : null,
+        p.knowledge ? h("p", { class: "muted" }, `Index: ${p.knowledge.files} files, ${p.knowledge.lines} lines, ${p.knowledge.symbols} symbols`) : null,
+        h("h4", {}, "Requirements, stories, tests and decisions (traceability documents)"),
+        docs.length ? h("ul", { class: "ws-list" }, docs.map((f) => h("li", {}, A({ onclick: () => guarded(() => openFile(f.path)) }, f.path)))) : h("p", { class: "empty" }, t("no_data")));
+    }
+    const TABS = { changes: ["ws_changes", changesTab], terminal: ["ws_terminal", terminalTab], tasks: ["ws_tasks", tasksTab], logs: ["ws_logs", logsTab], context: ["ws_context", contextTab] };
+    function show(key) {
+      tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("primary", b.dataset.k === key));
+      guarded(TABS[key][1]);
+    }
+    tabs.append(...Object.entries(TABS).map(([k, [label]]) => { const b = h("button", { class: "btn small", testid: `ws-tab-${k}`, onclick: () => show(k) }, t(label)); b.dataset.k = k; return b; }));
+
+    body.replaceChildren(busy, h("div", { class: "ws-grid" },
+      h("div", { class: "card ws-left" }, h("h3", {}, t("ws_files")), h("div", { class: "row" }, q, mode), results, tree),
+      h("div", { class: "card ws-center" }, edHead, h("div", { class: "ws-center-grid" }, edBox, side)),
+      chat), h("div", { class: "card" }, tabs, panel));
+    await loadTree();
+    await loadConvs();
+    show("changes");
+    every(10000, async () => { await loadTree(); });
+  });
+})();
