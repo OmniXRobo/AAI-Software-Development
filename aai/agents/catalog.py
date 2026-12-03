@@ -107,7 +107,8 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
 
 # Adapters whose code exists in this build. An adapter is *available* only when its code is usable
 # and a connection is configured (see Factory.adapter_status); the rest stay unavailable honestly.
-IMPLEMENTED_ADAPTERS: set[str] = {"browser_automation", "tfs", "database_connections", "smtp", "load_tools"}
+IMPLEMENTED_ADAPTERS: set[str] = {"browser_automation", "tfs", "database_connections", "smtp", "load_tools", "ci_server",
+                                   "deployment_targets"}
 
 # Tools and extra instructions granted to an agent when it needs an adapter.
 NEED_TOOLS: dict[str, set[str]] = {
@@ -117,6 +118,8 @@ NEED_TOOLS: dict[str, set[str]] = {
     "database_connections": {"db_list_tables", "db_describe_table", "db_query", "db_execute"},
     "smtp": {"email_send", "approvals_pending", "email_approval_reminder"},
     "load_tools": {"load_test_targets", "load_test_run", "jmeter_run", "k6_run"},
+    "ci_server": {"ci_list_jobs", "ci_trigger_build", "ci_build_status", "ci_build_log"},
+    "deployment_targets": {"deploy_list_targets", "deploy_run", "deploy_health_check"},
 }
 NEED_INSTRUCTIONS: dict[str, str] = {
     "browser_automation": "Use the browser tools to explore the configured web application. Base every finding on"
@@ -136,6 +139,12 @@ NEED_INSTRUCTIONS: dict[str, str] = {
                   " plan or k6 script in the workspace when the engine is installed, otherwise load_test_run. Start"
                   " small and increase load step by step. Report the measured numbers exactly as returned and"
                   " whether the thresholds passed; never estimate results.",
+    "ci_server": "Use ci_list_jobs first. Start builds only of the listed jobs and only when the task asks for it;"
+                 " follow them with ci_build_status and read ci_build_log when a build fails. Quote build numbers"
+                 " and results exactly.",
+    "deployment_targets": "Use deploy_list_targets first. Deploy only to development, test or UAT targets with"
+                          " deploy_run; production is done by the delivery pipeline after human approval. Report"
+                          " the exit code, health result and output exactly; never claim a deployment that failed.",
 }
 
 

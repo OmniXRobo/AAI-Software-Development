@@ -26,8 +26,7 @@ Stated plainly so nobody relies on something that has not been proven.
    server mode is planned.
 9. Sign-in is local accounts only (no LDAP/Active Directory yet).
 10. HTTPS is not built in; server mode must sit behind a TLS reverse proxy (IIS/nginx). Default bind is 127.0.0.1.
-11. Agents needing unbuilt adapters (Fuse/ActiveMQ, CI, deployment agent tools, chatbot agent tools,
-    function registry) are listed but unavailable and fail honestly if assigned.
+11. Agents needing unbuilt adapters (chatbot agent tools, business function registry) are listed but unavailable and fail honestly if assigned.
 17. The TFS adapter was tested only against a REST test double; it supports personal access tokens, not
     Windows (NTLM/Kerberos) sign-in. Test plans/test results sync is not built yet.
 18. Browser automation was verified with Chromium on Linux; the Windows Edge channel is untested. The browser
@@ -97,3 +96,6 @@ Stated plainly so nobody relies on something that has not been proven.
 33. Load testing: the built-in engine sends GET requests only (no sign-in, no POST flows); use a JMeter plan or k6
     script for those. JMeter and k6 were tested with stand-in executables, not the real tools. Load from one PC
     is limited by that PC; it is not a distributed load test.
+34. CI and deployment: Jenkins and TFS builds tested only against REST test doubles. GitLab, GitHub Actions and
+    TeamCity are not supported. Jenkins pipelines that wait for input are not handled. TFS release pipelines
+    (classic releases) are not used; deployments run the administrator's own command.

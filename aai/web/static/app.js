@@ -633,8 +633,12 @@
       ["allowed_domains", "text", "company.local (comma separated; default: domain of from_address)"],
       ["public_base_url", "text", "https://aai-pc.company.local:8790 (for links in e-mails)"], ["send_notifications", "checkbox", true],
       ["max_per_hour", "text", "60"], ["verify_tls", "checkbox", true]],
+    ci_server: [["type", ["jenkins", "tfs_build"]], ["url", "text", "https://jenkins.company.local/ or TFS collection URL"],
+      ["username", "text", "Jenkins user (API token goes in Secret)"], ["jobs", "text", "Jenkins jobs agents may use (comma separated)"],
+      ["project", "text", "TFS project (tfs_build)"], ["definitions", "text", "TFS build definition ids (comma separated)"],
+      ["allow_trigger", "checkbox"], ["verify_tls", "checkbox", true]],
   };
-  const KIND_ADAPTER = { tfs: "tfs", database: "database_connections", web_app: "browser_automation", smtp: "smtp" };
+  const KIND_ADAPTER = { tfs: "tfs", database: "database_connections", web_app: "browser_automation", smtp: "smtp", ci_server: "ci_server", deploy_target: "deployment_targets" };
   async function integrationPage(page, fixedKind) {
     const [data, projects] = await Promise.all([api("GET", "/api/connections"), api("GET", "/api/projects")]);
     const rows = data.connections.filter((c) => !fixedKind || c.kind === fixedKind);
@@ -643,7 +647,7 @@
         h("p", {}, h("strong", {}, k), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
       h("p", { class: "muted" }, `${t("secret_backend")}: ${data.secret_backend}`)));
     if (can("integrations.manage")) {
-      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target", "smtp"]).map((k) => h("option", { value: k }, k)));
+      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target", "smtp", "ci_server"]).map((k) => h("option", { value: k }, k)));
       const fields = h("div", { class: "two" });
       const renderFields = () => {
         fields.replaceChildren(...CONN_FIELDS[kindSel.value].map(([name, type, hint]) => h("label", {}, h("span", {}, name),
@@ -665,7 +669,8 @@
         for (const [name, type] of CONN_FIELDS[kindSel.value]) {
           const el = f.elements[`cfg_${name}`];
           if (type === "checkbox") config[name] = el.checked;
-          else if (["allowed_hosts", "mask_columns", "allowed_domains"].includes(name)) config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+          else if (["allowed_hosts", "mask_columns", "allowed_domains", "jobs"].includes(name)) config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+          else if (name === "definitions") config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean).map(Number);
           else if (name === "command") { const v = el.value.trim(); if (v) config[name] = v.startsWith("[") ? JSON.parse(v) : v.split(/\s+/); }
           else if (el.value === "true" || el.value === "false") config[name] = el.value === "true";
           else if (["port", "max_rows", "timeout_seconds", "max_per_hour"].includes(name) && /^\d+$/.test(el.value)) config[name] = Number(el.value);
@@ -681,7 +686,8 @@
     page.append(h("div", { class: "card" }, h("h3", {}, t("connections")), rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "connections-table" },
       h("thead", {}, h("tr", {}, ["id", "kind", "name", "project", "target", "secret", "last_test", ""].map((c) => h("th", {}, c)))),
       h("tbody", {}, rows.map((c) => h("tr", { testid: `conn-row-${c.id}` }, h("td", {}, c.id), h("td", {}, c.kind), h("td", {}, c.name), h("td", {}, pname(c.project_id)),
-        h("td", {}, c.kind === "smtp" ? `${c.config.host}:${c.config.port} (${c.config.security}) from ${c.config.from_address}` : c.kind === "database" ? `${c.config.engine}: ${c.config.path || `${c.config.host}:${c.config.port}/${c.config.database || c.config.service_name}`}${c.config.allow_data_read ? "" : " (schema only)"}${c.config.allow_write ? " (writes allowed)" : ""}`
+        h("td", {}, c.kind === "smtp" ? `${c.config.host}:${c.config.port} (${c.config.security}) from ${c.config.from_address}` :
+          c.kind === "ci_server" ? `${c.config.type} ${c.config.url}: ${(c.config.jobs || c.config.definitions || []).join(", ")}${c.config.allow_trigger ? " (may start builds)" : ""}` : c.kind === "database" ? `${c.config.engine}: ${c.config.path || `${c.config.host}:${c.config.port}/${c.config.database || c.config.service_name}`}${c.config.allow_data_read ? "" : " (schema only)"}${c.config.allow_write ? " (writes allowed)" : ""}`
           : c.config.base_url || c.config.url || `${c.config.collection_url} / ${c.config.project}`, c.config.environment ? ` (${c.config.environment})` : ""),
         h("td", {}, c.has_secret ? "stored" : "none"),
         h("td", { testid: `conn-test-result-${c.id}` }, c.last_test_at ? [pill(c.last_test_ok ? "succeeded" : "failed"), " ", c.last_test_message || ""] : ""),

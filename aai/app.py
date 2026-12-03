@@ -13,6 +13,8 @@ from .config import Settings, load_settings
 from .harness.tools import builtin_registry
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
+from .integrations import ci as ci_adapter
+from .integrations import deploy as deploy_mod
 from .integrations import email as email_adapter
 from .integrations import loadtest as loadtest_adapter
 from .integrations import tfs as tfs_adapter
@@ -55,6 +57,7 @@ class Factory:
         tfs_adapter.register(self.registry)
         email_adapter.register(self.registry)
         loadtest_adapter.register(self.registry)
+        ci_adapter.register(self.registry)
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
@@ -62,6 +65,9 @@ class Factory:
         self.connections.testers["web_app"] = self._test_web_app
         self.connections.testers["database"] = database_adapter.tester
         self.connections.testers["smtp"] = email_adapter.tester
+        self.connections.testers["ci_server"] = ci_adapter.tester
+        self.connections.testers["deploy_target"] = lambda cfg, _secret: deploy_mod.health_check(
+            cfg["url"].rstrip("/") + "/" + cfg["health_path"].lstrip("/"), verify=cfg.get("verify_tls", True), attempts=1)
         self.catalog = AgentCatalog(settings.home / "config" / "agents.json")
         self.catalog.adapter_status = self.adapter_status
         self.knowledge = KnowledgeEngine(self.db, max_file_bytes=int(settings.get("knowledge.max_file_bytes")),
@@ -135,7 +141,15 @@ class Factory:
                                      else "no database connection configured"),
             "smtp": ("smtp" in configured, "ready" if "smtp" in configured else "no SMTP (e-mail) connection configured"),
             "load_tools": self._load_status(),
+            "ci_server": ("ci_server" in configured, "ready" if "ci_server" in configured
+                          else "no CI server (Jenkins or TFS build) connection configured"),
+            "deployment_targets": self._deploy_status(),
         }
+
+    def _deploy_status(self) -> tuple[bool, str]:
+        n = len(ci_adapter.deploy_targets(self.connections, None))
+        return (n > 0, f"ready: {n} non-production target(s); production only through the pipeline" if n else
+                "no development, test or UAT deploy_target connection configured")
 
     def _load_status(self) -> tuple[bool, str]:
         n = len(loadtest_adapter.targets(self.connections, None))
