@@ -17,3 +17,8 @@ onnxruntime==1.32.0
 tokenizers==0.23.3
 huggingface_hub==2.5.0
 numpy==2.5.5
+# Database connections for agents (pure-Python / self-contained drivers; no database client install needed)
+python-tds==1.17.1
+oracledb==26.2.0
+pg8000==1.31.7
+pymysql==1.2.4

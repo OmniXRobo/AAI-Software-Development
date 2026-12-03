@@ -10,6 +10,7 @@ from .approvals.engine import ApprovalEngine
 from .config import Settings, load_settings
 from .harness.tools import builtin_registry
 from .integrations import browser as browser_adapter
+from .integrations import database as database_adapter
 from .integrations import tfs as tfs_adapter
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
@@ -38,10 +39,12 @@ class Factory:
         self.registry = builtin_registry()
         browser_adapter.register(self.registry)
         tfs_adapter.register(self.registry)
+        database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
+        self.connections.testers["database"] = database_adapter.tester
         self.catalog = AgentCatalog(settings.home / "config" / "agents.json")
         self.catalog.adapter_status = self.adapter_status
         self.knowledge = KnowledgeEngine(self.db, max_file_bytes=int(settings.get("knowledge.max_file_bytes")),
@@ -70,6 +73,8 @@ class Factory:
                                    pw_msg if not pw_ok else ("ready" if "web_app" in configured
                                                              else "no web application connection configured")),
             "tfs": ("tfs" in configured, "ready" if "tfs" in configured else "no TFS connection configured"),
+            "database_connections": ("database" in configured, "ready" if "database" in configured
+                                     else "no database connection configured"),
         }
 
     def _test_web_app(self, config: dict[str, Any], secret: str | None) -> tuple[bool, str]:

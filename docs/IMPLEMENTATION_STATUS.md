@@ -50,7 +50,7 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | Orchestrator: persistent queue, DAG dependencies, one writer per project, parallel read-only agents, worker threads, pause/resume/cancel/retry, kill switch, recovery on restart | Implemented + verified | `test_orchestrator.py` (13 tests) |
 | Agents continue when the browser is closed (server-side workers; idle shutdown only when no active work) | Implemented + verified | `test_orchestrator.py`, `aai/web/server.py` idle monitor |
 | Independent review: approvals cannot be decided by the requester; reviewer profile is read-only | Implemented + verified | `test_orchestrator.py`, approvals tests |
-| Agent catalog: 50 logical agents across 7 capability profiles | Implemented | `aai/agents/catalog.py`. 38 run with no adapter. Legacy Discovery, Playwright Automation and TFS Management become available once a connection is configured. The other 9 still need unbuilt adapters (databases, JMeter, CI, deployment, chatbot, SMTP, function registry) and are shown as unavailable |
+| Agent catalog: 50 logical agents across 7 capability profiles | Implemented | `aai/agents/catalog.py`. 38 run with no adapter. Legacy Discovery, Playwright Automation, TFS Management, Database Testing, Data Reconciliation and Data Migration become available once a matching connection is configured. The other 6 still need unbuilt adapters (JMeter, CI, deployment agent tools, chatbot agent tools, SMTP, function registry) and are shown as unavailable |
 | Approvals bound to artifact SHA-256; invalidated when the artifact changes; stage approver roles; any/count/roles policies | Implemented + verified | approvals tests |
 
 ## Knowledge
@@ -99,8 +99,8 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 ## Not yet built (summary)
 
 Git branch/PR workflow adapter, build adapters (Maven/Gradle/MSBuild/dotnet as
-first-class tools rather than allowlisted commands), database adapters (SQL Server, DB2, Oracle, PostgreSQL),
-QA engine beyond browser automation (test case management, comparison/OCR), JMeter, security testing, Red Hat Fuse/ActiveMQ, voice, maps, PDF reporting, email, PostgreSQL storage for server mode, LDAP/AD sign-in, patch installer. See
+first-class tools rather than allowlisted commands), DB2 database adapter,
+QA engine beyond browser automation (test case management, comparison/OCR), JMeter, security testing, Red Hat Fuse/ActiveMQ, maps, PDF reporting, email, PostgreSQL storage for server mode, LDAP/AD sign-in, patch installer. See
 IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
 
 ## End-to-end delivery pipeline (added 2026-12-03, see END_TO_END_FLOW_ANALYSIS.md)
@@ -117,5 +117,16 @@ IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
 | Automatic fix cycles: failed review, system test or performance → back to development with the failure details (max 3, then human) | Implemented + verified | |
 | Manual testing sign-off (QA roles) — rejection sends defects back to development; product-owner acceptance | Implemented + verified | |
 | Change requests: impact analysis agent → developer/technical-lead approval → re-implement → review, redeploy and all tests again | Implemented + verified | |
-| Production support runbook stage | Implemented | AI support chat for the delivered app not built (M13) |
-| Voice input of the request | **Not built** (M8) | Type or paste the request; offline speech models must be supplied |
+| Production support runbook stage | Implemented | Feeds the support assistant below |
+| Voice input of the request | Implemented (see below) | Needs a speech model folder copied onto the PC |
+
+## Voice input, production support assistant, database connections (added 2026-12-03)
+
+| Area | Status | Evidence / notes |
+|---|---|---|
+| Voice input: Speak button on the Delivery Pipeline request, change requests and support chat; browser records and converts to 16 kHz WAV; server transcribes offline with faster-whisper (English, Arabic, auto-detect); text goes into the box for review; audio never stored | Implemented + verified (recording → upload → transcription path, in Chromium with a fake microphone) | `tests/test_voice.py` (4), `ui_voice_input.png`. **Actual speech recognition not verified**: no Whisper model can be downloaded here, so the recognizer was a probe. The faster-whisper engine itself is installed and imports; model loading uses its documented API with `local_files_only` |
+| Voice page: shows model folder, models found, and a test recorder | Implemented | |
+| Production support assistant (staff chat in AAI): answers only from the delivered app's approved docs (requirements, stories, UI/UX, runbook, test report, `docs/support/` guides), cites sources, says when it does not know; never reads source code; redacts secrets | Implemented + verified with the model test double | `tests/test_support.py` (6), `ui_support_staff_chat.png`. Answer quality depends on the local model |
+| Help widget for the delivered app (one script tag): end users ask questions from the public doc set and raise tickets; channel token stored hashed; origin allow-list (CORS); rate limit; text inserted as text only (no HTML) | Implemented + verified in Chromium across two origins | `ui_support_widget.png`. Needs the AAI server reachable from users (team server mode with HTTPS) |
+| Support tickets → change request into the delivery pipeline (impact analysis, approval, re-implement, retest) | Implemented + verified | `test_ticket_becomes_change_request_in_pipeline`, `ui_support_tickets.png` |
+| Database connections for agents: SQL Server, Oracle, PostgreSQL, MySQL/MariaDB, SQLite; tools `db_list_tables`, `db_describe_table`, `db_query` (one SELECT, row limit, timeout, masking), `db_execute` (dev/test only, `allow_write`, audited); production = schema only by default | Implemented. **SQLite and PostgreSQL verified against real servers**; SQL Server, Oracle and MySQL **not verified** (no servers here) | `tests/test_database.py` (24), `ui_database_connection.png` (real PostgreSQL 16, read-only login) |

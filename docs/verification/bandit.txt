@@ -1,6 +1,10 @@
+[manager]	WARNING	Test in comment: best is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: effort is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: before is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: closing is not a test name or id, ignoring
 [tester]	WARNING	nosec encountered (B608), but no failed test on file aai/pipeline/engine.py:260
 [tester]	WARNING	nosec encountered (B608), but no failed test on file aai/pipeline/engine.py:260
-Run started:2026-12-03 02:57:04.443275+00:00
+Run started:2026-12-03 03:31:23.559461+00:00
 
 Test results:
 >> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
@@ -87,6 +91,40 @@ Test results:
 217	    except Exception:
 218	        pass
 219	    return _summary(s.snapshot(), s.blocked)
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: aai/integrations/database.py:270:36
+269	                else "table_schema || '.' || table_name"
+270	            _, rows, _ = self.run(f"SELECT {name}, LOWER(table_type) FROM information_schema.tables WHERE {where}"
+271	                                  " ORDER BY 1", (s,) if s else (), max_rows=5000)
+272	        return [(r[0], "view" if "view" in str(r[1]).lower() else "table") for r in rows]
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: aai/integrations/database.py:292:15
+291	        ph = self._ph(1)
+292	        sql = ("SELECT c.column_name, c.data_type, c.is_nullable FROM information_schema.columns c WHERE"
+293	               f" c.table_name = {ph}" + (f" AND c.table_schema = {ph}" if schema else
+294	                                         " AND c.table_schema = DATABASE()" if e == "mysql" else "")
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: aai/integrations/database.py:297:20
+296	        _, rows, _ = self.run(sql, (name, schema) if schema else (name,), max_rows=2000)
+297	        keys_sql = ("SELECT k.column_name, t.constraint_type FROM information_schema.table_constraints t JOIN"
+298	                    " information_schema.key_column_usage k ON k.constraint_name = t.constraint_name AND"
+299	                    f" k.table_name = t.table_name WHERE t.table_name = {ph}"
+300	                    + (f" AND t.table_schema = {ph}" if schema else ""))
 
 --------------------------------------------------
 >> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
@@ -187,19 +225,19 @@ Test results:
 --------------------------------------------------
 
 Code scanned:
-	Total lines of code: 5800
+	Total lines of code: 6957
 	Total lines skipped (#nosec): 0
-	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 1
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 2
 
 Run metrics:
 	Total issues (by severity):
 		Undefined: 0
 		Low: 12
-		Medium: 5
+		Medium: 8
 		High: 0
 	Total issues (by confidence):
 		Undefined: 0
-		Low: 4
+		Low: 7
 		Medium: 1
 		High: 12
 Files skipped (0):

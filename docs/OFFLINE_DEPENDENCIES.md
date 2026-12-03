@@ -19,6 +19,8 @@ downloaded at install time or run time. The dashboard uses no CDN (all CSS/JS/ic
 | annotated-doc, annotated-types, typing_extensions, typing-inspection | various | MIT / PSF-2.0 |
 | opentelemetry-api | 1.45.3 | Apache-2.0 (API only; required by FastAPI/Starlette) |
 | playwright (+ greenlet) | 1.65.3 (3.5.6) | Apache-2.0 (MIT/PSF). Includes its Node driver; **no browser is bundled** — it uses the installed Edge/Chrome |
+| faster-whisper, ctranslate2, av, onnxruntime, tokenizers, huggingface_hub, numpy | 1.2.1, 4.9.1, 19.0.2, 1.32.0, 0.23.3, 2.5.0, 2.5.5 | MIT / MIT / BSD-3 / MIT / Apache-2.0 / Apache-2.0 / BSD-3. Offline voice input (about 90 MB of wheels). **The speech model is not bundled**: copy a faster-whisper model folder into `home/models/whisper/` |
+| python-tds, oracledb, pg8000, PyMySQL | 1.17.1, 26.2.0, 1.31.7, 1.2.4 | MIT / Apache-2.0 or UPL / BSD-3 / MIT. Database connections; pure Python or self-contained (Oracle thin mode), no database client install |
 
 ## Bundled runtime (Windows)
 

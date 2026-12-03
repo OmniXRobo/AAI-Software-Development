@@ -50,6 +50,19 @@ Stated plainly so nobody relies on something that has not been proven.
     passing silently but cannot make a weak model produce a good application.
 20. Deployment uses the organisation's own deployment command (e.g. a PowerShell script publishing to IIS);
     AAI does not ship IIS/Tomcat-specific deployers.
-21. Voice input for the pipeline request is not built yet (M8). Stage titles and messages from the server are
-    English only for now.
+21. Stage titles and messages from the server are English only for now.
 22. While a deployment or load test is running (minutes), other pipeline actions wait for it to finish.
+23. Voice input needs a CTranslate2 Whisper model folder (e.g. faster-whisper-small, or faster-whisper-large-v3
+    for better Arabic) copied into `home\models\whisper\`; it cannot be downloaded offline. Speech recognition
+    accuracy was not verified here (no model available). The microphone works on `http://127.0.0.1` and on
+    HTTPS; browsers block it on plain HTTP from another computer. Recording uses ScriptProcessorNode, which
+    Chrome/Edge mark deprecated but still support.
+24. The help widget's channel token is visible to anyone who can open the delivered page. It identifies the
+    channel; it is not authentication. Origin checks and the rate limit reduce abuse, and answers come only from
+    the public documentation set. Users must be able to reach the AAI server (team server mode with HTTPS);
+    the delivered app's Content-Security-Policy must allow the AAI server for script and connect.
+25. The support assistant's answer quality depends on the local model and on the documentation written during
+    delivery; it retrieves by keywords (no embeddings) and may miss answers phrased very differently.
+26. Database connections: SQL Server, Oracle and MySQL code paths were not tested against real servers here
+    (SQLite and PostgreSQL were). SQL Server has no read-only session switch, so use a read-only login there.
+    SQL Server TLS options and Windows (integrated) authentication are not supported yet. DB2 is not built.

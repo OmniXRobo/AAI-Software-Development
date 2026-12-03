@@ -1,4 +1,4 @@
-"""Connection registry for external systems (legacy web apps, TFS / Azure DevOps Server, ...).
+"""Connection registry for external systems (legacy web apps, TFS / Azure DevOps Server, databases, ...).
 
 Configuration is stored in the database; the credential (password or PAT) is stored only in the
 secret store under ``connection:<id>`` and is never returned by the API or shown to a model.
@@ -58,8 +58,17 @@ def _validate_deploy(cfg: dict[str, Any]) -> dict[str, Any]:
     return validate_deploy_target(cfg)
 
 
+def _validate_database(cfg: dict[str, Any]) -> dict[str, Any]:
+    from .database import DatabaseError, validate_database
+    try:
+        return validate_database(cfg)
+    except DatabaseError as e:
+        raise ConnectionError_(str(e)) from None
+
+
 KINDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {"web_app": _validate_web_app, "tfs": _validate_tfs,
-                                                                "deploy_target": _validate_deploy}
+                                                                "deploy_target": _validate_deploy,
+                                                                "database": _validate_database}
 
 
 class ConnectionStore:

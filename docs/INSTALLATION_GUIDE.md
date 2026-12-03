@@ -63,6 +63,32 @@ Open **Integration Manager** (administrators, technical leads, integration engin
 
 Passwords and tokens are stored in Windows Credential Manager, never in the configuration file.
 
+## Optional: voice input (offline)
+
+1. On a computer with internet access, download a faster-whisper model folder, for example
+   `Systran/faster-whisper-small` (about 500 MB, good English) or `Systran/faster-whisper-large-v3` (about 3 GB,
+   better Arabic, needs a strong CPU or a GPU).
+2. Copy the folder to `%USERPROFILE%\AAI_Software_Factory\home\models\whisper\` on the offline PC. It must
+   contain `model.bin`, `config.json` and `tokenizer.json`.
+3. Open **Voice** in the dashboard: it shows "ready" and the model name. Use the Speak button on the Delivery
+   Pipeline page. The browser asks for microphone permission once. The microphone works on
+   `http://127.0.0.1:8790`; from other computers it needs HTTPS (team server mode).
+
+## Optional: database connections
+
+Open **Database Manager** (administrators, technical leads, integration engineers). Choose the engine (SQL Server,
+Oracle, PostgreSQL, MySQL/MariaDB or SQLite), host, database and a **read-only login**, then press **Test**.
+Production connections show agents the schema only unless you set `allow_data_read`; writes are possible only
+on development or test databases with `allow_write` ticked. No database client software needs to be installed.
+
+## Optional: AI support for delivered applications
+
+Open **Production Support**, pick the project, and ask questions to check the answers. To give end users the
+help widget, create a channel with the delivered application's address (for example
+`https://transport.company.local`) and paste the one-line snippet into the application's pages. Users' browsers
+must reach the AAI server, so this needs team server mode with HTTPS. Extra guides for users can be put in the
+project's `docs/support/` folder.
+
 ## Optional: run the end-to-end Delivery Pipeline
 
 The **Delivery Pipeline** page (under Overview) takes one written request through requirements, user stories,
@@ -83,7 +109,7 @@ Before starting one, set up:
 A rejected acceptance becomes a **change request**: write it as a prompt, an agent does the impact analysis, a
 developer or technical lead approves it, and development, tests and deployment run again. Production deployment
 always waits for a human approval. See [END_TO_END_FLOW_ANALYSIS.md](END_TO_END_FLOW_ANALYSIS.md) for what is
-built and what is not yet (voice input, production AI chat).
+built and what is not yet.
 
 ## Team server mode (optional)
 

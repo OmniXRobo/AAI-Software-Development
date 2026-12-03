@@ -71,7 +71,7 @@
       ["reverse", "project.read", false], ["modernization", "project.read", false], ["rules", "project.read", true],
       ["matrix", "project.read", true], ["masterdata", "project.read", false], ["architecture", "project.read", false],
       ["uiux", "project.read", false], ["workspace", "project.read", true], ["technology", "dashboard.view", true],
-      ["database", "project.read", false], ["integration", "project.read", true], ["sourcecontrol", "project.read", false],
+      ["database", "project.read", true], ["integration", "project.read", true], ["sourcecontrol", "project.read", false],
       ["tfs", "project.read", true], ["cicd", "project.read", false], ["deployments", "project.read", false]]],
     ["g_quality", [["testing", "project.read", false], ["security", "project.read", false], ["performance", "project.read", false],
       ["defects", "project.read", false], ["reports", "project.read", false], ["maps", "project.read", false]]],
@@ -615,20 +615,30 @@
       ["browser", ["auto", "msedge", "chrome", "chromium"]], ["executable_path", "text", "optional: full path to msedge.exe / chrome.exe"], ["username", "text", ""], ["allowed_hosts", "text", "other.host.local (comma separated)"]],
     tfs: [["collection_url", "text", "https://tfs.local/tfs/DefaultCollection"], ["project", "text", "Fleet"],
       ["api_version", "text", "5.0"], ["allow_write", "checkbox"], ["verify_tls", "checkbox", true]],
+    database: [["engine", ["sqlserver", "oracle", "postgresql", "mysql", "sqlite"]], ["environment", ["test", "development", "uat", "production"]],
+      ["host", "text", "db01.company.local"], ["port", "text", "default for the engine"], ["database", "text", "FleetDB"],
+      ["service_name", "text", "Oracle only: service name"], ["username", "text", "read-only login"], ["schema", "text", "optional"],
+      ["path", "text", "SQLite only: full path to the .db file"],
+      ["allow_data_read", ["", "true", "false"], "default: yes, except production (schema only)"], ["allow_write", "checkbox"],
+      ["max_rows", "text", "200"], ["timeout_seconds", "text", "30"], ["mask_columns", "text", "*email*, national_id (comma separated)"]],
+    deploy_target: [["environment", ["test", "uat", "production"]], ["command", "text", '["powershell", "-File", "deploy.ps1"]'],
+      ["workdir", "text", "relative folder in the workspace (optional)"], ["url", "text", "https://test-server.local/fleet/"],
+      ["health_path", "text", "/health"], ["timeout_seconds", "text", "900"], ["verify_tls", "checkbox", true]],
   };
+  const KIND_ADAPTER = { tfs: "tfs", database: "database_connections", web_app: "browser_automation" };
   async function integrationPage(page, fixedKind) {
     const [data, projects] = await Promise.all([api("GET", "/api/connections"), api("GET", "/api/projects")]);
     const rows = data.connections.filter((c) => !fixedKind || c.kind === fixedKind);
     page.append(h("div", { class: "card", testid: "adapter-status" }, h("h3", {}, t("adapters")),
-      Object.entries(data.adapters).filter(([k]) => !fixedKind || (fixedKind === "tfs") === (k === "tfs")).map(([k, v]) =>
+      Object.entries(data.adapters).filter(([k]) => !fixedKind || KIND_ADAPTER[fixedKind] === k).map(([k, v]) =>
         h("p", {}, h("strong", {}, k), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
       h("p", { class: "muted" }, `${t("secret_backend")}: ${data.secret_backend}`)));
     if (can("integrations.manage")) {
-      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs"]).map((k) => h("option", { value: k }, k)));
+      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target"]).map((k) => h("option", { value: k }, k)));
       const fields = h("div", { class: "two" });
       const renderFields = () => {
         fields.replaceChildren(...CONN_FIELDS[kindSel.value].map(([name, type, hint]) => h("label", {}, h("span", {}, name),
-          Array.isArray(type) ? h("select", { name: `cfg_${name}`, testid: `conn-${name}` }, type.map((o) => h("option", { value: o }, o)))
+          Array.isArray(type) ? h("select", { name: `cfg_${name}`, testid: `conn-${name}`, title: hint || "" }, type.map((o) => h("option", { value: o }, o || "default")))
             : type === "checkbox" ? h("input", { type: "checkbox", name: `cfg_${name}`, checked: hint === true, testid: `conn-${name}` })
               : h("input", { name: `cfg_${name}`, placeholder: hint, testid: `conn-${name}` }))));
       };
@@ -646,7 +656,10 @@
         for (const [name, type] of CONN_FIELDS[kindSel.value]) {
           const el = f.elements[`cfg_${name}`];
           if (type === "checkbox") config[name] = el.checked;
-          else if (name === "allowed_hosts") config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+          else if (name === "allowed_hosts" || name === "mask_columns") config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+          else if (name === "command") { const v = el.value.trim(); if (v) config[name] = v.startsWith("[") ? JSON.parse(v) : v.split(/\s+/); }
+          else if (el.value === "true" || el.value === "false") config[name] = el.value === "true";
+          else if (["port", "max_rows", "timeout_seconds"].includes(name) && el.value) config[name] = Number(el.value);
           else if (el.value) config[name] = el.value;
         }
         await api("POST", "/api/connections", { kind: kindSel.value, name: fd.get("name"), project_id: fd.get("project_id") ? Number(fd.get("project_id")) : null,
@@ -659,7 +672,8 @@
     page.append(h("div", { class: "card" }, h("h3", {}, t("connections")), rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "connections-table" },
       h("thead", {}, h("tr", {}, ["id", "kind", "name", "project", "target", "secret", "last_test", ""].map((c) => h("th", {}, c)))),
       h("tbody", {}, rows.map((c) => h("tr", { testid: `conn-row-${c.id}` }, h("td", {}, c.id), h("td", {}, c.kind), h("td", {}, c.name), h("td", {}, pname(c.project_id)),
-        h("td", {}, c.config.base_url || `${c.config.collection_url} / ${c.config.project}`, c.config.environment ? ` (${c.config.environment})` : ""),
+        h("td", {}, c.kind === "database" ? `${c.config.engine}: ${c.config.path || `${c.config.host}:${c.config.port}/${c.config.database || c.config.service_name}`}${c.config.allow_data_read ? "" : " (schema only)"}${c.config.allow_write ? " (writes allowed)" : ""}`
+          : c.config.base_url || c.config.url || `${c.config.collection_url} / ${c.config.project}`, c.config.environment ? ` (${c.config.environment})` : ""),
         h("td", {}, c.has_secret ? "stored" : "none"),
         h("td", { testid: `conn-test-result-${c.id}` }, c.last_test_at ? [pill(c.last_test_ok ? "succeeded" : "failed"), " ", c.last_test_message || ""] : ""),
         h("td", {}, can("integrations.manage") ? [
@@ -672,6 +686,7 @@
   }
   PAGES.integration = (page) => integrationPage(page, null);
   PAGES.tfs = (page) => integrationPage(page, "tfs");
+  PAGES.database = (page) => integrationPage(page, "database");
 
   // ---------------- agents / LLM / GPU / technology ----------------
   PAGES.agents = async (page) => {

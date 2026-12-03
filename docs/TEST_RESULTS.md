@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 78 passed, 0 failed (2026-12-03)
+## 1. Automated tests — 112 passed, 0 failed (2026-12-03)
 
-`python -m pytest -q` → `78 passed` in 42 s ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `112 passed` in 46 s (with a local PostgreSQL 16 test server; without it, 1 PostgreSQL test is skipped) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -13,10 +13,13 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_harness.py` | 15 | tool loop, path confinement, symlink escape, `.git` protection, shell/absolute-path refusal, allowlist, verification gate, loop detection, error bounds, untrusted wrapping, redaction, native tool calls |
 | `tests/test_orchestrator.py` | 13 | queue, DAG deps, one writer per project, approvals gating, pause/resume/cancel/retry, kill switch, recovery and checkpoint resume, unavailable agents fail honestly |
 | `tests/test_knowledge_security.py` | 10 | indexing, incremental re-index, search, impact, rules versioning/conflicts, data matrix ordering, passwords, audit chain tamper detection |
-| `tests/test_api.py` | 13 | sign-in, CSRF, RBAC, project/task flows, approvals over HTTP, settings secret rejection, LLM config replace, backup/restore, schedules, connections (secrets hidden) |
+| `tests/test_api.py` | 14 | sign-in, CSRF, RBAC, project/task flows, approvals over HTTP, settings secret rejection, LLM config replace, backup/restore, schedules, connections (secrets hidden) |
 | `tests/test_pipeline.py` | 4 | full lifecycle to production: stories with acceptance criteria and test cases with steps/test data in TFS (linked), role checks at every gate, technology answer, verified build, review verdict, real deploy command + health check, real load test, manual + PO sign-off, production approval and deploy, audit chain; change request (impact → developer approval → rebuild, new test-deploy approval); failed system test returns to development with details; missing TFS blocks honestly and skip is recorded |
 | `tests/test_scheduler.py` | 4 | due runs create real tasks, no overlap, no catch-up storm, kill switch, disable, validation, approval gates still apply |
 | `tests/test_integrations.py` | 8 | **real Chromium** against a local legacy web app: discovery agent signs in with stored credentials (never exposed), sees the lookup screen, third-party request blocked, other-host navigation refused, screenshot saved; automation agent records a script that replays successfully and fails with a wrong password; production connection blocks clicks; connection Test reports real HTTP status; TFS query/create/comment against a REST test double, writes refused unless allowed |
+| `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
+| `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
+| `tests/test_database.py` | 24 | read-query checker (allowed and 11 blocked forms incl. data-modifying CTE, SELECT INTO, FOR UPDATE, pg_sleep, OPENROWSET, file reads), write checker, config validation (production schema-only, never writable); SQLite read-only session, masking, row limit, timeout; agent run: list/describe/query, DELETE refused, write refused then allowed and audited; production schema only; **real PostgreSQL 16**: tables, keys, read-only session refuses CREATE even for a login that could write, statement timeout |
 
 **About the model test double:** every test that needs an LLM uses `FakeModelServer` (a scripted
 OpenAI/Ollama-compatible responder over `httpx.MockTransport`). This proves the harness and gateway logic; it
@@ -67,12 +70,12 @@ Raw: [bench_indexer_10k.json](verification/bench_indexer_10k.json), [bench_index
 
 | Tool | Result |
 |---|---|
-| bandit (own code) | 0 high, 5 medium (4 × B608 SQL strings built only from constant clauses or `?` placeholders — reviewed, false positives; B104 is a string comparison with `0.0.0.0`, not a bind), 12 low (subprocess use with argv lists incl. the admin-defined deployment command, `try/except/pass` on cleanup) — [bandit.txt](verification/bandit.txt) |
-| pip-audit (pinned requirements) | No known vulnerabilities found — [pip-audit.txt](verification/pip-audit.txt) |
+| bandit (own code) | 0 high, 8 medium (7 × B608 SQL strings built only from constant clauses and placeholders, values always bound as parameters; identifiers validated — reviewed, false positives; B104 is a string comparison with `0.0.0.0`, not a bind), 12 low (subprocess use with argv lists incl. the admin-defined deployment command, `try/except/pass` on cleanup) — [bandit.txt](verification/bandit.txt) |
+| pip-audit (pinned requirements incl. voice and database drivers) | No known vulnerabilities found — [pip-audit.txt](verification/pip-audit.txt) |
 
 ## 6. Not tested (see KNOWN_LIMITATIONS.md)
 
-Real Ollama / vLLM / llama.cpp models; GPU; Windows install, Credential Manager and the Edge channel; a real TFS server; real Java/.NET/PHP
+Real Ollama / vLLM / llama.cpp models; real speech recognition (no Whisper model available); SQL Server, Oracle and MySQL servers; GPU; Windows install, Credential Manager and the Edge channel; a real TFS server; real Java/.NET/PHP
 builds by agents on enterprise code; multi-user server mode behind TLS.
 
 ## 7. Delivery pipeline in the browser (2026-12-03)
@@ -84,3 +87,22 @@ no TFS server exists here). Screenshots: [ui_pipeline_completed.png](verificatio
 [ui_pipeline_technology_question.png](verification/ui_pipeline_technology_question.png),
 [ui_pipeline_approval_document.png](verification/ui_pipeline_approval_document.png),
 [ui_pipeline_arabic.png](verification/ui_pipeline_arabic.png).
+
+## 8. Voice, support assistant and database connections in the browser (2026-12-03)
+
+Real server, Chromium via Playwright:
+
+- **Voice**: Chromium with a fake microphone. Speak → 3 s recording → Stop: the page sent a 16 kHz WAV, the server
+  received 3.1 s of audio with a non-zero level, and the text was appended to the request box
+  ([ui_voice_input.png](verification/ui_voice_input.png)). The recognizer was a probe that reports what it
+  received, because no Whisper model is available here.
+- **Support assistant**: staff chat answered "How do I cancel a booking?" from REQUIREMENTS.md with a citation and
+  refused "weather in Dubai" as not documented ([ui_support_staff_chat.png](verification/ui_support_staff_chat.png)).
+  A channel was created for `http://127.0.0.1:8098`; a stand-in delivered app on that origin embedded the snippet;
+  the widget answered from the FAQ, declined an off-topic question and raised ticket #1
+  ([ui_support_widget.png](verification/ui_support_widget.png)), which appeared on the Support page
+  ([ui_support_tickets.png](verification/ui_support_tickets.png)). Model: scripted test double that quotes the
+  retrieved excerpt.
+- **Database**: a PostgreSQL connection was created through the Database Manager form with a SELECT-only login;
+  Test reported "Connected to postgresql; 2 tables/views visible; read-only session"
+  ([ui_database_connection.png](verification/ui_database_connection.png)).
