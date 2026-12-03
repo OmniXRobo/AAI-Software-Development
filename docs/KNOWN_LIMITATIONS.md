@@ -26,8 +26,8 @@ Stated plainly so nobody relies on something that has not been proven.
    server mode is planned.
 9. Sign-in is local accounts only (no LDAP/Active Directory yet).
 10. HTTPS is not built in; server mode must sit behind a TLS reverse proxy (IIS/nginx). Default bind is 127.0.0.1.
-11. Agents needing unbuilt adapters (JMeter, databases, Fuse/ActiveMQ, CI, deployment, voice, maps, reporting,
-    SMTP) are listed but unavailable and fail honestly if assigned.
+11. Agents needing unbuilt adapters (JMeter, Fuse/ActiveMQ, CI, deployment agent tools, chatbot agent tools,
+    function registry) are listed but unavailable and fail honestly if assigned.
 17. The TFS adapter was tested only against a REST test double; it supports personal access tokens, not
     Windows (NTLM/Kerberos) sign-in. Test plans/test results sync is not built yet.
 18. Browser automation was verified with Chromium on Linux; the Windows Edge channel is untested. The browser
@@ -90,3 +90,7 @@ Stated plainly so nobody relies on something that has not been proven.
     started by AAI (no native Windows build). GPU figures need NVIDIA `nvidia-smi`. The benchmark suite has 20
     tasks: it ranks models for these tasks only, and no real model's results exist yet. Queue figures count only
     requests from this AAI service.
+32. E-mail: tested only against a local SMTP test server without encryption. STARTTLS, SSL, sign-in and a real
+    Exchange or other company mail server are not yet tested. Only plain-text mail; no attachments. Approval links
+    need `public_base_url` and the reader must be able to reach AAI (server mode); approving by replying to the
+    e-mail is deliberately not supported.

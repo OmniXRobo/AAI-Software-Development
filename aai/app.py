@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -11,12 +13,14 @@ from .config import Settings, load_settings
 from .harness.tools import builtin_registry
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
+from .integrations import email as email_adapter
 from .integrations import tfs as tfs_adapter
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
 from .llm.benchmark import BenchmarkEngine
 from .llm.gateway import Gateway
 from .llm.manager import LLMManager
+from .notify import Notifier
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
@@ -24,17 +28,16 @@ from .pipeline.engine import PipelineEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
-from .storage.db import Database
-from .notify import Notifier
 from .standup.blockers import BlockerEngine
 from .standup.identities import IdentityStore
 from .standup.meetings import MeetingEngine
+from .storage.db import Database
 from .support.engine import SupportEngine
 from .voice.speech import SpeechService
+from .voice.transcriber import VoiceService
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
 from .workspace.files import WorkspaceFiles
-from .voice.transcriber import VoiceService
 
 
 class Factory:
@@ -49,12 +52,14 @@ class Factory:
         self.registry = builtin_registry()
         browser_adapter.register(self.registry)
         tfs_adapter.register(self.registry)
+        email_adapter.register(self.registry)
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
         self.connections.testers["database"] = database_adapter.tester
+        self.connections.testers["smtp"] = email_adapter.tester
         self.catalog = AgentCatalog(settings.home / "config" / "agents.json")
         self.catalog.adapter_status = self.adapter_status
         self.knowledge = KnowledgeEngine(self.db, max_file_bytes=int(settings.get("knowledge.max_file_bytes")),
@@ -75,6 +80,10 @@ class Factory:
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
         self.speech = SpeechService(settings.data.get("tts", {}), settings.home)
         self.notifier = Notifier(self.db)
+        self.mailer = email_adapter.Mailer(self.db, self.connections, self.audit)
+        self.notifier.mailers.append(lambda note: self._background(self.mailer.on_notification, note))
+        self.approvals.listeners.append(lambda aid: self._background(self._email_approval, aid))
+        self.orchestrator.services.update({"mailer": self.mailer, "approvals": self.approvals})
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,
@@ -95,6 +104,22 @@ class Factory:
                               audit=self.audit, reload=self.reload_llm)
         self.benchmarks = BenchmarkEngine(self.db, self.gateway, self.llm, self.catalog, self.audit)
 
+    @staticmethod
+    def _background(fn: Any, *args: Any) -> None:
+        """E-mail runs beside the request so a slow mail server never delays the user or an agent."""
+        if os.environ.get("AAI_EMAIL_SYNC"):  # tests
+            fn(*args)
+            return
+        threading.Thread(target=fn, args=args, daemon=True, name="aai-email").start()
+
+    def _email_approval(self, aid: int) -> None:
+        if not self.mailer.configured():
+            return
+        try:
+            self.mailer.approval_email(self.approvals.get(aid), actor="system")
+        except email_adapter.EmailError:
+            pass  # recorded in email_log when sending failed; no approver with an address is not an error
+
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""
         configured = self.connections.kinds_configured()
@@ -106,6 +131,7 @@ class Factory:
             "tfs": ("tfs" in configured, "ready" if "tfs" in configured else "no TFS connection configured"),
             "database_connections": ("database" in configured, "ready" if "database" in configured
                                      else "no database connection configured"),
+            "smtp": ("smtp" in configured, "ready" if "smtp" in configured else "no SMTP (e-mail) connection configured"),
         }
 
     def _test_web_app(self, config: dict[str, Any], secret: str | None) -> tuple[bool, str]:

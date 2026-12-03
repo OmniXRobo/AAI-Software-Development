@@ -601,6 +601,24 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_bench_results_run ON llm_bench_results(run_id, model_id);
     """,
+    # 11: e-mail sent through the SMTP connection
+    """
+    CREATE TABLE email_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT NOT NULL,
+        connection_id INTEGER,
+        kind TEXT NOT NULL,
+        ref TEXT,
+        recipients TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        status TEXT NOT NULL,
+        error TEXT,
+        actor TEXT NOT NULL,
+        project_id INTEGER,
+        message_id TEXT
+    );
+    CREATE INDEX idx_email_log_ts ON email_log(ts);
+    """,
 ]
 
 

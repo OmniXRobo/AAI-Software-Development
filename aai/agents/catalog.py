@@ -107,7 +107,7 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
 
 # Adapters whose code exists in this build. An adapter is *available* only when its code is usable
 # and a connection is configured (see Factory.adapter_status); the rest stay unavailable honestly.
-IMPLEMENTED_ADAPTERS: set[str] = {"browser_automation", "tfs", "database_connections"}
+IMPLEMENTED_ADAPTERS: set[str] = {"browser_automation", "tfs", "database_connections", "smtp"}
 
 # Tools and extra instructions granted to an agent when it needs an adapter.
 NEED_TOOLS: dict[str, set[str]] = {
@@ -115,6 +115,7 @@ NEED_TOOLS: dict[str, set[str]] = {
                            "browser_fill_secret", "browser_select", "browser_screenshot", "browser_export_script"},
     "tfs": {"tfs_query_work_items", "tfs_get_work_items", "tfs_create_work_item", "tfs_add_comment"},
     "database_connections": {"db_list_tables", "db_describe_table", "db_query", "db_execute"},
+    "smtp": {"email_send", "approvals_pending", "email_approval_reminder"},
 }
 NEED_INSTRUCTIONS: dict[str, str] = {
     "browser_automation": "Use the browser tools to explore the configured web application. Base every finding on"
@@ -127,6 +128,9 @@ NEED_INSTRUCTIONS: dict[str, str] = {
                             " db_describe_table; query with one SELECT at a time and quote the actual result rows as"
                             " evidence. Never guess data. Use db_execute only when the task asks for a change and the"
                             " connection is a development or test database.",
+    "smtp": "Use approvals_pending to see what is waiting and email_approval_reminder to remind the authorised"
+            " approvers. Send other e-mail with email_send only when the task asks for it, only to internal"
+            " addresses, and state facts from AAI only. You cannot approve or reject anything yourself.",
 }
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -128,7 +129,12 @@ class UserStore:
         return rows
 
     def update(self, user_id: int, *, roles: list[str] | None = None, projects: list[Any] | None = None,
-               active: bool | None = None) -> None:
+               active: bool | None = None, email: str | None = None) -> None:
+        if email is not None:
+            email = email.strip()
+            if email and not re.match(r"^[^@\s]{1,64}@[^@\s]{1,255}$", email):
+                raise AuthError("Not an e-mail address.")
+            self.db.execute("UPDATE users SET email=? WHERE id=?", (email or None, user_id))
         if roles is not None:
             if "administrator" not in roles and self._is_last_admin(user_id):
                 raise AuthError("The last active administrator cannot be demoted.")

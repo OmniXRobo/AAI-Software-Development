@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 140 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–4, Windows fixes, free port)
+## 1. Automated tests — 149 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–4, Windows fixes, free port, e-mail)
 
-`python -m pytest -q` → `140 passed, 1 skipped` in 63 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `149 passed, 1 skipped` in 68 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -21,6 +21,7 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_workspace.py` | 5 | explorer, editor, search, safe paths (`..` and `.git` refused); checkpoint before an agent task; accept selected blocks, reject a file, revert, safety checkpoint undo; writes, reviews and commands refused while a task runs; chat answers and the example "stop … and investigate …" instruction turned into a confirmed plan (pause + new task); API permissions |
 | `tests/test_windows_fixes.py` | 9 | every dependency pinned and its wheel present (build check fails otherwise); Edge/Chrome (incl. Beta) found in Program Files without PATH; C++ runtime prerequisite; start-up crash explained with exit code and log tail; native libraries probed in a child process; password message; unattended install and uninstaller scripts; "1 agent" wording; follow-up questions answered by the model when one is available |; busy port (another program answering) moves AAI to the next free port and saves it
 | `tests/test_llm_manager.py` | 7 | GGUF header metadata; engine detection; register/remove models and routes (default required, unknown refused, model in use kept); offline import refuses a wrong SHA-256; managed llama-server (fake) start/stop with audit, 127.0.0.1 only, pid reuse never stops another process, busy port refused, shared endpoint never taken over; tokens/s and context use from usage; benchmark with a good and a bad scripted model (real graders, recovery after one retry, toolchain-missing tasks skipped, recommendations); strict graders; API permissions
+| `tests/test_email.py` | 9 | against a real local SMTP server: validation; connection test sends nothing; internal domains only; header injection; secret redaction; partial delivery reported; hourly limit; unreachable server fails and is logged; password never sent without encryption; approval e-mails go only to authorised approvers of the project (not the requester) with a sign-in link and no token; notifications copied to e-mail; Email and Approval Agent available with its tools, other-project approvals refused; API permissions and user e-mail
 | `tests/test_speech.py` | 2 | real Piper engine with a generated test-tone voice: English and Arabic phonemes, diacritizer, WAV output, voice and gender choice, settings override, API voice from the agent identity |
 | `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
 | `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
@@ -53,6 +54,14 @@ gives no Java answer); the Apply button set the recommended model for the Backen
 (`["good","bad"]`); Arabic dark view. These numbers describe the test double, not a model. Screenshots:
 `verification/ui_llm_overview.png`, `ui_llm_models.png`, `ui_llm_processes.png`, `ui_llm_bench.png`,
 `ui_llm_routing.png`, `ui_llm_overview_ar_dark.png`.
+
+## 2c. E-mail in Chromium (2026-12-03)
+
+Real AAI server and a local SMTP test server. Observed: `smtp` connection created and tested from the
+Integration Manager; test e-mail delivered; an external address refused with a message; a user's e-mail set on the
+Users page; a new approval e-mailed to the business analyst with the link to `#/approvals/1`; the reminder button
+sent a second e-mail; the Email and Approval Agent became available. Screenshots: `verification/ui_email_integration.png`,
+`ui_email_approval.png`.
 
 ## 3. Indexer benchmark (synthetic enterprise-shaped repository)
 

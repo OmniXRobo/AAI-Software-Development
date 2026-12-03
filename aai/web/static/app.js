@@ -322,7 +322,9 @@
       a.status === "pending" && can("approval.decide") ? h("div", {},
         h("label", {}, h("span", {}, t("comment")), comment),
         h("div", { class: "row" }, h("button", { class: "btn primary", testid: "approve-button", onclick: () => decide("approve") }, t("approve")),
-          h("button", { class: "btn danger", testid: "reject-button", onclick: () => decide("reject") }, t("reject")))) : null));
+          h("button", { class: "btn danger", testid: "reject-button", onclick: () => decide("reject") }, t("reject")))) : null,
+      a.status === "pending" && can("task.create") ? h("button", { class: "btn small", testid: "approval-remind", onclick: () => guarded(async () => {
+        const r = await api("POST", `/api/approvals/${aid}/remind`); toast(`Reminder ${r.status}: ${r.recipients.join(", ")}`); }) }, "E-mail reminder to approvers") : null));
   }
 
   // ---------------- business rules / data matrix / workspace ----------------
@@ -626,8 +628,13 @@
     deploy_target: [["environment", ["test", "uat", "production"]], ["command", "text", '["powershell", "-File", "deploy.ps1"]'],
       ["workdir", "text", "relative folder in the workspace (optional)"], ["url", "text", "https://test-server.local/fleet/"],
       ["health_path", "text", "/health"], ["timeout_seconds", "text", "900"], ["verify_tls", "checkbox", true]],
+    smtp: [["host", "text", "mail.company.local"], ["security", ["starttls", "ssl", "none"]], ["port", "text", "587 (starttls), 465 (ssl), 25 (none)"],
+      ["username", "text", "service account (password goes in Secret)"], ["from_address", "text", "aai@company.local"],
+      ["allowed_domains", "text", "company.local (comma separated; default: domain of from_address)"],
+      ["public_base_url", "text", "https://aai-pc.company.local:8790 (for links in e-mails)"], ["send_notifications", "checkbox", true],
+      ["max_per_hour", "text", "60"], ["verify_tls", "checkbox", true]],
   };
-  const KIND_ADAPTER = { tfs: "tfs", database: "database_connections", web_app: "browser_automation" };
+  const KIND_ADAPTER = { tfs: "tfs", database: "database_connections", web_app: "browser_automation", smtp: "smtp" };
   async function integrationPage(page, fixedKind) {
     const [data, projects] = await Promise.all([api("GET", "/api/connections"), api("GET", "/api/projects")]);
     const rows = data.connections.filter((c) => !fixedKind || c.kind === fixedKind);
@@ -636,7 +643,7 @@
         h("p", {}, h("strong", {}, k), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
       h("p", { class: "muted" }, `${t("secret_backend")}: ${data.secret_backend}`)));
     if (can("integrations.manage")) {
-      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target"]).map((k) => h("option", { value: k }, k)));
+      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target", "smtp"]).map((k) => h("option", { value: k }, k)));
       const fields = h("div", { class: "two" });
       const renderFields = () => {
         fields.replaceChildren(...CONN_FIELDS[kindSel.value].map(([name, type, hint]) => h("label", {}, h("span", {}, name),
@@ -658,10 +665,10 @@
         for (const [name, type] of CONN_FIELDS[kindSel.value]) {
           const el = f.elements[`cfg_${name}`];
           if (type === "checkbox") config[name] = el.checked;
-          else if (name === "allowed_hosts" || name === "mask_columns") config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+          else if (["allowed_hosts", "mask_columns", "allowed_domains"].includes(name)) config[name] = el.value.split(",").map((x) => x.trim()).filter(Boolean);
           else if (name === "command") { const v = el.value.trim(); if (v) config[name] = v.startsWith("[") ? JSON.parse(v) : v.split(/\s+/); }
           else if (el.value === "true" || el.value === "false") config[name] = el.value === "true";
-          else if (["port", "max_rows", "timeout_seconds"].includes(name) && el.value) config[name] = Number(el.value);
+          else if (["port", "max_rows", "timeout_seconds", "max_per_hour"].includes(name) && /^\d+$/.test(el.value)) config[name] = Number(el.value);
           else if (el.value) config[name] = el.value;
         }
         await api("POST", "/api/connections", { kind: kindSel.value, name: fd.get("name"), project_id: fd.get("project_id") ? Number(fd.get("project_id")) : null,
@@ -674,7 +681,7 @@
     page.append(h("div", { class: "card" }, h("h3", {}, t("connections")), rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "connections-table" },
       h("thead", {}, h("tr", {}, ["id", "kind", "name", "project", "target", "secret", "last_test", ""].map((c) => h("th", {}, c)))),
       h("tbody", {}, rows.map((c) => h("tr", { testid: `conn-row-${c.id}` }, h("td", {}, c.id), h("td", {}, c.kind), h("td", {}, c.name), h("td", {}, pname(c.project_id)),
-        h("td", {}, c.kind === "database" ? `${c.config.engine}: ${c.config.path || `${c.config.host}:${c.config.port}/${c.config.database || c.config.service_name}`}${c.config.allow_data_read ? "" : " (schema only)"}${c.config.allow_write ? " (writes allowed)" : ""}`
+        h("td", {}, c.kind === "smtp" ? `${c.config.host}:${c.config.port} (${c.config.security}) from ${c.config.from_address}` : c.kind === "database" ? `${c.config.engine}: ${c.config.path || `${c.config.host}:${c.config.port}/${c.config.database || c.config.service_name}`}${c.config.allow_data_read ? "" : " (schema only)"}${c.config.allow_write ? " (writes allowed)" : ""}`
           : c.config.base_url || c.config.url || `${c.config.collection_url} / ${c.config.project}`, c.config.environment ? ` (${c.config.environment})` : ""),
         h("td", {}, c.has_secret ? "stored" : "none"),
         h("td", { testid: `conn-test-result-${c.id}` }, c.last_test_at ? [pill(c.last_test_ok ? "succeeded" : "failed"), " ", c.last_test_message || ""] : ""),
@@ -686,7 +693,16 @@
           h("button", { class: "btn small", testid: `conn-delete-${c.id}`, onclick: () => guarded(async () => {
             await api("DELETE", `/api/connections/${c.id}`); route(); }) }, t("delete"))] : null)))))) : h("p", { class: "empty" }, t("no_data"))));
   }
-  PAGES.integration = (page) => integrationPage(page, null);
+  async function emailPanel(page) {
+    const to = h("input", { placeholder: "you@company.local", testid: "email-test-to" });
+    const log = await api("GET", "/api/email/log").catch(() => []);
+    page.append(h("div", { class: "card", testid: "email-panel" }, h("h3", {}, "E-mail"),
+      h("p", { class: "muted small" }, "Internal e-mail through the SMTP connection: approval requests go to the authorised approvers, and notifications are copied to users who have an e-mail address (Users page). Links need sign-in; an e-mail can never approve by itself."),
+      h("div", { class: "row" }, to, h("button", { class: "btn", testid: "email-test-send", onclick: () => guarded(async () => {
+        const r = await api("POST", "/api/email/test", { to: to.value }); toast(`E-mail ${r.status}`); route(); }) }, "Send test e-mail")),
+      table(["ts", "kind", "recipients", "subject", "status", "error", "actor"], log.map((r) => ({ ...r, ts: fmt(r.ts) })), null, "email-log")));
+  }
+  PAGES.integration = async (page) => { await integrationPage(page, null); if (can("integrations.manage")) await emailPanel(page); };
   PAGES.tfs = (page) => integrationPage(page, "tfs");
   PAGES.database = (page) => integrationPage(page, "database");
 
@@ -751,15 +767,23 @@
       h("div", { class: "two" }, h("label", {}, h("span", {}, t("username")), h("input", { name: "username", required: true, testid: "user-username" })),
         h("label", {}, h("span", {}, "Temporary password"), h("input", { name: "password", type: "password", required: true, testid: "user-password" })),
         h("label", {}, h("span", {}, "Roles"), h("select", { name: "roles", multiple: true, testid: "user-roles" }, Object.keys(d.roles).map((r) => h("option", { value: r }, r)))),
-        h("label", {}, h("span", {}, "Project ids (comma separated)"), h("input", { name: "projects", testid: "user-projects" }))),
+        h("label", {}, h("span", {}, "Project ids (comma separated)"), h("input", { name: "projects", testid: "user-projects" })),
+        h("label", {}, h("span", {}, "E-mail"), h("input", { name: "email", type: "email", testid: "user-email" }))),
       h("button", { class: "btn primary", type: "submit", testid: "user-create-button" }, t("create")));
     f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
       const fd = new FormData(f);
-      await api("POST", "/api/users", { username: fd.get("username"), password: fd.get("password"), roles: fd.getAll("roles"),
+      await api("POST", "/api/users", { username: fd.get("username"), password: fd.get("password"), roles: fd.getAll("roles"), email: fd.get("email") || null,
         projects: String(fd.get("projects") || "").split(",").map((x) => x.trim()).filter(Boolean).map(Number) });
       route();
     }); });
-    page.append(f, h("div", { class: "card" }, table(["id", "username", "roles", "projects", "active", "last_login_at", "locked_until"], d.users, null, "users-table")));
+    const emailIn = h("input", { type: "email", testid: "user-email-edit", placeholder: "name@company.local" });
+    let picked = null;
+    const who = h("b", {}, "—");
+    const setEmail = (u) => { picked = u; who.textContent = u.username; emailIn.value = u.email || ""; emailIn.focus(); };
+    page.append(f, h("div", { class: "card" }, h("p", { class: "muted small" }, "Click a user to set the e-mail address used for approval requests and notifications."),
+      h("div", { class: "row" }, who, emailIn, h("button", { class: "btn small", testid: "user-email-save", onclick: () => guarded(async () => {
+        if (!picked) return; await api("PATCH", `/api/users/${picked.id}`, { email: emailIn.value }); toast(t("saved")); route(); }) }, t("save"))),
+      table(["id", "username", "email", "roles", "projects", "active", "last_login_at", "locked_until"], d.users, setEmail, "users-table")));
   };
   PAGES.roles = async (page) => {
     const d = await api("GET", "/api/users");

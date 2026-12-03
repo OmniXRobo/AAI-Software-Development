@@ -79,6 +79,10 @@ Open **Integration Manager** (administrators, technical leads, integration engin
 - **Legacy web application**: kind `web_app`, start URL, environment (production connections are read-only),
   browser (auto uses Edge, then Chrome), the test user name and password. Press **Test**: it opens the page in the
   real browser and shows the HTTP status and page title.
+- **E-mail (SMTP)**: kind `smtp`, the mail server, security (`starttls` on 587 or `ssl` on 465), the service
+  account and its password, the sender address, the internal domains mail may go to, and the address people use to
+  open AAI (for links). Press **Test** (it signs in but sends nothing), then **Send test e-mail**. Set each user's
+  e-mail address on the **Users** page. See [EMAIL_AND_APPROVALS.md](EMAIL_AND_APPROVALS.md).
 
 Passwords and tokens are stored in Windows Credential Manager, never in the configuration file.
 

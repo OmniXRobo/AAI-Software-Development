@@ -36,6 +36,7 @@ from ..prereq.detector import detect_all, gpu_status, system_resources
 from ..security.auth import AuthError, User
 from ..standup.meetings import KINDS as MEETING_KINDS
 from ..integrations.connections import ConnectionError_
+from ..integrations.email import EmailError
 from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
 
@@ -292,7 +293,12 @@ class UserIn(BaseModel):
     projects: list[Any] = []
 
 
+class EmailTestIn(BaseModel):
+    to: str
+
+
 class UserPatch(BaseModel):
+    email: str | None = None
     roles: list[str] | None = None
     projects: list[Any] | None = None
     active: bool | None = None
@@ -649,6 +655,29 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                        target=f"approval:{aid}", details={"decision": body.decision, "status": status})
         f.orchestrator.sync_approvals()
         return {"status": status}
+
+    @app.post("/api/approvals/{aid}/remind")
+    def remind(aid: int, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        a = f.approvals.get(aid)
+        check_project(ctx, a["project_id"])
+        try:
+            return f.mailer.approval_email(a, actor=ctx.user.username, reminder=True)
+        except EmailError as e:
+            raise HTTPException(400, str(e)) from None
+
+    # --- e-mail ------------------------------------------------------------------------
+    @app.get("/api/email/log")
+    def email_log(limit: int = 100, ctx: Ctx = Depends(need("integrations.manage"))) -> list[dict[str, Any]]:
+        return f.mailer.log(min(limit, 500))
+
+    @app.post("/api/email/test")
+    def email_test(body: EmailTestIn, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        try:
+            return f.mailer.send([body.to], "[AAI] Test message", "This is a test message from AAI Software Factory."
+                                 f" It was sent by {ctx.user.username} from the Integration Manager.",
+                                 actor=ctx.user.username, kind="test")
+        except EmailError as e:
+            raise HTTPException(400, str(e)) from None
 
     # --- LLM ---------------------------------------------------------------------------
     @app.get("/api/llm")
@@ -1424,7 +1453,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.patch("/api/users/{uid}")
     def patch_user(uid: int, body: UserPatch, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
-        f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active)
+        f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active, email=body.email)
         if body.temporary_password:
             f.users.set_password(uid, body.temporary_password, temporary=True)
         f.audit.record(actor=ctx.user.username, action="user.update", target=f"user:{uid}",
