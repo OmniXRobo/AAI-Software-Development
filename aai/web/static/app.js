@@ -65,7 +65,7 @@
   // ---------------- navigation ----------------
   // [route, i18n key, permission, implemented]
   const MENU = [
-    ["g_overview", [["dashboard", "dashboard.view", true], ["workflow", "project.read", true], ["approvals", "project.read", true]]],
+    ["g_overview", [["dashboard", "dashboard.view", true], ["pipeline", "project.read", true], ["workflow", "project.read", true], ["approvals", "project.read", true]]],
     ["g_delivery", [["projects", "project.read", true], ["applications", "project.read", false], ["requirements", "project.read", false],
       ["reverse", "project.read", false], ["modernization", "project.read", false], ["rules", "project.read", true],
       ["matrix", "project.read", true], ["masterdata", "project.read", false], ["architecture", "project.read", false],
@@ -313,6 +313,8 @@
       h("p", { class: "muted" }, `artifact ${a.artifact_ref} · sha256 ${a.artifact_hash.slice(0, 16)}…` +
         (a.current_sha && a.current_sha !== a.artifact_hash ? " · CHANGED since request" : "")),
       a.artifact ? h("pre", {}, JSON.stringify(a.artifact, null, 2)) : null,
+      (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), h("pre", {}, d.content),
+        d.truncated ? h("p", { class: "muted" }, "…") : null)),
       table(["username", "role", "decision", "comment", "ts"], a.decisions),
       a.status === "pending" && can("approval.decide") ? h("div", {},
         h("label", {}, h("span", {}, t("comment")), comment),
@@ -385,6 +387,93 @@
     parts.push(h("div", { class: "card" }, h("h3", {}, t("scheduler")), list));
     body.replaceChildren(...parts);
   });
+
+  // ---------------- delivery pipeline (request -> production) ----------------
+  PAGES.pipeline = (page, arg) => projectPicker(page, async (pid, body) => {
+    const list = await api("GET", `/api/pipelines?project_id=${pid}`);
+    const parts = [];
+    const active = list.find((p) => !["completed", "cancelled"].includes(p.status));
+    if (!active && can("task.create")) {
+      const req = h("textarea", { rows: 6, testid: "pipeline-request", placeholder: t("pipeline_request_hint") });
+      parts.push(h("div", { class: "card", testid: "pipeline-start" }, h("h3", {}, t("start_pipeline")),
+        h("p", { class: "muted" }, t("pipeline_intro")), req,
+        h("div", { class: "row" }, h("button", { class: "btn primary", testid: "pipeline-start-button", onclick: () => guarded(async () => {
+          await api("POST", "/api/pipelines", { project_id: pid, request: req.value }); route(); }) }, t("start_pipeline")))));
+    }
+    const chosen = list.find((p) => String(p.id) === String(arg)) || active || list[0];
+    if (chosen) parts.push(await pipelineView(chosen.id));
+    if (list.length > 1) parts.push(h("div", { class: "card" }, h("h3", {}, t("history")),
+      table(["id", "title", "status", "cycle", "created_at"], list, (p) => { location.hash = `#/pipeline/${p.id}`; }, "pipelines-table")));
+    body.replaceChildren(...parts);
+    if (chosen && !["completed", "cancelled"].includes(chosen.status)) {
+      every(5000, async () => { const fresh = await pipelineView(chosen.id); const old = document.querySelector("[data-testid=pipeline-view]");
+        if (old && !old.contains(document.activeElement)) old.replaceWith(fresh); });
+    }
+  });
+
+  async function pipelineView(id) {
+    const p = await api("GET", `/api/pipelines/${id}`);
+    const firstOpen = p.stages.find((s) => !["succeeded", "skipped"].includes(s.status));
+    const post = (path, payload) => guarded(async () => { await api("POST", `/api/pipelines/${id}/${path}`, payload); route(); });
+    const stageItem = (s) => {
+      const acts = [];
+      if (s.type === "question" && s.status === "waiting") {
+        const name = `q-${s.id}`;
+        const notes = h("input", { placeholder: t("ui_notes"), testid: "answer-notes" });
+        const customLabel = h("input", { placeholder: t("custom_label"), testid: "answer-custom-label" });
+        const customVerify = h("textarea", { rows: 2, placeholder: t("custom_verify"), testid: "answer-custom-verify" });
+        acts.push(h("div", { class: "opts", testid: "answer-options" },
+          s.options.map((o, i) => h("label", {}, h("input", { type: "radio", name, value: o.id, checked: i === 0, testid: `answer-${o.id}` }), o.label)),
+          h("label", {}, h("input", { type: "radio", name, value: "custom", testid: "answer-custom" }), t("custom_option"))),
+          customLabel, customVerify, notes,
+          h("div", { class: "row" }, h("button", { class: "btn primary", testid: "answer-button", onclick: () => {
+            const v = (document.querySelector(`input[name=${name}]:checked`) || {}).value;
+            const payload = { stage: s.key, notes: notes.value };
+            if (v === "custom") payload.custom = { label: customLabel.value || "Custom", verify: customVerify.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split(/\s+/)) };
+            else payload.option_id = v;
+            post("answer", payload);
+          } }, t("answer"))));
+      }
+      if (s.type === "confirmation" && s.status === "waiting") {
+        const note = h("textarea", { rows: 2, placeholder: t("confirm_note"), testid: `confirm-note-${s.key}` });
+        acts.push(h("p", { class: "muted" }, `${t("who_signs")}: ${(s.confirm_roles || []).join(", ")}`), note,
+          h("div", { class: "row" },
+            h("button", { class: "btn primary", testid: `confirm-ok-${s.key}`, onclick: () => post("confirm", { stage: s.key, ok: true, note: note.value }) }, t("confirm")),
+            h("button", { class: "btn", testid: `confirm-reject-${s.key}`, onclick: () => post("confirm", { stage: s.key, ok: false, note: note.value }) }, t("reject"))));
+      }
+      if (s.type === "approval" && s.approval_id && s.status === "waiting") acts.push(h("div", { class: "row" },
+        h("a", { class: "btn", href: `#/approvals/${s.approval_id}`, testid: `open-approval-${s.key}` }, t("open_approval"))));
+      if (["failed", "blocked"].includes(s.status)) {
+        const note = h("input", { placeholder: t("retry_note"), testid: `retry-note-${s.key}` });
+        acts.push(note, h("div", { class: "row" },
+          h("button", { class: "btn primary", testid: `retry-${s.key}`, onclick: () => post("retry", { stage: s.key, note: note.value }) }, t("retry")),
+          s.type === "tfs_sync" ? h("button", { class: "btn", testid: `skip-${s.key}`, onclick: () => post("skip", { stage: s.key, note: note.value }) }, t("skip")) : null));
+      }
+      const ev = s.evidence || {};
+      const facts = [];
+      if (s.task_id) facts.push(h("a", { href: `#/workflow/${s.task_id}` }, `${t("task")} #${s.task_id}`));
+      if (ev.artifact) facts.push(h("code", {}, ev.artifact));
+      if (ev.mapping) facts.push(`TFS: ${Object.keys(ev.mapping).length}`);
+      if (ev.url) facts.push(h("a", { href: ev.url, target: "_blank", rel: "noopener" }, ev.url));
+      if (ev.p95_ms !== undefined) facts.push(`p95 ${ev.p95_ms} ms · ${ev.throughput_rps} req/s · errors ${(ev.error_rate * 100).toFixed(1)}%`);
+      if (ev.verdict) facts.push(`verdict ${ev.verdict}`);
+      return h("li", { class: s === firstOpen ? "current" : "", testid: `stage-${s.key}` },
+        h("div", { class: "head" }, h("span", { class: "n" }, s.seq + 1), h("strong", {}, s.title), pill(s.status), facts.length ? h("span", { class: "muted" }, ...facts.flatMap((x, i) => (i ? [" · ", x] : [x]))) : null),
+        s.message ? h("p", { class: "msg" }, s.message) : null, acts.length ? h("div", { class: "act" }, ...acts) : null);
+    };
+    const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
+    const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
+    return h("div", { testid: "pipeline-view" },
+      h("div", { class: "card" }, h("div", { class: "row" }, h("h3", {}, `#${p.id} ${p.title}`), pill(p.status), h("span", { class: "muted" }, `${t("cycle")} ${p.cycle}`),
+        !["completed", "cancelled"].includes(p.status) ? h("button", { class: "btn small", testid: "pipeline-cancel", onclick: () => post("cancel", {}) }, t("cancel_pipeline")) : null),
+        h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
+        p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
+        h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
+      h("div", { class: "card", testid: "change-requests" }, h("h3", {}, t("change_requests")),
+        table(["id", "title", "status", "message", "created_by"], p.change_requests, null, "cr-table"),
+        h("div", { class: "act" }, crTitle, crPrompt, h("div", { class: "row" },
+          h("button", { class: "btn", testid: "cr-create", onclick: () => post("change-requests", { title: crTitle.value, prompt: crPrompt.value }) }, t("new_cr"))))));
+  }
 
   // ---------------- integrations (connections to TFS, legacy web apps) ----------------
   const CONN_FIELDS = {

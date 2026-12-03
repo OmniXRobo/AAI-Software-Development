@@ -16,6 +16,8 @@ from .knowledge.engine import KnowledgeEngine
 from .llm.gateway import Gateway
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
+from .pipeline import artifacts as artifacts_mod
+from .pipeline.engine import PipelineEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
@@ -34,6 +36,7 @@ class Factory:
         self.registry = builtin_registry()
         browser_adapter.register(self.registry)
         tfs_adapter.register(self.registry)
+        artifacts_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
@@ -49,6 +52,9 @@ class Factory:
                                          harness_cfg=settings.data["harness"], approvals_cfg=settings.data["approvals"])
         self.orchestrator.services.update({"connections": self.connections, "audit": self.audit})
         self.scheduler = Scheduler(self.db, self.orchestrator, self.audit)
+        self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
+                                        connections=self.connections, audit=self.audit,
+                                        max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
 
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""

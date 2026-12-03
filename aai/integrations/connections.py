@@ -44,13 +44,22 @@ def _validate_tfs(cfg: dict[str, Any]) -> dict[str, Any]:
            "api_version": str(cfg.get("api_version", "5.0")),
            "allow_write": bool(cfg.get("allow_write", False)),
            "verify_tls": bool(cfg.get("verify_tls", True)),
-           "ca_bundle": cfg.get("ca_bundle") or None}
+           "ca_bundle": cfg.get("ca_bundle") or None,
+           "story_type": str(cfg.get("story_type", "User Story")),  # "Product Backlog Item" for Scrum
+           "test_case_type": str(cfg.get("test_case_type", "Test Case")),
+           "area_path": str(cfg.get("area_path", "")), "iteration_path": str(cfg.get("iteration_path", ""))}
     if not out["project"]:
         raise ConnectionError_("'project' is required")
     return out
 
 
-KINDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {"web_app": _validate_web_app, "tfs": _validate_tfs}
+def _validate_deploy(cfg: dict[str, Any]) -> dict[str, Any]:
+    from .deploy import validate_deploy_target
+    return validate_deploy_target(cfg)
+
+
+KINDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {"web_app": _validate_web_app, "tfs": _validate_tfs,
+                                                                "deploy_target": _validate_deploy}
 
 
 class ConnectionStore:

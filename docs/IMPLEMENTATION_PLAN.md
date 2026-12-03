@@ -19,6 +19,7 @@ update of IMPLEMENTATION_STATUS.md and TEST_RESULTS.md.
 | M11 | Server mode hardening: PostgreSQL storage, LDAP/AD, Windows service, OS sandbox for agent commands | ⬜ | |
 | M12 | Patch/update mechanism (signed packages, backup, migrate, rollback) | ⬜ | |
 | M13 | Offline maps/GIS, production chatbot runtime | ⬜ | |
+| M14 | End-to-end delivery pipeline (request → TFS → build → test → deploy → CR → production) | ✅ | See END_TO_END_FLOW_ANALYSIS.md; voice entry depends on M8 |
 
 ## Immediate next steps (in order)
 

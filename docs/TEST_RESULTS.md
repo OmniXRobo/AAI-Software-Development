@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 73 passed, 0 failed (2026-12-03)
+## 1. Automated tests — 78 passed, 0 failed (2026-12-03)
 
-`python -m pytest -q` → `73 passed` in 40 s ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `78 passed` in 42 s ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -14,6 +14,7 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_orchestrator.py` | 13 | queue, DAG deps, one writer per project, approvals gating, pause/resume/cancel/retry, kill switch, recovery and checkpoint resume, unavailable agents fail honestly |
 | `tests/test_knowledge_security.py` | 10 | indexing, incremental re-index, search, impact, rules versioning/conflicts, data matrix ordering, passwords, audit chain tamper detection |
 | `tests/test_api.py` | 13 | sign-in, CSRF, RBAC, project/task flows, approvals over HTTP, settings secret rejection, LLM config replace, backup/restore, schedules, connections (secrets hidden) |
+| `tests/test_pipeline.py` | 4 | full lifecycle to production: stories with acceptance criteria and test cases with steps/test data in TFS (linked), role checks at every gate, technology answer, verified build, review verdict, real deploy command + health check, real load test, manual + PO sign-off, production approval and deploy, audit chain; change request (impact → developer approval → rebuild, new test-deploy approval); failed system test returns to development with details; missing TFS blocks honestly and skip is recorded |
 | `tests/test_scheduler.py` | 4 | due runs create real tasks, no overlap, no catch-up storm, kill switch, disable, validation, approval gates still apply |
 | `tests/test_integrations.py` | 8 | **real Chromium** against a local legacy web app: discovery agent signs in with stored credentials (never exposed), sees the lookup screen, third-party request blocked, other-host navigation refused, screenshot saved; automation agent records a script that replays successfully and fails with a wrong password; production connection blocks clicks; connection Test reports real HTTP status; TFS query/create/comment against a REST test double, writes refused unless allowed |
 
@@ -66,10 +67,20 @@ Raw: [bench_indexer_10k.json](verification/bench_indexer_10k.json), [bench_index
 
 | Tool | Result |
 |---|---|
-| bandit (own code) | 0 high, 5 medium (4 × B608 SQL strings built only from constant clauses or `?` placeholders — reviewed, false positives; B104 is a string comparison with `0.0.0.0`, not a bind), 10 low (subprocess use with argv lists, `try/except/pass` on cleanup) — [bandit.txt](verification/bandit.txt) |
+| bandit (own code) | 0 high, 5 medium (4 × B608 SQL strings built only from constant clauses or `?` placeholders — reviewed, false positives; B104 is a string comparison with `0.0.0.0`, not a bind), 12 low (subprocess use with argv lists incl. the admin-defined deployment command, `try/except/pass` on cleanup) — [bandit.txt](verification/bandit.txt) |
 | pip-audit (pinned requirements) | No known vulnerabilities found — [pip-audit.txt](verification/pip-audit.txt) |
 
 ## 6. Not tested (see KNOWN_LIMITATIONS.md)
 
 Real Ollama / vLLM / llama.cpp models; GPU; Windows install, Credential Manager and the Edge channel; a real TFS server; real Java/.NET/PHP
 builds by agents on enterprise code; multi-user server mode behind TLS.
+
+## 7. Delivery pipeline in the browser (2026-12-03)
+
+Real AAI server, real Chromium, scripted OpenAI-compatible model test double, local "test/production server"
+(HTTP) and a deployment command; seven users with different roles acting through the API. The pipeline went
+from the typed request through all 21 stages to `completed` (TFS stages skipped with a recorded reason because
+no TFS server exists here). Screenshots: [ui_pipeline_completed.png](verification/ui_pipeline_completed.png),
+[ui_pipeline_technology_question.png](verification/ui_pipeline_technology_question.png),
+[ui_pipeline_approval_document.png](verification/ui_pipeline_approval_document.png),
+[ui_pipeline_arabic.png](verification/ui_pipeline_arabic.png).

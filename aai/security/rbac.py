@@ -37,13 +37,13 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
                         "approval.decide"},
     "ui_ux_designer": {"dashboard.view", "project.read", "task.create", "approval.decide"},
     "developer": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
-                  "knowledge.index"},
+                  "knowledge.index", "approval.decide"},  # stage-restricted: change requests only
     "technical_lead": {"dashboard.view", "project.read", "project.write", "task.create", "task.control",
                        "knowledge.index", "approval.decide", "llm.manage", "integrations.manage"},
     "database_engineer": {"dashboard.view", "project.read", "project.write", "task.create"},
     "integration_engineer": {"dashboard.view", "project.read", "project.write", "task.create",
                              "integrations.manage"},
-    "qa_engineer": {"dashboard.view", "project.read", "task.create"},
+    "qa_engineer": {"dashboard.view", "project.read", "task.create", "approval.decide"},  # sign-offs only
     "qa_lead": {"dashboard.view", "project.read", "task.create", "task.control", "approval.decide"},
     "security_engineer": {"dashboard.view", "project.read", "audit.read", "approval.decide"},
     "release_manager": {"dashboard.view", "project.read", "task.control", "approval.decide"},
@@ -65,7 +65,17 @@ STAGE_APPROVERS: dict[str, set[str]] = {
     "user_acceptance": {"product_owner", "business_analyst"},
     "tool_action": {"technical_lead", "administrator"},
     "production_release": {"release_manager"},
+    "test_deployment": {"technical_lead", "project_manager", "release_manager"},
+    "change_request": {"developer", "technical_lead"},
 }
+
+# Human confirmations inside a pipeline (not approvals of an artifact, but sign-offs of an outcome).
+CONFIRMERS: dict[str, set[str]] = {
+    "manual_testing": {"qa_engineer", "qa_lead"},
+    "po_acceptance": {"product_owner"},
+}
+# Who may answer pipeline questions (e.g. "which technology?") and skip/retry stages.
+PIPELINE_DECIDERS = {"administrator", "product_owner", "project_manager", "technical_lead"}
 
 
 def permissions_for(roles: Iterable[str]) -> set[str]:

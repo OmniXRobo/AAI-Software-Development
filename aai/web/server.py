@@ -115,6 +115,36 @@ class ConnectionPatch(BaseModel):
     enabled: bool | None = None
 
 
+class PipelineIn(BaseModel):
+    project_id: int
+    request: str = Field(min_length=1, max_length=50000)
+    title: str | None = Field(None, max_length=200)
+    options: dict[str, Any] = {}
+
+
+class AnswerIn(BaseModel):
+    stage: str
+    option_id: str | None = None
+    notes: str = Field("", max_length=4000)
+    custom: dict[str, Any] | None = None
+
+
+class ConfirmIn(BaseModel):
+    stage: str
+    ok: bool
+    note: str = Field("", max_length=4000)
+
+
+class StageActionIn(BaseModel):
+    stage: str
+    note: str = Field("", max_length=4000)
+
+
+class ChangeRequestIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=20000)
+
+
 class EnabledIn(BaseModel):
     enabled: bool
 
@@ -166,7 +196,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             f.orchestrator.start_workers(int(f.settings.get("workers.count", 2)),
                                          float(f.settings.get("workers.poll_seconds", 1.0)))
             f.scheduler.start(float(f.settings.get("workers.scheduler_poll_seconds", 30)))
+            f.pipelines.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
         yield
+        f.pipelines.stop_runner()
         f.scheduler.stop()
         f.orchestrator.stop_workers()
 
@@ -421,6 +453,15 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             t = f.orchestrator.task(a["task_id"])
             a["artifact"] = {k: t[k] for k in ("title", "instructions", "agent_id", "stage", "verify_commands")}
             a["current_sha"] = f.orchestrator.task_hash(a["task_id"])
+        else:  # pipeline approvals reference documents in the project workspace: show what is being approved
+            ws = f.orchestrator.workspace(a["project_id"]).resolve()
+            docs = []
+            for ref in (a["artifact_ref"] or "").split(", "):
+                path = (ws / ref).resolve()
+                if ref.startswith("docs/aai/") and ws in path.parents and path.is_file():
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                    docs.append({"path": ref, "content": text[:50000], "truncated": len(text) > 50000})
+            a["documents"] = docs
         return a
 
     @app.post("/api/approvals/{aid}/decide")
@@ -484,6 +525,81 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         check_project(ctx, f.scheduler.get(sid)["project_id"])
         f.scheduler.delete(sid, ctx.user.username)
         return {"ok": True}
+
+    # --- lifecycle pipelines ----------------------------------------------------------------
+    def pipeline_for(ctx: Ctx, pid: int) -> dict[str, Any]:
+        p = f.pipelines.get(pid)
+        check_project(ctx, p["project_id"])
+        return p
+
+    @app.get("/api/pipelines/options")
+    def pipeline_options(ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        from ..pipeline.engine import TECH_OPTIONS, TEMPLATES
+        return {"technologies": TECH_OPTIONS,
+                "templates": {k: [{"key": s["key"], "type": s["type"], "title": s["title"]} for s in v]
+                              for k, v in TEMPLATES.items()}}
+
+    @app.get("/api/pipelines")
+    def pipelines(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        if project_id:
+            check_project(ctx, project_id)
+        return [p for p in f.pipelines.list(project_id)
+                if can_access_project(ctx.user.roles, ctx.user.projects, p["project_id"])]
+
+    @app.post("/api/pipelines")
+    def start_pipeline(body: PipelineIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        check_project(ctx, body.project_id)
+        pid = f.pipelines.start(project_id=body.project_id, request=body.request, title=body.title,
+                                options=body.options, created_by=ctx.user.username)
+        return f.pipelines.get(pid)
+
+    @app.get("/api/pipelines/{pid}")
+    def get_pipeline(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        return pipeline_for(ctx, pid)
+
+    @app.post("/api/pipelines/{pid}/answer")
+    def pipeline_answer(pid: int, body: AnswerIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        f.pipelines.answer(pid, body.stage, user=ctx.user, option_id=body.option_id, notes=body.notes,
+                           custom=body.custom)
+        return f.pipelines.get(pid)
+
+    @app.post("/api/pipelines/{pid}/confirm")
+    def pipeline_confirm(pid: int, body: ConfirmIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        f.pipelines.confirm(pid, body.stage, user=ctx.user, ok=body.ok, note=body.note)
+        return f.pipelines.get(pid)
+
+    @app.post("/api/pipelines/{pid}/retry")
+    def pipeline_retry(pid: int, body: StageActionIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        f.pipelines.retry(pid, body.stage, user=ctx.user, note=body.note)
+        return f.pipelines.get(pid)
+
+    @app.post("/api/pipelines/{pid}/skip")
+    def pipeline_skip(pid: int, body: StageActionIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        f.pipelines.skip(pid, body.stage, user=ctx.user, reason=body.note)
+        return f.pipelines.get(pid)
+
+    @app.post("/api/pipelines/{pid}/cancel")
+    def pipeline_cancel(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        f.pipelines.cancel(pid, user=ctx.user)
+        return f.pipelines.get(pid)
+
+    @app.post("/api/pipelines/{pid}/change-requests")
+    def new_change_request(pid: int, body: ChangeRequestIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        cid = f.pipelines.create_change_request(pid, title=body.title, prompt=body.prompt, user=ctx.user)
+        return {"id": cid, "pipeline": f.pipelines.get(pid)}
+
+    @app.get("/api/change-requests")
+    def change_requests(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        if project_id:
+            check_project(ctx, project_id)
+        return [c for c in f.pipelines.change_requests(project_id=project_id)
+                if can_access_project(ctx.user.roles, ctx.user.projects, c["project_id"])]
 
     # --- integrations --------------------------------------------------------------------
     @app.get("/api/connections")

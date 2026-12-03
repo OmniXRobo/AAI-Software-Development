@@ -102,3 +102,20 @@ Git branch/PR workflow adapter, build adapters (Maven/Gradle/MSBuild/dotnet as
 first-class tools rather than allowlisted commands), database adapters (SQL Server, DB2, Oracle, PostgreSQL),
 QA engine beyond browser automation (test case management, comparison/OCR), JMeter, security testing, Red Hat Fuse/ActiveMQ, voice, maps, PDF reporting, email, PostgreSQL storage for server mode, LDAP/AD sign-in, patch installer. See
 IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
+
+## End-to-end delivery pipeline (added 2026-12-03, see END_TO_END_FLOW_ANALYSIS.md)
+
+| Area | Status | Evidence / notes |
+|---|---|---|
+| Pipeline engine: 21 stages from request to production support; stage types agent / approval / question / confirmation / TFS sync / deploy / load test; evidence per stage; history kept on restart | Implemented + verified | `tests/test_pipeline.py` (4), `ui_pipeline_completed.png` |
+| Requirements → user stories (with acceptance criteria) → test cases (steps + test data) as validated artifacts (`save_artifact`) | Implemented + verified with the model test double | Validation feedback lets small models correct their output |
+| Push of approved stories (acceptance criteria, priority, area/iteration) and test cases (TFS steps format, test data, "Tested By" link to the story) to TFS; idempotent retry; skip only with a recorded reason | Implemented, verified against the **TFS REST test double** | Real TFS not available here |
+| "Which technology?" question (.NET, Java, PHP, Node, Python or custom with its own build/test commands) | Implemented + verified in the browser | `ui_pipeline_technology_question.png` |
+| UI/UX → development (task succeeds only when the chosen build/test commands pass) → independent code review (verdict) | Implemented + verified with the test double | Real model quality not verified |
+| Approval-gated deployment to test and to production through administrator-defined deployment targets; health check; output recorded | Implemented + verified (local command + local HTTP server) | Real IIS/Linux server deployment depends on the organisation's deploy script |
+| Automated functional/UI/API tests on the test server (agent) + built-in HTTP load test (p50/p95, throughput, errors) | Implemented + verified | JMeter not built |
+| Automatic fix cycles: failed review, system test or performance → back to development with the failure details (max 3, then human) | Implemented + verified | |
+| Manual testing sign-off (QA roles) — rejection sends defects back to development; product-owner acceptance | Implemented + verified | |
+| Change requests: impact analysis agent → developer/technical-lead approval → re-implement → review, redeploy and all tests again | Implemented + verified | |
+| Production support runbook stage | Implemented | AI support chat for the delivered app not built (M13) |
+| Voice input of the request | **Not built** (M8) | Type or paste the request; offline speech models must be supplied |

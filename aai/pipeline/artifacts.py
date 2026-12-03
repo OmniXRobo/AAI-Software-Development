@@ -1,0 +1,129 @@
+"""Structured delivery artifacts written by agents and validated by AAI.
+
+Agents save artifacts with the ``save_artifact`` tool. The content is validated immediately so a small
+local model gets precise feedback, and the file is written to a fixed place in the project workspace
+(part of the delivered source, under ``docs/aai/``). Read-only analyst agents may use this tool: it can
+only write these managed files.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
+
+ARTIFACTS: dict[str, str] = {
+    "requirements": "docs/aai/REQUIREMENTS.md",
+    "user_stories": "docs/aai/user_stories.json",
+    "test_cases": "docs/aai/test_cases.json",
+    "ui_ux_design": "docs/aai/UI_UX_DESIGN.md",
+    "review_report": "docs/aai/CODE_REVIEW.md",
+    "test_report": "docs/aai/TEST_REPORT.md",
+    "support_runbook": "docs/aai/SUPPORT_RUNBOOK.md",
+    "impact_analysis": "docs/aai/change_requests/IMPACT_ANALYSIS.md",
+}
+TEST_TYPES = {"functional", "ui", "api", "integration", "performance", "security", "regression"}
+
+
+def artifact_path(kind: str, **fmt: Any) -> str:
+    if kind not in ARTIFACTS:
+        raise ValueError(f"Unknown artifact kind '{kind}'. Known: {', '.join(sorted(ARTIFACTS))}")
+    return ARTIFACTS[kind].format(**fmt)
+
+
+def _str(v: Any) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def validate(kind: str, content: str) -> list[str]:
+    """Return a list of problems (empty when valid)."""
+    if not ARTIFACTS[kind].endswith(".json"):
+        return [] if len(content.strip()) >= 40 else ["The document is empty or too short."]
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as e:
+        return [f"Not valid JSON: {e}"]
+    if not isinstance(data, list) or not data:
+        return ["Expected a non-empty JSON array."]
+    problems: list[str] = []
+    ids = set()
+    for i, item in enumerate(data):
+        where = f"item {i}"
+        if not isinstance(item, dict):
+            problems.append(f"{where}: must be an object")
+            continue
+        if not _str(item.get("id")):
+            problems.append(f"{where}: 'id' is required")
+        elif item["id"] in ids:
+            problems.append(f"{where}: duplicate id {item['id']}")
+        ids.add(item.get("id"))
+        if kind == "user_stories":
+            for f in ("title", "as_a", "i_want", "so_that"):
+                if not _str(item.get(f)):
+                    problems.append(f"{where}: '{f}' is required")
+            ac = item.get("acceptance_criteria")
+            if not isinstance(ac, list) or not ac or not all(_str(a) for a in ac):
+                problems.append(f"{where}: 'acceptance_criteria' must be a non-empty list of strings")
+        elif kind == "test_cases":
+            for f in ("story_id", "title"):
+                if not _str(item.get(f)):
+                    problems.append(f"{where}: '{f}' is required")
+            if item.get("type", "functional") not in TEST_TYPES:
+                problems.append(f"{where}: 'type' must be one of {sorted(TEST_TYPES)}")
+            steps = item.get("steps")
+            if not isinstance(steps, list) or not steps or not all(
+                    isinstance(s, dict) and _str(s.get("action")) and _str(s.get("expected")) for s in steps):
+                problems.append(f"{where}: 'steps' must be a non-empty list of {{action, expected}}")
+            if "test_data" in item and not isinstance(item["test_data"], (dict, list)):
+                problems.append(f"{where}: 'test_data' must be an object or a list")
+        if len(problems) > 20:
+            break
+    return problems
+
+
+def cross_check(test_cases: list[dict[str, Any]], stories: list[dict[str, Any]]) -> list[str]:
+    """Every story needs at least one test case and every test case must reference a known story."""
+    story_ids = {s["id"] for s in stories}
+    covered = {t["story_id"] for t in test_cases}
+    problems = [f"test case {t['id']} references unknown story {t['story_id']}" for t in test_cases
+                if t["story_id"] not in story_ids]
+    problems += [f"story {sid} has no test case" for sid in sorted(story_ids - covered)]
+    return problems
+
+
+def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    kind = args["kind"]
+    allowed = ctx.services.get("allowed_artifacts")
+    if allowed is not None and kind not in allowed:
+        return ToolResult(False, f"This task may only save these artifacts: {sorted(allowed)}")
+    try:
+        rel = artifact_path(kind)
+    except ValueError as e:
+        return ToolResult(False, str(e))
+    content = args["content"]
+    if not isinstance(content, str):
+        content = json.dumps(content, indent=2, ensure_ascii=False)
+    problems = validate(kind, content)
+    if not problems and kind == "test_cases":
+        stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
+        if stories_file.exists():
+            problems = cross_check(json.loads(content), json.loads(stories_file.read_text(encoding="utf-8")))
+    if problems:
+        return ToolResult(False, f"{kind} not saved. Fix these problems and call save_artifact again:\n- "
+                          + "\n- ".join(problems[:20]))
+    if ARTIFACTS[kind].endswith(".json"):
+        content = json.dumps(json.loads(content), indent=2, ensure_ascii=False)
+    path: Path = ctx.policy.resolve(rel, for_write=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return ToolResult(True, f"Saved {kind} to {rel}", {"path": rel, "kind": kind})
+
+
+def register(reg: ToolRegistry) -> None:
+    reg.register(Tool("save_artifact", "Save a delivery artifact (requirements, user_stories, test_cases, ui_ux_design,"
+                      " review_report, test_report, support_runbook, impact_analysis). JSON artifacts are validated;"
+                      " fix any reported problems and save again.",
+                      _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"}}, ["kind", "content"]),
+                      "control", _save))

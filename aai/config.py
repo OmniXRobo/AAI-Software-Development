@@ -26,6 +26,7 @@ DEFAULTS: dict[str, Any] = {
     "deployment_mode": "local_pc",  # local_pc | enterprise_server
     "server": {"host": "127.0.0.1", "port": AAI_PORT, "session_hours": 8, "idle_shutdown_minutes": 0},
     "workers": {"count": 2, "poll_seconds": 1.0, "scheduler_poll_seconds": 30},
+    "pipeline": {"max_fix_cycles": 3, "poll_seconds": 3},
     "storage": {"database": "data/aai.db", "workspaces": "workspaces", "backups": "backups"},
     "llm": {
         # Endpoints are inference servers; models are registered against an endpoint.

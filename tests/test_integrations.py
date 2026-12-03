@@ -191,6 +191,7 @@ class FakeTfs:
                             "System.State": "Active", "System.AssignedTo": {"displayName": "Huda"},
                             "Microsoft.VSTS.Common.AcceptanceCriteria": "Medical clearance required"}}
         self.calls = []
+        self.ops = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
@@ -209,6 +210,7 @@ class FakeTfs:
         if "/_apis/wit/workitems/$" in path and request.method == "PATCH":
             assert request.headers["content-type"] == "application/json-patch+json"
             ops = json.loads(request.content)
+            self.ops.append(ops)
             new_id = max(self.items) + 1
             self.items[new_id] = {"System.WorkItemType": path.rsplit("$", 1)[1],
                                   **{o["path"].split("/")[-1]: o["value"] for o in ops if o["path"].startswith("/fields")}}

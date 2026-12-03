@@ -281,6 +281,54 @@ MIGRATIONS: list[str] = [
         UNIQUE(kind, name)
     );
     """,
+    # 6: lifecycle pipelines and change requests
+    """
+    CREATE TABLE pipelines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        template TEXT NOT NULL,
+        title TEXT NOT NULL,
+        request TEXT NOT NULL,
+        status TEXT NOT NULL,
+        context TEXT NOT NULL DEFAULT '{}',
+        cycle INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE pipeline_stages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pipeline_id INTEGER NOT NULL REFERENCES pipelines(id),
+        seq INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        task_id INTEGER,
+        approval_id INTEGER,
+        message TEXT,
+        evidence TEXT NOT NULL DEFAULT '{}',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT,
+        finished_at TEXT,
+        UNIQUE(pipeline_id, key)
+    );
+    CREATE TABLE change_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        pipeline_id INTEGER REFERENCES pipelines(id),
+        title TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        status TEXT NOT NULL,
+        impact_task_id INTEGER,
+        approval_id INTEGER,
+        cycle INTEGER,
+        message TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

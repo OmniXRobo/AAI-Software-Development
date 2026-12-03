@@ -33,6 +33,38 @@ class TfsError(RuntimeError):
     pass
 
 
+def _esc(text: Any) -> str:
+    from html import escape
+    return escape(str(text), quote=True)
+
+
+def test_steps_xml(steps: list[dict[str, Any]]) -> str:
+    """Steps in the Microsoft.VSTS.TCM.Steps format used by TFS Test Case work items."""
+    parts = [f'<steps id="0" last="{len(steps) + 1}">']
+    for i, st in enumerate(steps, start=2):
+        parts.append(f'<step id="{i}" type="ValidateStep"><parameterizedString isformatted="true">'
+                     f'{_esc(_esc(st["action"]))}</parameterizedString><parameterizedString isformatted="true">'
+                     f'{_esc(_esc(st["expected"]))}</parameterizedString><description/></step>')
+    parts.append("</steps>")
+    return "".join(parts)
+
+
+def html_list(items: list[str]) -> str:
+    return "<ul>" + "".join(f"<li>{_esc(i)}</li>" for i in items) + "</ul>"
+
+
+def html_data(data: Any) -> str:
+    if isinstance(data, dict):
+        rows = "".join(f"<tr><td>{_esc(k)}</td><td>{_esc(v)}</td></tr>" for k, v in data.items())
+        return f"<table><tr><th>Field</th><th>Value</th></tr>{rows}</table>"
+    if isinstance(data, list) and data and all(isinstance(r, dict) for r in data):
+        cols = sorted({k for r in data for k in r})
+        head = "".join(f"<th>{_esc(c)}</th>" for c in cols)
+        body = "".join("<tr>" + "".join(f"<td>{_esc(r.get(c, ''))}</td>" for c in cols) + "</tr>" for r in data)
+        return f"<table><tr>{head}</tr>{body}</table>"
+    return f"<pre>{_esc(json.dumps(data, ensure_ascii=False))}</pre>"
+
+
 class TfsClient:
     def __init__(self, config: dict[str, Any], pat: str | None, *, transport: httpx.BaseTransport | None = None,
                  timeout: float = 30.0) -> None:
@@ -100,8 +132,14 @@ class TfsClient:
         return out
 
     def create_item(self, item_type: str, title: str, *, description: str = "", tags: str = "",
-                    parent_id: int | None = None) -> dict[str, Any]:
+                    parent_id: int | None = None, fields: dict[str, Any] | None = None,
+                    relations: list[tuple[str, int]] | None = None) -> dict[str, Any]:
         ops = [{"op": "add", "path": "/fields/System.Title", "value": title}]
+        for name, value in (fields or {}).items():
+            ops.append({"op": "add", "path": f"/fields/{name}", "value": value})
+        for rel, target in relations or []:
+            ops.append({"op": "add", "path": "/relations/-", "value": {
+                "rel": rel, "url": f"{self.base}/_apis/wit/workItems/{target}"}})
         if description:
             ops.append({"op": "add", "path": "/fields/System.Description", "value": description})
         if tags:

@@ -63,6 +63,28 @@ Open **Integration Manager** (administrators, technical leads, integration engin
 
 Passwords and tokens are stored in Windows Credential Manager, never in the configuration file.
 
+## Optional: run the end-to-end Delivery Pipeline
+
+The **Delivery Pipeline** page (under Overview) takes one written request through requirements, user stories,
+TFS sync, test design, technology choice, UI/UX and development, code review, test deployment, automated and
+performance tests, manual testing, product-owner acceptance, production deployment and support handover.
+Before starting one, set up:
+
+1. **A local model** (see above). Every agent stage needs it.
+2. **TFS** connection with `allow_write` ticked, so stories and test cases are created. Without it the TFS stages
+   stop and wait; an administrator, product owner, project manager or technical lead can skip them with a written reason, which is recorded.
+3. Two **deploy_target** connections: one with environment `test`, one with `production`. Each holds the deploy
+   command (as an argument list), the application URL and a health path.
+4. **Users for each gate**: a product owner or business analyst (requirements and stories), a QA lead (test
+   cases), a technical lead, project manager or product owner (technology question, skip/retry), a technical lead,
+   project manager or release manager (test deployment), a QA engineer or QA lead (manual testing), a product
+   owner (acceptance) and a release manager (production). The person who started a step cannot approve it.
+
+A rejected acceptance becomes a **change request**: write it as a prompt, an agent does the impact analysis, a
+developer or technical lead approves it, and development, tests and deployment run again. Production deployment
+always waits for a human approval. See [END_TO_END_FLOW_ANALYSIS.md](END_TO_END_FLOW_ANALYSIS.md) for what is
+built and what is not yet (voice input, production AI chat).
+
 ## Team server mode (optional)
 
 In `AAI_HOME/config/aai.json` set `"deployment_mode": "enterprise_server"` and, under `"server"`, `"tls": true`

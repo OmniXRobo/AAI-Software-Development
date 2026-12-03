@@ -1,4 +1,6 @@
-Run started:2026-12-03 02:13:00.409387+00:00
+[tester]	WARNING	nosec encountered (B608), but no failed test on file aai/pipeline/engine.py:260
+[tester]	WARNING	nosec encountered (B608), but no failed test on file aai/pipeline/engine.py:260
+Run started:2026-12-03 02:57:04.443275+00:00
 
 Test results:
 >> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
@@ -25,22 +27,22 @@ Test results:
    Severity: Low   Confidence: High
    CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
    More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
-   Location: aai/cli.py:150:12
-149	        with open(log, "ab") as out:
-150	            subprocess.Popen([exe, "-m", "aai", "--home", str(settings.home), "serve"], stdout=out, stderr=out,
-151	                             stdin=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt",
-152	                             cwd=str(Path(__file__).resolve().parents[1]))
-153	        for _ in range(60):
+   Location: aai/cli.py:152:12
+151	        with open(log, "ab") as out:
+152	            subprocess.Popen([exe, "-m", "aai", "--home", str(settings.home), "serve"], stdout=out, stderr=out,
+153	                             stdin=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt",
+154	                             cwd=str(Path(__file__).resolve().parents[1]))
+155	        for _ in range(60):
 
 --------------------------------------------------
 >> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
    Severity: Low   Confidence: High
    CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
    More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
-   Location: aai/cli.py:163:12
-162	        if cmd:
-163	            subprocess.Popen(cmd + [url])
-164	        else:
+   Location: aai/cli.py:165:12
+164	        if cmd:
+165	            subprocess.Popen(cmd + [url])
+166	        else:
 
 --------------------------------------------------
 >> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
@@ -85,6 +87,28 @@ Test results:
 217	    except Exception:
 218	        pass
 219	    return _summary(s.snapshot(), s.blocked)
+
+--------------------------------------------------
+>> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess
+   Location: aai/integrations/deploy.py:22:0
+21	import statistics
+22	import subprocess
+23	import threading
+
+--------------------------------------------------
+>> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
+   Location: aai/integrations/deploy.py:81:15
+80	    try:
+81	        proc = subprocess.run(cfg["command"], cwd=workdir, env=env, capture_output=True, text=True, shell=False,
+82	                              timeout=cfg["timeout_seconds"], stdin=subprocess.DEVNULL, encoding="utf-8",
+83	                              errors="replace")
+84	        exit_code, output = proc.returncode, (proc.stdout + proc.stderr)
 
 --------------------------------------------------
 >> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
@@ -163,19 +187,19 @@ Test results:
 --------------------------------------------------
 
 Code scanned:
-	Total lines of code: 4638
+	Total lines of code: 5800
 	Total lines skipped (#nosec): 0
-	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 1
 
 Run metrics:
 	Total issues (by severity):
 		Undefined: 0
-		Low: 10
+		Low: 12
 		Medium: 5
 		High: 0
 	Total issues (by confidence):
 		Undefined: 0
 		Low: 4
 		Medium: 1
-		High: 10
+		High: 12
 Files skipped (0):

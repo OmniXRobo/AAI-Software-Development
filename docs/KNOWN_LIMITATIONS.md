@@ -44,3 +44,12 @@ Stated plainly so nobody relies on something that has not been proven.
     monitor (off by default) stops it only when there is no active work, no session and no recent heartbeat. To stop everything use `STOP_AAI.cmd` or the kill switch.
 16. Benchmarks used a synthetic repository (TEST_RESULTS.md); real enterprise code with very large files is
     skipped above the configured size limit (default 1 MB per file).
+19. The delivery pipeline was verified end to end with the scripted model test double, a TFS test double and a
+    local deployment command. With a real local model, the quality of specifications, code and tests depends on
+    the model; the gates (validation, verification commands, verdicts, human approvals) stop bad output from
+    passing silently but cannot make a weak model produce a good application.
+20. Deployment uses the organisation's own deployment command (e.g. a PowerShell script publishing to IIS);
+    AAI does not ship IIS/Tomcat-specific deployers.
+21. Voice input for the pipeline request is not built yet (M8). Stage titles and messages from the server are
+    English only for now.
+22. While a deployment or load test is running (minutes), other pipeline actions wait for it to finish.

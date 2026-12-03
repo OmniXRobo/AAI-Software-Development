@@ -183,3 +183,25 @@ def test_connections_api_hides_secrets_and_checks_permission(client, factory):
     client.post("/api/auth/logout")
     login(client, "dev", "Dev3loper!Pass")
     assert client.delete(f"/api/connections/{r.json()['id']}").status_code == 403
+
+
+def test_pipeline_api_flow_and_roles(client, factory, fake_server):
+    import json as _json
+    login(client, "admin", "Adm1n!Passw0rd")
+    p = client.post("/api/projects", json={"name": "Fleet", "automation_mode": "fully_automatic"}).json()
+    fake_server.replies = [act("save_artifact", kind="requirements", content="# Fleet\nTrips, drivers, buses and"
+                               " maintenance rules for the transport department."), act("finish", summary="spec")]
+    pl = client.post("/api/pipelines", json={"project_id": p["id"], "request": "Create transport software"}).json()
+    assert pl["stages"][0]["status"] == "running"
+    factory.orchestrator.run_once()
+    factory.pipelines.advance_all()
+    pl = client.get(f"/api/pipelines/{pl['id']}").json()
+    assert [s["status"] for s in pl["stages"][:2]] == ["succeeded", "waiting"]
+    assert "technologies" in client.get("/api/pipelines/options").json()
+    assert client.post(f"/api/pipelines/{pl['id']}/answer", json={"stage": "requirements", "option_id": "x"}).status_code == 400
+    assert client.post(f"/api/pipelines/{pl['id']}/change-requests",
+                       json={"title": "x", "prompt": "y"}).status_code == 400  # nothing built yet
+    client.post("/api/auth/logout")
+    login(client, "viewer", "V1ewer!OnlyPass")
+    assert client.post("/api/pipelines", json={"project_id": p["id"], "request": "x"}).status_code == 403
+    assert _json.dumps(client.get("/api/pipelines").json())
