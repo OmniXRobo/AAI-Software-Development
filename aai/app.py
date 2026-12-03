@@ -14,6 +14,7 @@ from .harness.tools import builtin_registry
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
 from .integrations import email as email_adapter
+from .integrations import loadtest as loadtest_adapter
 from .integrations import tfs as tfs_adapter
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
@@ -53,6 +54,7 @@ class Factory:
         browser_adapter.register(self.registry)
         tfs_adapter.register(self.registry)
         email_adapter.register(self.registry)
+        loadtest_adapter.register(self.registry)
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
@@ -132,7 +134,18 @@ class Factory:
             "database_connections": ("database" in configured, "ready" if "database" in configured
                                      else "no database connection configured"),
             "smtp": ("smtp" in configured, "ready" if "smtp" in configured else "no SMTP (e-mail) connection configured"),
+            "load_tools": self._load_status(),
         }
+
+    def _load_status(self) -> tuple[bool, str]:
+        n = len(loadtest_adapter.targets(self.connections, None))
+        eng = loadtest_adapter.engines()
+        tools = ", ".join(f"{k} {'installed' if v['available'] else 'not installed'}" for k, v in eng.items()
+                          if k != "builtin")
+        if not n:
+            return False, ("no non-production test target configured (add a deploy_target or web_app connection"
+                           f" for test or uat); {tools}")
+        return True, f"ready: {n} test target(s), built-in engine; {tools}"
 
     def _test_web_app(self, config: dict[str, Any], secret: str | None) -> tuple[bool, str]:
         """Open the application's start page in the configured browser and report title and HTTP status."""
