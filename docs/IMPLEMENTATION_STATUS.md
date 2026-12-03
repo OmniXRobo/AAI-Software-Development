@@ -73,7 +73,8 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | Agent Workflow page (lanes, live timeline from persisted events, diffs, controls) | Implemented + verified E2E | `ui_agent_workflow.png` |
 | Integration Manager / TFS pages (connections, adapter status, Test button) | Implemented + verified in Chromium | `ui_integration.png` |
 | Scheduler page | Implemented + verified in Chromium | `ui_scheduler.png` |
-| Development Workspace chat, Voice Command Center, Maps, Reports, QA pages | Planned (menus labelled Planned) | IMPLEMENTATION_PLAN.md |
+| Voice page, Production Support page, Database Manager page | Implemented + verified in Chromium | `ui_voice_input.png`, `ui_support_*.png`, `ui_database_connection.png` |
+| Development Workspace chat, spoken replies, Maps, Reports, QA pages | Planned (menus labelled Planned) | IMPLEMENTATION_PLAN.md |
 
 ## Operations and installer
 
