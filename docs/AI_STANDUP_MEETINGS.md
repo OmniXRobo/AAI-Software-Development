@@ -106,16 +106,11 @@ the language, the recipient roles, the reminder minutes and whether to produce a
 - Every identity is shown with an **AI** badge.
 - "Apply the example team" sets Adam, Sarah, Omar, Layla, Alex, Sophia, Ahmed, Noor, Zaid and Maryam.
 
-## Spoken replies (partial)
+## Spoken replies
 
-- "Read replies aloud" uses only the Windows voices installed on the PC, through the browser speech engine.
-  Voices must report `localService`, which means offline.
-- For male and female voices it prefers known Windows voice names: David or Mark for male and Zira for female
-  in English, Naayf for male and Hoda for female in Arabic.
-- If no offline voice exists for a language, the page says so.
-- Arabic needs the Windows Arabic speech language pack.
-- **Not verified on Windows 11 yet.** The container has no voices. A bundled neural TTS engine (Piper) is
-  planned as the next step.
+"Read replies aloud" plays each agent reply with the bundled offline Piper engine, using the agent's voice (or a
+voice of its language and gender). Without Piper voice files it falls back to installed offline Windows voices.
+Details and limits are in [VOICE_ARCHITECTURE.md](VOICE_ARCHITECTURE.md).
 
 ## Permissions
 

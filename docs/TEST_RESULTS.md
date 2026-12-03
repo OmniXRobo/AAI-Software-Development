@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 117 passed, 1 skipped (2026-12-03, milestone 1 of the V1.0 completion)
+## 1. Automated tests — 119 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–2)
 
-`python -m pytest -q` → `117 passed, 1 skipped` in 46 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `119 passed, 1 skipped` in 57 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -18,6 +18,7 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_scheduler.py` | 4 | due runs create real tasks, no overlap, no catch-up storm, kill switch, disable, validation, approval gates still apply |
 | `tests/test_integrations.py` | 8 | **real Chromium** against a local legacy web app: discovery agent signs in with stored credentials (never exposed), sees the lookup screen, third-party request blocked, other-host navigation refused, screenshot saved; automation agent records a script that replays successfully and fails with a wrong password; production connection blocks clicks; connection Test reports real HTTP status; TFS query/create/comment against a REST test double, writes refused unless allowed |
 | `tests/test_standup.py` | 6 | stand-up facts from real task history (failure then fix, files, verification, dependencies), controlled turns, dependency turns, EN/AR answers, no-model honesty, permission-checked instructions, minutes (Arabic HTML, CSV), TFS publishing, meeting memory, blocker resolution evidence and escalation, schedules, API |
+| `tests/test_speech.py` | 2 | real Piper engine with a generated test-tone voice: English and Arabic phonemes, diacritizer, WAV output, voice and gender choice, settings override, API voice from the agent identity |
 | `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
 | `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
 | `tests/test_database.py` | 24 | read-query checker (allowed and 11 blocked forms incl. data-modifying CTE, SELECT INTO, FOR UPDATE, pg_sleep, OPENROWSET, file reads), write checker, config validation (production schema-only, never writable); SQLite read-only session, masking, row limit, timeout; agent run: list/describe/query, DELETE refused, write refused then allowed and audited; production schema only; **real PostgreSQL 16**: tables, keys, read-only session refuses CREATE even for a login that could write, statement timeout |

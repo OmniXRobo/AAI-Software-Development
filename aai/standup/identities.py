@@ -102,6 +102,9 @@ class IdentityStore:
             raise IdentityError("gender must be male, female or empty")
         if data["icon"] not in ICONS:
             raise IdentityError(f"icon must be one of {sorted(i for i in ICONS if i)}")
+        data["voice_id"] = str(data.get("voice_id") or "").strip() or None
+        if data["voice_id"] and not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", data["voice_id"]):
+            raise IdentityError("voice_id must be a voice file name such as en_US-ryan-medium")
         rate = float(data["speaking_rate"] or 1.0)
         if not 0.5 <= rate <= 2.0:
             raise IdentityError("speaking_rate must be between 0.5 and 2.0")

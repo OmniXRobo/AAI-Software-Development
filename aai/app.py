@@ -28,6 +28,7 @@ from .standup.blockers import BlockerEngine
 from .standup.identities import IdentityStore
 from .standup.meetings import MeetingEngine
 from .support.engine import SupportEngine
+from .voice.speech import SpeechService
 from .voice.transcriber import VoiceService
 
 
@@ -67,6 +68,7 @@ class Factory:
         self.support = SupportEngine(self.db, gateway=self.gateway, orchestrator=self.orchestrator,
                                      pipelines=self.pipelines, audit=self.audit, cfg=settings.data.get("support", {}))
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
+        self.speech = SpeechService(settings.data.get("tts", {}), settings.home)
         self.notifier = Notifier(self.db)
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
