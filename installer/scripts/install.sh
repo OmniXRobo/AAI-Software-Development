@@ -3,8 +3,10 @@
 set -euo pipefail
 PKG="$(cd "$(dirname "$0")" && pwd)"
 DEST="${1:-$HOME/AAI_Software_Factory}"
-PY="${PYTHON:-python3}"
-"$PY" -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11+ required"'
+# The bundled wheels are built for one Python version (see MANIFEST.json); use that interpreter.
+WANT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("python","3.12"))' "$PKG/MANIFEST.json" 2>/dev/null || echo 3.12)"
+if [ -z "${PYTHON:-}" ] && command -v "python$WANT" >/dev/null 2>&1; then PY="python$WANT"; else PY="${PYTHON:-python3}"; fi
+"$PY" -c "import sys; v='%d.%d' % sys.version_info[:2]; sys.exit(0 if v == '$WANT' else 'This package needs Python $WANT (found ' + v + '). Install python$WANT or set PYTHON=/path/to/python$WANT')"
 cd "$PKG" && python3 - <<'PYEOF'
 import hashlib, json, pathlib, sys
 m = json.load(open("MANIFEST.json"))

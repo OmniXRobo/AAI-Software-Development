@@ -155,7 +155,8 @@ def main() -> int:
     (stage / "SBOM.json").write_text(json.dumps(sbom, indent=2), encoding="utf-8")
     files = {p.relative_to(stage).as_posix(): sha256(p) for p in sorted(stage.rglob("*")) if p.is_file()}
     manifest = {"product": "AAI Software Factory", "version": __version__, "package": f"{PACKAGE_NAME}.zip",
-                "built": datetime.now(timezone.utc).isoformat(), "target": args.target, "files": files}
+                "built": datetime.now(timezone.utc).isoformat(), "target": args.target, "python": args.python_version,
+                "files": files}
     (stage / "MANIFEST.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     args.out.mkdir(parents=True, exist_ok=True)

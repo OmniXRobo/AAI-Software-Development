@@ -44,6 +44,9 @@ cd AAI_Software_Factory
 ./install.sh            # interactive; for unattended installs set AAI_ADMIN_USER and AAI_ADMIN_PASSWORD
 ```
 
+Needs Python 3.12 (`python3.12`, glibc 2.28 or later, e.g. RHEL 8+, Ubuntu 20.04+). The installer finds
+`python3.12` itself, or set `PYTHON=/path/to/python3.12`.
+
 ## After installing: connect a local model
 
 1. Install a model server from your approved offline share (e.g. Ollama) and import a coding model.
