@@ -35,6 +35,9 @@ class Gateway:
         self._injected = adapters or {}
         self._secrets = secrets or (lambda _name: None)
         self._lock = threading.Lock()
+        self._queue_lock = threading.Lock()
+        self._inflight: dict[str, int] = {}
+        self._waiting: dict[str, int] = {}
         self.reload(llm_config)
 
     # --- configuration ---------------------------------------------------
@@ -87,9 +90,12 @@ class Gateway:
 
     # --- calls -------------------------------------------------------------
     def chat(self, purpose: str, req: ChatRequest, *, required: list[str] | None = None,
-             slot_timeout: float = 3600.0) -> ChatResponse:
+             slot_timeout: float = 3600.0, models: list[str] | None = None,
+             retries: int | None = None) -> ChatResponse:
+        """``models`` overrides the route (benchmarks call one model directly); ``retries`` overrides the setting."""
         errors: list[str] = []
-        chain = self.chain(purpose)
+        chain = models or self.chain(purpose)
+        max_retries = self.retries if retries is None else retries
         if not chain:
             raise LLMError(f"No model route configured for '{purpose}'", retryable=False)
         for mid in chain:
@@ -106,11 +112,11 @@ class Gateway:
                 errors.append(f"{mid}: endpoint {model['endpoint']} not available or not in allowed hosts")
                 continue
             slot = self._slots[model["endpoint"]]
-            if not slot.acquire(timeout=slot_timeout):
+            if not self._enter(model["endpoint"], slot, slot_timeout):
                 errors.append(f"{mid}: endpoint queue timeout")
                 continue
             try:
-                for attempt in range(self.retries + 1):
+                for attempt in range(max_retries + 1):
                     try:
                         resp = adapter.chat(model, req)
                         resp.model_id, resp.endpoint_id = mid, model["endpoint"]
@@ -125,10 +131,10 @@ class Gateway:
                         errors.append(f"{mid} attempt {attempt + 1}: {e}")
                         if not e.retryable:
                             break
-                        if attempt < self.retries:
+                        if attempt < max_retries:
                             _sleep(min(2 ** attempt, 30))
             finally:
-                slot.release()
+                self._leave(model["endpoint"], slot)
         raise LLMError("All models failed for '" + purpose + "': " + " | ".join(errors))
 
     def stream(self, purpose: str, req: ChatRequest) -> Iterator[str]:
@@ -136,11 +142,33 @@ class Gateway:
         if not model or model["endpoint"] not in self._adapters:
             raise LLMError(f"No available model for '{purpose}'", retryable=False)
         slot = self._slots[model["endpoint"]]
-        slot.acquire()
+        self._enter(model["endpoint"], slot, None)
         try:
             yield from self._adapters[model["endpoint"]].stream_chat(model, req)
         finally:
-            slot.release()
+            self._leave(model["endpoint"], slot)
+
+    # --- queue (one slot per allowed concurrent request on an endpoint) -----------------------------
+    def _enter(self, eid: str, slot: threading.BoundedSemaphore, timeout: float | None) -> bool:
+        with self._queue_lock:
+            self._waiting[eid] = self._waiting.get(eid, 0) + 1
+        ok = slot.acquire(timeout=timeout) if timeout is not None else slot.acquire()
+        with self._queue_lock:
+            self._waiting[eid] -= 1
+            if ok:
+                self._inflight[eid] = self._inflight.get(eid, 0) + 1
+        return ok
+
+    def _leave(self, eid: str, slot: threading.BoundedSemaphore) -> None:
+        with self._queue_lock:
+            self._inflight[eid] = max(0, self._inflight.get(eid, 0) - 1)
+        slot.release()
+
+    def queue_status(self) -> dict[str, dict[str, int]]:
+        with self._queue_lock:
+            return {eid: {"in_flight": self._inflight.get(eid, 0), "waiting": self._waiting.get(eid, 0),
+                          "max_concurrency": int(ep.get("max_concurrency", 1))}
+                    for eid, ep in self.endpoints.items()}
 
     def embed(self, texts: list[str], purpose: str = "embeddings") -> tuple[str, list[list[float]]]:
         for mid in self.chain(purpose):

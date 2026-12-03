@@ -549,6 +549,58 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_ws_msg_conv ON ws_messages(conversation_id, id);
     """,
+    # 10: local LLM manager (managed model processes, imports) and model benchmarking
+    """
+    CREATE TABLE llm_processes (
+        proc_id TEXT PRIMARY KEY,
+        pid INTEGER,
+        start_token TEXT,
+        started_at TEXT,
+        started_by TEXT,
+        argv TEXT,
+        log TEXT,
+        status TEXT NOT NULL DEFAULT 'stopped',
+        exit_code INTEGER,
+        stopped_at TEXT
+    );
+    CREATE TABLE llm_imports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        path TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        verified INTEGER NOT NULL DEFAULT 0,
+        size_mb INTEGER,
+        imported_by TEXT NOT NULL,
+        imported_at TEXT NOT NULL
+    );
+    CREATE TABLE llm_bench_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        models TEXT NOT NULL,
+        categories TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued',
+        progress TEXT NOT NULL DEFAULT '{}',
+        environment TEXT NOT NULL DEFAULT '{}',
+        summary TEXT NOT NULL DEFAULT '{}',
+        error TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE TABLE llm_bench_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id INTEGER NOT NULL REFERENCES llm_bench_runs(id),
+        model_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        category TEXT NOT NULL,
+        score REAL,
+        status TEXT NOT NULL,
+        measures TEXT NOT NULL DEFAULT '{}',
+        detail TEXT,
+        output TEXT,
+        ts TEXT NOT NULL
+    );
+    CREATE INDEX idx_bench_results_run ON llm_bench_results(run_id, model_id);
+    """,
 ]
 
 

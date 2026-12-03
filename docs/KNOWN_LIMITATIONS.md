@@ -85,3 +85,8 @@ Stated plainly so nobody relies on something that has not been proven.
     build host only, not yet re-run on Windows. Not yet tested: Windows 11, Ollama on Windows, 7B+ models, GPU, a
     real microphone, minutes export on Windows. Removing the old C++ runtime problem for llama.cpp needs the DLLs
     copied next to `llama-server.exe` by hand.
+31. Local LLM Manager: verified on the Linux build host with a fake llama-server and a scripted test double only.
+    Not yet run against a real llama.cpp, Ollama or vLLM, on Windows 11, or with a GPU. vLLM is detected but not
+    started by AAI (no native Windows build). GPU figures need NVIDIA `nvidia-smi`. The benchmark suite has 20
+    tasks: it ranks models for these tasks only, and no real model's results exist yet. Queue figures count only
+    requests from this AAI service.

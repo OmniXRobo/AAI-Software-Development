@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 132 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–3 and Windows fixes)
+## 1. Automated tests — 140 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–4, Windows fixes, free port)
 
-`python -m pytest -q` → `132 passed, 1 skipped` in 75 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `140 passed, 1 skipped` in 63 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -19,7 +19,8 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_integrations.py` | 8 | **real Chromium** against a local legacy web app: discovery agent signs in with stored credentials (never exposed), sees the lookup screen, third-party request blocked, other-host navigation refused, screenshot saved; automation agent records a script that replays successfully and fails with a wrong password; production connection blocks clicks; connection Test reports real HTTP status; TFS query/create/comment against a REST test double, writes refused unless allowed |
 | `tests/test_standup.py` | 6 | stand-up facts from real task history (failure then fix, files, verification, dependencies), controlled turns, dependency turns, EN/AR answers, no-model honesty, permission-checked instructions, minutes (Arabic HTML, CSV), TFS publishing, meeting memory, blocker resolution evidence and escalation, schedules, API |
 | `tests/test_workspace.py` | 5 | explorer, editor, search, safe paths (`..` and `.git` refused); checkpoint before an agent task; accept selected blocks, reject a file, revert, safety checkpoint undo; writes, reviews and commands refused while a task runs; chat answers and the example "stop … and investigate …" instruction turned into a confirmed plan (pause + new task); API permissions |
-| `tests/test_windows_fixes.py` | 8 | every dependency pinned and its wheel present (build check fails otherwise); Edge/Chrome (incl. Beta) found in Program Files without PATH; C++ runtime prerequisite; start-up crash explained with exit code and log tail; native libraries probed in a child process; password message; unattended install and uninstaller scripts; "1 agent" wording; follow-up questions answered by the model when one is available |
+| `tests/test_windows_fixes.py` | 9 | every dependency pinned and its wheel present (build check fails otherwise); Edge/Chrome (incl. Beta) found in Program Files without PATH; C++ runtime prerequisite; start-up crash explained with exit code and log tail; native libraries probed in a child process; password message; unattended install and uninstaller scripts; "1 agent" wording; follow-up questions answered by the model when one is available |; busy port (another program answering) moves AAI to the next free port and saves it
+| `tests/test_llm_manager.py` | 7 | GGUF header metadata; engine detection; register/remove models and routes (default required, unknown refused, model in use kept); offline import refuses a wrong SHA-256; managed llama-server (fake) start/stop with audit, 127.0.0.1 only, pid reuse never stops another process, busy port refused, shared endpoint never taken over; tokens/s and context use from usage; benchmark with a good and a bad scripted model (real graders, recovery after one retry, toolchain-missing tasks skipped, recommendations); strict graders; API permissions
 | `tests/test_speech.py` | 2 | real Piper engine with a generated test-tone voice: English and Arabic phonemes, diacritizer, WAV output, voice and gender choice, settings override, API voice from the agent identity |
 | `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
 | `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
@@ -41,6 +42,17 @@ Screenshots: [ui_agent_workflow.png](verification/ui_agent_workflow.png),
 [ui_integration.png](verification/ui_integration.png) (connection Test: the first connection shows the honest
 failure when no browser is found, the second succeeds), [ui_scheduler.png](verification/ui_scheduler.png),
 [ui_dashboard_ar_dark.png](verification/ui_dashboard_ar_dark.png) (Arabic, RTL, dark theme).
+
+## 2b. Local LLM Manager in Chromium (2026-12-03)
+
+Real AAI server, a **fake llama-server** script (answers health and model list only) and a **scripted
+OpenAI-compatible test double** as a "shared" endpoint with two models (`good`, `bad`). Observed: engines and
+GGUF header details listed; a model process added, started (pid, RAM, log) and stopped from the page; a benchmark
+on 7 categories ran with real graders (good 0.643 overall, bad 0.343; Java scored 0 for both because the double
+gives no Java answer); the Apply button set the recommended model for the Backend Development Agent
+(`["good","bad"]`); Arabic dark view. These numbers describe the test double, not a model. Screenshots:
+`verification/ui_llm_overview.png`, `ui_llm_models.png`, `ui_llm_processes.png`, `ui_llm_bench.png`,
+`ui_llm_routing.png`, `ui_llm_overview_ar_dark.png`.
 
 ## 3. Indexer benchmark (synthetic enterprise-shaped repository)
 

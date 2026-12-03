@@ -31,6 +31,7 @@ from ..config import find_secret_keys
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..harness.policy import PolicyError
 from ..orchestrator.engine import OrchestratorError
+from ..llm.manager import ManagerError
 from ..prereq.detector import detect_all, gpu_status, system_resources
 from ..security.auth import AuthError, User
 from ..standup.meetings import KINDS as MEETING_KINDS
@@ -298,6 +299,47 @@ class UserPatch(BaseModel):
     temporary_password: str | None = None
 
 
+class LLMModelIn(BaseModel):
+    id: str
+    endpoint: str
+    model: str
+    context_window: int = 8192
+    capabilities: list[str] = ["chat", "code", "json"]
+    native_tools: bool = False
+
+
+class LLMImportIn(BaseModel):
+    source: str
+    name: str
+    sha256: str = ""
+    ollama_create: bool = False
+
+
+class LLMProcessIn(BaseModel):
+    id: str
+    engine: str
+    port: int
+    exe: str = ""
+    endpoint: str = ""
+    model_path: str = ""
+    models_dir: str = ""
+    context: int = 8192
+    threads: int = 0
+    gpu_layers: int = 0
+    parallel: int = 1
+    autostart: bool = False
+    extra_args: list[str] = []
+
+
+class LLMRoutesIn(BaseModel):
+    routes: dict[str, list[str]]
+
+
+class BenchIn(BaseModel):
+    models: list[str]
+    categories: list[str] = []
+
+
 class LLMTestIn(BaseModel):
     purpose: str = "default"
     prompt: str = "Reply with the single word: ready"
@@ -319,6 +361,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     async def lifespan(_app: FastAPI):
         f.orchestrator.recover()
         if start_workers:
+            threading.Thread(target=f.llm.autostart, daemon=True, name="llm-autostart").start()
             f.orchestrator.start_workers(int(f.settings.get("workers.count", 2)),
                                          float(f.settings.get("workers.poll_seconds", 1.0)))
             f.scheduler.start(float(f.settings.get("workers.scheduler_poll_seconds", 30)))
@@ -327,6 +370,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.stop_runner()
         f.scheduler.stop()
         f.orchestrator.stop_workers()
+        f.llm.shutdown()
 
     app = FastAPI(title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
@@ -630,6 +674,88 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             return {"ok": False, "error": str(e)}
         return {"ok": True, "model": r.model_id, "reply": r.content[:500], "latency_ms": r.latency_ms,
                 "tokens": r.prompt_tokens + r.completion_tokens}
+
+    # --- Local LLM Manager ---------------------------------------------------------------
+    def llm_call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except (ManagerError, ValueError) as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/llm/monitor")
+    def llm_monitor(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return f.llm.monitor()
+
+    @app.get("/api/llm/engines")
+    def llm_engines(ctx: Ctx = Depends(need("llm.manage"))) -> list[dict[str, Any]]:
+        return f.llm.engines()
+
+    @app.get("/api/llm/models")
+    def llm_models(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return f.llm.discover()
+
+    @app.post("/api/llm/models")
+    def llm_model_register(body: LLMModelIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return llm_call(f.llm.register_model, body.model_dump(), actor=ctx.user.username)
+
+    @app.delete("/api/llm/models/{mid}")
+    def llm_model_remove(mid: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        llm_call(f.llm.remove_model, mid, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/llm/models/import")
+    def llm_model_import(body: LLMImportIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return llm_call(f.llm.import_model, body.source, name=body.name, sha256=body.sha256,
+                        actor=ctx.user.username, ollama_create=body.ollama_create)
+
+    @app.put("/api/llm/routes")
+    def llm_routes(body: LLMRoutesIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return {"routes": llm_call(f.llm.set_routes, body.routes, actor=ctx.user.username)}
+
+    @app.get("/api/llm/processes")
+    def llm_processes(ctx: Ctx = Depends(need("dashboard.view"))) -> list[dict[str, Any]]:
+        return f.llm.processes()
+
+    @app.post("/api/llm/processes")
+    def llm_process_save(body: LLMProcessIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return llm_call(f.llm.save_process, body.model_dump(), actor=ctx.user.username)
+
+    @app.delete("/api/llm/processes/{pid_}")
+    def llm_process_delete(pid_: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        llm_call(f.llm.delete_process, pid_, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/llm/processes/{pid_}/{op}")
+    def llm_process_control(pid_: str, op: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        if op not in ("start", "stop", "restart"):
+            raise HTTPException(404, "Unknown operation")
+        return llm_call(getattr(f.llm, op), pid_, actor=ctx.user.username)
+
+    @app.get("/api/llm/processes/{pid_}/log")
+    def llm_process_log(pid_: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        llm_call(f.llm._proc_cfg, pid_)
+        return {"log": f.llm.log_tail(pid_, 200)}
+
+    @app.get("/api/llm/benchmarks")
+    def bench_list(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return {"suite": f.benchmarks.suite(), "runs": f.benchmarks.runs(), "latest": f.benchmarks.latest_scores()}
+
+    @app.post("/api/llm/benchmarks")
+    def bench_start(body: BenchIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return {"id": llm_call(f.benchmarks.start, body.models, body.categories or None, actor=ctx.user.username)}
+
+    @app.get("/api/llm/benchmarks/recommendations")
+    def bench_recommend(ctx: Ctx = Depends(need("dashboard.view"))) -> list[dict[str, Any]]:
+        return f.benchmarks.recommendations()
+
+    @app.get("/api/llm/benchmarks/{rid}")
+    def bench_detail(rid: int, ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return llm_call(f.benchmarks.run_detail, rid)
+
+    @app.post("/api/llm/benchmarks/{rid}/cancel")
+    def bench_cancel(rid: int, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        f.benchmarks.cancel(rid)
+        return {"ok": True}
 
     # --- scheduler -----------------------------------------------------------------------
     @app.get("/api/schedules")

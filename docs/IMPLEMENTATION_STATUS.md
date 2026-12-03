@@ -33,7 +33,8 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | Ollama adapter | Implemented, **not verified against a real Ollama** | ollama.com was blocked in the build environment |
 | OpenAI-compatible adapter (vLLM, llama.cpp server, LM Studio aliases) | Implemented, **not verified against a real server** | Verified only against a scripted fake OpenAI-compatible server |
 | JSON repair for small local models | Reused verbatim from SkyGuard | `aai/llm/json_repair.py` |
-| Managed start of llama-server / Ollama by AAI | Planned (M4) | |
+| Local LLM Manager: engine detection (llama.cpp, Ollama, vLLM), served models, GGUF files with header metadata, register/remove models, checksum-verified offline import, managed llama-server / Ollama processes (start, stop, restart, log, start with AAI, pid-reuse safe, shared endpoints never touched), per-agent model and fallbacks, monitoring (CPU, RAM, GPU/VRAM, tokens/s, context use, error rate, queues) | Implemented + verified with a **fake llama-server** and a **test double**; not with a real engine | `test_llm_manager.py`; [LOCAL_LLM_MANAGER.md](LOCAL_LLM_MANAGER.md); `ui_llm_*.png` |
+| Model benchmarking: 20 tasks in 18 categories, graded on this PC (hidden tests, compilers, SQL fixture, field-by-field JSON, mutation testing, one-retry recovery); per-agent recommendations from scores, never parameter count | Implemented + verified with a **scripted test double** only; no real model has been benchmarked | `test_llm_manager.py`; `ui_llm_bench.png` |
 | Embedding-based semantic search | Implemented (optional; used only when an `embeddings` route is configured), not verified with a real model | `KnowledgeEngine.search(semantic=True)` |
 
 ## Agent harness and orchestration

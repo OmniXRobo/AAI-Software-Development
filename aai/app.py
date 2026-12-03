@@ -14,7 +14,9 @@ from .integrations import database as database_adapter
 from .integrations import tfs as tfs_adapter
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
+from .llm.benchmark import BenchmarkEngine
 from .llm.gateway import Gateway
+from .llm.manager import LLMManager
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
@@ -89,6 +91,9 @@ class Factory:
                                        audit=self.audit)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
+        self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
+                              audit=self.audit, reload=self.reload_llm)
+        self.benchmarks = BenchmarkEngine(self.db, self.gateway, self.llm, self.catalog, self.audit)
 
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""
