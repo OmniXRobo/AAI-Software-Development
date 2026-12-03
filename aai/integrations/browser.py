@@ -68,7 +68,12 @@ def playwright_status() -> tuple[bool, str]:
         from playwright.sync_api import sync_playwright  # noqa: F401
     except Exception as e:  # pragma: no cover - depends on installation
         return False, f"Playwright is not installed ({e})"
-    return True, "Playwright installed; uses the installed Edge/Chrome or a configured browser"
+    from ..browsers import find_browsers
+
+    found = find_browsers()
+    if found:
+        return True, "Playwright installed; browser: " + ", ".join(f"{b['name']} {b['version']}" for b in found)
+    return True, "Playwright installed; no Edge or Chrome found, so the configured or bundled browser is used"
 
 
 class BrowserSession:
@@ -99,7 +104,9 @@ class BrowserSession:
         elif self.cfg.get("browser") == "chromium":
             candidates = [{}]
         else:
-            candidates = [{"channel": "msedge"}, {"channel": "chrome"}, {}]
+            from ..browsers import launch_candidates  # installed Edge/Chrome (incl. Beta) by path, then bundled
+
+            candidates = [{"channel": "msedge"}, {"channel": "chrome"}] + launch_candidates()
         for extra in candidates:
             try:
                 self._browser = self._pw.chromium.launch(**opts, **extra)

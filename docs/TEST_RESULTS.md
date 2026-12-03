@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 124 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–3)
+## 1. Automated tests — 132 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–3 and Windows fixes)
 
-`python -m pytest -q` → `124 passed, 1 skipped` in 46 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `132 passed, 1 skipped` in 75 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -19,6 +19,7 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_integrations.py` | 8 | **real Chromium** against a local legacy web app: discovery agent signs in with stored credentials (never exposed), sees the lookup screen, third-party request blocked, other-host navigation refused, screenshot saved; automation agent records a script that replays successfully and fails with a wrong password; production connection blocks clicks; connection Test reports real HTTP status; TFS query/create/comment against a REST test double, writes refused unless allowed |
 | `tests/test_standup.py` | 6 | stand-up facts from real task history (failure then fix, files, verification, dependencies), controlled turns, dependency turns, EN/AR answers, no-model honesty, permission-checked instructions, minutes (Arabic HTML, CSV), TFS publishing, meeting memory, blocker resolution evidence and escalation, schedules, API |
 | `tests/test_workspace.py` | 5 | explorer, editor, search, safe paths (`..` and `.git` refused); checkpoint before an agent task; accept selected blocks, reject a file, revert, safety checkpoint undo; writes, reviews and commands refused while a task runs; chat answers and the example "stop … and investigate …" instruction turned into a confirmed plan (pause + new task); API permissions |
+| `tests/test_windows_fixes.py` | 8 | every dependency pinned and its wheel present (build check fails otherwise); Edge/Chrome (incl. Beta) found in Program Files without PATH; C++ runtime prerequisite; start-up crash explained with exit code and log tail; native libraries probed in a child process; password message; unattended install and uninstaller scripts; "1 agent" wording; follow-up questions answered by the model when one is available |
 | `tests/test_speech.py` | 2 | real Piper engine with a generated test-tone voice: English and Arabic phonemes, diacritizer, WAV output, voice and gender choice, settings override, API voice from the agent identity |
 | `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
 | `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
@@ -67,7 +68,8 @@ Raw: [bench_indexer_10k.json](verification/bench_indexer_10k.json), [bench_index
 | Build Linux package (`--target manylinux2014_x86_64 --no-runtime`) | Built: ~63 MB; needs glibc 2.28+ (greenlet wheel) |
 | Clean offline Linux install: `env -i`, proxies pointed at a dead port, `pip --no-index` | **Passed**: install → init → create-admin → launch on port 8791 → sign-in → stop |
 | Repeat on 2026-12-03 with the Playwright adapter (Python 3.12, `env -i`, dead proxy, `--no-index`) | **Passed**: all 30 packages installed from the bundle, init, create-admin; the installed package launched a browser |
-| Windows install (`INSTALL_AAI.cmd`) | **Not run** (no Windows machine in the build environment) |
+| Windows install (`INSTALL_AAI.cmd`), first real test reported 2026-12-03: Windows Server 2022, CPU only, llama.cpp with qwen2.5-coder-1.5b, package from commit 1a990f0 | Install, sign-in, a real-model agent task and a stand-up worked **after workarounds**. Found: missing piper-tts/tzdata/pathvalidate wheels (install failed at step 7); old C++ runtime broke onnxruntime and could crash the service; Edge not detected; step 12 waited for input when unattended; uninstaller missed a redirected Desktop and left program files; "1 agents" wording; a follow-up stand-up question got a fixed summary. All fixed in the next package (see below); the fixed package has not yet been re-run on Windows |
+| Package check after the fixes (Linux build host) | All 22 pinned requirements and every `pyproject.toml` dependency have wheels; `pip install --dry-run --no-index --platform win_amd64` resolves the full set offline; C++ runtime 14.51 DLLs present in `runtime/python` |
 
 ## 5. Security scans
 

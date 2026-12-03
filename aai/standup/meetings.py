@@ -34,17 +34,24 @@ KINDS_AR = {"daily": "الاجتماع اليومي", "sprint_planning": "تخط
             "release_readiness": "جاهزية الإصدار", "management": "مراجعة الإدارة", "async": "تقرير الاجتماع غير المتزامن"}
 SM = "scrum_master"
 
-INTENTS: list[tuple[str, str]] = [
-    ("waiting", r"wait|block|stuck|depend|انتظ|عائق|عوائق|متوقف"),
-    ("next", r"next|plan|tomorrow|التالي|القادم|ستعمل|خطة"),
-    ("estimate", r"how long|when will|estimate|eta|finish by|متى|كم من الوقت|تقدير"),
-    ("fixed", r"fix|resolv|solved|أصلح|إصلاح|حل"),
-    ("problems", r"problem|issue|error|fail|bug|مشكل|خطأ|فشل"),
-    ("current", r"working on|doing|current|progress|now|تعمل|حالياً|الآن|قيد"),
-    ("completed", r"complet|done|finish|did you|deliver|أنجز|انتهي|اكتمل|ماذا فعلت"),
-    ("tests", r"test|verif|اختبار|تحقق"),
-    ("files", r"file|changed|code|ملف|ملفات|كود"),
+# English terms match at the start of a word ("fix" matches "fixed", not "prefix"); Arabic terms match anywhere
+# because Arabic attaches prefixes such as ال and و to words.
+_INTENT_TERMS: list[tuple[str, str, str]] = [
+    ("waiting", r"wait|block|stuck|depend", r"انتظ|عائق|عوائق|متوقف"),
+    ("next", r"next|plan|tomorrow", r"التالي|القادم|ستعمل|خطة"),
+    ("estimate", r"how long|when will|estimat|eta|finish by", r"متى|كم من الوقت|تقدير"),
+    ("fixed", r"fix|resolv|solved", r"أصلح|إصلاح"),
+    ("problems", r"problem|issue|error|fail|bug", r"مشكل|خطأ|فشل"),
+    ("current", r"working on|doing|current|progress|right now", r"تعمل|حالياً|الآن|قيد"),
+    ("completed", r"complet|done|finish|did you|deliver", r"أنجز|انتهي|اكتمل|ماذا فعلت"),
+    ("tests", r"test|verif", r"اختبار|تحقق"),
+    ("files", r"file|changed|code", r"ملف|ملفات|كود"),
 ]
+INTENTS: list[tuple[str, str]] = [(n, rf"\b(?:{en})|{ar}") for n, en, ar in _INTENT_TERMS]
+# Questions that ask for a reason, an opinion or a comparison need the model, not a recorded-facts section.
+REASONING_RX = re.compile(r"\b(?:why|how come|how did|how do|explain|what would|should|could|would you|reason|cause"
+                          r"|compare|difference|recommend|suggest|risk|impact)\b|لماذا|كيف|اشرح|سبب|تقترح|توصي",
+                          re.IGNORECASE)
 
 
 class MeetingError(ValueError):
@@ -320,6 +327,10 @@ class MeetingEngine:
             f = self.facts.for_agent(m["project_id"], agent_id, m["period_start"], m["period_end"])
         sections = {topic: (text, ev) for topic, text, ev in render.agent_sections(f, lang)}
         intent = self._intent(question)
+        if REASONING_RX.search(question):  # follow-up questions get a real answer when a local model is available
+            text, ok = self._llm_answer(agent_id, question, f, lang)
+            if ok:
+                return text, (sections.get(intent, ("", []))[1] if intent else [])
         if intent in sections:
             return sections[intent]
         if intent == "estimate":
@@ -331,9 +342,9 @@ class MeetingEngine:
         if intent == "files":
             return (f"{render.t(lang, 'files')}: " + (", ".join(f["files_changed"]) or "-"),
                     [f"task:{c['task_id']}" for c in f["completed"]])
-        return self._llm_answer(agent_id, question, f, lang), []
+        return self._llm_answer(agent_id, question, f, lang)[0], []
 
-    def _llm_answer(self, agent_id: str, question: str, facts: dict[str, Any], lang: str) -> str:
+    def _llm_answer(self, agent_id: str, question: str, facts: dict[str, Any], lang: str) -> tuple[str, bool]:
         from ..llm.types import ChatMessage, ChatRequest
         sysmsg = ("You are an AI agent answering a manager's question in a stand-up meeting. Answer ONLY from the "
                   "FACTS JSON below, which is the recorded execution history. If the facts do not contain the answer, "
@@ -343,9 +354,10 @@ class MeetingEngine:
         try:
             resp = self.gateway.chat(SM, ChatRequest([ChatMessage("system", sysmsg), ChatMessage("user", question)],
                                                      temperature=0.0, max_tokens=300))
-            return (resp.content or "").strip() or render.t(lang, "no_llm")
+            text = (resp.content or "").strip()
+            return (text, True) if text else (render.t(lang, "no_llm"), False)
         except Exception:
-            return render.t(lang, "no_llm")
+            return render.t(lang, "no_llm"), False
 
     def ask(self, mid: int, *, actor: str, question: str, target: str = "all") -> dict[str, Any]:
         m = self.get(mid)

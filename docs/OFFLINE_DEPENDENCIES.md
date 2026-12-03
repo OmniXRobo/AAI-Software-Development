@@ -29,6 +29,11 @@ downloaded at install time or run time. The dashboard uses no CDN (all CSS/JS/ic
 CPython 3.12.10 x64 from the official NuGet `python` package, extracted to `runtime/python`. Its SHA-256 is
 recorded in SBOM.json. Linux packages use the system Python 3.11+.
 
+The Microsoft C++ runtime 14.51.36231 (`msvcp140*.dll`, `vcruntime140*.dll`, `concrt140.dll`, taken from the
+`msvc-runtime` wheel) is placed next to `python.exe`, with its licence in `VC_RUNTIME_LICENSE.txt`. Older runtimes
+(14.0 to 14.3x, still common on servers) make onnxruntime and ctranslate2 fail to load or crash the process. The
+build fails if any pinned requirement or any dependency in `pyproject.toml` has no wheel in the package.
+
 ## Not bundled (by design)
 
 Local LLM server and model weights (several GB each, organisation-approved sources), development tools (JDK,

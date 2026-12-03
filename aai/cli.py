@@ -120,20 +120,33 @@ def cmd_serve(args) -> int:
 
 
 def _browser_cmd(settings) -> list[str] | None:
+    from .browsers import find_browsers
+
     pref = settings.get("ui.browser", "edge")
-    candidates = {"edge": ["msedge", "microsoft-edge"], "chrome": ["chrome", "google-chrome"]}.get(pref, [])
-    for c in candidates:
-        exe = shutil.which(c)
-        if exe:
-            return [exe]
-    if os.name == "nt":
-        for base in (os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("PROGRAMFILES", ""),
-                     os.environ.get("LOCALAPPDATA", "")):
-            for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
-                p = Path(base) / rel
-                if base and p.exists():
-                    return [str(p)]
-    return None
+    found = sorted(find_browsers(), key=lambda b: 0 if b["id"].startswith(pref) else 1)
+    return [found[0]["path"]] if found else None
+
+
+def _start_failure(code: int, log: Path, start: int) -> str:
+    """Explain why the service process ended, with the end of its log."""
+    try:
+        with open(log, "rb") as f:
+            f.seek(start)
+            tail = f.read().decode("utf-8", "replace").strip().splitlines()[-15:]
+    except OSError:
+        tail = []
+    code32 = code & 0xFFFFFFFF
+    msg = [f"The service stopped during start-up (exit code {code} / 0x{code32:08X})."]
+    if code32 == 0xC0000005:
+        msg.append("0xC0000005 is a native crash. The usual cause is an old Microsoft Visual C++ runtime: install the "
+                   "Microsoft Visual C++ 2015-2022 Redistributable (x64) 14.40 or later, or use the AAI package that "
+                   "bundles it, then start AAI again.")
+    if tail:
+        msg.append("Last lines of " + str(log) + ":")
+        msg += ["  " + line for line in tail]
+    else:
+        msg.append(f"The log {log} has no output from this start.")
+    return "\n".join(msg)
 
 
 def cmd_launch(args) -> int:
@@ -148,17 +161,23 @@ def cmd_launch(args) -> int:
         flags = 0
         if os.name == "nt":
             flags = subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000008  # DETACHED_PROCESS
+        start = log.stat().st_size if log.exists() else 0
         with open(log, "ab") as out:
-            subprocess.Popen([exe, "-m", "aai", "--home", str(settings.home), "serve"], stdout=out, stderr=out,
-                             stdin=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt",
-                             cwd=str(Path(__file__).resolve().parents[1]))
-        for _ in range(60):
-            if _healthy(url):
-                break
+            proc = subprocess.Popen([exe, "-m", "aai", "--home", str(settings.home), "serve"], stdout=out,
+                                    stderr=out, stdin=subprocess.DEVNULL, creationflags=flags,
+                                    start_new_session=os.name != "nt", cwd=str(Path(__file__).resolve().parents[1]))
+        # The first start on Windows can be slow (antivirus scans every new file), so wait up to 3 minutes,
+        # but stop waiting as soon as the service process exits.
+        deadline = time.monotonic() + float(os.environ.get("AAI_START_TIMEOUT", "180"))
+        while not _healthy(url):
+            code = proc.poll()
+            if code is not None:
+                print(_start_failure(code, log, start))
+                return 1
+            if time.monotonic() > deadline:
+                print(f"The service did not become healthy within the time limit. See {log}")
+                return 1
             time.sleep(0.5)
-        else:
-            print(f"The service did not become healthy. See {log}")
-            return 1
     if not args.no_browser:
         cmd = _browser_cmd(settings)
         if cmd:

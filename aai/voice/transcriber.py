@@ -27,11 +27,14 @@ class VoiceError(ValueError):
 
 
 def engine_status() -> tuple[bool, str]:
-    try:
-        import faster_whisper  # noqa: F401
-    except Exception as exc:  # pragma: no cover - depends on the installed wheels
-        return False, f"speech engine not installed ({type(exc).__name__}: {exc})"
-    return True, "faster-whisper installed"
+    import importlib.util
+
+    if importlib.util.find_spec("faster_whisper") is None:
+        return False, "speech engine not installed (faster_whisper is missing)"
+    from ..native_probe import probe  # native libraries are loaded in a child process first (see native_probe)
+
+    loads, why = probe("faster_whisper")
+    return (True, "faster-whisper installed") if loads else (False, why)
 
 
 def find_models(models_dir: Path) -> list[str]:

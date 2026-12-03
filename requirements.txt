@@ -22,3 +22,8 @@ python-tds==1.17.1
 oracledb==26.2.0
 pg8000==1.31.7
 pymysql==1.2.4
+# Time zones for stand-up schedules (Windows has no IANA time zone database)
+tzdata==2026.6
+# Offline spoken replies (Piper text-to-speech; voices are copied in separately)
+piper-tts==1.8.0
+pathvalidate==3.3.1

@@ -8,15 +8,19 @@ Nothing is installed or reconfigured globally.
 
 from __future__ import annotations
 
+import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
+
+from ..browsers import find_browsers
 
 
 @dataclass
@@ -60,10 +64,10 @@ CATALOG: list[Prereq] = [
            r"Version (\d+\.\d+(?:\.\d+)?)"),
     Prereq("db2", "IBM DB2 client", "database", [["db2level"]], "IBM DB2 connectivity.",
            "Install the IBM Data Server Driver package from the approved share.", r"v(\d+\.\d+\.\d+)"),
-    Prereq("edge", "Microsoft Edge", "browser", [["msedge", "--version"], ["microsoft-edge", "--version"]],
-           "Browser for the dashboard and Playwright tests.", "Edge is normally pre-installed on Windows."),
-    Prereq("chrome", "Google Chrome", "browser", [["chrome", "--version"], ["google-chrome", "--version"]],
-           "Alternative browser for tests.", "Install Chrome from the approved enterprise MSI."),
+    Prereq("edge", "Microsoft Edge", "browser", [], "Browser for the dashboard, browser automation and PDF reports.",
+           "Edge is normally pre-installed on Windows; Edge Beta is also accepted."),
+    Prereq("chrome", "Google Chrome", "browser", [], "Alternative browser for automation and PDF reports.",
+           "Install Chrome from the approved enterprise MSI; Chrome Beta is also accepted."),
     Prereq("ollama", "Ollama", "ai", [["ollama", "--version"]], "Local LLM inference engine.",
            "Install Ollama and import models from the offline model package (see INSTALLATION_GUIDE.md).",
            mandatory_for=["core_ai"]),
@@ -86,7 +90,76 @@ def _run(cmd: list[str]) -> tuple[bool, str, str]:
         return False, exe, ""
 
 
+def _file_version(path: Path) -> str | None:
+    """Windows file version (e.g. 14.51.36231.0) of a DLL, without third-party packages."""
+    if os.name != "nt" or not path.is_file():
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    ver = ctypes.WinDLL("version")
+    size = ver.GetFileVersionInfoSizeW(str(path), None)
+    if not size:
+        return None
+    buf = ctypes.create_string_buffer(size)
+    if not ver.GetFileVersionInfoW(str(path), 0, size, buf):
+        return None
+    ptr, ln = ctypes.c_void_p(), wintypes.UINT()
+    if not ver.VerQueryValueW(buf, "\\", ctypes.byref(ptr), ctypes.byref(ln)):
+        return None
+
+    class FixedFileInfo(ctypes.Structure):
+        _fields_ = [(n, wintypes.DWORD) for n in ("sig", "struc", "ms", "ls", "pms", "pls", "mask", "flags", "os",
+                                                    "type", "subtype", "dms", "dls")]
+
+    fi = ctypes.cast(ptr, ctypes.POINTER(FixedFileInfo)).contents
+    return f"{fi.ms >> 16}.{fi.ms & 0xFFFF}.{fi.ls >> 16}.{fi.ls & 0xFFFF}"
+
+
+VC_MIN = (14, 40)
+
+
+def vc_runtime_status() -> dict[str, Any]:
+    """The Microsoft C++ runtime used by onnxruntime (Piper, Whisper) and ctranslate2. Versions older than 14.40
+    make them fail to load and can crash the service; AAI's package bundles 14.51 next to its Python runtime."""
+    base = Path(sys.base_prefix)
+    sysdir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    item = {"id": "vcruntime", "name": "Microsoft Visual C++ runtime 14.40+", "category": "core",
+            "mandatory_for": ["voice", "core_ai"]}
+    if os.name != "nt":
+        return item | {"status": "installed", "version": "n/a", "path": None, "detail": "not needed on this OS"}
+    for where in (base, sysdir):
+        v = _file_version(where / "msvcp140.dll")
+        if v:
+            ok = tuple(int(x) for x in v.split(".")[:2]) >= VC_MIN
+            if ok or where == sysdir:
+                res = {"status": "installed" if ok else "outdated", "version": v, "path": str(where / "msvcp140.dll")}
+                if not ok:
+                    res |= {"reason": "Older than 14.40: speech (Piper, Whisper) cannot load and the service may "
+                                      "crash.",
+                            "resolution": "Use the AAI package with the bundled runtime, or install the Microsoft "
+                                          "Visual C++ 2015-2022 Redistributable (x64) 14.40 or later. For llama.cpp, "
+                                          "copy msvcp140*.dll, vcruntime140*.dll and concrt140.dll from AAI's "
+                                          "runtime\\python folder next to llama-server.exe."}
+                return item | res
+    return item | {"status": "missing", "version": None, "path": None,
+                   "reason": "msvcp140.dll not found.",
+                   "resolution": "Install the Microsoft Visual C++ 2015-2022 Redistributable (x64) 14.40 or later."}
+
+
+def detect_browser(p: Prereq) -> dict[str, Any]:
+    found = [b for b in find_browsers() if b["id"] in (p.id, f"{p.id}_beta")]
+    if found:
+        b = found[0]
+        return {"id": p.id, "name": b["name"], "category": p.category, "status": "installed", "version": b["version"],
+                "path": b["path"], "detail": b["name"], "mandatory_for": p.mandatory_for}
+    return {"id": p.id, "name": p.name, "category": p.category, "status": "missing", "version": None,
+            "path": None, "reason": p.reason, "resolution": p.resolution, "mandatory_for": p.mandatory_for}
+
+
 def detect_one(p: Prereq) -> dict[str, Any]:
+    if p.category == "browser":
+        return detect_browser(p)
     for cmd in p.commands:
         found, path, out = _run(cmd)
         if found:
@@ -99,7 +172,7 @@ def detect_one(p: Prereq) -> dict[str, Any]:
 
 
 def detect_all(llm_endpoints: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    items = [detect_one(p) for p in CATALOG]
+    items = [vc_runtime_status()] + [detect_one(p) for p in CATALOG]
     endpoints = []
     for ep in llm_endpoints or []:
         url = ep["base_url"].rstrip("/") + ("/api/tags" if ep.get("kind") == "ollama" else "/v1/models")
