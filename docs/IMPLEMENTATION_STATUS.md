@@ -143,4 +143,4 @@ IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
 | Meeting memory vs the previous meeting's timestamp; asynchronous reports; schedules with time zones and reminders (no auto microphone) | Implemented + verified | |
 | Blocker Management: derived from live state, resolution evidence, chains to root, cycle detection, escalation, notifications | Implemented + verified | `ui_blockers.png` |
 | Agent Identity Manager (immutable id, AI badge, example team) | Implemented + verified | `ui_agent_identities.png` |
-| Spoken replies with installed offline Windows voices | Partial: implemented, **not verified on Windows** | Bundled neural TTS (Piper) still pending |
+| Spoken agent replies: bundled Piper engine (EN/AR, voice per agent, male/female by identity, speed), queued playback; Windows voices as fallback | Implemented + verified with a generated test-tone voice | Real voice quality and Windows 11 audio not verified; see `docs/VOICE_ARCHITECTURE.md` |

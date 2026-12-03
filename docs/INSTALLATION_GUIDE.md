@@ -77,6 +77,20 @@ Passwords and tokens are stored in Windows Credential Manager, never in the conf
    Pipeline page. The browser asks for microphone permission once. The microphone works on
    `http://127.0.0.1:8790`; from other computers it needs HTTPS (team server mode).
 
+## Optional: spoken agent replies (offline)
+
+The speech engine (Piper) is installed with AAI. Voices are separate files:
+
+1. On a computer with internet access, download Piper voices from the `rhasspy/piper-voices` collection. Each
+   voice is two files: `<voice>.onnx` and `<voice>.onnx.json`. Suggested: `en_US-ryan-medium` (male),
+   `en_US-lessac-medium` (female), `ar_JO-kareem-medium` (Arabic, male). About 60 MB each.
+2. Copy both files of each voice to `%USERPROFILE%\AAI_Software_Factory\home\models\piper\`.
+3. In **Agent Identity Manager**, pick a voice per agent, or leave it empty: AAI then chooses a voice of the
+   agent's language and gender. For voices whose name AAI does not know, set the gender in `config/settings.json`
+   under `tts.voices`, e.g. `{"ar_JO-custom-medium": "female"}`.
+4. In a stand-up, tick **Read replies aloud**. Without Piper voices, AAI uses the Windows voices installed on the
+   PC (Settings > Time & language > Speech; add the Arabic speech pack for Arabic).
+
 ## Optional: database connections
 
 Open **Database Manager** (administrators, technical leads, integration engineers). Choose the engine (SQL Server,

@@ -141,6 +141,13 @@ class StageActionIn(BaseModel):
     note: str = Field("", max_length=4000)
 
 
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1500)
+    language: str = "en"
+    agent_id: str | None = None
+    voice_id: str | None = None
+
+
 class MeetingIn(BaseModel):
     kind: str = "daily"
     language: str = "en"
@@ -299,7 +306,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     async def security_headers(request: Request, call_next: Callable) -> Response:
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data:; style-src 'self';"
-                                                       " script-src 'self'; connect-src 'self'; frame-ancestors"
+                                                       " media-src 'self' blob:; script-src 'self'; connect-src 'self'; frame-ancestors"
                                                        " 'none'; base-uri 'none'; form-action 'self'")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -947,6 +954,22 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                        details={"seconds": result["seconds"], "language": result["language"],
                                 "model": result["model"], "chars": len(result["text"])})
         return result
+
+    @app.get("/api/voice/tts")
+    def tts_status(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return f.speech.status()
+
+    @app.post("/api/voice/speak")
+    async def tts_speak(body: SpeakIn, ctx: Ctx = Depends(need("dashboard.view"))) -> Response:
+        from starlette.concurrency import run_in_threadpool
+        voice_id, gender, rate = body.voice_id, "", 1.0
+        if body.agent_id:
+            ident = f.identities.get(body.agent_id)
+            voice_id = voice_id or ident["voice_id"]
+            gender, rate = ident["gender"], ident["speaking_rate"]
+        audio, v = await run_in_threadpool(lambda: f.speech.synthesize(body.text, language=body.language,
+                                                                        voice_id=voice_id, gender=gender, rate=rate))
+        return Response(audio, media_type="audio/wav", headers={"X-AAI-Voice": v["id"], "Cache-Control": "no-store"})
 
     @app.get("/api/pipelines/options")
     def pipeline_options(ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:

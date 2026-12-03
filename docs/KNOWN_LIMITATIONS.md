@@ -72,3 +72,7 @@ Stated plainly so nobody relies on something that has not been proven.
     verified only against the TFS REST test double. Stand-up minutes PDF uses the installed Edge (verified with
     Chromium here). Meeting turns are generated from execution history; a project with no recorded activity has
     nothing to report.
+28. Spoken replies: Piper voices are not bundled (copy voice files into `home/models/piper`); verified only with a
+    generated test-tone voice. The public Piper voices include an Arabic male voice but no Arabic female voice;
+    use the Windows Arabic voice or a custom voice. Piper (piper-tts) is GPL-3.0 licensed: needs legal review
+    before AAI is distributed outside the organisation. Microphone/speaker selection inside the page is not built.

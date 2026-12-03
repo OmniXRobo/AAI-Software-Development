@@ -72,6 +72,9 @@ DEFAULTS: dict[str, Any] = {
     # Offline voice input: a CTranslate2 Whisper model folder copied into models_dir (nothing is downloaded).
     "voice": {"enabled": True, "models_dir": "models/whisper", "model": None, "language": "auto",
               "device": "cpu", "compute_type": "int8", "cpu_threads": 0, "beam_size": 5},
+    # Offline spoken replies: Piper voice files (<voice>.onnx + .onnx.json) copied into models_dir. "voices" maps a
+    # voice id to "male"/"female" when the name is not a well-known Piper voice.
+    "tts": {"enabled": True, "models_dir": "models/piper", "voices": {}},
     # AI stand-ups and blockers: unresolved blockers escalate to project managers, then administrators.
     "standup": {"escalation_hours": [24, 72]},
 }

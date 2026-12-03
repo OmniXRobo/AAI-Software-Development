@@ -67,13 +67,46 @@
     const rx = gender === "female" ? FEMALE : gender === "male" ? MALE : null;
     return (rx && voices.find((v) => rx.test(v.name))) || voices[0];
   }
-  function speak(text, lang, ident) {
+  // Server voices (Piper, bundled engine) first; installed Windows voices as a fallback.
+  let ttsP = null;
+  const ttsStatus = () => (ttsP = ttsP || api("GET", "/api/voice/tts").catch(() => ({ available: false, languages: [], voices: [] })));
+  const queue = [];
+  let playing = false;
+  async function playNext() {
+    if (playing || !queue.length) return;
+    playing = true;
+    const job = queue.shift();
+    const done = () => { playing = false; playNext(); };
+    try {
+      const r = await fetch("/api/voice/speak", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": A.S.csrf }, body: JSON.stringify(job) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || `HTTP ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      const audio = new Audio(url);
+      audio.onended = audio.onerror = () => { URL.revokeObjectURL(url); done(); };
+      await audio.play();
+    } catch (e) { toast(e.message, true); done(); }
+  }
+  async function speak(text, lang, ident) {
+    const st = await ttsStatus();
+    if (st.available && st.languages.includes(lang)) {
+      queue.push({ text: text.slice(0, 1500), language: lang, agent_id: ident ? ident.agent_id : null });
+      playNext();
+      return true;
+    }
     const v = offlineVoice(lang, ident && ident.gender);
     if (!v) return false;
     const u = new SpeechSynthesisUtterance(text);
     u.voice = v; u.lang = v.lang; u.rate = (ident && ident.speaking_rate) || 1;
     speechSynthesis.speak(u);
     return true;
+  }
+  async function voiceLabel(lang) {
+    const st = await ttsStatus();
+    const sv = st.available && st.voices.filter((v) => v.lang === lang);
+    if (sv && sv.length) return `${t("su_voice_using")}: ${sv.map((v) => `${v.name}${v.gender ? " (" + v.gender + ")" : ""}`).join(", ")}`;
+    const v = offlineVoice(lang);
+    return v ? `${t("su_voice_using")}: ${v.name} (Windows)` : t("su_voice_none");
   }
 
   // ---------------- stand-up overview ----------------
@@ -152,10 +185,7 @@
     const items = h("div");
     const memory = h("div", { class: "card", testid: "su-memory" });
 
-    const updateVoiceNote = () => {
-      const v = offlineVoice(showLang.value);
-      voiceNote.textContent = v ? `${t("su_voice_using")}: ${v.name}` : t("su_voice_none");
-    };
+    const updateVoiceNote = () => { voiceLabel(showLang.value).then((x) => { voiceNote.textContent = x; }); };
     if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = updateVoiceNote;
     showLang.addEventListener("change", () => { updateVoiceNote(); draw(m); });
 
@@ -302,6 +332,7 @@
   // ---------------- agent identities ----------------
   PAGES.identities = async (page) => {
     const list = await api("GET", "/api/agents/identities");
+    const tts = await ttsStatus();
     const manage = can("agents.manage");
     const editor = h("div", { testid: "id-editor" });
     const edit = (a) => {
@@ -317,6 +348,7 @@
           field("role_title", h("input", { value: a.role_title, testid: "id-role" })), field("department", h("input", { value: a.department })),
           field("specialization", h("input", { value: a.specialization })),
           field("icon", h("select", { testid: "id-icon" }, opt(Object.keys(ICON), a.icon))), field("gender", h("select", {}, opt(["", "male", "female"], a.gender))),
+          field("voice_id", h("select", { testid: "id-voice" }, opt(["", ...tts.voices.map((v) => v.id)], a.voice_id || ""))),
           field("language", h("select", {}, opt(["auto", "en", "ar"], a.language))), field("speaking_rate", h("input", { type: "number", step: "0.1", min: "0.5", max: "2", value: a.speaking_rate })),
           field("speaking_style", h("input", { value: a.speaking_style })), field("preferences", h("input", { value: a.preferences }))),
         h("label", {}, h("span", {}, "avatar (PNG/JPEG)"), file),
@@ -327,7 +359,8 @@
           h("button", { class: "btn", onclick: () => guarded(async () => { await api("POST", `/api/agents/identities/${a.agent_id}/reset`); route(); }) }, t("id_reset")),
           h("button", { class: "btn", testid: "id-voice-test", onclick: () => {
             const lang = a.language === "ar" ? "ar" : "en";
-            if (!speak(lang === "ar" ? `مرحباً، أنا ${a.display_name}` : `Hello, I am ${a.display_name}, ${a.role_title}.`, lang, a)) toast(t("su_voice_none"), true); } }, "▶ voice"))));
+            speak(lang === "ar" ? `مرحباً، أنا ${a.display_name}` : `Hello, I am ${a.display_name}, ${a.role_title}.`, lang, a)
+              .then((ok) => { if (!ok) toast(t("su_voice_none"), true); }); } }, "▶ voice"))));
     };
     page.append(h("div", { class: "card", testid: "id-list" }, h("p", { class: "muted" }, t("id_note")),
       manage ? h("button", { class: "btn", testid: "id-example", onclick: () => guarded(async () => {
