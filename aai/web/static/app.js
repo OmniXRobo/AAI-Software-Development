@@ -652,9 +652,13 @@
       screens.mockups.length ? [h("div", { class: "row" }, screens.mockups.map((n) => h("button", { class: "btn small", testid: `mockup-${n}`, onclick: () => showMock(n) }, n))), preview] : null,
       screens.screenshots.length ? h("div", { class: "shots" }, screens.screenshots.map((n) => h("a", { href: `/api/pipelines/${id}/screenshots/${n}`, target: "_blank", rel: "noopener" },
         h("img", { src: `/api/pipelines/${id}/screenshots/${n}`, alt: n, class: "shot" })))) : null,
-      screens.manual.help ? h("p", {}, h("a", { href: `/api/pipelines/${id}/help/index.html`, target: "_blank", rel: "noopener", testid: "manual-help" }, t("open_help")),
-        screens.manual.pdf ? [" · ", h("a", { href: `/api/pipelines/${id}/help/USER_MANUAL.pdf`, target: "_blank", rel: "noopener", testid: "manual-pdf" }, "PDF")] : null,
-        " · ", h("a", { href: `/api/pipelines/${id}/help/f1-help.js`, testid: "manual-f1" }, "f1-help.js")) : null) : null;
+      screens.manual.help ? h("div", { testid: "manual-links" }, h("p", {}, h("a", { href: `/api/pipelines/${id}/help/index.html`, target: "_blank", rel: "noopener", testid: "manual-help" }, t("open_help")),
+        " · ", h("a", { href: `/api/pipelines/${id}/help/f1-help.js`, testid: "manual-f1" }, "f1-help.js")),
+        (screens.manual.languages || []).map((lg) => h("p", { lang: lg }, h("b", {}, lg === "ar" ? "العربية" : "English"), ": ",
+          h("a", { href: `/api/pipelines/${id}/help/${lg}/index.html`, target: "_blank", rel: "noopener", testid: `manual-help-${lg}` }, t("manual_text")),
+          screens.manual.pdf[lg] ? [" · ", h("a", { href: `/api/pipelines/${id}/help/${lg}/USER_MANUAL.pdf`, target: "_blank", rel: "noopener", testid: `manual-pdf-${lg}` }, "PDF")] : null,
+          screens.manual.video[lg] ? [" · ", h("a", { href: `/api/pipelines/${id}/help/${lg}/${screens.manual.video[lg]}`, target: "_blank", rel: "noopener", testid: `manual-video-${lg}` }, t("manual_video"))]
+            : [" · ", h("span", { class: "muted" }, t("manual_no_video"))]))) : null) : null;
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
     return h("div", { testid: "pipeline-view" },

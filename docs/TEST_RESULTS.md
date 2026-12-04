@@ -3,11 +3,25 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 201 passed, 2 skipped (2026-12-04, delivery flow and server mode)
+## 1. Automated tests — 204 passed, 2 skipped (2026-12-04, manual videos)
 
-`python -m pytest -q` → `201 passed, 2 skipped` in 113 s ([pytest.txt](verification/pytest.txt)). Both skipped
-tests need a PostgreSQL server. With `AAI_TEST_POSTGRES` pointing at a local PostgreSQL 16, AAI's own storage runs
-on PostgreSQL for every test: `202 passed, 1 skipped` ([pytest_postgresql.txt](verification/pytest_postgresql.txt)).
+`python -m pytest -q` → `204 passed, 2 skipped` ([pytest.txt](verification/pytest.txt)). Both skipped tests need a
+PostgreSQL server. With `AAI_TEST_POSTGRES` pointing at a local PostgreSQL 16, AAI's own storage runs on PostgreSQL
+for every test: `205 passed, 1 skipped` ([pytest_postgresql.txt](verification/pytest_postgresql.txt)).
+
+New in the manual-video run:
+
+| File | Tests | Covers |
+|---|---|---|
+| `tests/test_manual_video.py` | 3 | sentence groups for subtitles (English and Arabic punctuation, long sentences split); slide HTML right to left for Arabic, escaped, theme colour checked; a real H.264/AAC encode with a synthetic voice: video and audio streams, duration, WebVTT cues, chapters, errors when there is nothing to narrate or the browser misses a slide |
+| `tests/test_pipeline.py` (changed) | 7 | the documentation agent writes the English and Arabic manuals with screenshots; "Publish the user manual" stops when the Arabic voice is missing and succeeds after it is installed and the stage is retried; language choice page, English and Arabic (right to left) pages with photos, video, subtitles and "play this part" links; two PDFs; two MP4 files read back with their streams |
+
+The help site was also opened in a real Chromium: the language choice keeps the section (`#trip-search`), the
+Arabic video loads, and the next visit goes straight to the remembered language. The real English and Arabic Piper
+voices were not available in the build environment (synthetic test voices were used), so how they sound has to be
+checked on the target PC.
+
+Earlier in the same day (delivery flow and server mode):
 
 New in this run:
 
