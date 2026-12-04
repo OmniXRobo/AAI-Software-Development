@@ -252,14 +252,18 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
         _stage("manual_testing", "confirmation", "Manual testing sign-off by testers", confirm_as="manual_testing"),
         _stage("po_acceptance", "confirmation", "Product owner demo and acceptance", confirm_as="po_acceptance"),
         _stage("user_manual", "agent", "Write the user manual", agent="documentation", artifact="user_manual",
-               instructions="Write the user manual of the delivered application for its end users, from"
-                            " docs/aai/REQUIREMENTS.md, docs/aai/UI_UX_DESIGN.md, the mock-ups and screenshots in"
-                            " docs/aai/, and the code. One '## ' section per screen with the heading followed by"
-                            " {{#<screen id>}} (the same id as data-help-id), explaining its purpose, fields,"
-                            " buttons, rules and messages step by step; then sections for common tasks, roles and"
-                            " permissions, and FAQ. Plain language. Save it with save_artifact kind 'user_manual'."
-                            "{change_text}"),
-        _stage("publish_manual", "manual", "Publish the user manual (PDF and F1 help site)"),
+               extra_artifacts=["user_manual_ar"],
+               instructions="Write the user manual of the delivered application for its end users, in English AND"
+                            " in Arabic, from docs/aai/REQUIREMENTS.md, docs/aai/UI_UX_DESIGN.md, the mock-ups and"
+                            " the screenshots in docs/aai/screenshots, and the code. One '## ' section per screen"
+                            " with the heading followed by {{#<screen id>}} (the same id as data-help-id), explaining"
+                            " its purpose, fields, buttons, rules and messages step by step, with the screen's"
+                            " screenshot as ![<screen name>](screenshots/<file>.png) when one exists; then sections"
+                            " for common tasks, roles and permissions, and FAQ. Plain, spoken-style sentences: the"
+                            " text is also narrated in the manual's video. Save the English manual with save_artifact"
+                            " kind 'user_manual' and the Arabic translation (same sections, same {{#id}} anchors,"
+                            " same screenshots) with kind 'user_manual_ar'.{change_text}"),
+        _stage("publish_manual", "manual", "Publish the user manual: F1 help site, PDF and narrated videos (English and Arabic)"),
         _stage("approve_production", "approval", "Approve the production release",
                approval_stage="production_release", artifacts=["@source", "user_manual"]),
         _stage("deploy_production", "deploy", "Deploy to production", environment="production"),
@@ -302,6 +306,9 @@ class PipelineEngine:
         self.security: Any = None          # SecurityScanner, for the security_scan stage
         self.gateway: Any = None           # Gateway, to describe uploaded mock-up images with a vision model
         self.pdf: Any = None               # callable(html) -> bytes, for the user manual PDF
+        self.render_png: Any = None        # callable([html]) -> [png], slides of the manual videos
+        self.speech: Any = None            # SpeechService (Piper), narration of the manual videos
+        self.manual_video: dict[str, Any] = {"required": True, "rate": 1.0}
         self.design_defaults: dict[str, Any] = {}  # settings "design": organisation, colours, fonts
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -607,6 +614,26 @@ class PipelineEngine:
                 return False
             evidence["artifact"] = ARTIFACTS[d["artifact"]]
             evidence["artifact_sha256"] = hashlib.sha256(content.encode()).hexdigest()
+            for extra in d.get("extra_artifacts", []):
+                ef = self._workspace(p) / ARTIFACTS[extra]
+                if not ef.exists():
+                    self._set_stage(stage["id"], "failed", evidence=evidence,
+                                    message=f"The agent finished without saving {ARTIFACTS[extra]}. Retry the stage.")
+                    return False
+                extra_content = ef.read_text(encoding="utf-8")
+                problems = validate(extra, extra_content)
+                if not problems and extra == "user_manual_ar":
+                    from .manual import section_ids
+                    en, ar = section_ids(content), section_ids(extra_content)
+                    if set(en) != set(ar):
+                        problems = [f"The Arabic manual's sections must match the English ones (same {{#id}}):"
+                                    f" missing {sorted(set(en) - set(ar))[:5]}, extra {sorted(set(ar) - set(en))[:5]}"]
+                if problems:
+                    self._set_stage(stage["id"], "failed", evidence=evidence,
+                                    message=f"Invalid {ARTIFACTS[extra]}: " + "; ".join(problems[:5]))
+                    return False
+                evidence.setdefault("artifacts", {})[ARTIFACTS[extra]] = hashlib.sha256(
+                    extra_content.encode()).hexdigest()
             if d.get("verdict"):
                 verdict = next((ln.split(":", 1)[1].strip().upper() for ln in content.splitlines()
                                 if ln.strip().upper().startswith("VERDICT:")), "")
@@ -762,13 +789,39 @@ class PipelineEngine:
             self._set_stage(stage["id"], "failed", message="docs/aai/USER_MANUAL.md does not exist")
             return False
         project = self.orch.project(p["project_id"])
+        cfg = self.manual_video or {}
+        video = None
+        if self.speech is not None and self.render_png is not None:
+            from .manual_video import make_video
+            theme = self._design_theme(p)
+
+            def video(**kw: Any) -> dict[str, Any]:
+                return make_video(synthesize=self.speech.synthesize, render=self.render_png, theme=theme,
+                                  rate=float(cfg.get("rate", 1.0)), **kw)
+        titles = {"en": f"{project['name']}: user manual", "ar": f"{project['name']}: دليل المستخدم"}
         try:
-            res = manual.publish(ws, title=f"{project['name']}: user manual", pdf=self.pdf)
+            res = manual.publish(ws, title=titles["en"], titles=titles, pdf=self.pdf, video=video)
         except Exception as e:  # the PDF needs the installed Edge/Chromium; report the real reason
             self._set_stage(stage["id"], "failed", message=f"Publishing the manual failed: {e}")
             return False
-        msg = f"Help site with {res['sections']} sections (F1 script help/f1-help.js)"
-        msg += f" and PDF {res['pdf']}" if res["pdf"] else "; no PDF: no browser for PDF rendering in this service"
+        names = {"en": "English", "ar": "Arabic"}
+        missing = [lg for lg in ("en", "ar") if lg not in res["languages"]]
+        no_video = {lg: res["video_errors"].get(lg) or ("no offline voice or browser configured" if video is None
+                                                         else "not made") for lg in res["languages"]
+                    if lg not in res["videos"]}
+        parts = [f"{names[lg]}: {res['manuals'][lg]['sections']} sections"
+                 + (", PDF" if res["manuals"][lg]["pdf"] else ", no PDF (no browser for PDF rendering)")
+                 + (f", video {res['videos'][lg]['seconds']} s" if lg in res["videos"] else ", no video")
+                 for lg in res["languages"]]
+        msg = "Help site help/index.html (F1 script help/f1-help.js). " + "; ".join(parts)
+        if missing:
+            msg += ". Missing manual: " + ", ".join(names[lg] for lg in missing)
+        if no_video:
+            msg += ". Video not made: " + "; ".join(f"{names[lg]}: {why}" for lg, why in no_video.items())
+        if cfg.get("required", True) and (missing or no_video):
+            self._set_stage(stage["id"], "failed", evidence=res, message=msg + ". Fix this (for a voice: copy the"
+                            " Piper voice of the language into models/piper) and retry the stage.")
+            return False
         self._set_stage(stage["id"], "succeeded", evidence=res, message=msg)
         return True
 

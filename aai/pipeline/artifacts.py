@@ -27,6 +27,7 @@ ARTIFACTS: dict[str, str] = {
     "mockup": "docs/aai/mockups/{name}.html",
     "dev_plan": "docs/aai/dev_plan.json",
     "user_manual": "docs/aai/USER_MANUAL.md",
+    "user_manual_ar": "docs/aai/USER_MANUAL.ar.md",
 }
 MOCKUP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,59}$")
 PLAN_STATUSES = {"todo", "doing", "done"}
@@ -67,10 +68,21 @@ def validate(kind: str, content: str) -> list[str]:
     """Return a list of problems (empty when valid)."""
     if kind == "mockup":
         return validate_mockup(content)
-    if kind == "user_manual":
+    if kind in ("user_manual", "user_manual_ar"):
         problems = [] if len(content.strip()) >= 200 else ["The manual is too short"]
         if not re.search(r"^## ", content, re.M):
             problems.append("Use one '## ' section per screen or task")
+        if kind == "user_manual_ar":
+            if len(re.findall(r"[\u0600-\u06FF]", content)) < 100:
+                problems.append("The Arabic manual must be written in Arabic")
+            bare = [ln for ln in content.splitlines() if ln.startswith("## ") and not re.search(r"\{#[a-z0-9-]+\}\s*$", ln)]
+            if bare:
+                problems.append("Every '## ' heading of the Arabic manual needs the same {#id} as in the English"
+                                f" manual, e.g. '## تخطيط رحلة {{#trip-create}}'. Missing on: {bare[0][:80]}")
+        for ref in re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", content):
+            if not re.match(r"^(docs/aai/)?screenshots/[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpe?g|webp)$", ref, re.I):
+                problems.append(f"Image '{ref}': use screenshots from docs/aai/screenshots, e.g."
+                                " ![Trip screen](screenshots/trip-create.png)")
         return problems
     if not ARTIFACTS[kind].endswith(".json"):
         return [] if len(content.strip()) >= 40 else ["The document is empty or too short."]
@@ -164,7 +176,8 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 def register(reg: ToolRegistry) -> None:
     reg.register(Tool("save_artifact", "Save a delivery artifact (requirements, user_stories, test_cases, ui_ux_design,"
-                      " mockup (with name), dev_plan, review_report, test_report, user_manual, support_runbook,"
+                      " mockup (with name), dev_plan, review_report, test_report, user_manual, user_manual_ar"
+                      " (Arabic manual), support_runbook,"
                       " impact_analysis). Artifacts are validated; fix any reported problems and save again.",
                       _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"},
                             "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"}},

@@ -155,6 +155,10 @@ class Factory:
         self.pipelines.gateway = self.gateway
         self.pipelines.design_defaults = dict(settings.get("design", {}) or {})
         self.pipelines.pdf = self.reports.pdf
+        from .reports.pdf import html_to_pngs
+        self.pipelines.render_png = html_to_pngs
+        self.pipelines.speech = self.speech
+        self.pipelines.manual_video = dict(settings.get("pipeline.manual_video", {}) or {})
         self.patches = PatchManager(self.db, home=settings.home, audit=self.audit)
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary

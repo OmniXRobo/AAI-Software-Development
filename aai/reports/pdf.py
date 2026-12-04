@@ -45,3 +45,37 @@ def html_to_pdf(html: str, *, landscape: bool = False, executable_path: str | No
                             margin={"top": "14mm", "bottom": "14mm", "left": "12mm", "right": "12mm"})
         finally:
             browser.close()
+
+
+def html_to_pngs(pages: list[str], *, width: int = 1280, height: int = 720,
+                 executable_path: str | None = None) -> list[bytes]:
+    """Screenshots of HTML pages at a fixed size (video slides), with the same browser and isolation as PDFs."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:  # pragma: no cover - depends on installation
+        raise PdfError(f"Playwright is not installed ({e})") from e
+    exe = executable_path or os.environ.get("AAI_BROWSER_EXECUTABLE")
+    candidates: list[dict[str, Any]] = ([{"executable_path": exe}] if exe else
+                                        [{"channel": "msedge"}, {"channel": "chrome"}] + launch_candidates())
+    errors = []
+    with sync_playwright() as p:
+        browser = None
+        for extra in candidates:
+            try:
+                browser = p.chromium.launch(headless=True, **extra)
+                break
+            except Exception as e:
+                errors.append(f"{extra or 'bundled chromium'}: {str(e).splitlines()[0]}")
+        if browser is None:
+            raise PdfError("No browser available to render the video slides. Tried " + "; ".join(errors))
+        try:
+            ctx = browser.new_context(java_script_enabled=False, viewport={"width": width, "height": height})
+            ctx.route("**/*", lambda route: route.abort())
+            page = ctx.new_page()
+            shots = []
+            for html in pages:
+                page.set_content(html, wait_until="load")
+                shots.append(page.screenshot(type="png"))
+            return shots
+        finally:
+            browser.close()

@@ -12,6 +12,7 @@ Security controls (spec sections 68-71):
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -1476,7 +1477,11 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         return {"mockups": sorted(p.stem for p in mock.glob("*.html")) if mock.is_dir() else [],
                 "screenshots": sorted(p.name for p in shots.glob("*.png")) if shots.is_dir() else [],
                 "plan": plan if isinstance(plan, list) else [],
-                "manual": {"help": (ws / "help/index.html").is_file(), "pdf": (ws / "help/USER_MANUAL.pdf").is_file()}}
+                "manual": {"help": (ws / "help/index.html").is_file(),
+                           "languages": [lg for lg in ("en", "ar") if (ws / f"help/{lg}/index.html").is_file()],
+                           "pdf": {lg: (ws / f"help/{lg}/USER_MANUAL.pdf").is_file() for lg in ("en", "ar")},
+                           "video": {lg: next((n for n in ("manual.mp4", "manual.webm")
+                                               if (ws / f"help/{lg}/{n}").is_file()), None) for lg in ("en", "ar")}}}
 
     PREVIEW_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
                    "form-action 'none'; base-uri 'none'; sandbox")
@@ -1503,25 +1508,31 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             raise HTTPException(404, "Unknown screenshot")
         return Response(fp.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
-    @app.get("/api/pipelines/{pid}/help/{name}")
-    def pipeline_help(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
-        types = {"index.html": "text/html; charset=utf-8", "help.css": "text/css", "USER_MANUAL.pdf": "application/pdf",
-                 "f1-help.js": "text/javascript"}
-        if name not in types:
+    HELP_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
+                  ".pdf": "application/pdf", ".mp4": "video/mp4", ".webm": "video/webm", ".vtt": "text/vtt",
+                  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+    HELP_PATH = re.compile(r"^(index\.html|help\.css|lang\.js|f1-help\.js|(en|ar)/(index\.html|USER_MANUAL\.pdf|"
+                           r"manual\.(mp4|webm|vtt))|img/[A-Za-z0-9][A-Za-z0-9_.-]{0,100}\.(png|jpe?g|webp))$")
+
+    @app.get("/api/pipelines/{pid}/help/{path:path}")
+    def pipeline_help(pid: int, path: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
+        if not HELP_PATH.match(path) or ".." in path:
             raise HTTPException(404, "Unknown file")
-        fp = _pipeline_ws(ctx, pid) / "help" / name
+        fp = _pipeline_ws(ctx, pid) / "help" / path
         if not fp.is_file():
             raise HTTPException(404, "The manual is not published yet")
+        ext = fp.suffix.lower()
         headers = {"Cache-Control": "no-store"}
-        data = fp.read_bytes()
-        if name == "index.html":  # the sandboxed preview cannot fetch help.css with the session: inline it
-            css = (fp.parent / "help.css").read_text(encoding="utf-8") if (fp.parent / "help.css").is_file() else ""
-            data = data.replace(b'<link rel="stylesheet" href="help.css">', b"<style>" + css.encode() + b"</style>")
-            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; sandbox"
+        if ext == ".html":  # generated from escaped Markdown; own CSP, framed by AAI only
+            headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'"
+                                                  " data:; media-src 'self'; script-src 'self'; form-action 'none';"
+                                                  " base-uri 'none'")
             headers["X-AAI-Preview"] = "1"
-        if name.endswith(".js"):
+        if path == "f1-help.js":
             headers["Content-Disposition"] = "attachment; filename=f1-help.js"
-        return Response(data, media_type=types[name], headers=headers)
+        if ext in (".mp4", ".webm"):  # FileResponse answers Range requests, so the video can be seeked
+            return FileResponse(fp, media_type=HELP_TYPES[ext], headers=headers)
+        return Response(fp.read_bytes(), media_type=HELP_TYPES[ext], headers=headers)
 
     @app.post("/api/pipelines/{pid}/confirm")
     def pipeline_confirm(pid: int, body: ConfirmIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:

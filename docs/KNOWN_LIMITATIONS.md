@@ -131,5 +131,10 @@ Stated plainly so nobody relies on something that has not been proven.
 48. Uploaded mock-up images reach the UI/UX agent as a description only when a vision-capable local model is
     configured; without one the agent gets the designer's text and the file names, and AAI says so.
 49. The help site and PDF are generated from the manual Markdown with a deliberately small converter (headings,
-    lists, tables, code, bold/italic, in-page links); images in the manual are not supported yet. AI videos for the
-    manual are deferred.
+    lists, tables, code, bold/italic, in-page links, screenshots from `docs/aai/screenshots/`).
+50. The narrated manual videos (one English, one Arabic) are slides with spoken narration: each slide is a section's
+    screenshot (or its key points) and the offline Piper voice reads the section. They are not screen recordings of
+    the application being used. A video is made only when the Piper voice of that language is in `models/piper`;
+    without it the "Publish the user manual" stage stops and says which voice to copy (set
+    `pipeline.manual_video.required` to `false` to publish without videos). Verified with synthetic test voices;
+    the sound of the real English and Arabic voices has to be checked on the target PC.

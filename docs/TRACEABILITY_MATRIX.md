@@ -172,7 +172,7 @@ Columns as in Part A. Rows whose content is covered by a Part A row point to it.
 | M-074 | Change request and impact analysis | Verified | `aai/pipeline/engine.py` | impact_analysis | `test_pipeline.py` (pass) | | | | |
 | M-075 | Demo and UAT | Verified | pipeline UAT stage | | `test_pipeline.py` (pass) | | QA roles only | | |
 | M-076 | Automatic production deployment | Verified | `aai/integrations/deploy.py` | deployment | `test_ci_deploy.py` (pass) | | Always needs human approval | | Real servers |
-| M-077 | Documentation and user manual agent | Partial | `documentation` agent, `aai/pipeline/manual.py` | documentation | `test_pipeline.py` (pass, scripted model; real Chromium PDF) | `DELIVERY_FLOW.md` | Manual Markdown is escaped; help page has its own CSP | Published as an offline help site with F1 context help and a PDF. Quality model-dependent; AI videos deferred by the product owner | Real model |
+| M-077 | Documentation and user manual agent | Partial | `documentation` agent, `aai/pipeline/manual.py` | documentation | `test_pipeline.py` (pass, scripted model; real Chromium PDF) | `DELIVERY_FLOW.md` | Manual Markdown is escaped; help page has its own CSP | Published as an offline help site (English and Arabic) with F1 context help, PDFs and narrated videos. Quality model-dependent | Real model |
 | M-078 | Production AI chatbot | Verified | `aai/support/` | production_chatbot | `test_support.py` (pass) | `ui_support_*.png` | Origin allow-list, hashed channel token | Answer quality model-dependent | Real model |
 | M-079 | AI application operations agent | Verified | `aai/operations/registry.py` | application_operations | `test_operations_chatbot.py` (pass) | `ui_functions.png` | Changes need approval, one run per approval | | |
 | M-080 | Production support agent | Verified | `aai/support/` | production_support | `test_support.py` (pass) | | | | |
@@ -203,8 +203,8 @@ Columns as in Part A. Rows whose content is covered by a Part A row point to it.
 
 ## Part C: delivery flow requested by the product owner (2026-12-04)
 
-The flow is described in [DELIVERY_FLOW.md](DELIVERY_FLOW.md). AI videos for the manual were deferred by the
-product owner and are not part of this part.
+The flow is described in [DELIVERY_FLOW.md](DELIVERY_FLOW.md). Narrated manual videos in English and Arabic were
+added on 2026-12-04 at the product owner's request (F-17).
 
 | ID | Step | Status | Code | Tests / evidence | Missing or external |
 |---|---|---|---|---|---|
@@ -221,9 +221,10 @@ product owner and are not part of this part.
 | F-11 | Agent reports done; deployment to the test server needs human confirmation | Verified | stages `approve_test_deploy`, `deploy_test` | `test_pipeline.py` (pass) | |
 | F-12 | On the test server: Python Playwright scripts, functional, end-to-end UI, security and performance tests; issues go back to the developer | Awaiting external | stages `security_scan`, `system_test`, `performance` | `test_pipeline.py::test_security_findings_and_failed_tests_go_back_to_development` (pass) | A real test server and a real model writing the scripts |
 | F-13 | Product owner demo; change request → impact analysis → developer approval → same cycle | Verified | `create_change_request`, stage `po_acceptance` | `test_pipeline.py` (pass) | |
-| F-14 | PDF user manual and F1 help site in the application before production | Verified | `aai/pipeline/manual.py`, stage `publish_manual` | `test_pipeline.py::test_manual_markdown_is_escaped_and_real_pdf` (pass, real Chromium) | Manual content quality depends on the model |
+| F-14 | PDF user manual and F1 help site in the application before production, in English and Arabic, with screenshots | Verified | `aai/pipeline/manual.py`, stage `publish_manual` | `test_pipeline.py` (pass, real Chromium PDFs; help site checked in a real browser) | Manual content quality depends on the model |
 | F-15 | Production deployment with approval, then AI support embedded in the application | Verified | stages `approve_production`, `deploy_production`, `support_handover`; `aai/support/` | `test_pipeline.py`, `test_operations_chatbot.py` (pass) | Real production server |
 | F-16 | Applications of 300 to 700 pages with rules and data matrices, with correct TFS links | Partial | pipeline + business rules and data matrix (`aai/knowledge/engine.py`, `BUSINESS_RULES_ENGINE.md`, `DATA_MATRIX_ENGINE.md`) | TFS link structure verified on the double | Never run at that scale with a real model; no measurement of page throughput yet |
+| F-17 | Narrated user-manual video, one in English and one in Arabic; F1 asks for the language and shows the text-and-photo manual and the video in that language | Verified | `aai/pipeline/manual_video.py`, `aai/pipeline/manual.py`, `aai/reports/pdf.py::html_to_pngs`, stage `publish_manual` | `test_manual_video.py`, `test_pipeline.py` (pass: H.264/AAC MP4 per language, WebVTT subtitles, chapters, RTL Arabic page, stage stops without a voice) | Real Piper voices on the target PC; videos are narrated slides, not screen recordings |
 
 ## Summary
 

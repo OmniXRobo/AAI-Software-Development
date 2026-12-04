@@ -22,6 +22,7 @@ import pytest
 
 from aai.pipeline.engine import PipelineError, check_details
 from conftest import act
+from test_speech import tone_voice
 from test_integrations import TFS_CFG, FakeTfs
 
 PY = sys.executable
@@ -49,7 +50,12 @@ MOCKUP = ("<!doctype html><html><head><style>body{font-family:Tahoma;color:#0b3d
           "<button data-testid=\"trip-save\">Save</button></form></body></html>")
 MANUAL = ("# Fleet user manual\n\n## Plan a trip {#trip-create}\n\nOpen **Trips**, choose the driver and the bus, then"
           " press *Save*. A driver whose medical clearance expired cannot be chosen.\n\n1. Choose the depot\n"
-          "2. Choose the route\n\n## Search trips {#trip-search}\n\nEnter a date range and press Search.\n")
+          "2. Choose the route\n\n![Trip screen](screenshots/trip-create.png)\n\n## Search trips {#trip-search}\n\n"
+          "Enter a date range and press Search.\n")
+MANUAL_AR = ("# دليل مستخدم نظام الأسطول\n\n## تخطيط رحلة {#trip-create}\n\nافتح شاشة **الرحلات**، ثم اختر السائق"
+             " والحافلة، ثم اضغط *حفظ*. لا يمكن اختيار سائق انتهت صلاحية شهادته الطبية.\n\n1. اختر المستودع\n"
+             "2. اختر المسار\n\n![شاشة الرحلة](screenshots/trip-create.png)\n\n## البحث عن الرحلات {#trip-search}\n\n"
+             "أدخل نطاق التاريخ ثم اضغط زر البحث لعرض الرحلات المطابقة.\n")
 
 
 class App(BaseHTTPRequestHandler):
@@ -83,6 +89,8 @@ def env(factory, server):
     factory.pipelines.tfs_transport = httpx.MockTransport(fake.handler)
     factory.pipelines.health_attempts = 1
     factory.pipelines.pdf = lambda html: b"%PDF-1.4 " + html.encode()[:200]
+    factory.speech.models_dir.mkdir(parents=True, exist_ok=True)
+    tone_voice(factory.speech.models_dir, "en_US-lessac-medium", "en-us")  # test voice; Arabic is added by a test
     c = factory.connections
     c.create(kind="tfs", name="tfs", created_by="admin", secret="pat-123", config={**TFS_CFG, "allow_write": True})
     for envname in ("test", "production"):
@@ -133,7 +141,9 @@ class Model:
                                         act("finish", summary="reviewed")],
             "Automated functional": [act("save_artifact", kind="test_report", content=f"VERDICT: {verdict}\nTC-001"
                                          f" {verdict} (tests/e2e/test_trip.py)\nTC-002 PASS"), act("finish", summary="tested")],
-            "Write the user manual": [act("save_artifact", kind="user_manual", content=MANUAL), act("finish", summary="manual")],
+            "Write the user manual": [act("save_artifact", kind="user_manual", content=MANUAL),
+                                      act("save_artifact", kind="user_manual_ar", content=MANUAL_AR),
+                                      act("finish", summary="manual")],
             "Production support runbook": [act("save_artifact", kind="support_runbook", content="# Support\nMonitor"
                                                " /health; FAQ: how to reset a trip."), act("finish", summary="runbook")],
             "Impact analysis": [act("save_artifact", kind="impact_analysis", content="# Impact\nAffects trip.py, US-001,"
@@ -275,15 +285,38 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     with pytest.raises(PipelineError):  # developers cannot sign off manual testing
         P.confirm(p, "manual_testing", user=users["developer"], ok=True)
     P.confirm(p, "manual_testing", user=users["qa_engineer"], ok=True, note="Smoke-tested trip screen")
+    # the end-to-end tests saved a screenshot of the trip screen (the manual shows it)
+    (ws / "docs/aai/screenshots").mkdir(parents=True, exist_ok=True)
+    (ws / "docs/aai/screenshots/trip-create.png").write_bytes(
+        (Path(__file__).parents[1] / "docs/verification/ui_access_policies.png").read_bytes())
     P.confirm(p, "po_acceptance", user=users["product_owner"], ok=True)
     drive(f)
-    # user manual -> help site with F1 anchors and PDF, before the production approval
+    # user manual in English and Arabic -> help site, PDFs and narrated videos, before the production approval.
+    # Only the English voice is installed at first: the release waits, and says which voice is missing.
     st = status(f, p)
-    assert st["user_manual"] == "succeeded" and st["publish_manual"] == "succeeded", st
-    help_html = (ws / "help/index.html").read_text()
-    assert 'id="trip-create"' in help_html and "<strong>Trips</strong>" in help_html and "<script" not in help_html
-    assert "F1" in (ws / "help/f1-help.js").read_text() and (ws / "help/USER_MANUAL.pdf").read_bytes().startswith(b"%PDF")
-    assert stage(f, p, "publish_manual")["evidence"]["anchors"] == ["trip-create", "trip-search"]
+    assert st["user_manual"] == "succeeded" and st["publish_manual"] == "failed", st
+    assert "Arabic: No offline voice installed for language 'ar'" in stage(f, p, "publish_manual")["message"]
+    tone_voice(f.speech.models_dir, "ar_JO-kareem-medium", "ar")
+    P.retry(p, "publish_manual", user=users["administrator"])
+    drive(f)
+    st = status(f, p)
+    assert st["publish_manual"] == "succeeded", stage(f, p, "publish_manual")
+    assert 'data-lang="en"' in (ws / "help/index.html").read_text() and 'data-lang="ar"' in (ws / "help/index.html").read_text()
+    en_html, ar_html = (ws / "help/en/index.html").read_text(), (ws / "help/ar/index.html").read_text()
+    assert 'id="trip-create"' in en_html and "<strong>Trips</strong>" in en_html and "<script>" not in en_html
+    assert 'dir="rtl"' in ar_html and 'id="trip-create"' in ar_html and "<strong>الرحلات</strong>" in ar_html
+    assert 'src="../img/trip-create.png"' in en_html and (ws / "help/img/trip-create.png").is_file()
+    assert 'src="manual.mp4"' in en_html and 'srclang="ar"' in ar_html and "manual.mp4#t=" in ar_html
+    assert "F1" in (ws / "help/f1-help.js").read_text()
+    for lg in ("en", "ar"):
+        assert (ws / f"help/{lg}/USER_MANUAL.pdf").read_bytes().startswith(b"%PDF")
+        assert (ws / f"help/{lg}/manual.vtt").read_text(encoding="utf-8").startswith("WEBVTT")
+        import av
+        with av.open(str(ws / f"help/{lg}/manual.mp4")) as c:
+            assert {s.type for s in c.streams} == {"video", "audio"} and c.duration > 0
+    ev = stage(f, p, "publish_manual")["evidence"]
+    assert ev["anchors"] == ["trip-create", "trip-search"] and ev["videos"]["ar"]["voice"] == "ar_JO-kareem-medium"
+    assert [c["id"] for c in ev["videos"]["en"]["chapters"]] == ["trip-create", "trip-search"]
     assert "USER_MANUAL.md" in f.approvals.get(stage(f, p, "approve_production")["approval_id"])["artifact_ref"]
     approve(f, p, "approve_production", users["release_manager"])
     pl = P.get(p)
@@ -402,9 +435,11 @@ def test_manual_markdown_is_escaped_and_real_pdf(tmp_path):
         res = manual.publish(tmp_path, title="Fleet: user manual", pdf=html_to_pdf)
     except PdfError as e:  # pragma: no cover - only when no Chromium is installed
         pytest.skip(str(e))
-    page = (tmp_path / "help/index.html").read_text()
+    page = (tmp_path / "help/en/index.html").read_text()
     assert "<script>" not in page and "&lt;script&gt;" in page and 'href="javascript' not in page
-    assert res["pdf_bytes"] > 1000 and (tmp_path / "help/USER_MANUAL.pdf").read_bytes().startswith(b"%PDF")
+    assert "<img" not in page  # the referenced screenshot does not exist, so no image is shown
+    assert res["pdf_bytes"] > 1000 and (tmp_path / "help/en/USER_MANUAL.pdf").read_bytes().startswith(b"%PDF")
+    assert res["languages"] == ["en"] and res["videos"] == {}  # no video maker given: nothing claimed
 
 
 def test_pipeline_screens_api_previews_and_design_upload(factory, fake_server, env):
@@ -424,7 +459,7 @@ def test_pipeline_screens_api_previews_and_design_upload(factory, fake_server, e
         r = c.get(f"/api/pipelines/{p}/screens")
         assert r.status_code == 200, r.text
         sc = r.json()
-        assert sc["mockups"] == ["trip-create"] and sc["manual"] == {"help": False, "pdf": False}
+        assert sc["mockups"] == ["trip-create"] and sc["manual"]["help"] is False and sc["manual"]["languages"] == []
         r = c.get(f"/api/pipelines/{p}/mockups/trip-create")
         assert r.status_code == 200 and "trip-save" in r.text
         assert "sandbox" in r.headers["content-security-policy"] and "frame-ancestors 'self'" in r.headers["content-security-policy"]

@@ -4,7 +4,7 @@ This is the flow the product owner described on 2026-12-04, and how AAI Software
 says what the user does, what AAI does, and how far it is verified. The traceability rows are in
 [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md), Part C.
 
-AI videos for the user manual were explicitly deferred and are not part of this version.
+The user manual is written in English and Arabic and comes with a narrated video in each language.
 
 ## The pipeline (Delivery Pipeline page)
 
@@ -25,7 +25,7 @@ AI videos for the user manual were explicitly deferred and are not part of this 
 | 10 | Approve deployment to the test server | Release manager | The agent says it is done; nothing is deployed without this approval. |
 | 11 | Deploy to test, system tests, performance | AAI, test agent | Python Playwright scripts in `tests/e2e/` (functional, end-to-end UI, security cases), screenshots in `docs/aai/screenshots/`, API tests, then the load test. Failures go back to development with the details (up to 3 cycles, then a human decides). |
 | 12 | Manual testing, product owner demo | Testers, product owner | The product owner accepts or raises a change request in words or by voice. A change request goes to impact analysis, the developer approves it, and the cycle runs again. |
-| 13 | User manual | Documentation agent, AAI | `docs/aai/USER_MANUAL.md` is published as an offline help site (`help/index.html`, one anchor per screen) with an F1 script for the application's pages (`help/f1-help.js`) and a PDF (`help/USER_MANUAL.pdf`). |
+| 13 | User manual and videos | Documentation agent, AAI | The agent writes `docs/aai/USER_MANUAL.md` (English) and `docs/aai/USER_MANUAL.ar.md` (Arabic) with the same section ids and the end-to-end screenshots. AAI publishes `help/index.html` (choose English or العربية), `help/en/` and `help/ar/` (text, photos, PDF and a narrated video with subtitles), and the F1 script `help/f1-help.js`. See "User manual videos" below. |
 | 14 | Approve production, deploy, support | Release manager, AAI | Production deployment always needs approval. The support assistant answers from the approved documentation, now including the user manual. |
 
 ## The two-pane view
@@ -41,11 +41,33 @@ The development agent is told to do this; for an existing application:
 ```html
 <body data-help-id="trip-create">
   ...
-  <script src="help/f1-help.js" data-help-base="help/index.html"></script>
+  <script src="help/f1-help.js" data-help-base="help/"></script>
 </body>
 ```
 
-F1 opens the manual at the section of the focused element's `data-help-id`, or of the page.
+F1 opens the manual at the section of the focused element's `data-help-id`, or of the page, in the language the
+user chose last. The first time, it opens the language choice (English or العربية); the choice keeps the section.
+`data-help-lang="ar"` on the script tag makes Arabic the default before the user has chosen.
+
+## User manual videos
+
+For each language AAI makes one video, offline:
+
+1. One slide per manual section: the section title and its screenshot (or its key points), in the organisation's
+   colours, right to left for Arabic. The slides are drawn by the installed Edge or Chromium.
+2. The offline Piper voice of the language reads the section. Each sentence group becomes a subtitle line with its
+   real timing (`manual.vtt`).
+3. The bundled FFmpeg encodes `manual.mp4` (H.264 and AAC, which Edge plays without internet). If that encoder is
+   missing, `manual.webm` (VP9 and Opus) is made instead.
+
+The help page shows the video at the top, and a "▶ Play this part" link under each section that jumps the video to
+that section. The language is remembered: the next F1 opens the manual directly in the language chosen last.
+
+Needed on the PC: the English and Arabic Piper voices in `models/piper` (for example `en_US-lessac-medium` and
+`ar_JO-kareem-medium`, each `.onnx` with its `.onnx.json`). Without a voice the stage stops and names the missing
+language; after copying the voice, retry the stage. To publish without videos, set
+`"pipeline": {"manual_video": {"required": false}}` in `config/aai.json`. `rate` (default 1.0) changes the speaking
+speed.
 
 ## What is verified, and what is not
 

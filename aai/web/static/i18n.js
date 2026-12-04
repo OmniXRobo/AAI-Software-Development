@@ -103,3 +103,5 @@ Object.assign(window.I18N.ar, {
   resource: "السجلات", policy_field: "حقل الشرط", policy_value: "يجب أن يساوي", policy_hidden: "الحقول المخفية",
   policy_hidden_hint: "الحقول المراد إخفاؤها، مفصولة بفواصل (مثل contact, description)", policy_no_condition: "(بدون شرط: إخفاء الحقول فقط)",
 });
+Object.assign(window.I18N.en, { manual_text: "Manual (text and photos)", manual_video: "Narrated video", manual_no_video: "no video yet" });
+Object.assign(window.I18N.ar, { manual_text: "الدليل (نص وصور)", manual_video: "فيديو بصوت الشرح", manual_no_video: "لا يوجد فيديو بعد" });
