@@ -194,3 +194,14 @@ def test_source_folder_copied_not_modified(factory, tmp_path, fake_server):
     o.run_until_idle()
     assert (src / "Main.java").read_text() == "class Main {}"
     assert "int x" in (o.workspace(pid) / "Main.java").read_text()
+
+
+def test_restart_does_not_use_up_a_retry(factory):
+    o = factory.orchestrator
+    pid = o.create_project(name="Restart", created_by="admin", automation_mode="fully_automatic")
+    tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+    o.claim("w1")
+    assert o.task(tid)["attempts"] == 1
+    o.recover()
+    o.claim("w1")  # resumed after the restart: still the first attempt
+    assert o.task(tid)["attempts"] == 1

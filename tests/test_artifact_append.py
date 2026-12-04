@@ -1,0 +1,37 @@
+"""save_artifact: documents written in several calls (small local models), found in the Bus Trip acceptance test."""
+import json
+
+from aai.harness.policy import Policy
+from aai.harness.tools import ToolContext
+from aai.pipeline.artifacts import _save
+
+
+def _ctx(tmp_path):
+    return ToolContext(Policy(tmp_path, {"save_artifact"}, set(), 60, 10000), task_id=1, project_id=1, services={})
+
+
+def test_markdown_append_keeps_earlier_sections(tmp_path):
+    ctx = _ctx(tmp_path)
+    r1 = _save(ctx, {"kind": "requirements", "content": "# Purpose\n\nManage bus trips from creation to closure."})
+    r2 = _save(ctx, {"kind": "requirements", "content": "## Roles\n\nTrip Creator, Trip Approver, Trip Authorizer.",
+                     "mode": "append"})
+    assert r1.ok and r2.ok and "appended" in r2.output
+    text = (tmp_path / "docs/aai/REQUIREMENTS.md").read_text()
+    assert "# Purpose" in text and "## Roles" in text
+
+
+def test_replace_says_it_replaced(tmp_path):
+    ctx = _ctx(tmp_path)
+    _save(ctx, {"kind": "requirements", "content": "# Purpose\n\nManage bus trips from creation to closure."})
+    r = _save(ctx, {"kind": "requirements", "content": "# Workflow\n\nDraft, submitted, approved, authorized."})
+    assert r.ok and "REPLACED" in r.output
+
+
+def test_json_append_merges_items_by_id(tmp_path):
+    ctx = _ctx(tmp_path)
+    plan = [{"id": "P1", "title": "Trip screen", "status": "todo"}]
+    assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(plan)}).ok
+    more = [{"id": "P1", "title": "Trip screen", "status": "done"}, {"id": "P2", "title": "Approval", "status": "todo"}]
+    assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(more), "mode": "append"}).ok
+    data = json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())
+    assert [(i["id"], i["status"]) for i in data] == [("P1", "done"), ("P2", "todo")]

@@ -158,6 +158,27 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     content = args["content"]
     if not isinstance(content, str):
         content = json.dumps(content, indent=2, ensure_ascii=False)
+    mode = str(args.get("mode") or "replace").strip().lower()
+    if mode not in ("replace", "append"):
+        return ToolResult(False, "'mode' must be 'replace' (default: the content becomes the whole file) or 'append'")
+    path: Path = ctx.policy.resolve(rel, for_write=True)
+    previous = path.read_text(encoding="utf-8") if path.exists() else ""
+    if mode == "append" and previous.strip():
+        # Large documents can be written section by section (small local models cannot emit them in one reply).
+        if ARTIFACTS[kind].endswith(".json"):
+            try:
+                old, new = json.loads(previous), json.loads(content)
+            except json.JSONDecodeError as e:
+                return ToolResult(False, f"{kind} not saved. Not valid JSON: {e}")
+            if not isinstance(new, list):
+                new = [new]
+            if not isinstance(old, list):
+                old = []
+            ids = {str(i.get("id")) for i in new if isinstance(i, dict)}
+            content = json.dumps([i for i in old if not (isinstance(i, dict) and str(i.get("id")) in ids)] + new,
+                                 ensure_ascii=False)
+        else:
+            content = previous.rstrip() + "\n\n" + content.strip() + "\n"
     problems = validate(kind, content)
     if not problems and kind == "test_cases":
         stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
@@ -168,18 +189,29 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                           + "\n- ".join(problems[:20]))
     if ARTIFACTS[kind].endswith(".json"):
         content = json.dumps(json.loads(content), indent=2, ensure_ascii=False)
-    path: Path = ctx.policy.resolve(rel, for_write=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
-    return ToolResult(True, f"Saved {kind} to {rel}", {"path": rel, "kind": kind})
+    if ARTIFACTS[kind].endswith(".json"):
+        size = f"{len(json.loads(content))} items"
+    else:
+        size = f"{len(content.splitlines())} lines, sections: " + "; ".join(
+            h.lstrip("# ").strip()[:40] for h in re.findall(r"^#{1,2} .+$", content, re.M)[:30])
+    how = ("appended; the file now has " if mode == "append" and previous.strip() else
+           ("REPLACED the previous content; the file now has " if previous.strip() else "the file has "))
+    return ToolResult(True, f"Saved {kind} to {rel} ({how}{size}). To add more, call save_artifact again with"
+                      " mode 'append'.", {"path": rel, "kind": kind})
 
 
 def register(reg: ToolRegistry) -> None:
     reg.register(Tool("save_artifact", "Save a delivery artifact (requirements, user_stories, test_cases, ui_ux_design,"
                       " mockup (with name), dev_plan, review_report, test_report, user_manual, user_manual_ar"
                       " (Arabic manual), support_runbook,"
-                      " impact_analysis). Artifacts are validated; fix any reported problems and save again.",
+                      " impact_analysis). Artifacts are validated; fix any reported problems and save again. mode 'replace'"
+                      " (default) writes the whole file; mode 'append' adds a section to a Markdown document, or adds"
+                      " items (replacing items with the same id) to a JSON array, so large documents can be written"
+                      " in several calls.",
                       _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"},
-                            "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"}},
+                            "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"},
+                            "mode": {"type": "string", "enum": ["replace", "append"]}},
                            ["kind", "content"]),
                       "control", _save))

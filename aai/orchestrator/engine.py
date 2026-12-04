@@ -258,7 +258,10 @@ class Orchestrator:
                              "'pause_requested')")
         for r in rows:
             new = {"running": "queued", "cancel_requested": "cancelled", "pause_requested": "paused"}[r["status"]]
-            self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (new, r["id"]))
+            # A restart is not a failed attempt: the claim that resumes the task adds one again, so take it back
+            # (otherwise every service restart uses up one of the task's retries).
+            self.db.execute("UPDATE tasks SET status=?, worker=NULL, attempts=MAX(attempts-1, 0) WHERE id=?",
+                            (new, r["id"]))
             self.add_event(r["id"], "recovered", {"previous": r["status"], "now": new})
         if rows:
             self.audit.record(actor="system", actor_type="system", action="orchestrator.recover",
