@@ -429,6 +429,8 @@ def check_backup_restore(ctx: Ctx) -> dict[str, Any]:
     v = verify_backup(path)
     if not v["ok"]:
         return _r("failed", "Backup failed its own verification", **v)
+    if getattr(f.db, "dialect", "sqlite") == "postgresql":
+        return _pg_backup_check(f, path, v)
     with tempfile.TemporaryDirectory() as tmp:
         restore_backup(path, Path(tmp))
         db = next(Path(tmp).rglob("*.db"), None)
@@ -442,6 +444,31 @@ def check_backup_restore(ctx: Ctx) -> dict[str, Any]:
     ok = integrity == "ok" and n == live
     return _r("passed" if ok else "failed", f"Backup verified and restored to a scratch folder ({n} projects)",
               backup=str(path), files=v["files"], integrity=integrity, projects_restored=n, projects_live=live)
+
+
+def _pg_backup_check(f: Any, path: Path, v: dict[str, Any]) -> dict[str, Any]:
+    """Server mode: read the pg_dump archive back with pg_restore and count the projects rows it holds."""
+    import re
+    import shutil
+    import subprocess
+    import zipfile
+
+    exe = shutil.which("pg_restore")
+    if not exe:
+        return _r("not_available", "pg_restore is not installed on this server, so the dump cannot be read back")
+    with tempfile.TemporaryDirectory() as tmp:
+        with zipfile.ZipFile(path) as z:
+            z.extract("data/aai.pgdump", tmp)
+        res = subprocess.run([exe, "-f", "-", str(Path(tmp) / "data/aai.pgdump")], capture_output=True, text=True,
+                             timeout=600)
+    if res.returncode != 0:
+        return _r("failed", "pg_restore could not read the backup", error=res.stderr[:500])
+    m = re.search(r"^COPY \S*projects \(.*?\n(.*?)^\\\.$", res.stdout, re.M | re.S)
+    n = len([ln for ln in (m.group(1) if m else "").splitlines() if ln.strip()])
+    live = f.db.one("SELECT COUNT(*) AS n FROM projects")["n"]
+    ok = m is not None and n == live
+    return _r("passed" if ok else "failed", f"PostgreSQL backup verified and read back with pg_restore ({n} projects)",
+              backup=str(path), files=v["files"], projects_restored=n, projects_live=live)
 
 
 CHECKS: list[tuple[str, str, Callable[[Ctx], dict[str, Any]]]] = [

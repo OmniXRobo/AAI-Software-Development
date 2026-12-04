@@ -157,6 +157,7 @@ class DefectIn(BaseModel):
     severity: str = "medium"
     source: str = "manual"
     ref: str | None = Field(None, max_length=200)
+    group_name: str | None = Field(None, max_length=120)
 
 
 class DefectStatusIn(BaseModel):
@@ -215,14 +216,15 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
     @app.get("/api/projects/{pid}/defects")
     def defects(pid: int, status: str | None = None, ctx: Any = Depends(need("project.read"))) -> list[dict[str, Any]]:
         check_project(ctx, pid)
-        return f.defects.list(pid, status)
+        return f.access.filter(ctx.user, "defects", f.defects.list(pid, status))
 
     @app.post("/api/projects/{pid}/defects")
     def new_defect(pid: int, body: DefectIn, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
         check_project(ctx, pid)
         try:
             return f.defects.create(pid, title=body.title, description=body.description, severity=body.severity,
-                                    source=body.source, ref=body.ref, actor=ctx.user.username)
+                                    source=body.source, ref=body.ref, actor=ctx.user.username,
+                                    group_name=body.group_name)
         except DefectError as e:
             raise ValueError(str(e)) from None
 
@@ -230,6 +232,7 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
     def defect_status(did: int, body: DefectStatusIn, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
         d = f.defects.get(did)
         check_project(ctx, d["project_id"])
+        f.access.check(ctx.user, "defects", d)
         if body.status == "verified" and not ({"qa_engineer", "qa_lead", "administrator"} & set(ctx.user.roles)):
             raise PermissionError("Only QA engineers and QA leads confirm that a fix works.")
         return f.defects.set_status(did, body.status, ctx.user.username, body.note)
@@ -238,6 +241,7 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
     def defect_fix(did: int, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
         d = f.defects.get(did)
         check_project(ctx, d["project_id"])
+        f.access.check(ctx.user, "defects", d)
         return f.defects.create_fix_task(did, ctx.user.username)
 
     # --- testing, performance and deployments (evidence already recorded by tasks and pipelines) ----

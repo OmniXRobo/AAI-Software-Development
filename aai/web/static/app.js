@@ -169,11 +169,13 @@
             ["semi_automatic", "fully_automatic"].map((s) => h("option", { value: s }, s))))),
         h("label", {}, h("span", {}, t("description")), h("textarea", { name: "description", testid: "project-description" })),
         h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path" })),
+        h("label", {}, h("span", {}, t("department")), h("input", { name: "department", testid: "project-department" })),
         h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create")));
       f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
         const fd = new FormData(f);
         const p = await api("POST", "/api/projects", { name: fd.get("name"), scenario: fd.get("scenario"), description: fd.get("description"),
-          automation_mode: fd.get("automation_mode"), technology: { language: fd.get("language") }, source_path: fd.get("source_path") || null });
+          automation_mode: fd.get("automation_mode"), technology: { language: fd.get("language") }, source_path: fd.get("source_path") || null,
+          department: fd.get("department") || null });
         location.hash = `#/projects/${p.id}`;
       }); });
       page.append(f);
@@ -674,7 +676,7 @@
       ["browser", ["auto", "msedge", "chrome", "chromium"]], ["executable_path", "text", "optional: full path to msedge.exe / chrome.exe"], ["username", "text", ""], ["allowed_hosts", "text", "other.host.local (comma separated)"]],
     tfs: [["collection_url", "text", "https://tfs.local/tfs/DefaultCollection"], ["project", "text", "Fleet"],
       ["api_version", "text", "5.0"], ["allow_write", "checkbox"], ["verify_tls", "checkbox", true]],
-    database: [["engine", ["sqlserver", "oracle", "postgresql", "mysql", "sqlite"]], ["environment", ["test", "development", "uat", "production"]],
+    database: [["engine", ["sqlserver", "oracle", "postgresql", "mysql", "db2", "sqlite"]], ["environment", ["test", "development", "uat", "production"]],
       ["host", "text", "db01.company.local"], ["port", "text", "default for the engine"], ["database", "text", "FleetDB"],
       ["service_name", "text", "Oracle only: service name"], ["username", "text", "read-only login"], ["schema", "text", "optional"],
       ["path", "text", "SQLite only: full path to the .db file"],
@@ -692,8 +694,15 @@
       ["username", "text", "Jenkins user (API token goes in Secret)"], ["jobs", "text", "Jenkins jobs agents may use (comma separated)"],
       ["project", "text", "TFS project (tfs_build)"], ["definitions", "text", "TFS build definition ids (comma separated)"],
       ["allow_trigger", "checkbox"], ["verify_tls", "checkbox", true]],
+    message_broker: [["product", ["activemq", "artemis", "amq7", "fuse"]], ["environment", ["test", "development", "uat", "production"]],
+      ["host", "text", "STOMP host, e.g. amq-test.company.local (optional if management only)"], ["port", "text", "61613"],
+      ["username", "text", "broker user (password goes in Secret)"], ["tls", "checkbox"],
+      ["destinations", "text", "/queue/TRIP.*, /topic/FLEET.EVENTS (comma separated; required with a host)"],
+      ["allow_send", "checkbox"], ["allow_receive", ["", "true", "false"], "default: yes, except production"],
+      ["management_url", "text", "Jolokia URL, e.g. http://fuse-test:8181/hawtio/jolokia (Camel routes, queue depths)"],
+      ["management_username", "text", "optional; default: the broker user"], ["timeout_seconds", "text", "15"], ["verify_tls", "checkbox", true]],
   };
-  const KIND_ADAPTER = { tfs: "tfs", database: "database_connections", web_app: "browser_automation", smtp: "smtp", ci_server: "ci_server", deploy_target: "deployment_targets" };
+  const KIND_ADAPTER = { message_broker: "message_broker", tfs: "tfs", database: "database_connections", web_app: "browser_automation", smtp: "smtp", ci_server: "ci_server", deploy_target: "deployment_targets" };
   async function integrationPage(page, fixedKind) {
     const [data, projects] = await Promise.all([api("GET", "/api/connections"), api("GET", "/api/projects")]);
     const rows = data.connections.filter((c) => !fixedKind || c.kind === fixedKind);
@@ -702,7 +711,7 @@
         h("p", {}, h("strong", {}, k), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
       h("p", { class: "muted" }, `${t("secret_backend")}: ${data.secret_backend}`)));
     if (can("integrations.manage")) {
-      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target", "smtp", "ci_server"]).map((k) => h("option", { value: k }, k)));
+      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target", "smtp", "ci_server", "message_broker"]).map((k) => h("option", { value: k }, k)));
       const fields = h("div", { class: "two" });
       const renderFields = () => {
         fields.replaceChildren(...CONN_FIELDS[kindSel.value].map(([name, type, hint]) => h("label", {}, h("span", {}, name),
@@ -743,6 +752,7 @@
       h("tbody", {}, rows.map((c) => h("tr", { testid: `conn-row-${c.id}` }, h("td", {}, c.id), h("td", {}, c.kind), h("td", {}, c.name), h("td", {}, pname(c.project_id)),
         h("td", {}, c.kind === "smtp" ? `${c.config.host}:${c.config.port} (${c.config.security}) from ${c.config.from_address}` :
           c.kind === "ci_server" ? `${c.config.type} ${c.config.url}: ${(c.config.jobs || c.config.definitions || []).join(", ")}${c.config.allow_trigger ? " (may start builds)" : ""}` : c.kind === "database" ? `${c.config.engine}: ${c.config.path || `${c.config.host}:${c.config.port}/${c.config.database || c.config.service_name}`}${c.config.allow_data_read ? "" : " (schema only)"}${c.config.allow_write ? " (writes allowed)" : ""}`
+          : c.kind === "message_broker" ? `${c.config.product}: ${c.config.host ? `${c.config.host}:${c.config.port} ${(c.config.destinations || []).join(", ")}` : ""}${c.config.management_url ? ` Jolokia ${c.config.management_url}` : ""}${c.config.allow_send ? " (may send)" : ""}`
           : c.config.base_url || c.config.url || `${c.config.collection_url} / ${c.config.project}`, c.config.environment ? ` (${c.config.environment})` : ""),
         h("td", {}, c.has_secret ? "stored" : "none"),
         h("td", { testid: `conn-test-result-${c.id}` }, c.last_test_at ? [pill(c.last_test_ok ? "succeeded" : "failed"), " ", c.last_test_message || ""] : ""),
@@ -810,6 +820,7 @@
     ci_server: ["a CI server connection (Jenkins or TFS builds)", "#/integration"],
     deployment_targets: ["a development, test or UAT deploy_target connection", "#/integration"],
     business_function_registry: ["at least one registered business function", "#/integration"],
+    message_broker: ["a message broker / Fuse connection (ActiveMQ, AMQ, Jolokia)", "#/integration"],
   };
   PAGES.agents = async (page) => {
     const [{ agents, tools }, conns] = await Promise.all([api("GET", "/api/agents"), api("GET", "/api/connections").catch(() => ({ adapters: {} }))]);
@@ -893,13 +904,17 @@
       route();
     }); });
     const emailIn = h("input", { type: "email", testid: "user-email-edit", placeholder: "name@company.local" });
+    const deptIn = h("input", { testid: "user-department-edit", placeholder: t("department") });
+    const groupsIn = h("input", { testid: "user-groups-edit", placeholder: t("groups_hint") });
     let picked = null;
     const who = h("b", {}, "—");
-    const setEmail = (u) => { picked = u; who.textContent = u.username; emailIn.value = u.email || ""; emailIn.focus(); };
-    page.append(f, h("div", { class: "card" }, h("p", { class: "muted small" }, "Click a user to set the e-mail address used for approval requests and notifications."),
-      h("div", { class: "row" }, who, emailIn, h("button", { class: "btn small", testid: "user-email-save", onclick: () => guarded(async () => {
-        if (!picked) return; await api("PATCH", `/api/users/${picked.id}`, { email: emailIn.value }); toast(t("saved")); route(); }) }, t("save"))),
-      table(["id", "username", "email", "roles", "projects", "active", "last_login_at", "locked_until"], d.users, setEmail, "users-table")));
+    const setEmail = (u) => { picked = u; who.textContent = u.username; emailIn.value = u.email || ""; deptIn.value = u.department || "";
+      groupsIn.value = (u.groups || []).join(", "); emailIn.focus(); };
+    page.append(f, h("div", { class: "card" }, h("p", { class: "muted small" }, t("user_edit_hint")),
+      h("div", { class: "row" }, who, emailIn, deptIn, groupsIn, h("button", { class: "btn small", testid: "user-email-save", onclick: () => guarded(async () => {
+        if (!picked) return; await api("PATCH", `/api/users/${picked.id}`, { email: emailIn.value, department: deptIn.value,
+          groups: groupsIn.value.split(",").map((x) => x.trim()).filter(Boolean) }); toast(t("saved")); route(); }) }, t("save"))),
+      table(["id", "username", "email", "roles", "department", "groups", "projects", "active", "last_login_at", "locked_until"], d.users, setEmail, "users-table")));
   };
   PAGES.roles = async (page) => {
     const d = await api("GET", "/api/users");
@@ -907,7 +922,38 @@
       table(["role", "permissions"], Object.entries(d.roles).map(([role, perms]) => ({ role, permissions: perms.join(", ") })), null, "permission-matrix")),
       h("div", { class: "card" }, h("h3", {}, "Approvers per stage"),
         table(["stage", "roles"], Object.entries(d.stage_approvers).map(([stage, roles]) => ({ stage, roles: roles.join(", ") })))));
+    if (can("users.manage")) page.append(await accessPoliciesCard(Object.keys(d.roles)));
   };
+  // record-level and field-level access policies
+  async function accessPoliciesCard(roles) {
+    const d = await api("GET", "/api/access-policies");
+    const res = h("select", { testid: "policy-resource" }, Object.keys(d.resources).map((r) => h("option", { value: r }, r)));
+    const roleSel = h("select", { multiple: true, testid: "policy-roles" }, roles.filter((r) => r !== "administrator").map((r) => h("option", { value: r }, r)));
+    const field = h("select", { testid: "policy-field" });
+    const value = h("input", { testid: "policy-value", list: "policy-refs", placeholder: "$user.groups, $user.department, $user.username or a value" });
+    const hidden = h("input", { testid: "policy-hidden", placeholder: t("policy_hidden_hint") });
+    const desc = h("input", { testid: "policy-description", placeholder: t("description") });
+    const fill = () => field.replaceChildren(h("option", { value: "" }, t("policy_no_condition")), ...d.resources[res.value].map((x) => h("option", { value: x }, x)));
+    res.addEventListener("change", fill); fill();
+    const rows = d.policies.map((p) => ({ ...p, roles: p.roles.join(", ") || "all", condition: JSON.stringify(p.condition), hidden_fields: p.hidden_fields.join(", ") }));
+    return h("div", { class: "card", testid: "access-policies" }, h("h3", {}, t("access_policies")), h("p", { class: "muted small" }, t("access_policies_intro")),
+      h("datalist", { id: "policy-refs" }, d.references.map((r) => h("option", { value: r }))),
+      h("div", { class: "two" }, h("label", {}, h("span", {}, t("resource")), res), h("label", {}, h("span", {}, t("roles")), roleSel),
+        h("label", {}, h("span", {}, t("policy_field")), field), h("label", {}, h("span", {}, t("policy_value")), value),
+        h("label", {}, h("span", {}, t("policy_hidden")), hidden), h("label", {}, h("span", {}, t("description")), desc)),
+      h("button", { class: "btn primary", testid: "policy-create", onclick: () => guarded(async () => {
+        const condition = field.value ? { [field.value]: value.value.includes(",") && !value.value.startsWith("$") ? value.value.split(",").map((x) => x.trim()) : value.value } : {};
+        await api("POST", "/api/access-policies", { resource: res.value, roles: [...roleSel.selectedOptions].map((o) => o.value), condition,
+          hidden_fields: hidden.value.split(",").map((x) => x.trim()).filter(Boolean), description: desc.value });
+        toast(t("saved")); route(); }) }, t("create")),
+      d.policies.length ? h("table", { class: "table", testid: "policies-table" }, h("thead", {}, h("tr", {}, ["id", "resource", "roles", "condition", "hidden_fields", "description", "enabled", ""].map((c) => h("th", {}, c)))),
+        h("tbody", {}, rows.map((p) => h("tr", {}, h("td", {}, p.id), h("td", {}, p.resource), h("td", {}, p.roles), h("td", {}, p.condition), h("td", {}, p.hidden_fields),
+          h("td", {}, p.description), h("td", {}, p.enabled ? "\u2714" : "\u2014"),
+          h("td", {}, h("button", { class: "btn small", testid: `policy-toggle-${p.id}`, onclick: () => guarded(async () => {
+            await api("POST", `/api/access-policies/${p.id}/enabled`, { enabled: !p.enabled }); route(); }) }, p.enabled ? t("disable") : t("enable")),
+            h("button", { class: "btn small", testid: `policy-delete-${p.id}`, onclick: () => guarded(async () => {
+              await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete"))))))) : h("p", { class: "muted" }, t("no_data")));
+  }
   PAGES.audit = async (page) => {
     const d = await api("GET", "/api/audit");
     page.append(h("div", { class: d.chain.ok ? "card" : "card notice" }, d.chain.ok ? `${t("audit_ok")} (${d.chain.checked})` : `Audit chain broken at record ${d.chain.broken_at}`),

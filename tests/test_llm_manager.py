@@ -8,6 +8,7 @@ import socket
 import stat
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -143,8 +144,8 @@ def test_monitoring_speed_context_and_queue(factory):
     db = factory.db
     for lat, out_tok, prompt in ((1000, 50, 8000), (2000, 50, 16000)):
         db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens,"
-                   " latency_ms, ok, error) VALUES (strftime('%Y-%m-%dT%H:%M:%S','now'),'m1','ep1','default',?,?,?,1,NULL)",
-                   (prompt, out_tok, lat))
+                   " latency_ms, ok, error) VALUES (?,'m1','ep1','default',?,?,?,1,NULL)",
+                   (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()), prompt, out_tok, lat))
     stats = {s["model_id"]: s for s in factory.llm.model_stats()}["m1"]
     assert stats["tokens_per_s"] == pytest.approx(33.3, abs=0.1)
     assert stats["max_context_pct"] == pytest.approx(48.8, abs=0.1)

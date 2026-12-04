@@ -70,18 +70,24 @@ def pinned(path: Path) -> dict[str, str]:
         line = line.split("#", 1)[0].strip()
         if "==" in line:
             n, v = line.split("==", 1)
-            out[_norm(n)] = v.strip()
+            out[_norm(n)] = v.split(";", 1)[0].strip()
     return out
+
+
+def windows_only(path: Path) -> set[str]:
+    """Pinned requirements marked ``; sys_platform == "win32"`` (only Windows wheels exist, e.g. ibm_db)."""
+    return {_norm(line.split("==", 1)[0]) for line in path.read_text(encoding="utf-8").splitlines()
+            if "==" in line and "win32" in line.split("#", 1)[0]}
 
 
 def pyproject_deps() -> dict[str, str]:
     import tomllib
 
     deps = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
-    return {_norm(d.split("==")[0]): d.split("==")[1].strip() for d in deps}
+    return {_norm(d.split("==")[0]): d.split("==")[1].split(";", 1)[0].strip() for d in deps}
 
 
-def check_wheels(wheels: Path) -> None:
+def check_wheels(wheels: Path, target: str = "win_amd64") -> None:
     """Every dependency of the AAI package and every pinned requirement must have its exact wheel in the package;
     otherwise the offline install fails on the target PC (this happened with piper-tts and tzdata)."""
     have = {}
@@ -89,6 +95,9 @@ def check_wheels(wheels: Path) -> None:
         name, version = w.name.split("-")[:2]
         have.setdefault(_norm(name), set()).add(version)
     req = pinned(ROOT / "requirements.txt")
+    if not target.startswith("win"):
+        for n in windows_only(ROOT / "requirements.txt"):
+            req.pop(n, None)
     problems = [f"{n}=={v} is in pyproject.toml but not pinned in requirements.txt"
                 for n, v in pyproject_deps().items() if req.get(n) != v]
     problems += [f"{n}=={v} has no wheel in wheels/" for n, v in req.items() if v not in have.get(n, set())]
@@ -186,8 +195,10 @@ def main() -> int:
     if args.target.startswith("win"):
         run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--platform", args.target,
              "--python-version", args.python_version, "--implementation", "cp", "--no-deps",
-             "pywin32-ctypes==0.2.3", "colorama==0.4.6", "-d", str(stage / "wheels")])
-    check_wheels(stage / "wheels")
+             "pywin32-ctypes==0.2.3", "colorama==0.4.6", *sorted(f"{n}=={v}" for n, v in pinned(ROOT / "requirements.txt").items()
+                                                                  if n in windows_only(ROOT / "requirements.txt")),
+             "-d", str(stage / "wheels")])
+    check_wheels(stage / "wheels", args.target)
     # 3. portable runtime
     runtime_note = "not bundled: the installer uses an existing Python 3.11+ on the PC"
     if args.runtime_nupkg and not args.no_runtime:

@@ -53,7 +53,7 @@ def map_groups(groups: list[str], role_map: dict[str, list[str]], project_map: d
 
 
 def sync_user(db: Database, users: UserStore, *, source: str, username: str, display_name: str, email: str | None,
-              roles: list[str], projects: list[Any], audit: Any) -> User:
+              roles: list[str], projects: list[Any], audit: Any, groups: list[str] | None = None) -> User:
     if not roles:
         audit.record(actor=username, action="auth.login", result="denied", details={"source": source,
                                                                                     "reason": "no mapped group"})
@@ -76,6 +76,10 @@ def sync_user(db: Database, users: UserStore, *, source: str, username: str, dis
                      details={"roles": roles, "projects": projects})
     db.execute("UPDATE users SET display_name=?, email=?, roles=?, projects=?, last_login_at=?, failed_logins=0"
                " WHERE id=?", (display_name or username, email, dumps(roles), dumps(projects), now_iso(), row["id"]))
+    if groups is not None:  # directory groups as short names (CN=Fleet Ops,OU=... -> Fleet Ops) for record policies
+        short = sorted({(g.split(",", 1)[0].split("=", 1)[-1] if "=" in g.split(",", 1)[0] else g).strip()
+                        for g in groups if str(g).strip()})
+        db.execute("UPDATE users SET groups=? WHERE id=?", (dumps(short), row["id"]))
     return users.get(row["id"])
 
 
@@ -287,7 +291,8 @@ class EnterpriseAuth:
         c = self.cfg["ldap"]
         roles, projects = map_groups(info["groups"], c.get("group_roles", {}), c.get("group_projects", {}))
         return sync_user(self.db, self.users, source="ldap", username=username, display_name=info["display_name"],
-                         email=info["email"], roles=roles, projects=projects, audit=self.audit)
+                         email=info["email"], roles=roles, projects=projects, audit=self.audit,
+                         groups=info["groups"])
 
     def sso_finish(self, code: str, state: str) -> User:
         if self.oidc is None:
@@ -297,4 +302,4 @@ class EnterpriseAuth:
         roles, projects = map_groups(info["groups"], c.get("group_roles", {}), c.get("group_projects", {}))
         return sync_user(self.db, self.users, source="oidc", username=info["username"],
                          display_name=info["display_name"], email=info["email"], roles=roles, projects=projects,
-                         audit=self.audit)
+                         audit=self.audit, groups=info["groups"])

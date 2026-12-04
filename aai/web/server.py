@@ -63,6 +63,7 @@ class ProjectIn(BaseModel):
     technology: dict[str, Any] = {}
     automation_mode: str | None = None
     source_path: str | None = None
+    department: str | None = Field(None, max_length=120)
 
 
 class TaskIn(BaseModel):
@@ -321,6 +322,16 @@ class UserPatch(BaseModel):
     projects: list[Any] | None = None
     active: bool | None = None
     temporary_password: str | None = None
+    department: str | None = Field(None, max_length=120)
+    groups: list[str] | None = None
+
+
+class AccessPolicyIn(BaseModel):
+    resource: str
+    roles: list[str] = []
+    condition: dict[str, Any] = {}
+    hidden_fields: list[str] = []
+    description: str = Field("", max_length=500)
 
 
 class LLMModelIn(BaseModel):
@@ -428,6 +439,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     async def domain_error(_request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
 
+    @app.exception_handler(LookupError)
+    async def not_found_error(_request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=404)
+
     @app.exception_handler(PermissionError)
     async def forbidden_error(_request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=403)
@@ -458,9 +473,12 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def check_project(ctx: Ctx, project_id: int) -> None:
         if not can_access_project(ctx.user.roles, ctx.user.projects, project_id):
             raise HTTPException(403, "You are not assigned to this project.")
+        if f.access.applicable(ctx.user, "projects"):  # record policy on projects (e.g. own department only)
+            f.access.check(ctx.user, "projects", f.orchestrator.project(project_id))
 
     def visible_projects(ctx: Ctx) -> list[dict[str, Any]]:
-        return [p for p in f.orchestrator.projects() if can_access_project(ctx.user.roles, ctx.user.projects, p["id"])]
+        return f.access.filter(ctx.user, "projects", [p for p in f.orchestrator.projects()
+                                                      if can_access_project(ctx.user.roles, ctx.user.projects, p["id"])])
 
     # --- public ----------------------------------------------------------------
     @app.get("/api/health")
@@ -647,8 +665,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
               ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
         if project_id:
             check_project(ctx, project_id)
-        return [t for t in f.orchestrator.tasks(project_id, status)
-                if can_access_project(ctx.user.roles, ctx.user.projects, t["project_id"])]
+        return f.access.filter(ctx.user, "tasks", [t for t in f.orchestrator.tasks(project_id, status)
+                                                   if can_access_project(ctx.user.roles, ctx.user.projects, t["project_id"])])
 
     @app.post("/api/tasks")
     def new_task(body: TaskIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
@@ -658,7 +676,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.get("/api/tasks/{tid}")
     def get_task(tid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
-        t = f.orchestrator.task(tid)
+        t = f.access.check(ctx.user, "tasks", f.orchestrator.task(tid))
         check_project(ctx, t["project_id"])
         cp = f.db.one("SELECT step, updated_at FROM checkpoints WHERE task_id=?", (tid,))
         t["checkpoint"] = cp
@@ -666,24 +684,30 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.get("/api/tasks/{tid}/events")
     def task_events(tid: int, after: int = 0, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
-        check_project(ctx, f.orchestrator.task(tid)["project_id"])
+        t = f.orchestrator.task(tid)
+        check_project(ctx, t["project_id"])
+        f.access.check(ctx.user, "tasks", t)
         return f.orchestrator.events(tid, after)
 
     @app.post("/api/tasks/{tid}/control")
     def control(tid: int, body: ControlIn, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
-        check_project(ctx, f.orchestrator.task(tid)["project_id"])
+        t = f.orchestrator.task(tid)
+        check_project(ctx, t["project_id"])
+        f.access.check(ctx.user, "tasks", t)
         return {"status": f.orchestrator.control(tid, body.action, ctx.user.username)}
 
     # --- approvals ---------------------------------------------------------------------
     @app.get("/api/approvals")
     def approvals(status: str | None = None, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
-        return [a for a in f.approvals.list(status=status)
-                if can_access_project(ctx.user.roles, ctx.user.projects, a["project_id"])]
+        return f.access.filter(ctx.user, "approvals", [a for a in f.approvals.list(status=status)
+                                                       if can_access_project(ctx.user.roles, ctx.user.projects,
+                                                                             a["project_id"])])
 
     @app.get("/api/approvals/{aid}")
     def approval(aid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         a = f.approvals.get(aid)
         check_project(ctx, a["project_id"])
+        a = f.access.check(ctx.user, "approvals", a)
         if a["task_id"]:
             t = f.orchestrator.task(a["task_id"])
             a["artifact"] = {k: t[k] for k in ("title", "instructions", "agent_id", "stage", "verify_commands")}
@@ -713,6 +737,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def decide(aid: int, body: DecisionIn, ctx: Ctx = Depends(need("approval.decide"))) -> dict[str, Any]:
         a = f.approvals.get(aid)
         check_project(ctx, a["project_id"])
+        f.access.check(ctx.user, "approvals", a)
         status = f.approvals.decide(aid, ctx.user, body.decision, artifact_sha=body.artifact_sha, comment=body.comment)
         f.audit.record(actor=ctx.user.username, action="approval.decide", project_id=a["project_id"],
                        target=f"approval:{aid}", details={"decision": body.decision, "status": status})
@@ -927,7 +952,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.get("/api/projects/{pid}/support")
     def support_overview(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         check_project(ctx, pid)
-        return {"channels": f.support.channels(pid), "tickets": f.support.tickets(pid),
+        return {"channels": f.support.channels(pid),
+                "tickets": f.access.filter(ctx.user, "support_tickets", f.support.tickets(pid)),
                 "conversations": f.support.conversations(pid)}
 
     @app.post("/api/projects/{pid}/support/ask")
@@ -963,13 +989,17 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.post("/api/support/tickets/{tid}/close")
     def support_close_ticket(tid: int, body: NoteIn, ctx: Ctx = Depends(need("support.manage"))) -> dict[str, Any]:
-        check_project(ctx, f.support.ticket(tid)["project_id"])
+        tk = f.support.ticket(tid)
+        check_project(ctx, tk["project_id"])
+        f.access.check(ctx.user, "support_tickets", tk)
         f.support.close_ticket(tid, user=ctx.user.username, note=body.note or "")
         return {"ok": True}
 
     @app.post("/api/support/tickets/{tid}/change-request")
     def support_ticket_cr(tid: int, ctx: Ctx = Depends(need("support.manage"))) -> dict[str, Any]:
-        check_project(ctx, f.support.ticket(tid)["project_id"])
+        tk = f.support.ticket(tid)
+        check_project(ctx, tk["project_id"])
+        f.access.check(ctx.user, "support_tickets", tk)
         if not has_permission(ctx.user.roles, "task.create"):
             raise HTTPException(403, "Permission 'task.create' required.")
         return {"change_request_id": f.support.ticket_to_change_request(tid, user=ctx.user)}
@@ -1527,8 +1557,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def change_requests(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
         if project_id:
             check_project(ctx, project_id)
-        return [c for c in f.pipelines.change_requests(project_id=project_id)
-                if can_access_project(ctx.user.roles, ctx.user.projects, c["project_id"])]
+        return f.access.filter(ctx.user, "change_requests", [
+            c for c in f.pipelines.change_requests(project_id=project_id)
+            if can_access_project(ctx.user.roles, ctx.user.projects, c["project_id"])])
 
     # --- integrations --------------------------------------------------------------------
     @app.get("/api/connections")
@@ -1629,11 +1660,38 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.patch("/api/users/{uid}")
     def patch_user(uid: int, body: UserPatch, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
-        f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active, email=body.email)
+        f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active, email=body.email,
+                       department=body.department, groups=body.groups)
         if body.temporary_password:
             f.users.set_password(uid, body.temporary_password, temporary=True)
         f.audit.record(actor=ctx.user.username, action="user.update", target=f"user:{uid}",
                        details=body.model_dump(exclude={"temporary_password"}))
+        return {"ok": True}
+
+    # --- record-level and field-level access policies ------------------------------------------
+    @app.get("/api/access-policies")
+    def access_policies(ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        from ..security.access import RESOURCES, USER_REFS
+        return {"policies": f.access.list(), "resources": {k: sorted(v) for k, v in RESOURCES.items()},
+                "references": list(USER_REFS)}
+
+    @app.post("/api/access-policies")
+    def new_access_policy(body: AccessPolicyIn, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        from ..security.access import AccessError
+        try:
+            return f.access.create(resource=body.resource, roles=body.roles, condition=body.condition,
+                                   hidden_fields=body.hidden_fields, description=body.description,
+                                   actor=ctx.user.username)
+        except AccessError as e:
+            raise ValueError(str(e)) from None
+
+    @app.post("/api/access-policies/{pid}/enabled")
+    def access_policy_enabled(pid: int, body: EnabledIn, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        return f.access.set_enabled(pid, body.enabled, actor=ctx.user.username)
+
+    @app.delete("/api/access-policies/{pid}")
+    def access_policy_delete(pid: int, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        f.access.delete(pid, actor=ctx.user.username)
         return {"ok": True}
 
     @app.get("/api/audit")

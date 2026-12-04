@@ -87,3 +87,19 @@ Object.assign(window.I18N.ar, {
   design_feedback_sent: "تم الإرسال: وكيل التصميم يعيد التصميم", progress_and_screens: "التقدم والشاشات والدليل",
   screen_preview: "معاينة الشاشة", open_help: "فتح دليل المستخدم (مساعدة F1)",
 });
+Object.assign(window.I18N.en, {
+  department: "Department", groups_hint: "Groups (comma separated, e.g. Depot A)",
+  user_edit_hint: "Click a user to set the e-mail address (approval requests, notifications), department and groups (record-level access policies). Directory users get their groups from Active Directory at sign-in.",
+  access_policies: "Record-level and field-level access",
+  access_policies_intro: "Restrict which records a role sees inside its projects, and hide fields. A user sees a record when any policy that applies to their roles matches. Administrators are never restricted.",
+  resource: "Records", policy_field: "Condition field", policy_value: "Must equal", policy_hidden: "Hidden fields",
+  policy_hidden_hint: "fields to hide, comma separated (e.g. contact, description)", policy_no_condition: "(no condition: hide fields only)",
+});
+Object.assign(window.I18N.ar, {
+  department: "الإدارة", groups_hint: "المجموعات (مفصولة بفواصل، مثل المستودع أ)",
+  user_edit_hint: "انقر على مستخدم لتعيين البريد الإلكتروني (طلبات الموافقة والإشعارات) والإدارة والمجموعات (سياسات الوصول على مستوى السجل). يحصل مستخدمو الدليل على مجموعاتهم من Active Directory عند تسجيل الدخول.",
+  access_policies: "الوصول على مستوى السجل والحقل",
+  access_policies_intro: "حدّد السجلات التي يراها كل دور داخل مشاريعه، وأخفِ حقولاً. يرى المستخدم السجل إذا طابقته أي سياسة تنطبق على أدواره. لا تُقيَّد صلاحيات مدير النظام أبداً.",
+  resource: "السجلات", policy_field: "حقل الشرط", policy_value: "يجب أن يساوي", policy_hidden: "الحقول المخفية",
+  policy_hidden_hint: "الحقول المراد إخفاؤها، مفصولة بفواصل (مثل contact, description)", policy_no_condition: "(بدون شرط: إخفاء الحقول فقط)",
+});

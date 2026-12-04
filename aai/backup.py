@@ -37,9 +37,10 @@ def create_backup(factory: Any, *, include_workspaces: bool = False) -> Path:
     with tempfile.TemporaryDirectory() as tmp:
         tmpdir = Path(tmp)
         files: dict[str, Path] = {}
-        db_copy = tmpdir / "aai.db"
+        name = getattr(factory.db, "backup_name", "aai.db")
+        db_copy = tmpdir / name
         factory.db.backup_to(db_copy)
-        files["data/aai.db"] = db_copy
+        files[f"data/{name}"] = db_copy
         for rel in ("config/aai.json", "config/agents.json"):
             p = settings.home / rel
             if p.exists():

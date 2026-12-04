@@ -792,11 +792,32 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE users ADD COLUMN auth_source TEXT NOT NULL DEFAULT 'local';
     """,
+    # 16: record-level and field-level access (user groups/department, project department, defect group)
+    """
+    ALTER TABLE users ADD COLUMN groups TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE projects ADD COLUMN department TEXT;
+    ALTER TABLE defects ADD COLUMN group_name TEXT;
+    CREATE TABLE access_policies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        resource TEXT NOT NULL,
+        roles TEXT NOT NULL DEFAULT '[]',
+        condition TEXT NOT NULL DEFAULT '{}',
+        hidden_fields TEXT NOT NULL DEFAULT '[]',
+        description TEXT NOT NULL DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX access_policies_resource ON access_policies(resource, enabled);
+    """,
 ]
 
 
 class Database:
     """Thread-safe SQLite wrapper (one connection, serialized with a lock)."""
+
+    dialect = "sqlite"
+    backup_name = "aai.db"
 
     def __init__(self, path: Path | str) -> None:
         self.path = str(path)

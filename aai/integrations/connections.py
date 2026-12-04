@@ -71,6 +71,14 @@ def _validate_ci(cfg: dict[str, Any]) -> dict[str, Any]:
     return validate_ci(cfg)
 
 
+def _validate_broker(cfg: dict[str, Any]) -> dict[str, Any]:
+    from .messaging import MessagingError, validate_message_broker
+    try:
+        return validate_message_broker(cfg)
+    except MessagingError as e:
+        raise ValueError(str(e)) from None
+
+
 def _validate_smtp(cfg: dict[str, Any]) -> dict[str, Any]:
     from .email import validate_smtp
     return validate_smtp(cfg)
@@ -79,7 +87,8 @@ def _validate_smtp(cfg: dict[str, Any]) -> dict[str, Any]:
 KINDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {"web_app": _validate_web_app, "tfs": _validate_tfs,
                                                                 "deploy_target": _validate_deploy,
                                                                 "database": _validate_database, "smtp": _validate_smtp,
-                                                                "ci_server": _validate_ci}
+                                                                "ci_server": _validate_ci,
+                                                                "message_broker": _validate_broker}
 
 
 class ConnectionStore:
