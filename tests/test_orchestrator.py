@@ -221,3 +221,14 @@ def test_model_outage_pauses_and_resumes_without_using_an_attempt(factory, fake_
     fake_server.replies = lambda body: act("finish", summary="done")
     o.run_until_idle()
     assert o.task(tid)["status"] == "succeeded"
+
+
+def test_agent_replies_are_capped(factory, fake_server):
+    o = factory.orchestrator
+    pid = o.create_project(name="Cap", created_by="admin", automation_mode="fully_automatic")
+    fake_server.replies = lambda body: act("finish", summary="ok")
+    o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+    o.run_until_idle()
+    chat = [r for r in fake_server.requests if r["path"].endswith("/chat/completions") or r["path"] == "/api/chat"]
+    assert chat and all((r["body"].get("max_tokens") or r["body"].get("options", {}).get("num_predict")) == 3000
+                        for r in chat)

@@ -223,4 +223,5 @@ class AgentCatalog:
                          max_steps=int(a.get("max_steps", h.get("max_steps", 40))),
                          max_repeat_actions=int(h.get("max_repeat_actions", 3)),
                          max_consecutive_errors=int(h.get("max_consecutive_errors", 4)),
+                         max_reply_tokens=int(h.get("max_reply_tokens", 3000)),
                          read_only=bool(a.get("read_only", False)), version=str(a.get("version", "1.0")))

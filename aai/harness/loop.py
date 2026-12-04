@@ -54,6 +54,9 @@ class AgentSpec:
     max_repeat_actions: int = 3
     max_consecutive_errors: int = 4
     max_verify_failures: int = 3
+    # One reply is one action. Capping it keeps a runaway reply (e.g. a whole document in one call on a slow CPU
+    # model) from running into the request timeout; the agent is told to write large content in parts.
+    max_reply_tokens: int = 3000
     read_only: bool = False
     version: str = "1.0"
     required_capabilities: list[str] = field(default_factory=lambda: ["chat"])
@@ -145,7 +148,7 @@ class AgentRunner:
             state["step"] += 1
             messages = [system] + self._compress([ChatMessage(**m) for m in state["messages"]], budget)
             req = ChatRequest(messages, tools=self.registry.specs(agent.tools) if native else [],
-                              json_mode=not native)
+                              json_mode=not native, max_tokens=agent.max_reply_tokens or None)
             try:
                 resp = self.gateway.chat(agent.model_purpose, req, required=agent.required_capabilities)
             except LLMError as e:
@@ -162,8 +165,12 @@ class AgentRunner:
             if call is None:
                 state["consecutive_errors"] += 1
                 hooks.emit("invalid_reply", {"error": parse_error, "reply": redact_text(resp.content[:2000])})
+                cut = bool(agent.max_reply_tokens) and resp.completion_tokens >= agent.max_reply_tokens
+                hint = (f" Your reply was cut off at the limit of {agent.max_reply_tokens} tokens: write less per"
+                        " action, e.g. save a large document in several save_artifact calls with mode 'append'."
+                        if cut else "")
                 state["messages"].append({"role": "user", "content": f"Your reply was not a valid action ({parse_error})."
-                                          " Reply with exactly one JSON object as specified."})
+                                          " Reply with exactly one JSON object as specified." + hint})
                 if state["consecutive_errors"] >= agent.max_consecutive_errors:
                     return self._fail(hooks, state, "Model repeatedly produced invalid actions.", model_used)
                 continue
