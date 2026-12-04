@@ -41,6 +41,7 @@ Data (database, configuration, workspaces, backups, logs) lives in the `home` fo
 | `STOP_AAI.cmd` | Stop the service (running tasks are checkpointed and resume on next start) |
 | `RESTART_AAI.cmd`, `STATUS_AAI.cmd` | Restart / show status |
 | `VALIDATE_AAI.cmd` | Re-run prerequisite detection, verify the audit chain and show service health |
+| `ACCEPTANCE_TEST_AAI.cmd` | Windows 11 offline acceptance test; see [WINDOWS_ACCEPTANCE_TEST.md](WINDOWS_ACCEPTANCE_TEST.md) |
 | `BACKUP_AAI.cmd` / `RESTORE_AAI.cmd` | Checksummed backup / restore (secrets are not included) |
 | `UNINSTALL_AAI.cmd` | Remove the program, runtime and desktop shortcut; data in `home` is kept unless you run `UNINSTALL_AAI.cmd /all` (`/quiet` skips the final pause) |
 

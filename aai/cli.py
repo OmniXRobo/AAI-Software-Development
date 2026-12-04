@@ -287,6 +287,90 @@ def cmd_restore(args) -> int:
     return 0
 
 
+def cmd_patch(args) -> int:
+    """Offline patches: verify/upload any time; apply and roll back only while AAI is stopped."""
+    from .app import Factory
+    from .backup import create_backup, restore_backup
+    from .patches.manager import PatchError
+    settings = load_settings(args.home)
+    if args.action in ("apply", "rollback") and _healthy(_url(settings)):
+        print("Stop AAI first (aai stop); running tasks resume from their checkpoints afterwards.")
+        return 1
+    f = Factory.from_home(args.home)
+    try:
+        if args.action == "history":
+            out: object = [{k: r[k] for k in ("id", "version", "file_name", "status", "message", "uploaded_at",
+                                              "applied_at", "rolled_back_at")} for r in f.patches.history()]
+        elif args.action == "upload":
+            zp = Path(args.target)
+            sha = args.sha256 or ""
+            side = zp.with_name(zp.name + ".sha256")
+            if not sha and side.exists():
+                print(f"Using the checksum file {side.name}: make sure it came through your approved channel.")
+                sha = side.read_text().split()[0]
+            out = f.patches.upload(zp, sha, actor="cli")
+        elif args.action == "apply":
+            out = f.patches.apply(int(args.target), "cli", backup=lambda: create_backup(f))
+        else:
+            out = f.patches.rollback(int(args.target), "cli", restore=lambda p: restore_backup(p, settings.home))
+    except PatchError as e:
+        print(f"Error: {e}")
+        return 1
+    print(json.dumps(out, indent=2, default=str))
+    return 0
+
+
+ALLOWED_SECRETS = ("auth.ldap.bind_password", "auth.oidc.client_secret")
+
+
+def cmd_secret(args) -> int:
+    """Store a server secret (directory service account, SSO client secret) in the Windows Credential Manager."""
+    from .app import Factory
+    if args.name not in ALLOWED_SECRETS:
+        print(f"Unknown secret. Choose one of: {', '.join(ALLOWED_SECRETS)}")
+        return 1
+    value = getpass.getpass(f"Value for {args.name} (not shown): ")
+    if not value:
+        print("Nothing stored.")
+        return 1
+    f = Factory.from_home(args.home)
+    f.secrets.set(args.name, value)
+    f.audit.record(actor="cli", actor_type="system", action="secret.set", target=args.name)
+    print(f"Stored {args.name}.")
+    return 0
+
+
+def cmd_demo(args) -> int:
+    """Create the synthetic transport demonstration project (spec 40)."""
+    from .app import Factory
+    from .demo.transport import seed_transport_demo
+    from .orchestrator.engine import OrchestratorError
+    f = Factory.from_home(args.home)
+    try:
+        out = seed_transport_demo(f, actor="cli", technology=args.technology, start_pipeline=args.start)
+    except OrchestratorError as e:
+        print(f"Error: {e}")
+        return 1
+    print(json.dumps(out, indent=2))
+    if not args.start:
+        print("Start the agents from the project's Pipeline page, or run again on a fresh home with --start.")
+    return 0
+
+
+def cmd_acceptance(args) -> int:
+    """Windows 11 and offline acceptance test (spec 43): every result comes from an actual run on this PC."""
+    from . import acceptance
+    split = (lambda v: [x.strip() for x in v.split(",") if x.strip()] or None)
+    if args.list:
+        for cid, title, _ in acceptance.CHECKS:
+            print(f"{cid:20} {title}")
+        return 0
+    rep = acceptance.run(args.home, only=split(args.only), skip=split(args.skip), manual=not args.no_manual)
+    print("\nResult: " + ", ".join(f"{k} {v}" for k, v in rep["counts"].items() if v))
+    print("Report: " + " and ".join(rep["files"]))
+    return 1 if rep["counts"]["failed"] or rep["counts"]["rejected"] else 0
+
+
 def cmd_verify_audit(args) -> int:
     from .app import Factory
     result = Factory.from_home(args.home).audit.verify()
@@ -322,6 +406,25 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("file")
     rs.set_defaults(fn=cmd_restore)
     sub.add_parser("verify-audit").set_defaults(fn=cmd_verify_audit)
+    pa = sub.add_parser("patch", help="offline patches: history | upload ZIP [--sha256 X] | apply ID | rollback ID")
+    pa.add_argument("action", choices=["history", "upload", "apply", "rollback"])
+    pa.add_argument("target", nargs="?", default="")
+    pa.add_argument("--sha256", default="")
+    pa.set_defaults(fn=cmd_patch)
+    ac = sub.add_parser("acceptance", help="run the Windows 11 / offline acceptance test on this PC")
+    ac.add_argument("--only", default="", help="comma-separated check ids (see --list)")
+    ac.add_argument("--skip", default="", help="comma-separated check ids to leave out")
+    ac.add_argument("--no-manual", action="store_true", help="no tester questions (manual steps are skipped)")
+    ac.add_argument("--list", action="store_true", help="list the checks")
+    ac.set_defaults(fn=cmd_acceptance)
+    de = sub.add_parser("demo", help="create the synthetic transport demonstration project")
+    de.add_argument("name", choices=["transport"])
+    de.add_argument("--technology", default="Java 17")
+    de.add_argument("--start", action="store_true", help="also start the delivery pipeline (needs the local model)")
+    de.set_defaults(fn=cmd_demo)
+    se = sub.add_parser("secret-set", help="store the LDAP service account password or SSO client secret")
+    se.add_argument("name", choices=ALLOWED_SECRETS)
+    se.set_defaults(fn=cmd_secret)
     args = p.parse_args(argv)
     if args.home is None:
         args.home = default_home()

@@ -5,7 +5,8 @@ Offline, multi-agent enterprise software factory. Python agents do the work; loc
 
 **Status: Version 1.0 in development — core milestone.** What is implemented and verified, and what
 is not yet, is tracked honestly in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
-and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
+and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md); requirement by requirement in the
+[traceability matrix](docs/TRACEABILITY_MATRIX.md).
 
 ## What works in this build
 
@@ -58,4 +59,6 @@ python installer/build_installer.py --target win_amd64 --python-version 3.12 \
 ## Documentation
 
 See [docs/](docs/): analysis and recommendations, architecture, implementation plan and status, SkyGuard QA
-assessment and reuse matrix, security report, installation guide ([Windows quick start](docs/WINDOWS_INSTALL_QUICKSTART.md)), known limitations, and the [end-to-end delivery flow analysis](docs/END_TO_END_FLOW_ANALYSIS.md).
+assessment and reuse matrix, security report, installation guide ([Windows quick start](docs/WINDOWS_INSTALL_QUICKSTART.md)), known limitations, the [end-to-end delivery flow analysis](docs/END_TO_END_FLOW_ANALYSIS.md), the
+[management, quality and platform modules](docs/MANAGEMENT_QUALITY_PLATFORM.md), the
+[transport demonstration](docs/TRANSPORT_DEMO.md) and the [Windows 11 acceptance test](docs/WINDOWS_ACCEPTANCE_TEST.md).

@@ -646,6 +646,152 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_ops_calls_project ON ops_calls(project_id, id);
     """,
+    # 13: quality records (security scans, defects), reports and command-center questions
+    """
+    CREATE TABLE security_scans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        tools TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '{}',
+        error TEXT,
+        created_by TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE TABLE security_findings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scan_id INTEGER NOT NULL REFERENCES security_scans(id),
+        project_id INTEGER NOT NULL,
+        tool TEXT NOT NULL,
+        rule TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        file TEXT,
+        line INTEGER,
+        message TEXT NOT NULL,
+        cwe TEXT,
+        fingerprint TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        note TEXT,
+        decided_by TEXT
+    );
+    CREATE INDEX idx_findings_project ON security_findings(project_id, scan_id);
+    CREATE TABLE defects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        severity TEXT NOT NULL DEFAULT 'medium',
+        status TEXT NOT NULL DEFAULT 'open',
+        source TEXT NOT NULL DEFAULT 'manual',
+        ref TEXT,
+        task_id INTEGER,
+        fix_task_id INTEGER,
+        tfs_id INTEGER,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        fixed_at TEXT,
+        verified_at TEXT,
+        closed_at TEXT
+    );
+    CREATE INDEX idx_defects_project ON defects(project_id, status);
+    CREATE TABLE report_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        format TEXT NOT NULL,
+        language TEXT NOT NULL,
+        project_id INTEGER,
+        params TEXT NOT NULL DEFAULT '{}',
+        path TEXT,
+        sha256 TEXT,
+        size INTEGER,
+        status TEXT NOT NULL,
+        error TEXT,
+        schedule_id INTEGER,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE report_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        format TEXT NOT NULL,
+        language TEXT NOT NULL,
+        project_id INTEGER,
+        frequency TEXT NOT NULL,
+        weekday INTEGER,
+        time_of_day TEXT NOT NULL,
+        recipients TEXT NOT NULL DEFAULT '[]',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_at TEXT,
+        next_run_at TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE command_questions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL,
+        question TEXT NOT NULL,
+        intent TEXT,
+        answer TEXT NOT NULL,
+        references_ TEXT NOT NULL DEFAULT '[]',
+        ts TEXT NOT NULL
+    );
+    """,
+    # 14: enterprise application catalogue and dependencies, patch history, offline map layers
+    """
+    CREATE TABLE app_catalog (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER UNIQUE REFERENCES projects(id),
+        name TEXT NOT NULL UNIQUE,
+        data TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT NOT NULL,
+        updated_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE app_dependencies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        from_app INTEGER NOT NULL REFERENCES app_catalog(id),
+        to_app INTEGER NOT NULL REFERENCES app_catalog(id),
+        kind TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        evidence TEXT NOT NULL DEFAULT '',
+        verified INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(from_app, to_app, kind)
+    );
+    CREATE TABLE patches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        version TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        signer TEXT,
+        manifest TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL,
+        message TEXT,
+        backup TEXT,
+        uploaded_by TEXT NOT NULL,
+        uploaded_at TEXT NOT NULL,
+        applied_by TEXT,
+        applied_at TEXT,
+        rolled_back_at TEXT
+    );
+    CREATE TABLE map_layers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id),
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        path TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        meta TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """,    # 15: where an account signs in (local password, LDAP/Active Directory, OpenID Connect)
+    """
+    ALTER TABLE users ADD COLUMN auth_source TEXT NOT NULL DEFAULT 'local';
+    """,
 ]
 
 

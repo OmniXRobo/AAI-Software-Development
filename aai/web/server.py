@@ -448,12 +448,41 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     # --- public ----------------------------------------------------------------
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        return {"ok": True, "product": PRODUCT_NAME, "version": __version__, "setup_required": f.users.count() == 0}
+        return {"ok": True, "product": PRODUCT_NAME, "version": __version__, "setup_required": f.users.count() == 0,
+                "sign_in": f.auth.methods()}
+
+    @app.get("/api/auth/sso/start")
+    def sso_start() -> Response:
+        if f.auth.oidc is None:
+            raise HTTPException(404, "Single sign-on is not configured.")
+        from fastapi.responses import RedirectResponse
+        try:
+            return RedirectResponse(f.auth.oidc.start(), status_code=302)
+        except AuthError as e:
+            raise HTTPException(502, str(e)) from None
+
+    @app.get("/api/auth/sso/callback")
+    def sso_callback(request: Request, code: str = "", state: str = "", error: str = "") -> Response:
+        from fastapi.responses import RedirectResponse
+        if error or not code:
+            return RedirectResponse("/#/login?sso_error=" + (error or "cancelled")[:60], status_code=302)
+        try:
+            user = f.auth.sso_finish(code, state)
+        except AuthError as e:
+            f.audit.record(actor="sso", action="auth.login", result="failed", details={"error": str(e)[:200]})
+            raise HTTPException(401, str(e)) from None
+        token, _csrf = f.users.create_session(user)
+        resp = RedirectResponse("/", status_code=302)
+        resp.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=secure_cookie,
+                        max_age=int(f.settings.get("server.session_hours", 8)) * 3600, path="/")
+        f.audit.record(actor=user.username, action="auth.login", details={"source": "oidc",
+                                                                          "ip": request.client.host if request.client else None})
+        return resp
 
     @app.post("/api/auth/login")
     def login(body: LoginIn, response: Response, request: Request) -> dict[str, Any]:
         try:
-            user = f.users.authenticate(body.username, body.password)
+            user = f.auth.authenticate(body.username, body.password)
         except AuthError as e:
             f.audit.record(actor=body.username[:100], action="auth.login", result="failed",
                            details={"ip": request.client.host if request.client else None})
@@ -1516,6 +1545,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.get("/api/audit")
     def audit(limit: int = 200, ctx: Ctx = Depends(need("audit.read"))) -> dict[str, Any]:
         return {"records": f.audit.list(limit=min(limit, 1000)), "chain": f.audit.verify()}
+
+    from . import routes_mgmt
+    routes_mgmt.register(app, f, session=session, need=need, check_project=check_project,
+                         visible_projects=visible_projects)
 
     # --- static UI -----------------------------------------------------------------------
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

@@ -18,10 +18,11 @@ from typing import Any, Callable
 
 from ..harness.loop import AgentSpec
 
-READ = {"list_files", "read_file", "search_code", "record_decision", "save_artifact", "finish"}
+READ = {"list_files", "read_file", "search_code", "record_decision", "save_artifact", "graph_impact", "finish"}
 ANALYST = READ | {"propose_business_rule"}
 DEV = READ | {"write_file", "edit_file", "run_command", "git_diff"}
 ORCH = READ | {"delegate"}
+QUALITY = {"defect_log", "defect_list", "security_scan"}
 
 PROFILES: dict[str, dict[str, Any]] = {
     "orchestrator": {"tools": ORCH, "read_only": True,
@@ -39,11 +40,11 @@ PROFILES: dict[str, dict[str, Any]] = {
                   "instructions": "Implement the change in the project's existing language, framework and style. Keep "
                                   "code human-readable, parameterise SQL, never hardcode secrets, add or update tests, "
                                   "and run the build/tests yourself before finish."},
-    "reviewer": {"tools": READ | {"run_command", "git_diff"}, "read_only": True,
+    "reviewer": {"tools": READ | {"run_command", "git_diff"} | QUALITY, "read_only": True,
                  "instructions": "Independently review the change against requirements, business rules, security, "
                                  "maintainability and tests. Use real tool output as evidence. Finish with a list of "
                                  "issues (severity, file, line, fix). Do not modify files."},
-    "tester": {"tools": DEV, "read_only": False,
+    "tester": {"tools": DEV | QUALITY, "read_only": False,
                "instructions": "Write and run automated tests. Report real results only; never mark a test passed "
                                "unless it executed and passed. Do not weaken assertions to make tests pass."},
     "operator": {"tools": READ, "read_only": True,

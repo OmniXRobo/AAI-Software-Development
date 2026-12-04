@@ -652,16 +652,18 @@ class BenchmarkEngine:
                             " measures, detail, output, ts) VALUES (?,?,?,?,?, 'error', '{}', ?, '', ?)",
                             (rid, mid, task.id, task.category, 0.0, f"model call failed: {e}"[:1000], now_iso()))
             return
-        wall = int((time.monotonic() - t0) * 1000)
+        wall_s = time.monotonic() - t0
+        wall = int(wall_s * 1000)
         try:
             g = grader.grade(task, text, msgs)
         except Exception as e:  # noqa: BLE001
             g = {"score": 0.0, "detail": f"grading error: {type(e).__name__}: {e}"}
         latency = resp.latency_ms or wall
+        secs = resp.latency_ms / 1000 if resp.latency_ms else wall_s  # sub-millisecond replies still count
         measures = {k: v for k, v in g.items() if k not in ("score", "detail", "status")}
         measures.update(latency_ms=latency, completion_tokens=resp.completion_tokens,
                         prompt_tokens=resp.prompt_tokens,
-                        tokens_per_s=round(resp.completion_tokens / (latency / 1000), 1) if latency else None,
+                        tokens_per_s=round(resp.completion_tokens / secs, 1) if secs > 0 else None,
                         total_ms=int((time.monotonic() - t0) * 1000))
         self.db.execute("INSERT INTO llm_bench_results (run_id, model_id, task_id, category, score, status, measures,"
                         " detail, output, ts) VALUES (?,?,?,?,?,?,?,?,?,?)",

@@ -206,7 +206,8 @@ def main() -> int:
         shutil.copy2(item, stage / item.name)
     (stage / "config").mkdir()
     shutil.copy2(ROOT / "config" / "aai.example.json", stage / "config" / "aai.example.json")
-    shutil.copytree(ROOT / "docs", stage / "docs")
+    # Screenshots stay in the repository; the package carries the text documents and reports only.
+    shutil.copytree(ROOT / "docs", stage / "docs", ignore=shutil.ignore_patterns("*.png", "__pycache__"))
     for f in ("README.md", "requirements.txt"):
         shutil.copy2(ROOT / f, stage / f)
     make_ico(stage / "aai.ico")

@@ -66,22 +66,23 @@
   // ---------------- navigation ----------------
   // [route, i18n key, permission, implemented]
   const MENU = [
+    ["g_management", [["command", "management.view", true], ["scorecard", "management.view", true]]],
     ["g_overview", [["dashboard", "dashboard.view", true], ["pipeline", "project.read", true], ["workflow", "project.read", true], ["approvals", "project.read", true]]],
-    ["g_delivery", [["projects", "project.read", true], ["applications", "project.read", false], ["requirements", "project.read", false],
-      ["reverse", "project.read", false], ["modernization", "project.read", false], ["rules", "project.read", true],
-      ["matrix", "project.read", true], ["masterdata", "project.read", false], ["architecture", "project.read", false],
-      ["uiux", "project.read", false], ["workspace", "project.read", true], ["technology", "dashboard.view", true],
-      ["database", "project.read", true], ["integration", "project.read", true], ["sourcecontrol", "project.read", false],
-      ["tfs", "project.read", true], ["cicd", "project.read", false], ["deployments", "project.read", false]]],
-    ["g_quality", [["testing", "project.read", false], ["security", "project.read", false], ["performance", "project.read", false],
-      ["defects", "project.read", false], ["reports", "project.read", false], ["maps", "project.read", false]]],
+    ["g_delivery", [["projects", "project.read", true], ["applications", "project.read", true], ["graph", "project.read", true], ["requirements", "project.read", true],
+      ["reverse", "project.read", true], ["modernization", "project.read", true], ["rules", "project.read", true],
+      ["matrix", "project.read", true], ["masterdata", "project.read", true], ["architecture", "project.read", true],
+      ["uiux", "project.read", true], ["workspace", "project.read", true], ["technology", "dashboard.view", true],
+      ["database", "project.read", true], ["integration", "project.read", true], ["sourcecontrol", "project.read", true],
+      ["tfs", "project.read", true], ["cicd", "project.read", true], ["deployments", "project.read", true]]],
+    ["g_quality", [["testing", "project.read", true], ["security", "project.read", true], ["performance", "project.read", true],
+      ["defects", "project.read", true], ["reports", "management.view", true], ["maps", "project.read", true]]],
     ["g_meetings", [["standup", "project.read", true], ["blockers", "project.read", true], ["identities", "dashboard.view", true],
       ["notifications", "dashboard.view", true]]],
     ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],
       ["voice", "task.create", true], ["support", "project.read", true], ["scheduler", "project.read", true]]],
     ["g_admin", [["users", "users.manage", true], ["roles", "users.manage", true], ["audit", "audit.read", true],
       ["settings", "settings.write", true], ["health", "dashboard.view", true], ["backup", "system.control", true],
-      ["versions", "dashboard.view", false], ["help", "dashboard.view", true]]],
+      ["versions", "dashboard.view", true], ["help", "dashboard.view", true]]],
   ];
   function buildNav() {
     const nav = $("nav");
@@ -875,7 +876,11 @@
   function showLogin() {
     $("app-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
-    api("GET", "/api/health").then((d) => $("setup-hint").classList.toggle("hidden", !d.setup_required)).catch(() => {});
+    api("GET", "/api/health").then((d) => {
+      $("setup-hint").classList.toggle("hidden", !d.setup_required);
+      const sso = $("login-sso");
+      if (sso && d.sign_in) { sso.classList.toggle("hidden", !d.sign_in.sso); sso.textContent = d.sign_in.sso_label || "Single sign-on"; }
+    }).catch(() => {});
   }
   async function enter(me) {
     S.user = me.user; S.csrf = me.csrf; S.perms = new Set(me.permissions);

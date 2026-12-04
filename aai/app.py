@@ -10,7 +10,10 @@ from typing import Any
 from .agents.catalog import AgentCatalog
 from .approvals.engine import ApprovalEngine
 from .config import Settings, load_settings
+from .enterprise import graph as graph_mod
+from .enterprise.catalog import AppCatalog
 from .harness.tools import builtin_registry
+from .integrations.git import GitService
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
 from .integrations import ci as ci_adapter
@@ -25,13 +28,21 @@ from .knowledge.engine import KnowledgeEngine
 from .llm.benchmark import BenchmarkEngine
 from .llm.gateway import Gateway
 from .llm.manager import LLMManager
+from .management.command_center import CommandCenter
+from .management.scorecard import Scorecard
 from .notify import Notifier
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
+from .maps.engine import MapStore
+from .patches.manager import PatchManager
 from .pipeline.engine import PipelineEngine
+from .quality import defects as defects_mod
+from .quality.security import SecurityScanner
+from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
+from .security.directory import EnterpriseAuth
 from .security.secrets import SecretStore
 from .standup.blockers import BlockerEngine
 from .standup.identities import IdentityStore
@@ -53,6 +64,7 @@ class Factory:
         kwargs = {"iterations": password_iterations} if password_iterations else {}
         self.users = UserStore(self.db, session_hours=int(settings.get("server.session_hours", 8)), **kwargs)
         self.secrets = SecretStore(settings.home)
+        self.auth = EnterpriseAuth(self.db, self.users, settings=settings, secrets_get=self.secrets.get, audit=self.audit)
         self.gateway = gateway or Gateway(settings.data["llm"], self.db, secrets=self.secrets.get)
         self.registry = builtin_registry()
         browser_adapter.register(self.registry)
@@ -64,6 +76,8 @@ class Factory:
         ops_registry.register(self.registry)
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
+        defects_mod.register(self.registry)
+        graph_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
@@ -99,6 +113,14 @@ class Factory:
         self.functions = ops_registry.FunctionRegistry(self.db, connections=self.connections, approvals=self.approvals,
                                                        audit=self.audit, workspace_of=self.orchestrator.workspace)
         self.orchestrator.services.update({"support": self.support, "functions": self.functions})
+        self.security = SecurityScanner(self.db, workspace_of=self.orchestrator.workspace, audit=self.audit)
+        self.defects = defects_mod.DefectRegister(self.db, orchestrator=self.orchestrator, audit=self.audit)
+        self.orchestrator.services.update({"security": self.security, "defects": self.defects})
+        self.app_catalog = AppCatalog(self.db, audit=self.audit)
+        self.graph = graph_mod.KnowledgeGraph(self.db, workspace_of=self.orchestrator.workspace)
+        self.orchestrator.services["graph"] = self.graph
+        self.git = GitService(workspace_of=self.orchestrator.workspace, approvals=self.approvals, audit=self.audit,
+                              busy=self.orchestrator.busy_task)
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,
@@ -118,6 +140,15 @@ class Factory:
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
                               audit=self.audit, reload=self.reload_llm)
         self.benchmarks = BenchmarkEngine(self.db, self.gateway, self.llm, self.catalog, self.audit)
+        self.scorecard = Scorecard(self.db, self.catalog)
+        self.command = CommandCenter(self.db, gateway=self.gateway, scorecard=self.scorecard, monitor=self.llm.monitor,
+                                     connections=self.connections)
+        self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
+                                    mailer=self.mailer, audit=self.audit, users=self.users)
+        self.scheduler.extra_ticks.append(self.reports.tick)
+        self.patches = PatchManager(self.db, home=settings.home, audit=self.audit)
+        self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
+        self.reports.extra_kinds["map"] = self.maps.summary
 
     @staticmethod
     def _background(fn: Any, *args: Any) -> None:
