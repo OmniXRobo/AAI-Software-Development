@@ -90,14 +90,34 @@ Stated plainly so nobody relies on something that has not been proven.
     tasks: it ranks models for these tasks only, and no real model's results exist yet. Queue figures count only
     requests from this AAI service.
 32. E-mail: tested only against a local SMTP test server without encryption. STARTTLS, SSL, sign-in and a real
-    Exchange or other company mail server are not yet tested. Only plain-text mail; no attachments. Approval links
+    Exchange or other company mail server are not yet tested. Plain-text mail; report attachments up to 15 MB in total. Approval links
     need `public_base_url` and the reader must be able to reach AAI (server mode); approving by replying to the
     e-mail is deliberately not supported.
 33. Load testing: the built-in engine sends GET requests only (no sign-in, no POST flows); use a JMeter plan or k6
     script for those. JMeter and k6 were tested with stand-in executables, not the real tools. Load from one PC
     is limited by that PC; it is not a distributed load test.
 34. CI and deployment: Jenkins and TFS builds tested only against REST test doubles. GitLab, GitHub Actions and
-    TeamCity are not supported. Jenkins pipelines that wait for input are not handled. TFS release pipelines
+    TeamCity is supported since 2026-12-04 (REST test double only). Jenkins pipelines that wait for input are not handled. TFS release pipelines
     (classic releases) are not used; deployments run the administrator's own command.
 35. Business functions: HTTP calls support no-auth, basic and bearer only (no NTLM/Kerberos, no form sign-in), and
     responses are shown as text. Functions are entered as JSON; there is no guided form yet.
+36. Command Center: answers to known questions come from the database; record text (task titles, messages) stays in
+    the language it was written in, so Arabic mode can show English record text. Other questions need a local model.
+37. Reports: Excel files carry no logo; PDF needs the installed Edge or Chromium. Charts are bar charts only.
+38. Security testing is static (source rules, bandit, semgrep with local rules, .NET vulnerable packages). There is
+    no dynamic testing (DAST) and no fuzzing. semgrep and dotnet run only if installed on the PC.
+39. Source control: push uses the remote's own credential helper; tested with local repositories only, not against
+    TFS Git, Azure DevOps Server or another Git server. TFVC is not supported.
+40. Enterprise sign-in was tested against LDAP and OpenID Connect test doubles, not a real Active Directory or
+    Keycloak. Directory accounts cannot sign in with a local password. SAML is not supported.
+41. Server mode keeps SQLite: no PostgreSQL storage, and 80 concurrent users have not been load-tested. Field-level
+    and record-level access control are not built (access is by role and by project).
+42. Patches are checked against a SHA-256 published through an approved channel; they are not code-signed. Apply and
+    roll back need AAI stopped.
+43. Maps use AAI's own renderer (no Leaflet or OpenLayers): points, lines and polygons over raster MBTiles, pan and
+    zoom, no editing, no vector tiles, no routing. Positions are never estimated.
+44. The transport demonstration is a seed (requirements, rules, data matrix, synthetic data, map layer); the
+    application is produced only by a real-model pipeline run, which has not been done.
+45. The acceptance utility has not been run on Windows 11. Its manual steps record the tester's answer and are
+    reported as `confirmed`/`rejected`, separately from checks the utility executed.
+

@@ -1,3 +1,15 @@
-.....................................s.................................. [ 51%]
-.....................................................................    [100%]
-159 passed, 1 skipped in 105.88s (0:01:45)
+..........................................s............................. [ 37%]
+........................................................................ [ 75%]
+..............................................                           [100%]
+=============================== warnings summary ===============================
+tests/test_directory.py::test_ldap_sign_in_maps_groups_and_never_stores_password
+  /tmp/claude-0/venv/lib/python3.13/site-packages/ldap3/utils/asn1.py:50: DeprecationWarning: tagMap is deprecated. Please use TAG_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+tests/test_directory.py::test_ldap_sign_in_maps_groups_and_never_stores_password
+  /tmp/claude-0/venv/lib/python3.13/site-packages/ldap3/utils/asn1.py:50: DeprecationWarning: typeMap is deprecated. Please use TYPE_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+189 passed, 1 skipped, 2 warnings in 94.53s (0:01:34)
+EXIT 0

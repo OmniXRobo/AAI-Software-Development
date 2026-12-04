@@ -3,9 +3,9 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 159 passed, 1 skipped (2026-12-03, V1.0 completion milestones 1–4, Windows fixes, free port, e-mail, load testing, CI and deployment, operations)
+## 1. Automated tests — 189 passed, 1 skipped (2026-12-04, V1.0 completion)
 
-`python -m pytest -q` → `159 passed, 1 skipped` in 106 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `189 passed, 1 skipped` in 95 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
 
 | File | Tests | Covers |
 |---|---|---|
@@ -29,6 +29,14 @@ Raw outputs are kept in `docs/verification/`.
 | `tests/test_voice.py` | 4 | WAV validation (format, length), model discovery (incomplete folders ignored), language handling, API permissions, `Permissions-Policy`, spoken text not written to the audit log; faster-whisper engine installed |
 | `tests/test_support.py` | 6 | doc chunking and ranking, public vs staff document sets, source code never used, secrets redacted, grounded answer with citations, "not in documentation" handling, conversation ownership, model failure reported (not faked), no model call without docs; widget channel: hashed token, CORS origin check, wrong token/origin refused, rate limit 429, tickets, disable; ticket → change request in the pipeline |
 | `tests/test_database.py` | 24 | read-query checker (allowed and 11 blocked forms incl. data-modifying CTE, SELECT INTO, FOR UPDATE, pg_sleep, OPENROWSET, file reads), write checker, config validation (production schema-only, never writable); SQLite read-only session, masking, row limit, timeout; agent run: list/describe/query, DELETE refused, write refused then allowed and audited; production schema only; **real PostgreSQL 16**: tables, keys, read-only session refuses CREATE even for a login that could write, statement timeout |
+| `tests/test_management.py` | 5 | Command Center intents from the database with record links, project scoping, model fallback grounded on facts (scripted model) and honest answer without a model; scorecard measures from recorded tasks, test-command detection, recommendations; API permissions |
+| `tests/test_reports.py` | 5 | every report kind in HTML, CSV (BOM), Excel (right-to-left, charts, formula-injection guard) and a **real Chromium PDF**; checksum on download; schedules (next run, recipients must have access to every project), e-mail with attachment to a local SMTP server, retention cleanup; API permissions |
+| `tests/test_quality.py` | 3 | built-in security rules on Java, C#, PHP and Python samples, bandit, fingerprints keep triage across scans, fixed findings, triage reason required; defects: flow, finding → defect, fix task for the Debugging agent, fixed only after the fix task passes; agent tools; API permissions |
+| `tests/test_enterprise.py` | 5 | real git: init, commit, branches, protected branches, merge request approval bound to the commit, conflict aborted and reported, revert, busy workspace refused; TeamCity (REST double); application catalogue with evidence-backed dependencies; knowledge graph edges, impact and the `graph_impact` tool; stage pages; API permissions |
+| `tests/test_directory.py` | 4 | LDAP (test double): escaped filters, empty password refused, TLS required, group → role mapping, unmapped users refused; OpenID Connect (test double): PKCE, state and nonce checks, group mapping; sign-in API |
+| `tests/test_patches_maps.py` | 4 | patch verify, apply (backup), rollback, sequential numbering, version range, unsafe paths and tampered files refused; GeoJSON validation and attribution, MBTiles tiles (TMS flip), trip status by events, map report; API permissions |
+| `tests/test_demo.py` | 2 | transport demonstration seed: requirements, synthetic data, 12 draft rules, cascading matrix order, map layer, no fake tasks; pipeline start |
+| `tests/test_acceptance.py` | 2 | the acceptance utility against the scripted model: executed checks pass, tester answers reported as confirmed, excluded and unavailable checks never reported as passed, Markdown report |
 
 **About the model test double:** every test that needs an LLM uses `FakeModelServer` (a scripted
 OpenAI/Ollama-compatible responder over `httpx.MockTransport`). This proves the harness and gateway logic; it

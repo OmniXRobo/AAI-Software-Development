@@ -340,6 +340,37 @@ def cmd_secret(args) -> int:
     return 0
 
 
+def cmd_demo(args) -> int:
+    """Create the synthetic transport demonstration project (spec 40)."""
+    from .app import Factory
+    from .demo.transport import seed_transport_demo
+    from .orchestrator.engine import OrchestratorError
+    f = Factory.from_home(args.home)
+    try:
+        out = seed_transport_demo(f, actor="cli", technology=args.technology, start_pipeline=args.start)
+    except OrchestratorError as e:
+        print(f"Error: {e}")
+        return 1
+    print(json.dumps(out, indent=2))
+    if not args.start:
+        print("Start the agents from the project's Pipeline page, or run again on a fresh home with --start.")
+    return 0
+
+
+def cmd_acceptance(args) -> int:
+    """Windows 11 and offline acceptance test (spec 43): every result comes from an actual run on this PC."""
+    from . import acceptance
+    split = (lambda v: [x.strip() for x in v.split(",") if x.strip()] or None)
+    if args.list:
+        for cid, title, _ in acceptance.CHECKS:
+            print(f"{cid:20} {title}")
+        return 0
+    rep = acceptance.run(args.home, only=split(args.only), skip=split(args.skip), manual=not args.no_manual)
+    print("\nResult: " + ", ".join(f"{k} {v}" for k, v in rep["counts"].items() if v))
+    print("Report: " + " and ".join(rep["files"]))
+    return 1 if rep["counts"]["failed"] or rep["counts"]["rejected"] else 0
+
+
 def cmd_verify_audit(args) -> int:
     from .app import Factory
     result = Factory.from_home(args.home).audit.verify()
@@ -380,6 +411,17 @@ def main(argv: list[str] | None = None) -> int:
     pa.add_argument("target", nargs="?", default="")
     pa.add_argument("--sha256", default="")
     pa.set_defaults(fn=cmd_patch)
+    ac = sub.add_parser("acceptance", help="run the Windows 11 / offline acceptance test on this PC")
+    ac.add_argument("--only", default="", help="comma-separated check ids (see --list)")
+    ac.add_argument("--skip", default="", help="comma-separated check ids to leave out")
+    ac.add_argument("--no-manual", action="store_true", help="no tester questions (manual steps are skipped)")
+    ac.add_argument("--list", action="store_true", help="list the checks")
+    ac.set_defaults(fn=cmd_acceptance)
+    de = sub.add_parser("demo", help="create the synthetic transport demonstration project")
+    de.add_argument("name", choices=["transport"])
+    de.add_argument("--technology", default="Java 17")
+    de.add_argument("--start", action="store_true", help="also start the delivery pipeline (needs the local model)")
+    de.set_defaults(fn=cmd_demo)
     se = sub.add_parser("secret-set", help="store the LDAP service account password or SSO client secret")
     se.add_argument("name", choices=ALLOWED_SECRETS)
     se.set_defaults(fn=cmd_secret)

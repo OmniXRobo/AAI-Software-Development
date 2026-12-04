@@ -1,12 +1,13 @@
 # Implementation Status — AAI Software Factory V1.0 (development build 1.0.0-dev)
 
-Last updated: 2026-12-03. Branch `claude/project-thread-ba55is`.
+Last updated: 2026-12-04. Branch `claude/project-thread-ba55is`.
 
 This file is the single source of truth for **what exists and how it was verified**. Legend:
 
 - **Implemented + verified**: code exists and an automated test or a recorded manual run exercised it (evidence linked).
 - **Implemented, not verified on target**: code exists and runs here, but was not exercised in the real target environment.
-- **Planned**: not built. The UI shows these menus as "Planned" and the API does not pretend they exist.
+- **Planned**: not built. Since 2026-12-04 every menu entry is a working page; what is still missing is listed in
+  [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md), which is now the requirement-by-requirement view.
 
 Nothing in the product simulates agent activity, test results, builds, deployments or TFS sync. An agent whose
 required adapter is not built is listed as *unavailable* and a task assigned to it fails with that reason.
@@ -81,18 +82,18 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 | Voice page, Production Support page, Database Manager page | Implemented + verified in Chromium | `ui_voice_input.png`, `ui_support_*.png`, `ui_database_connection.png` |
 | Development Workspace: explorer, editor with highlighting, text/file/symbol search, outline and dependencies, checkpoints before every agent task, side-by-side review (accept, reject, keep selected blocks, revert), terminal with allow-listed commands, task checklist, execution logs, project context | Implemented + verified in Chromium (scripted model) | `test_workspace.py`, `ui_workspace_*.png`, DEVELOPMENT_WORKSPACE.md |
 | Workspace agent chat (individual and group, voice or text, resumable history); instructions become a validated Master Orchestrator plan that runs only after a person confirms; pauses at a safe step, never deployment tasks | Implemented + verified with the rule planner; local-model planner verified only by unit test double | `test_workspace.py`, `ui_workspace_chat_*.png` |
-| Maps, Reports, QA pages | Planned (menus labelled Planned) | IMPLEMENTATION_PLAN.md |
+| Maps, Reports, Security Testing, Defects, Testing, Performance, Deployments, Source Control, CI/CD, Applications, Knowledge Graph, Command Center, Scorecard, Versions pages | Implemented + verified in Chromium | see the V1.0 completion section below |
 
 ## Operations and installer
 
 | Area | Status | Evidence / notes |
 |---|---|---|
-| CLI: init, create-admin, serve, launch, stop, status, prereq, index, backup, restore, verify-audit | Implemented + verified on Linux | |
+| CLI: init, create-admin, serve, launch, stop, status, prereq, index, backup, restore, verify-audit, patch, secret-set, demo, acceptance | Implemented + verified on Linux | |
 | Prerequisite manager (detects existing Git, JDK, Maven, Gradle, .NET, MSBuild, PHP, Composer, Node, Python, sqlcmd, DB2, Edge, Chrome, Ollama, NVIDIA GPU) | Implemented; detection verified on Linux only | `aai/prereq/detector.py` |
 | Offline master installer builder (pinned wheels, bundled Python runtime for Windows, MANIFEST.json SHA-256, SBOM.json) | Implemented + verified (build) | `installer/build_installer.py` |
 | Linux offline install (no network, `pip --no-index`) | **Verified** (clean environment, proxies broken on purpose) | TEST_RESULTS.md |
 | Windows offline install (`INSTALL_AAI.cmd` → `install.ps1`, per-user, no admin) | Built, **not executed on Windows** | Ready to test on a Windows PC |
-| Patch / update mechanism | Planned (M12) | |
+| Patch / update mechanism | Implemented + verified (Linux) | see below |
 
 ## Scheduling and integrations (added 2026-12-03)
 
@@ -106,10 +107,9 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 
 ## Not yet built (summary)
 
-Git branch/PR workflow adapter, build adapters (Maven/Gradle/MSBuild/dotnet as
-first-class tools rather than allowlisted commands), DB2 database adapter,
-QA engine beyond browser automation (test case management, comparison/OCR), JMeter, security testing, Red Hat Fuse/ActiveMQ, maps, PDF reporting, email, PostgreSQL storage for server mode, LDAP/AD sign-in, patch installer. See
-IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
+Red Hat Fuse / Camel / ActiveMQ and SOAP adapters, TFVC, DB2 adapter, CA Plex analysis, PostgreSQL storage for
+server mode, field-level and record-level access control, screenshot comparison, OCR, fuzz testing,
+cross-application data comparison, legacy data synchronisation. See [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md).
 
 ## End-to-end delivery pipeline (added 2026-12-03, see END_TO_END_FLOW_ANALYSIS.md)
 
@@ -151,3 +151,24 @@ IMPLEMENTATION_PLAN.md for order and FUTURE_ENHANCEMENT_BACKLOG.md.
 | Blocker Management: derived from live state, resolution evidence, chains to root, cycle detection, escalation, notifications | Implemented + verified | `ui_blockers.png` |
 | Agent Identity Manager (immutable id, AI badge, example team) | Implemented + verified | `ui_agent_identities.png` |
 | Spoken agent replies: bundled Piper engine (EN/AR, voice per agent, male/female by identity, speed), queued playback; Windows voices as fallback | Implemented + verified with a generated test-tone voice | Real voice quality and Windows 11 audio not verified; see `docs/VOICE_ARCHITECTURE.md` |
+
+## V1.0 completion: management, quality, enterprise and platform (2026-12-04)
+
+Guide: [MANAGEMENT_QUALITY_PLATFORM.md](MANAGEMENT_QUALITY_PLATFORM.md).
+
+| Area | Status | Evidence / notes |
+|---|---|---|
+| Management AI Command Center (EN/AR, typed or spoken; database intents with record links; local-model fallback grounded on facts; per-user history; scoped to the user's projects) | Implemented + verified (model fallback with the scripted model) | `tests/test_management.py`, `ui_command.png`, `ui_command_ar_dark.png` |
+| Agent Performance Scorecard (measured only) and recommendations | Implemented + verified | `tests/test_management.py`, `ui_scorecard.png` |
+| Reports: 7 kinds, HTML/PDF/CSV/Excel, EN/AR/both, schedules e-mailed to authorised users, retention, checksums | Implemented + verified (real Chromium PDF, local SMTP) | `tests/test_reports.py`, `ui_reports.png` |
+| Security Testing: built-in CWE rules, bandit, semgrep (local rules), dotnet vulnerable packages; triage with reasons; findings carried across scans | Implemented + verified (built-in rules and bandit; semgrep and dotnet only when installed) | `tests/test_quality.py`, `ui_security.png` |
+| Defect register, fix tasks for the Debugging and Self-Healing agent, fixed only from a passing fix task | Implemented + verified (scripted model) | `tests/test_quality.py`, `ui_defects.png` |
+| Source control: Git status, branches, history, diff, commit, branch, revert, push; protected branches; merge requests approved per commit; conflicts aborted | Implemented + verified with real git (no remote server) | `tests/test_enterprise.py`, `ui_sourcecontrol.png` |
+| TeamCity builds | Implemented, verified against a REST test double | `tests/test_enterprise.py`, `ui_cicd.png` |
+| Enterprise Application Catalogue and Knowledge Graph (verified and inferred edges, impact, `graph_impact` tool) | Implemented + verified | `tests/test_enterprise.py`, `ui_applications.png`, `ui_graph.png` |
+| Enterprise sign-in: LDAP / Active Directory, OpenID Connect (Keycloak, AD FS) with PKCE, group → role mapping | Implemented, verified against LDAP and OIDC test doubles | `tests/test_directory.py`. Real AD and Keycloak not available here |
+| Offline patches: numbered, checksummed, allowed folders, version range, compile check, backup, apply, roll back | Implemented + verified on Linux | `tests/test_patches_maps.py`, `ui_versions.png` |
+| Offline maps: GeoJSON and raster MBTiles, attribution, own map renderer, trip status by recorded events, map report | Implemented + verified | `tests/test_patches_maps.py`, `ui_maps.png` |
+| Transport demonstration seed (`aai demo transport`) | Implemented + verified; the application itself needs a real-model pipeline run | `tests/test_demo.py`, [TRANSPORT_DEMO.md](TRANSPORT_DEMO.md) |
+| Windows 11 / offline acceptance test utility (`ACCEPTANCE_TEST_AAI.cmd`, `aai acceptance`, 18 checks) | Implemented; the utility is tested, the acceptance run has **not** been executed | `tests/test_acceptance.py`, [WINDOWS_ACCEPTANCE_TEST.md](WINDOWS_ACCEPTANCE_TEST.md) |
+| Requirements traceability matrix (153 rows) | Done | [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md) |
