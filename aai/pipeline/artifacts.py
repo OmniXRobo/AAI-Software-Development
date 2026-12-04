@@ -9,6 +9,7 @@ only write these managed files.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,13 @@ ARTIFACTS: dict[str, str] = {
     "test_report": "docs/aai/TEST_REPORT.md",
     "support_runbook": "docs/aai/SUPPORT_RUNBOOK.md",
     "impact_analysis": "docs/aai/change_requests/IMPACT_ANALYSIS.md",
+    "mockup": "docs/aai/mockups/{name}.html",
+    "dev_plan": "docs/aai/dev_plan.json",
+    "user_manual": "docs/aai/USER_MANUAL.md",
 }
+MOCKUP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,59}$")
+PLAN_STATUSES = {"todo", "doing", "done"}
+MAX_MOCKUP = 300_000
 TEST_TYPES = {"functional", "ui", "api", "integration", "performance", "security", "regression"}
 
 
@@ -37,8 +44,34 @@ def _str(v: Any) -> bool:
     return isinstance(v, str) and bool(v.strip())
 
 
+def validate_mockup(html: str) -> list[str]:
+    """Mock-ups are previewed inside AAI, so they must be self-contained, script-free HTML."""
+    problems = []
+    low = html.lower()
+    if len(html) > MAX_MOCKUP:
+        problems.append(f"Larger than {MAX_MOCKUP // 1000} KB")
+    if "<html" not in low and "<body" not in low and "<div" not in low and "<form" not in low:
+        problems.append("Not an HTML page")
+    if "data-testid" not in low:
+        problems.append("Every interactive element needs a data-testid; none found")
+    if re.search(r"<\s*(script|iframe|object|embed)\b", low):
+        problems.append("No <script>, <iframe>, <object> or <embed>: mock-ups are static HTML and CSS")
+    if re.search(r"\son[a-z]+\s*=", low):
+        problems.append("No inline event handlers (onclick=...)")
+    if re.search(r"(src|href)\s*=\s*[\"']?\s*(https?:)?//", low) or "@import" in low or "url(http" in low:
+        problems.append("No external resources (the preview is offline): inline the CSS, use data: images")
+    return problems
+
+
 def validate(kind: str, content: str) -> list[str]:
     """Return a list of problems (empty when valid)."""
+    if kind == "mockup":
+        return validate_mockup(content)
+    if kind == "user_manual":
+        problems = [] if len(content.strip()) >= 200 else ["The manual is too short"]
+        if not re.search(r"^## ", content, re.M):
+            problems.append("Use one '## ' section per screen or task")
+        return problems
     if not ARTIFACTS[kind].endswith(".json"):
         return [] if len(content.strip()) >= 40 else ["The document is empty or too short."]
     try:
@@ -59,8 +92,13 @@ def validate(kind: str, content: str) -> list[str]:
         elif item["id"] in ids:
             problems.append(f"{where}: duplicate id {item['id']}")
         ids.add(item.get("id"))
-        if kind == "user_stories":
-            for f in ("title", "as_a", "i_want", "so_that"):
+        if kind == "dev_plan":
+            if not _str(item.get("title")):
+                problems.append(f"{where}: 'title' is required")
+            if item.get("status") not in PLAN_STATUSES:
+                problems.append(f"{where}: 'status' must be one of {sorted(PLAN_STATUSES)}")
+        elif kind == "user_stories":
+            for f in ("title", "as_a", "i_want", "so_that", "epic", "feature"):
                 if not _str(item.get(f)):
                     problems.append(f"{where}: '{f}' is required")
             ac = item.get("acceptance_criteria")
@@ -98,8 +136,11 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     allowed = ctx.services.get("allowed_artifacts")
     if allowed is not None and kind not in allowed:
         return ToolResult(False, f"This task may only save these artifacts: {sorted(allowed)}")
+    name = str(args.get("name") or "").strip().lower()
+    if kind == "mockup" and not MOCKUP_NAME.match(name):
+        return ToolResult(False, "A mockup needs 'name': the screen id in lower case with hyphens, e.g. trip-create")
     try:
-        rel = artifact_path(kind)
+        rel = artifact_path(kind, name=name)
     except ValueError as e:
         return ToolResult(False, str(e))
     content = args["content"]
@@ -123,7 +164,9 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 def register(reg: ToolRegistry) -> None:
     reg.register(Tool("save_artifact", "Save a delivery artifact (requirements, user_stories, test_cases, ui_ux_design,"
-                      " review_report, test_report, support_runbook, impact_analysis). JSON artifacts are validated;"
-                      " fix any reported problems and save again.",
-                      _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"}}, ["kind", "content"]),
+                      " mockup (with name), dev_plan, review_report, test_report, user_manual, support_runbook,"
+                      " impact_analysis). Artifacts are validated; fix any reported problems and save again.",
+                      _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"},
+                            "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"}},
+                           ["kind", "content"]),
                       "control", _save))

@@ -83,7 +83,7 @@ class Orchestrator:
     # --- projects ---------------------------------------------------------------
     def create_project(self, *, name: str, description: str = "", scenario: str = "new_application",
                        technology: dict[str, Any] | None = None, automation_mode: str | None = None,
-                       source_path: str | None = None, created_by: str) -> int:
+                       source_path: str | None = None, created_by: str, department: str | None = None) -> int:
         if scenario not in ("maintenance", "integration", "modernization", "new_application"):
             raise OrchestratorError("Unknown scenario")
         mode = automation_mode or self.approvals_cfg.get("mode", "semi_automatic")
@@ -92,9 +92,9 @@ class Orchestrator:
         if self.db.one("SELECT id FROM projects WHERE name=?", (name,)):
             raise OrchestratorError("A project with this name already exists.")
         cur = self.db.execute("INSERT INTO projects (name, description, scenario, technology, automation_mode,"
-                              " source_path, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                              " source_path, created_by, created_at, department) VALUES (?,?,?,?,?,?,?,?,?)",
                               (name, description, scenario, dumps(technology or {}), mode, source_path, created_by,
-                               now_iso()))
+                               now_iso(), (department or "").strip()[:120] or None))
         pid = int(cur.lastrowid)
         ws = self.workspace(pid)
         if source_path:

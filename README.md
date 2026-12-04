@@ -61,4 +61,5 @@ python installer/build_installer.py --target win_amd64 --python-version 3.12 \
 See [docs/](docs/): analysis and recommendations, architecture, implementation plan and status, SkyGuard QA
 assessment and reuse matrix, security report, installation guide ([Windows quick start](docs/WINDOWS_INSTALL_QUICKSTART.md)), known limitations, the [end-to-end delivery flow analysis](docs/END_TO_END_FLOW_ANALYSIS.md), the
 [management, quality and platform modules](docs/MANAGEMENT_QUALITY_PLATFORM.md), the
-[transport demonstration](docs/TRANSPORT_DEMO.md) and the [Windows 11 acceptance test](docs/WINDOWS_ACCEPTANCE_TEST.md).
+[transport demonstration](docs/TRANSPORT_DEMO.md), the [Windows 11 acceptance test](docs/WINDOWS_ACCEPTANCE_TEST.md),
+the [delivery flow](docs/DELIVERY_FLOW.md) and [enterprise server mode](docs/ENTERPRISE_SERVER_MODE.md).

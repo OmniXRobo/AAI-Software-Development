@@ -1,4 +1,4 @@
-"""Database connections for agents (M9): SQL Server, Oracle, PostgreSQL, MySQL/MariaDB and SQLite.
+"""Database connections for agents (M9): SQL Server, Oracle, PostgreSQL, MySQL/MariaDB, IBM DB2 and SQLite.
 
 Safety model, in layers (none of them alone is enough, together they are reasonable):
 
@@ -7,14 +7,15 @@ Safety model, in layers (none of them alone is enough, together they are reasona
    data-changing keyword anywhere outside string literals (INSERT, UPDATE, DELETE, MERGE, DROP, ALTER, CREATE,
    TRUNCATE, GRANT, EXEC, CALL, INTO, ...).
 3. Where the database supports it the session is put in read-only mode (PostgreSQL, MySQL, Oracle; SQLite is
-   opened read-only). SQL Server has no session read-only switch, so layer 1 matters most there.
+   opened read-only). SQL Server and DB2 have no session read-only switch, so layer 1 matters most there.
 4. A statement timeout and a row limit apply to every query; secret-looking columns and configured columns are
    masked; values are redacted before they reach a model.
 5. Production connections show the schema only, unless an administrator enables data reads explicitly; writes
    are never allowed on production and are off by default elsewhere (``allow_write``). Every write is audited.
 
 Drivers are pure Python or self-contained wheels bundled in the installer (python-tds, oracledb thin mode, pg8000,
-PyMySQL); no database client software needs to be installed.
+PyMySQL, and ibm_db, whose Windows wheel carries the IBM CLI driver); no database client software needs to be
+installed.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from typing import Any
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult
 from ..security.redaction import REDACTED, redact_text
 
-ENGINES = {"sqlserver": 1433, "oracle": 1521, "postgresql": 5432, "mysql": 3306, "sqlite": None}
+ENGINES = {"sqlserver": 1433, "oracle": 1521, "postgresql": 5432, "mysql": 3306, "db2": 50000, "sqlite": None}
 ENVIRONMENTS = ("development", "test", "uat", "production")
 MAX_ROWS_LIMIT = 1000
 # Words that must not appear in a read query. Statements already have to start with SELECT/WITH, so this list
@@ -218,6 +219,8 @@ class DbSession:
             self.conn.call_timeout = t * 1000
             if not write:
                 self.conn.cursor().execute("SET TRANSACTION READ ONLY")
+        elif e == "db2":
+            self.conn = _db2_connect(cfg, secret, t)
         else:  # pragma: no cover
             raise DatabaseError(f"Unsupported engine {e}")
 
@@ -229,7 +232,7 @@ class DbSession:
         self.conn.close()
 
     def _ph(self, i: int) -> str:
-        return "?" if self.engine == "sqlite" else (f":{i}" if self.engine == "oracle" else "%s")
+        return "?" if self.engine in ("sqlite", "db2") else (f":{i}" if self.engine == "oracle" else "%s")
 
     def run(self, sql: str, params: tuple[Any, ...] = (), max_rows: int | None = None) -> tuple[list[str], list[tuple], bool]:
         limit = max_rows or self.cfg["max_rows"]
@@ -260,6 +263,11 @@ class DbSession:
         elif e == "oracle":
             _, rows, _ = self.run("SELECT table_name, 'table' FROM user_tables UNION ALL SELECT view_name, 'view' FROM"
                                   " user_views ORDER BY 1", max_rows=5000)
+        elif e == "db2":
+            where = "TABSCHEMA = ?" if s else "TABSCHEMA NOT LIKE 'SYS%' AND TABSCHEMA NOT IN ('NULLID', 'SQLJ')"
+            _, rows, _ = self.run("SELECT RTRIM(TABSCHEMA) || '.' || TABNAME, CASE TYPE WHEN 'V' THEN 'view' ELSE"
+                                  f" 'table' END FROM SYSCAT.TABLES WHERE TYPE IN ('T', 'V') AND {where} ORDER BY 1",
+                                  (s.upper(),) if s else (), max_rows=5000)
         else:
             where = ("table_schema = %s" if s else
                      {"postgresql": "table_schema NOT IN ('pg_catalog','information_schema')",
@@ -283,6 +291,17 @@ class DbSession:
                      "references": fk.get(r[1])} for r in rows]
         schema, _, name = table.rpartition(".")
         schema, name = schema.strip('[]"') or self.cfg.get("schema"), name.strip('[]"')
+        if e == "db2":
+            sch = (schema or self.cfg.get("username") or "").upper()
+            _, rows, _ = self.run("SELECT c.COLNAME, c.TYPENAME, c.NULLS, c.KEYSEQ, r.REFTABNAME FROM SYSCAT.COLUMNS c"
+                                  " LEFT JOIN SYSCAT.KEYCOLUSE k ON k.TABSCHEMA = c.TABSCHEMA AND k.TABNAME = c.TABNAME"
+                                  " AND k.COLNAME = c.COLNAME AND k.CONSTNAME IN (SELECT CONSTNAME FROM SYSCAT.REFERENCES"
+                                  " WHERE TABSCHEMA = c.TABSCHEMA AND TABNAME = c.TABNAME) LEFT JOIN SYSCAT.REFERENCES r"
+                                  " ON r.CONSTNAME = k.CONSTNAME AND r.TABSCHEMA = c.TABSCHEMA AND r.TABNAME = c.TABNAME"
+                                  " WHERE c.TABSCHEMA = ? AND c.TABNAME = ? ORDER BY c.COLNO", (sch, name.upper()),
+                                  max_rows=2000)
+            return [{"column": r[0], "type": r[1], "nullable": r[2] == "Y", "primary_key": r[3] is not None,
+                     "references": r[4]} for r in rows]
         if e == "oracle":
             _, rows, _ = self.run("SELECT column_name, data_type, nullable FROM user_tab_columns WHERE table_name = :1"
                                   " ORDER BY column_id", (name.upper(),), max_rows=2000)
@@ -315,6 +334,38 @@ class DbSession:
         fk = {k[0]: (k[2] if len(k) > 2 and k[2] else "yes") for k in keys if k[1] == "FOREIGN KEY"}
         return [{"column": r[0], "type": r[1], "nullable": str(r[2]).upper() == "YES", "primary_key": r[0] in pk,
                  "references": fk.get(r[0])} for r in rows]
+
+
+def db2_dsn(cfg: dict[str, Any], secret: str | None) -> str:
+    """CLI connection string for IBM DB2 (LUW, or z/OS and IBM i through DB2 Connect)."""
+    def val(v: Any) -> str:
+        v = str(v)
+        if any(c in v for c in ";{}"):  # values with separators are wrapped in braces, as the CLI driver expects
+            if "}" in v:
+                raise DatabaseError("DB2 connection values cannot contain '}'")
+            return "{" + v + "}"
+        return v
+    parts = {"DATABASE": cfg["database"], "HOSTNAME": cfg["host"], "PORT": cfg["port"], "PROTOCOL": "TCPIP",
+             "UID": cfg["username"], "PWD": secret or ""}
+    if cfg.get("tls"):
+        parts["SECURITY"] = "SSL"
+    if cfg.get("schema"):
+        parts["CURRENTSCHEMA"] = cfg["schema"].upper()
+    return ";".join(f"{k}={val(v)}" for k, v in parts.items()) + ";"
+
+
+def _db2_connect(cfg: dict[str, Any], secret: str | None, timeout: int) -> Any:
+    try:
+        import ibm_db
+        import ibm_db_dbi
+    except ImportError as e:
+        raise DatabaseError("The IBM DB2 driver (ibm_db) is not installed in this AAI installation") from e
+    opts = {}
+    if hasattr(ibm_db, "SQL_ATTR_QUERY_TIMEOUT"):
+        opts[ibm_db.SQL_ATTR_QUERY_TIMEOUT] = timeout
+    conn = ibm_db_dbi.connect(db2_dsn(cfg, secret), "", "", conn_options=opts or None)
+    conn.set_autocommit(False)
+    return conn
 
 
 def _ident(name: str) -> str:

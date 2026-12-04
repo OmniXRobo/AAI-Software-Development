@@ -3,9 +3,23 @@
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.
 
-## 1. Automated tests — 189 passed, 1 skipped (2026-12-04, V1.0 completion)
+## 1. Automated tests — 201 passed, 2 skipped (2026-12-04, delivery flow and server mode)
 
-`python -m pytest -q` → `189 passed, 1 skipped` in 95 s (the skipped test needs a local PostgreSQL server; it passed in the earlier run with PostgreSQL 16) ([pytest.txt](verification/pytest.txt)).
+`python -m pytest -q` → `201 passed, 2 skipped` in 113 s ([pytest.txt](verification/pytest.txt)). Both skipped
+tests need a PostgreSQL server. With `AAI_TEST_POSTGRES` pointing at a local PostgreSQL 16, AAI's own storage runs
+on PostgreSQL for every test: `202 passed, 1 skipped` ([pytest_postgresql.txt](verification/pytest_postgresql.txt)).
+
+New in this run:
+
+| File | Tests | Covers |
+|---|---|---|
+| `tests/test_pipeline.py` | 7 | Epic → Feature → Story hierarchy in TFS (parent links checked), test plan with feature and requirement suites; test design and UI/UX design in parallel after BA approval; mock-up validation; designer redesign from text and an uploaded image (wrong role refused, design approval invalidated); technology detail form validation; security findings and failed system tests back to development; manual published as help site + F1 script + real Chromium PDF with escaped Markdown; screens API, sandboxed mock-up preview headers, path traversal and wrong upload types refused |
+| `tests/test_messaging.py` | 5 | broker configuration rules (no sends or receives on production, destination patterns); STOMP client against a STOMP broker double over a real socket (receipts, ACK, header escaping, NUL in bodies, bad login); Jolokia Camel routes and queue depths, write requests refused; Messaging Integration Testing Agent end to end (send refused until allowed, other destinations refused, round trip, audit); DB2 connection string, SYSCAT catalogue and timeout through a driver double |
+| `tests/test_access.py` | 3 | policy validation; group, owner, department and field-level policies over the API (administrators unrestricted, hidden records answer 404, disabling a policy); directory groups kept as short names |
+| `tests/test_postgres.py` | 2 | SQL and DDL translation; live PostgreSQL: ids, case-insensitive unique user names, rollback, idempotent migrations |
+
+Not run against real servers: TFS, ActiveMQ, Fuse, DB2 (test doubles only). Starting a local ActiveMQ broker was
+not allowed in the build environment.
 
 | File | Tests | Covers |
 |---|---|---|

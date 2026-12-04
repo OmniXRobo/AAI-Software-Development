@@ -276,3 +276,13 @@ label.inline input { width: auto; }
 @keyframes aai-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 .kg-node { cursor: pointer; }
+.mock-frame { width: 100%; height: 420px; border: 1px solid var(--border); border-radius: 8px; background: #fff; margin-top: .5rem; }
+.dev-plan { list-style: none; padding: 0; margin: 0 0 .6rem; display: grid; gap: .2rem; }
+.dev-plan .plan-done .tick { color: var(--ok, #2e7d32); }
+.dev-plan .plan-doing .tick { color: var(--info); }
+.shots { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.shots .shot { width: 180px; border: 1px solid var(--border); border-radius: 6px; }
+.tech-details { display: grid; gap: .6rem; }
+.tech-details fieldset { border: 1px solid var(--border); border-radius: 8px; padding: .4rem .7rem; }
+.tech-details fieldset label { display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: .5rem; margin: .15rem 0; text-align: start; }
+.tech-details fieldset input[type=checkbox], .tech-details fieldset input[type=radio] { width: auto; flex: none; margin: 0; }

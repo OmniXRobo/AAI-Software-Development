@@ -20,6 +20,7 @@ from .integrations import ci as ci_adapter
 from .integrations import deploy as deploy_mod
 from .integrations import email as email_adapter
 from .integrations import loadtest as loadtest_adapter
+from .integrations import messaging as messaging_adapter
 from .integrations import tfs as tfs_adapter
 from .operations import registry as ops_registry
 from .support import agent_tools as support_tools
@@ -47,7 +48,7 @@ from .security.secrets import SecretStore
 from .standup.blockers import BlockerEngine
 from .standup.identities import IdentityStore
 from .standup.meetings import MeetingEngine
-from .storage.db import Database
+from .storage.postgres import open_database
 from .support.engine import SupportEngine
 from .voice.speech import SpeechService
 from .voice.transcriber import VoiceService
@@ -59,10 +60,12 @@ from .workspace.files import WorkspaceFiles
 class Factory:
     def __init__(self, settings: Settings, *, gateway: Any = None, password_iterations: int | None = None) -> None:
         self.settings = settings
-        self.db = Database(settings.path("database"))
+        self.db = open_database(settings)
         self.audit = AuditLog(self.db)
         kwargs = {"iterations": password_iterations} if password_iterations else {}
         self.users = UserStore(self.db, session_hours=int(settings.get("server.session_hours", 8)), **kwargs)
+        from .security.access import RecordAccess
+        self.access = RecordAccess(self.db, self.audit)
         self.secrets = SecretStore(settings.home)
         self.auth = EnterpriseAuth(self.db, self.users, settings=settings, secrets_get=self.secrets.get, audit=self.audit)
         self.gateway = gateway or Gateway(settings.data["llm"], self.db, secrets=self.secrets.get)
@@ -75,6 +78,7 @@ class Factory:
         support_tools.register(self.registry)
         ops_registry.register(self.registry)
         database_adapter.register(self.registry)
+        messaging_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         defects_mod.register(self.registry)
         graph_mod.register(self.registry)
@@ -82,6 +86,7 @@ class Factory:
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
         self.connections.testers["database"] = database_adapter.tester
+        self.connections.testers["message_broker"] = messaging_adapter.tester
         self.connections.testers["smtp"] = email_adapter.tester
         self.connections.testers["ci_server"] = ci_adapter.tester
         self.connections.testers["deploy_target"] = lambda cfg, _secret: deploy_mod.health_check(
@@ -146,6 +151,10 @@ class Factory:
         self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
                                     mailer=self.mailer, audit=self.audit, users=self.users)
         self.scheduler.extra_ticks.append(self.reports.tick)
+        self.pipelines.security = self.security
+        self.pipelines.gateway = self.gateway
+        self.pipelines.design_defaults = dict(settings.get("design", {}) or {})
+        self.pipelines.pdf = self.reports.pdf
         self.patches = PatchManager(self.db, home=settings.home, audit=self.audit)
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary
@@ -177,6 +186,8 @@ class Factory:
             "tfs": ("tfs" in configured, "ready" if "tfs" in configured else "no TFS connection configured"),
             "database_connections": ("database" in configured, "ready" if "database" in configured
                                      else "no database connection configured"),
+            "message_broker": ("message_broker" in configured, "ready" if "message_broker" in configured
+                               else "no message broker / Fuse connection configured"),
             "smtp": ("smtp" in configured, "ready" if "smtp" in configured else "no SMTP (e-mail) connection configured"),
             "load_tools": self._load_status(),
             "ci_server": ("ci_server" in configured, "ready" if "ci_server" in configured

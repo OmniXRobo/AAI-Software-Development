@@ -41,10 +41,13 @@ class User:
     roles: list[str]
     projects: list[Any] = field(default_factory=list)
     must_change_password: bool = False
+    department: str | None = None
+    groups: list[str] = field(default_factory=list)
 
     def public(self) -> dict[str, Any]:
         return {"id": self.id, "username": self.username, "display_name": self.display_name,
-                "roles": self.roles, "projects": self.projects, "must_change_password": self.must_change_password}
+                "roles": self.roles, "projects": self.projects, "must_change_password": self.must_change_password,
+                "department": self.department, "groups": self.groups}
 
 
 def hash_password(password: str, *, iterations: int = PBKDF2_ITERATIONS) -> str:
@@ -118,18 +121,26 @@ class UserStore:
     @staticmethod
     def _user(row: dict[str, Any]) -> User:
         return User(row["id"], row["username"], row["display_name"], loads(row["roles"], []),
-                    loads(row["projects"], []), bool(row["must_change_password"]))
+                    loads(row["projects"], []), bool(row["must_change_password"]), row.get("department"),
+                    loads(row.get("groups"), []))
 
     def list(self) -> list[dict[str, Any]]:
-        rows = self.db.query("SELECT id, username, display_name, email, roles, projects, active, locked_until,"
-                             " last_login_at, created_at FROM users ORDER BY username")
+        rows = self.db.query("SELECT id, username, display_name, email, roles, projects, department, groups, active,"
+                             " locked_until, last_login_at, created_at FROM users ORDER BY username")
         for r in rows:
             r["roles"] = loads(r["roles"], [])
             r["projects"] = loads(r["projects"], [])
+            r["groups"] = loads(r["groups"], [])
         return rows
 
     def update(self, user_id: int, *, roles: list[str] | None = None, projects: list[Any] | None = None,
-               active: bool | None = None, email: str | None = None) -> None:
+               active: bool | None = None, email: str | None = None, department: str | None = None,
+               groups: list[str] | None = None) -> None:
+        if department is not None:
+            self.db.execute("UPDATE users SET department=? WHERE id=?", (department.strip()[:120] or None, user_id))
+        if groups is not None:
+            clean = sorted({str(g).strip()[:120] for g in groups if str(g).strip()})
+            self.db.execute("UPDATE users SET groups=? WHERE id=?", (dumps(clean), user_id))
         if email is not None:
             email = email.strip()
             if email and not re.match(r"^[^@\s]{1,64}@[^@\s]{1,255}$", email):

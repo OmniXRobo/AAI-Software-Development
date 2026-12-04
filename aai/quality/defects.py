@@ -28,7 +28,8 @@ class DefectRegister:
         self.db, self.orchestrator, self.audit = db, orchestrator, audit
 
     def create(self, project_id: int, *, title: str, description: str = "", severity: str = "medium",
-               source: str = "manual", ref: str | None = None, task_id: int | None = None, actor: str) -> dict[str, Any]:
+               source: str = "manual", ref: str | None = None, task_id: int | None = None, actor: str,
+               group_name: str | None = None) -> dict[str, Any]:
         title = " ".join(title.split())[:300]
         if len(title) < 5:
             raise DefectError("Give the defect a title (at least 5 characters)")
@@ -41,8 +42,9 @@ class DefectRegister:
             if dup:
                 return self.get(dup["id"])
         cur = self.db.execute("INSERT INTO defects (project_id, title, description, severity, source, ref, task_id,"
-                              " created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                              (project_id, title, description[:20000], severity, source, ref, task_id, actor, now_iso()))
+                              " created_by, created_at, group_name) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                              (project_id, title, description[:20000], severity, source, ref, task_id, actor, now_iso(),
+                               (group_name or "").strip()[:120] or None))
         did = int(cur.lastrowid)
         self.audit.record(actor=actor, actor_type="agent" if actor.startswith("agent:") else "user",
                           action="defect.create", project_id=project_id, target=f"defect:{did}",

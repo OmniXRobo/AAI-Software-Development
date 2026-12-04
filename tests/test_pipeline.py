@@ -1,21 +1,26 @@
-"""End-to-end lifecycle pipeline: request → requirements → stories → TFS → test cases → TFS → technology →
-UI/UX → development (verified) → review → test deployment → system tests → performance → manual testing →
-PO acceptance → production → support, plus fix cycles and change requests.
+"""End-to-end lifecycle pipeline:
 
-The model is the scripted test double; TFS is the REST test double; deployment runs a real command and a
-real health check / load test against a local HTTP server.
+request → requirements → (BA) → epics, features, stories → (BA) → TFS hierarchy
+  → in parallel: [test cases → (QA lead) → TFS test cases → TFS test plan and suites]
+                 [UI/UX mock-ups → design review: change requests by text/voice/upload, then approval]
+→ technology with framework, coding style and integrations → development (task list, verified build)
+→ code review → security scan → (test deploy approval) → deploy test → Playwright/API/security tests
+→ performance → manual testing → product owner demo → user manual → PDF + F1 help → production → support.
+
+The model is the scripted test double (dispatching on the task); TFS is the REST test double; deployment runs a
+real command and a real health check / load test against a local HTTP server.
 """
 
 import json
 import sys
-from pathlib import Path
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import httpx
 import pytest
 
-from aai.pipeline.engine import PipelineError
+from aai.pipeline.engine import PipelineError, check_details
 from conftest import act
 from test_integrations import TFS_CFG, FakeTfs
 
@@ -23,11 +28,13 @@ PY = sys.executable
 PYN = Path(sys.executable).name  # verification commands give executables by name
 
 STORIES = [
-    {"id": "US-001", "title": "Plan a trip", "as_a": "dispatcher", "i_want": "to create a trip with a bus and driver",
-     "so_that": "routes are covered", "acceptance_criteria": ["Driver must have valid medical clearance",
-                                                               "Bus must not be in maintenance"], "priority": 1},
-    {"id": "US-002", "title": "Search trips", "as_a": "manager", "i_want": "to search trips by date",
-     "so_that": "I can review operations", "acceptance_criteria": ["Results filter by date range"]},
+    {"id": "US-001", "epic": "Operations", "feature": "Trip planning", "title": "Plan a trip", "as_a": "dispatcher",
+     "i_want": "to create a trip with a bus and driver", "so_that": "routes are covered", "screen": "trip-create",
+     "acceptance_criteria": ["Driver must have valid medical clearance", "Bus must not be in maintenance"],
+     "priority": 1},
+    {"id": "US-002", "epic": "Operations", "feature": "Trip search", "title": "Search trips", "as_a": "manager",
+     "i_want": "to search trips by date", "so_that": "I can review operations",
+     "acceptance_criteria": ["Results filter by date range"]},
 ]
 TESTS = [
     {"id": "TC-001", "story_id": "US-001", "title": "Reject driver without clearance", "type": "functional",
@@ -37,6 +44,12 @@ TESTS = [
      "steps": [{"action": "Search 2026-12-01..2026-12-03", "expected": "Only trips in range are listed"}],
      "test_data": [{"trip": "T1", "date": "2026-12-02"}, {"trip": "T2", "date": "2026-11-01"}]},
 ]
+MOCKUP = ("<!doctype html><html><head><style>body{font-family:Tahoma;color:#0b3d91}</style></head><body>"
+          "<form><label>Driver <select data-testid=\"trip-driver\"><option>D-1</option></select></label>"
+          "<button data-testid=\"trip-save\">Save</button></form></body></html>")
+MANUAL = ("# Fleet user manual\n\n## Plan a trip {#trip-create}\n\nOpen **Trips**, choose the driver and the bus, then"
+          " press *Save*. A driver whose medical clearance expired cannot be chosen.\n\n1. Choose the depot\n"
+          "2. Choose the route\n\n## Search trips {#trip-search}\n\nEnter a date range and press Search.\n")
 
 
 class App(BaseHTTPRequestHandler):
@@ -64,10 +77,12 @@ def env(factory, server):
         ("administrator", "admin", "Adm1n!Passw0rd"), ("business_analyst", "ba", "Bus1ness!Analyst"),
         ("product_owner", "po", "Pr0duct!Owner26"), ("technical_lead", "lead", "Arch!Tect2026x"),
         ("developer", "dev", "Dev3loper!Pass"), ("qa_lead", "qalead", "Qa!Lead2026xx"),
-        ("qa_engineer", "tester", "Manual!Qa2026xx"), ("release_manager", "release", "Sh1p!It2026xx")]}
+        ("qa_engineer", "tester", "Manual!Qa2026xx"), ("release_manager", "release", "Sh1p!It2026xx"),
+        ("ui_ux_designer", "designer", "Des1gner!2026x")]}
     fake = FakeTfs()
     factory.pipelines.tfs_transport = httpx.MockTransport(fake.handler)
     factory.pipelines.health_attempts = 1
+    factory.pipelines.pdf = lambda html: b"%PDF-1.4 " + html.encode()[:200]
     c = factory.connections
     c.create(kind="tfs", name="tfs", created_by="admin", secret="pat-123", config={**TFS_CFG, "allow_write": True})
     for envname in ("test", "production"):
@@ -75,10 +90,70 @@ def env(factory, server):
                  config={"environment": envname, "command": [PY, "-c", f"print('deployed to {envname}')"],
                          "url": server})
     pid = factory.orchestrator.create_project(name="Fleet", created_by="admin", automation_mode="fully_automatic")
+    for usr in users.values():  # the whole team is assigned to the project
+        u.update(usr.id, projects=[pid])
     return users, fake, pid
 
 
-def drive(f, limit=60):
+class Model:
+    """Scripted model: picks the script by the task title, the step by the number of earlier replies."""
+
+    def __init__(self):
+        self.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n")]
+        self.fixed_files = None  # used once later stages sent failures back
+        self.system_verdict = ["PASS"]
+        self.review = "VERDICT: PASS\nNo blocking issues found in trip.py."
+        self.seen = []
+
+    def scripts(self, task=""):
+        dev = [act("save_artifact", kind="dev_plan", content=json.dumps([
+                   {"id": "D1", "title": "Trip rules", "status": "doing"}, {"id": "D2", "title": "Trip screen", "status": "todo"}]))]
+        files = self.fixed_files if self.fixed_files and "FAILURES TO FIX" in task else self.dev_files
+        dev += [act("write_file", path=p, content=c) for p, c in files]
+        dev += [act("write_file", path="check.py", content="import trip\nassert trip.can_assign(True)\nprint('ok')\n"),
+                act("save_artifact", kind="dev_plan", content=json.dumps([
+                    {"id": "D1", "title": "Trip rules", "status": "done"}, {"id": "D2", "title": "Trip screen", "status": "done"}])),
+                act("finish", summary="implemented trip rules")]
+        runs = self.seen.count("Automated functional")
+        verdict = self.system_verdict[min(max(runs - 1, 0), len(self.system_verdict) - 1)]
+        return {
+            "Write the complete requirements": [act("save_artifact", kind="requirements", content="# Fleet transport\n\n"
+                                                    "Trip planning, drivers, buses, medical clearance, maintenance."),
+                                                act("finish", summary="spec")],
+            "Break down into epics": [act("save_artifact", kind="user_stories", content=json.dumps(STORIES)),
+                                      act("finish", summary="stories")],
+            "Write the test plan": [act("save_artifact", kind="test_cases", content=json.dumps(TESTS)),
+                                    act("finish", summary="tests")],
+            "Design the screens": [act("save_artifact", kind="mockup", name="trip-create", content=MOCKUP),
+                                   act("save_artifact", kind="ui_ux_design", content="# Screens\ntrip-create: driver"
+                                       " lookup (data-testid trip-driver), save (trip-save); Arabic RTL."),
+                                   act("finish", summary="ui")],
+            "Build the application": dev,
+            "Independent code review": [act("save_artifact", kind="review_report", content=self.review),
+                                        act("finish", summary="reviewed")],
+            "Automated functional": [act("save_artifact", kind="test_report", content=f"VERDICT: {verdict}\nTC-001"
+                                         f" {verdict} (tests/e2e/test_trip.py)\nTC-002 PASS"), act("finish", summary="tested")],
+            "Write the user manual": [act("save_artifact", kind="user_manual", content=MANUAL), act("finish", summary="manual")],
+            "Production support runbook": [act("save_artifact", kind="support_runbook", content="# Support\nMonitor"
+                                               " /health; FAQ: how to reset a trip."), act("finish", summary="runbook")],
+            "Impact analysis": [act("save_artifact", kind="impact_analysis", content="# Impact\nAffects trip.py, US-001,"
+                                    " TC-001. Add cancel(reason)."), act("finish", summary="impact")],
+        }
+
+    def __call__(self, body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        for key in self.scripts(task):
+            if key in task:
+                if step == 0:
+                    self.seen.append(key)
+                steps = self.scripts(task)[key]
+                return steps[min(step, len(steps) - 1)]
+        return act("finish", summary="nothing to do")
+
+
+def drive(f, limit=80):
     for _ in range(limit):
         f.pipelines.advance_all()
         if f.orchestrator.run_once() is None:
@@ -99,142 +174,173 @@ def status(f, p):
     return {s["key"]: s["status"] for s in f.pipelines.get(p)["stages"]}
 
 
-DEV = [act("write_file", path="trip.py", content="def can_assign(clearance_ok):\n    return clearance_ok\n"),
-       act("write_file", path="check.py", content="import trip\nassert trip.can_assign(True)\nprint('ok')\n"),
-       act("finish", summary="implemented trip rules")]
+def stage(f, p, key):
+    return next(s for s in f.pipelines.get(p)["stages"] if s["key"] == key)
 
 
-def first_cycle_replies():
-    return [act("save_artifact", kind="requirements", content="# Fleet transport system\n\nTrip planning, drivers,"
-                " buses, medical clearance rules, maintenance blocks, reporting."), act("finish", summary="spec"),
-            act("save_artifact", kind="user_stories", content=json.dumps(STORIES)), act("finish", summary="stories"),
-            act("save_artifact", kind="test_cases", content=json.dumps(TESTS)), act("finish", summary="tests")]
+def to_design_and_tests(f, users, p):
+    drive(f)
+    approve(f, p, "approve_requirements", users["business_analyst"])
+    approve(f, p, "approve_stories", users["business_analyst"])
 
 
 def test_full_lifecycle_to_production(factory, fake_server, env):
     users, fake, pid = env
     f, P = factory, factory.pipelines
-    fake_server.replies = first_cycle_replies()
+    model = Model()
+    fake_server.replies = model
     p = P.start(project_id=pid, request="Create transport software for trips, drivers and buses.", created_by="admin",
-                options={"performance": {"requests": 40, "concurrency": 4}})
-    drive(f)
-    assert status(f, p)["approve_requirements"] == "waiting"
-    approve(f, p, "approve_requirements", users["business_analyst"])
-    approve(f, p, "approve_stories", users["business_analyst"])
-    # stories are in TFS with acceptance criteria, before test design approval
-    st = status(f, p)
-    assert st["tfs_stories"] == "succeeded" and st["approve_tests"] == "waiting"
-    story_ops = fake.ops[0]
+                options={"performance": {"requests": 40, "concurrency": 4},
+                         "design": {"organization": "Fleet Co", "primary_color": "#0b3d91"}})
+    to_design_and_tests(f, users, p)
+    # TFS: Epic -> Features -> Stories, each linked to its parent, stories with acceptance criteria
+    titles = [next(o["value"] for o in ops if o["path"] == "/fields/System.Title") for ops in fake.ops]
+    assert titles[:5] == ["Operations", "Trip planning", "Trip search", "US-001 Plan a trip", "US-002 Search trips"]
+    tfs = P.get(p)["context"]["tfs"]
+    epic_id, feat_id = tfs["epics"]["Operations"], tfs["features"]["Operations/Trip planning"]
+    parent = lambda ops: next(o["value"]["url"] for o in ops if o["path"] == "/relations/-"
+                              and o["value"]["rel"] == "System.LinkTypes.Hierarchy-Reverse")
+    assert parent(fake.ops[1]).endswith(f"/{epic_id}") and parent(fake.ops[3]).endswith(f"/{feat_id}")
     assert any(o["path"] == "/fields/Microsoft.VSTS.Common.AcceptanceCriteria" and "medical clearance" in o["value"]
-               for o in story_ops)
+               for o in fake.ops[3])
+    # test design and UI/UX ran side by side after the BA's approval
+    st = status(f, p)
+    assert st["approve_tests"] == "waiting" and st["approve_design"] == "waiting", st
+    assert {"Write the test plan", "Design the screens"} <= set(model.seen)
+    ws = f.orchestrator.workspace(pid)
+    assert json.loads((ws / "docs/aai/design_inputs/THEME.json").read_text())["primary_color"] == "#0b3d91"
+    ui_task = f.orchestrator.task(stage(f, p, "ui_ux")["task_id"])
+    assert "Fleet Co" in ui_task["instructions"] and (ws / "docs/aai/mockups/trip-create.html").exists()
+
+    # the designer asks for a change (text + own mock-up image) instead of approving
+    with pytest.raises(PipelineError):
+        P.design_feedback(p, user=users["developer"], text="make it blue")
+    old_approval = stage(f, p, "approve_design")["approval_id"]
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    entry = P.design_feedback(p, user=users["ui_ux_designer"], text="Put the save button on the right, use our logo",
+                              files=[("my-mock.png", png)])
+    assert entry["files"] == ["upload-1-1.png"] and (ws / "docs/aai/design_inputs/upload-1-1.png").read_bytes() == png
+    assert "No vision-capable model" in (ws / "docs/aai/design_inputs/upload-1-1.png.md").read_text()
+    assert f.approvals.get(old_approval)["status"] == "invalidated"
+    drive(f)
+    redo = f.orchestrator.task(stage(f, p, "ui_ux")["task_id"])
+    assert "save button on the right" in redo["instructions"] and "upload-1-1.png" in redo["instructions"]
+    approve(f, p, "approve_design", users["ui_ux_designer"])
+    assert status(f, p)["technology"] == "pending"  # still waiting for the test track
     with pytest.raises(Exception):  # business analyst cannot approve test cases
-        a = f.approvals.get(next(s for s in P.get(p)["stages"] if s["key"] == "approve_tests")["approval_id"])
+        a = f.approvals.get(stage(f, p, "approve_tests")["approval_id"])
         f.approvals.decide(a["id"], users["business_analyst"], "approve", artifact_sha=a["artifact_hash"])
     approve(f, p, "approve_tests", users["qa_lead"])
-    tc_ops = fake.ops[2]
-    steps = next(o["value"] for o in tc_ops if o["path"] == "/fields/Microsoft.VSTS.TCM.Steps")
-    assert "Medical clearance expired" in steps and "<steps" in steps
+    tc_ops = next(ops for ops in fake.ops if any(o["path"] == "/fields/Microsoft.VSTS.TCM.Steps" for o in ops))
     rel = next(o for o in tc_ops if o["path"] == "/relations/-")
-    assert rel["value"]["rel"] == "Microsoft.VSTS.Common.TestedBy-Reverse" and rel["value"]["url"].endswith("/102")
-    assert P.get(p)["context"]["tfs"]["test_cases"] == {"TC-001": 104, "TC-002": 105}
+    assert rel["value"]["rel"] == "Microsoft.VSTS.Common.TestedBy-Reverse"
+    assert rel["value"]["url"].endswith(f"/{tfs['user_stories']['US-001']}")
+    # test plan -> suite per feature -> requirement-based suite per story
+    assert fake.plans[0]["name"].startswith("Fleet")
+    assert [s.get("name") or s["requirementIds"] for s in fake.suites] == [
+        "Trip planning", [tfs["user_stories"]["US-001"]], "Trip search", [tfs["user_stories"]["US-002"]]]
+    assert fake.suites[1]["parent"] == 901 and fake.suites[1]["suiteType"] == "RequirementTestSuite"
 
-    # technology question: only deciders may answer
+    # technology with detailed choices; only deciders may answer; bad choices refused
     assert P.get(p)["status"] == "waiting" and status(f, p)["technology"] == "waiting"
+    q = stage(f, p, "technology")
+    java = next(o for o in q["options"] if o["id"] == "java")
+    assert any(fl["key"] == "build_tool" and "Gradle" in fl["choices"] for fl in java["details"])
+    assert any(fl["key"] == "integration" and fl["multiple"] for fl in q["common_details"])
     with pytest.raises(PipelineError):
         P.answer(p, "technology", user=users["developer"], option_id="dotnet")
-    fake_server.replies = [act("save_artifact", kind="ui_ux_design", content="# Screens\nTrip planning screen with"
-                               " data-testid trip-save, driver lookup, bus lookup; Arabic RTL."), act("finish", summary="ui"),
-                           *DEV,
-                           act("save_artifact", kind="review_report", content="VERDICT: PASS\nNo blocking issues found in"
-                               " trip.py."), act("finish", summary="reviewed")]
+    with pytest.raises(PipelineError):
+        P.answer(p, "technology", user=users["product_owner"], option_id="java", details={"build_tool": "Ant"})
     P.answer(p, "technology", user=users["product_owner"], notes="Simple admin UI",
-             custom={"label": "Python test stack", "language": "python", "verify": [[PYN, "check.py"]]})
+             custom={"label": "Python test stack", "language": "python", "verify": [[PYN, "check.py"]]},
+             details={"architecture": "Modular monolith (one module per business area)",
+                      "integration": ["REST API with OpenAPI documentation", "ActiveMQ / JMS messaging"],
+                      "api_specs": "Driver registry: GET /drivers/{id}"})
     drive(f)
     st = status(f, p)
-    assert st["development"] == "succeeded" and st["code_review"] == "succeeded", [
-        (s["key"], s["message"], f.orchestrator.task(s["task_id"]).get("error") if s["task_id"] else None)
-        for s in P.get(p)["stages"] if s["status"] not in ("succeeded", "pending")]
-    dev = next(s for s in P.get(p)["stages"] if s["key"] == "development")
-    assert dev["evidence"]["verification"][0]["exit_code"] == 0
+    assert st["development"] == "succeeded" and st["code_review"] == "succeeded" and st["security_scan"] == "succeeded", [
+        (s["key"], s["message"]) for s in P.get(p)["stages"] if s["status"] not in ("succeeded", "pending")]
+    dev_task = f.orchestrator.task(stage(f, p, "development")["task_id"])
+    assert "ActiveMQ / JMS messaging" in dev_task["instructions"] and "Driver registry" in dev_task["instructions"]
+    assert json.loads((ws / "docs/aai/dev_plan.json").read_text())[0]["status"] == "done"
+    assert stage(f, p, "development")["evidence"]["verification"][0]["exit_code"] == 0
     assert st["approve_test_deploy"] == "waiting"
-    fake_server.replies = [act("save_artifact", kind="test_report", content="VERDICT: PASS\nTC-001 PASS (error shown)\nTC-002 PASS (2 rows listed)"),
-                           act("finish", summary="tests pass")]
     approve(f, p, "approve_test_deploy", users["technical_lead"])
     st = status(f, p)
-    assert st["deploy_test"] == "succeeded" and st["system_test"] == "succeeded" and st["performance"] == "succeeded", [
-        (s["key"], s["message"], s["evidence"]) for s in P.get(p)["stages"] if s["status"] not in ("succeeded", "pending")]
-    perf = next(s for s in P.get(p)["stages"] if s["key"] == "performance")["evidence"]
-    assert perf["requests"] == 40 and perf["error_rate"] == 0
-    deploy_ev = next(s for s in P.get(p)["stages"] if s["key"] == "deploy_test")["evidence"]
-    assert deploy_ev["exit_code"] == 0 and "deployed to test" in deploy_ev["output"]
+    assert st["deploy_test"] == "succeeded" and st["system_test"] == "succeeded" and st["performance"] == "succeeded"
+    sys_task = f.orchestrator.task(stage(f, p, "system_test")["task_id"])
+    assert "Python Playwright scripts in tests/e2e/" in sys_task["instructions"]
+    assert stage(f, p, "performance")["evidence"]["requests"] == 40
 
     with pytest.raises(PipelineError):  # developers cannot sign off manual testing
         P.confirm(p, "manual_testing", user=users["developer"], ok=True)
     P.confirm(p, "manual_testing", user=users["qa_engineer"], ok=True, note="Smoke-tested trip screen")
     P.confirm(p, "po_acceptance", user=users["product_owner"], ok=True)
     drive(f)
-    assert status(f, p)["approve_production"] == "waiting"
-    fake_server.replies = [act("save_artifact", kind="support_runbook", content="# Support\nMonitor /health; FAQ:"
-                               " how to reset a trip."), act("finish", summary="runbook")]
+    # user manual -> help site with F1 anchors and PDF, before the production approval
+    st = status(f, p)
+    assert st["user_manual"] == "succeeded" and st["publish_manual"] == "succeeded", st
+    help_html = (ws / "help/index.html").read_text()
+    assert 'id="trip-create"' in help_html and "<strong>Trips</strong>" in help_html and "<script" not in help_html
+    assert "F1" in (ws / "help/f1-help.js").read_text() and (ws / "help/USER_MANUAL.pdf").read_bytes().startswith(b"%PDF")
+    assert stage(f, p, "publish_manual")["evidence"]["anchors"] == ["trip-create", "trip-search"]
+    assert "USER_MANUAL.md" in f.approvals.get(stage(f, p, "approve_production")["approval_id"])["artifact_ref"]
     approve(f, p, "approve_production", users["release_manager"])
     pl = P.get(p)
     assert pl["status"] == "completed", status(f, p)
-    assert pl["context"]["deployments"]["production"]["url"]
     actions = {e["action"] for e in f.audit.list(limit=500)}
-    assert {"pipeline.start", "tfs.sync_user_stories", "tfs.sync_test_cases", "deploy.test", "deploy.production",
-            "pipeline.answer", "pipeline.confirm", "pipeline.completed"} <= actions
+    assert {"pipeline.start", "tfs.sync_user_stories", "tfs.sync_test_cases", "tfs.sync_test_plan", "deploy.test",
+            "deploy.production", "pipeline.answer", "pipeline.design_feedback", "security.scan",
+            "pipeline.completed"} <= actions
     assert f.audit.verify()["ok"]
 
     # ---- change request after release: impact analysis -> developer approval -> rebuild + retest everything
     cid = P.create_change_request(p, title="Add trip cancellation", prompt="Dispatchers must cancel trips with a reason.",
                                   user=users["product_owner"])
-    fake_server.replies = [act("save_artifact", kind="impact_analysis", content="# Impact\nAffects trip.py, trip screen,"
-                               " US-001, TC-001. Add cancel(reason)."), act("finish", summary="impact")]
     drive(f)
     cr = P.change_requests(pipeline_id=p)[0]
-    assert cr["status"] == "awaiting_approval"
+    assert cr["id"] == cid and cr["status"] == "awaiting_approval"
     a = f.approvals.get(cr["approval_id"])
     with pytest.raises(Exception):  # the product owner who raised it is not a change-request approver
         f.approvals.decide(a["id"], users["product_owner"], "approve", artifact_sha=a["artifact_hash"])
-    fake_server.replies = [
-        act("write_file", path="trip.py", content="def can_assign(clearance_ok):\n    return clearance_ok\n\n\n"
-            "def cancel(reason):\n    return bool(reason)\n"),
-        act("finish", summary="cancel added"),
-        act("save_artifact", kind="review_report", content="VERDICT: PASS\ncancel() reviewed."), act("finish", summary="ok")]
+    model.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n\n\ndef cancel(reason):\n"
+                                   "    return bool(reason)\n")]
     f.approvals.decide(a["id"], users["developer"], "approve", artifact_sha=a["artifact_hash"])
     drive(f)
     pl = P.get(p)
     assert P.change_requests(pipeline_id=p)[0]["status"] == "implementing" and pl["status"] == "waiting"
-    dev_task = f.orchestrator.task(next(s for s in pl["stages"] if s["key"] == "development")["task_id"])
+    dev_task = f.orchestrator.task(stage(f, p, "development")["task_id"])
     assert "CR-1: Add trip cancellation" in dev_task["instructions"]
-    # source changed -> a new test-deployment approval is required, and everything is retested
-    assert status(f, p)["approve_test_deploy"] == "waiting"
+    assert status(f, p)["approve_test_deploy"] == "waiting"  # source changed: new approval, everything retested
     assert pl["context"]["history"], "previous results are kept"
 
 
-def test_failed_system_test_goes_back_to_development_with_details(factory, fake_server, env):
+def test_security_findings_and_failed_tests_go_back_to_development(factory, fake_server, env):
     users, fake, pid = env
     f, P = factory, factory.pipelines
-    fake_server.replies = first_cycle_replies()
+    model = Model()
+    model.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n"),
+                       ("settings.py", 'password = "Sup3rSecretValue1"\n')]
+    model.system_verdict = ["FAIL", "PASS"]
+    fake_server.replies = model
     p = P.start(project_id=pid, request="Transport app", created_by="admin")
-    drive(f)
-    for key, who in (("approve_requirements", "business_analyst"), ("approve_stories", "business_analyst"),
-                     ("approve_tests", "qa_lead")):
-        approve(f, p, key, users[who])
-    fake_server.replies = [act("save_artifact", kind="ui_ux_design", content="# UI\nscreens with data-testid values"
-                               " for every control."), act("finish", summary="ui"), *DEV,
-                           act("save_artifact", kind="review_report", content="VERDICT: PASS\nNo issues found in trip.py or check.py."), act("finish", summary="ok")]
+    to_design_and_tests(f, users, p)
+    approve(f, p, "approve_tests", users["qa_lead"])
+    approve(f, p, "approve_design", users["product_owner"])
+    model.fixed_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n"),
+                         ("settings.py", "import os\npassword = os.environ.get('APP_PASSWORD', '')\n")]
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "check.py"]]})
     drive(f)
-    fake_server.replies = [act("save_artifact", kind="test_report", content="VERDICT: FAIL\nTC-001 FAIL: driver with"
-                               " expired clearance was accepted"), act("finish", summary="1 failure"),
-                           *DEV,
-                           act("save_artifact", kind="review_report", content="VERDICT: PASS\nThe clearance defect is fixed in trip.py."), act("finish", summary="ok")]
+    pl = P.get(p)
+    # the first build had a hard-coded password: the scan sent it back once with the finding
+    first_dev = pl["context"]["fix_notes"][0]
+    assert first_dev["stage"] == "security_scan" and "settings.py" in first_dev["detail"]
+    assert status(f, p)["security_scan"] == "succeeded" and pl["context"]["fix_cycles"] == 1
     approve(f, p, "approve_test_deploy", users["technical_lead"])
     pl = P.get(p)
-    assert pl["context"]["fix_cycles"] == 1
-    dev_task = f.orchestrator.task(next(s for s in pl["stages"] if s["key"] == "development")["task_id"])
-    assert "driver with expired clearance was accepted" in dev_task["instructions"]
+    assert pl["context"]["fix_cycles"] == 2 and pl["context"]["fix_notes"][-1]["stage"] == "system_test"
+    dev_task = f.orchestrator.task(stage(f, p, "development")["task_id"])
+    assert "VERDICT: FAIL" in dev_task["instructions"]
     assert status(f, p)["approve_test_deploy"] == "waiting"  # redeploy needs approval again
 
 
@@ -242,15 +348,15 @@ def test_missing_connections_block_honestly_and_tfs_skip_is_recorded(factory, fa
     admin = factory.users.create("admin", "Adm1n!Passw0rd", roles=["administrator"])
     ba = factory.users.create("ba", "Bus1ness!Analyst", roles=["business_analyst"])
     pid = factory.orchestrator.create_project(name="NoTfs", created_by="admin", automation_mode="fully_automatic")
-    fake_server.replies = first_cycle_replies()[:4]
+    fake_server.replies = Model()
     P = factory.pipelines
     p = P.start(project_id=pid, request="Transport app", created_by="admin")
     drive(factory)
     approve(factory, p, "approve_requirements", ba)
     approve(factory, p, "approve_stories", ba)
     pl = P.get(p)
-    stage = next(s for s in pl["stages"] if s["key"] == "tfs_stories")
-    assert pl["status"] == "needs_attention" and stage["status"] == "blocked" and "No enabled tfs" in stage["message"]
+    st = stage(factory, p, "tfs_stories")
+    assert pl["status"] == "needs_attention" and st["status"] == "blocked" and "No enabled tfs" in st["message"]
     with pytest.raises(PipelineError):
         P.skip(p, "tfs_stories", user=admin, reason="")
     P.skip(p, "tfs_stories", user=admin, reason="TFS not available in the pilot")
@@ -263,9 +369,73 @@ def test_missing_connections_block_honestly_and_tfs_skip_is_recorded(factory, fa
 
 
 def test_artifact_validation_feedback(factory):
-    from aai.pipeline.artifacts import validate, cross_check
+    from aai.pipeline.artifacts import cross_check, validate
     assert validate("user_stories", "[]")
     probs = validate("user_stories", json.dumps([{"id": "US-1", "title": "t"}]))
-    assert any("acceptance_criteria" in x for x in probs)
+    assert any("acceptance_criteria" in x for x in probs) and any("'epic'" in x for x in probs)
     assert validate("test_cases", json.dumps(TESTS)) == []
     assert cross_check(TESTS[:1], STORIES) == ["story US-002 has no test case"]
+    assert validate("mockup", MOCKUP) == []
+    bad = validate("mockup", '<div><script>x()</script><img src="https://cdn.example/x.png" onclick="y()"></div>')
+    assert len(bad) == 4  # no data-testid, script, handler, external resource
+    assert validate("dev_plan", json.dumps([{"id": "1", "title": "x", "status": "started"}]))
+    assert validate("user_manual", MANUAL) == []
+
+
+def test_technology_details_validation():
+    clean, verify = check_details("java", {"build_tool": "Gradle", "integration": ["Red Hat Fuse / Apache Camel routes"]})
+    assert verify == [["gradle", "build"]] and clean["integration"] == ["Red Hat Fuse / Apache Camel routes"]
+    with pytest.raises(PipelineError):
+        check_details("java", {"architecture": ["Layered (controllers, services, repositories)",
+                                                "Clean architecture (domain at the centre)"]})
+    with pytest.raises(PipelineError):
+        check_details("dotnet", {"build_tool": "Maven"})  # not a .NET choice
+
+
+def test_manual_markdown_is_escaped_and_real_pdf(tmp_path):
+    from aai.pipeline import manual
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/USER_MANUAL.md").write_text(MANUAL + "\n## Danger\n\n<script>alert(1)</script> [x](javascript:y)\n",
+                                                      encoding="utf-8")
+    from aai.reports.pdf import PdfError, html_to_pdf
+    try:
+        res = manual.publish(tmp_path, title="Fleet: user manual", pdf=html_to_pdf)
+    except PdfError as e:  # pragma: no cover - only when no Chromium is installed
+        pytest.skip(str(e))
+    page = (tmp_path / "help/index.html").read_text()
+    assert "<script>" not in page and "&lt;script&gt;" in page and 'href="javascript' not in page
+    assert res["pdf_bytes"] > 1000 and (tmp_path / "help/USER_MANUAL.pdf").read_bytes().startswith(b"%PDF")
+
+
+def test_pipeline_screens_api_previews_and_design_upload(factory, fake_server, env):
+    import base64
+
+    from fastapi.testclient import TestClient
+
+    from aai.web.server import create_app
+    from test_api import login
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Model()
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    to_design_and_tests(f, users, p)
+    with TestClient(create_app(f, start_workers=False)) as c:
+        login(c, "designer", "Des1gner!2026x")
+        r = c.get(f"/api/pipelines/{p}/screens")
+        assert r.status_code == 200, r.text
+        sc = r.json()
+        assert sc["mockups"] == ["trip-create"] and sc["manual"] == {"help": False, "pdf": False}
+        r = c.get(f"/api/pipelines/{p}/mockups/trip-create")
+        assert r.status_code == 200 and "trip-save" in r.text
+        assert "sandbox" in r.headers["content-security-policy"] and "frame-ancestors 'self'" in r.headers["content-security-policy"]
+        assert r.headers["x-frame-options"] == "SAMEORIGIN" and "x-aai-preview" not in r.headers
+        assert c.get("/api/health").headers["x-frame-options"] == "DENY"  # everything else stays unframeable
+        assert c.get(f"/api/pipelines/{p}/mockups/..%2Fsecret").status_code == 404
+        assert c.post(f"/api/pipelines/{p}/design-feedback", json={"text": "x", "files": [
+            {"name": "a.exe", "data_base64": base64.b64encode(b"MZ").decode()}]}).status_code == 400
+        r = c.post(f"/api/pipelines/{p}/design-feedback", json={"text": "Bigger buttons", "files": [
+            {"name": "mine.png", "data_base64": base64.b64encode(b"\x89PNG\r\n\x1a\nxx").decode()}]})
+        assert r.status_code == 200, r.text
+        assert r.json()["feedback"]["files"] == ["upload-1-1.png"]
+        login(c, "tester", "Manual!Qa2026xx")
+        assert c.post(f"/api/pipelines/{p}/design-feedback", json={"text": "no"}).status_code in (400, 403)

@@ -82,6 +82,8 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
     ("api_testing", "API Testing Agent", "testing", "tester", []),
     ("database_testing", "Database Testing Agent", "testing", "tester", ["database_connections"]),
     ("integration_testing", "Integration Testing Agent", "testing", "tester", []),
+    ("messaging_integration_testing", "Messaging Integration Testing Agent (ActiveMQ / Fuse)", "testing", "tester",
+     ["message_broker"]),
     ("data_reconciliation", "Data Reconciliation Agent", "testing", "tester", ["database_connections"]),
     ("regression_testing", "Regression Testing Agent", "testing", "tester", []),
     ("security_testing", "Security Testing Agent", "security", "reviewer", []),
@@ -109,7 +111,8 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
 # Adapters whose code exists in this build. An adapter is *available* only when its code is usable
 # and a connection is configured (see Factory.adapter_status); the rest stay unavailable honestly.
 IMPLEMENTED_ADAPTERS: set[str] = {"browser_automation", "tfs", "database_connections", "smtp", "load_tools", "ci_server",
-                                   "deployment_targets", "chatbot_runtime", "business_function_registry"}
+                                   "deployment_targets", "chatbot_runtime", "business_function_registry",
+                                   "message_broker"}
 
 # Tools and extra instructions granted to an agent when it needs an adapter.
 NEED_TOOLS: dict[str, set[str]] = {
@@ -117,6 +120,7 @@ NEED_TOOLS: dict[str, set[str]] = {
                            "browser_fill_secret", "browser_select", "browser_screenshot", "browser_export_script"},
     "tfs": {"tfs_query_work_items", "tfs_get_work_items", "tfs_create_work_item", "tfs_add_comment"},
     "database_connections": {"db_list_tables", "db_describe_table", "db_query", "db_execute"},
+    "message_broker": {"mq_send", "mq_receive", "mq_queue_stats", "camel_routes"},
     "smtp": {"email_send", "approvals_pending", "email_approval_reminder"},
     "load_tools": {"load_test_targets", "load_test_run", "jmeter_run", "k6_run"},
     "ci_server": {"ci_list_jobs", "ci_trigger_build", "ci_build_status", "ci_build_log"},
@@ -136,6 +140,10 @@ NEED_INSTRUCTIONS: dict[str, str] = {
                             " db_describe_table; query with one SELECT at a time and quote the actual result rows as"
                             " evidence. Never guess data. Use db_execute only when the task asks for a change and the"
                             " connection is a development or test database.",
+    "message_broker": "Use the message broker tools to test integrations end to end: check camel_routes and"
+                      " mq_queue_stats first, send ONE clearly marked test message with mq_send, then read the"
+                      " resulting messages with mq_receive and compare them with the expected test data. Quote the"
+                      " message ids and route counters as evidence; never claim a route works without them.",
     "smtp": "Use approvals_pending to see what is waiting and email_approval_reminder to remind the authorised"
             " approvers. Send other e-mail with email_send only when the task asks for it, only to internal"
             " addresses, and state facts from AAI only. You cannot approve or reject anything yourself.",

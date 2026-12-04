@@ -110,8 +110,10 @@ Stated plainly so nobody relies on something that has not been proven.
     TFS Git, Azure DevOps Server or another Git server. TFVC is not supported.
 40. Enterprise sign-in was tested against LDAP and OpenID Connect test doubles, not a real Active Directory or
     Keycloak. Directory accounts cannot sign in with a local password. SAML is not supported.
-41. Server mode keeps SQLite: no PostgreSQL storage, and 80 concurrent users have not been load-tested. Field-level
-    and record-level access control are not built (access is by role and by project).
+41. Server mode can keep AAI's data in PostgreSQL (verified with PostgreSQL 16), but 80 concurrent users have not
+    been load-tested. Record-level and field-level policies cover tasks, approvals, defects, support tickets, change
+    requests and projects; other records (pipelines, files, reports) follow project-level access only. Policies
+    filter what the API returns; the database itself has no row-level security.
 42. Patches are checked against a SHA-256 published through an approved channel; they are not code-signed. Apply and
     roll back need AAI stopped.
 43. Maps use AAI's own renderer (no Leaflet or OpenLayers): points, lines and polygons over raster MBTiles, pan and
@@ -120,4 +122,14 @@ Stated plainly so nobody relies on something that has not been proven.
     application is produced only by a real-model pipeline run, which has not been done.
 45. The acceptance utility has not been run on Windows 11. Its manual steps record the tester's answer and are
     reported as `confirmed`/`rejected`, separately from checks the utility executed.
-
+46. ActiveMQ / AMQ (STOMP), Red Hat Fuse / Camel (Jolokia) and IBM DB2 were verified only against test doubles.
+    Only STOMP is supported for messaging (no OpenWire, AMQP or MQTT); Jolokia access is read only. DB2 needs the
+    `ibm_db` wheel, which exists for Windows only, so DB2 connections are not available on a Linux AAI server.
+47. The delivery flow (epics to production, design redesign loop, technology details, F1 manual) was verified with
+    the scripted model double and a TFS test double. It has not been run with a real local model, so the quality of
+    stories, mock-ups, code and manuals on a real 300 to 700 page application is unmeasured.
+48. Uploaded mock-up images reach the UI/UX agent as a description only when a vision-capable local model is
+    configured; without one the agent gets the designer's text and the file names, and AAI says so.
+49. The help site and PDF are generated from the manual Markdown with a deliberately small converter (headings,
+    lists, tables, code, bold/italic, in-page links); images in the manual are not supported yet. AI videos for the
+    manual are deferred.

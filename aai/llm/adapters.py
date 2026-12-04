@@ -13,6 +13,7 @@ traffic outside the intranet.
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from typing import Any, Iterator
@@ -84,6 +85,10 @@ def _messages_openai(messages: list[ChatMessage], native_tools: bool) -> list[di
             out.append({"role": "user", "content": m.content})
             continue
         d: dict[str, Any] = {"role": m.role, "content": m.content}
+        if m.images:
+            d["content"] = [{"type": "text", "text": m.content}] + [
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(b).decode()}"}}
+                for mime, b in m.images]
         if m.tool_calls and native_tools:
             d["tool_calls"] = [{"id": c.id or f"call_{i}", "type": "function",
                                 "function": {"name": c.name, "arguments": json.dumps(c.arguments)}}
@@ -169,6 +174,8 @@ class OllamaAdapter(Adapter):
                 msgs.append({"role": "user", "content": m.content})
                 continue
             d: dict[str, Any] = {"role": m.role, "content": m.content}
+            if m.images:
+                d["images"] = [base64.b64encode(b).decode() for _, b in m.images]
             if m.tool_calls and native:
                 d["tool_calls"] = [{"function": {"name": c.name, "arguments": c.arguments}} for c in m.tool_calls]
             msgs.append(d)

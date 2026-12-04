@@ -22,6 +22,11 @@ python-tds==1.17.1
 oracledb==26.2.0
 pg8000==1.31.7
 pymysql==1.2.4
+# PostgreSQL for AAI's own data in enterprise server mode
+psycopg==3.3.9
+psycopg-binary==3.3.9
+# IBM DB2: ibm_db only publishes Windows wheels (the IBM CLI driver is inside); the Windows build adds it explicitly
+ibm_db==3.4.0; sys_platform == "win32"
 # Time zones for stand-up schedules (Windows has no IANA time zone database)
 tzdata==2026.6
 # Offline spoken replies (Piper text-to-speech; voices are copied in separately)

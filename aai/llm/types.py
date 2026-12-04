@@ -31,6 +31,8 @@ class ChatMessage:
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str = ""
     name: str = ""
+    # (mime type, bytes) for vision-capable models; only sent when the model has the "vision" capability
+    images: list[tuple[str, bytes]] = field(default_factory=list)
 
 
 @dataclass

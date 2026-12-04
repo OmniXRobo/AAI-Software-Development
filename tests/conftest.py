@@ -112,13 +112,30 @@ def factory(home: Path, fake_server: FakeModelServer):
     from aai.app import Factory
     from aai.llm.gateway import Gateway
 
-    settings = make_settings(home)
+    settings = make_settings(home, **pg_storage())
     gw = Gateway(settings.data["llm"], None, transports={"ep1": fake_server.transport()})
     f = Factory(settings, gateway=gw, password_iterations=1000)
     gw.db = f.db
     yield f
     f.orchestrator.stop_workers()
+    if getattr(f.db, "dialect", "") == "postgresql":
+        f.db.drop_schema()
     f.db.close()
+
+
+def pg_storage() -> dict[str, Any]:
+    """Run the suite against PostgreSQL: AAI_TEST_POSTGRES="host=127.0.0.1 port=5432 user=aai dbname=aai_test".
+
+    Every test gets its own schema, dropped afterwards."""
+    import os
+    import uuid
+    dsn = os.environ.get("AAI_TEST_POSTGRES")
+    if not dsn:
+        return {}
+    cfg: dict[str, Any] = dict(kv.split("=", 1) for kv in dsn.split())
+    cfg["schema"] = "t_" + uuid.uuid4().hex[:16]
+    cfg["sslmode"] = cfg.get("sslmode", "disable")
+    return {"storage": {"backend": "postgresql", "postgresql": cfg}}
 
 
 def act(tool: str, **args: Any) -> str:

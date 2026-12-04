@@ -152,6 +152,28 @@ class TfsClient:
                          headers={"Content-Type": "application/json-patch+json"})
         return {"id": data["id"], "url": data.get("_links", {}).get("html", {}).get("href") or data.get("url")}
 
+    # --- test plans (Test Management REST API, TFS 2017+ / Azure DevOps Server) -------------------------
+    def create_test_plan(self, name: str, *, area_path: str | None = None,
+                         iteration_path: str | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"name": name}
+        if area_path:
+            body["area"] = {"name": area_path}
+        if iteration_path:
+            body["iteration"] = iteration_path
+        data = self._req("POST", f"{self.base}/{self.project}/_apis/test/plans", json=body)
+        return {"id": data["id"], "root_suite": int((data.get("rootSuite") or {}).get("id") or 0)}
+
+    def create_suite(self, plan_id: int, parent_suite: int, *, name: str | None = None,
+                     requirement_id: int | None = None) -> int:
+        """A static suite (``name``) or a requirement-based suite for one story (``requirement_id``): TFS then
+        lists every test case linked to that story with "Tested By" in the suite."""
+        body: dict[str, Any] = ({"suiteType": "RequirementTestSuite", "requirementIds": [requirement_id]}
+                                if requirement_id else {"suiteType": "StaticTestSuite", "name": name})
+        data = self._req("POST", f"{self.base}/{self.project}/_apis/test/Plans/{plan_id}/suites/{parent_suite}",
+                         json=body)
+        items = data.get("value", [data]) if isinstance(data, dict) else data
+        return int(items[0]["id"])
+
     def add_comment(self, item_id: int, text: str) -> dict[str, Any]:
         # The comments endpoint is preview on Server 2019/2020; History works on every version.
         ops = [{"op": "add", "path": "/fields/System.History", "value": text}]

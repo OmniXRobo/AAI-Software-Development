@@ -216,8 +216,10 @@ class KnowledgeEngine:
         for r in rows:
             text = (root / r["path"]).read_text(encoding="utf-8", errors="replace")[:6000]
             model, vecs = self.gateway.embed([f"{r['path']}\n{text}"])
-            self.db.execute("INSERT OR REPLACE INTO embeddings (project_id, path, chunk, sha256, model, vector) VALUES"
-                            " (?,?,?,?,?,?)", (project_id, r["path"], 0, r["sha256"], model, dumps(vecs[0])))
+            with self.db.transaction() as db:
+                db.execute("DELETE FROM embeddings WHERE project_id=? AND path=? AND chunk=0", (project_id, r["path"]))
+                db.execute("INSERT INTO embeddings (project_id, path, chunk, sha256, model, vector) VALUES"
+                           " (?,?,?,?,?,?)", (project_id, r["path"], 0, r["sha256"], model, dumps(vecs[0])))
             count += 1
         return count
 
@@ -226,9 +228,19 @@ class KnowledgeEngine:
         q = fts_query(query)
         if not q:
             return []
-        rows = self.db.query("SELECT path, snippet(code_fts, 2, '[', ']', ' ... ', 16) AS snippet, bm25(code_fts) AS"
-                             " score FROM code_fts WHERE code_fts MATCH ? AND project_id=? ORDER BY score LIMIT ?",
-                             (q, project_id, limit))
+        if getattr(self.db, "dialect", "sqlite") == "postgresql":
+            words = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 1][:12]
+            if not words:
+                return []
+            rows = self.db.query(
+                "SELECT path, ts_headline('simple', content, to_tsquery('simple', ?), 'StartSel=[,StopSel=],"
+                " MaxWords=16, MinWords=4') AS snippet, -ts_rank(tsv, to_tsquery('simple', ?)) AS score FROM code_fts"
+                " WHERE tsv @@ to_tsquery('simple', ?) AND project_id=? ORDER BY score LIMIT ?",
+                (" | ".join(words),) * 3 + (project_id, limit))
+        else:
+            rows = self.db.query("SELECT path, snippet(code_fts, 2, '[', ']', ' ... ', 16) AS snippet, bm25(code_fts)"
+                                 " AS score FROM code_fts WHERE code_fts MATCH ? AND project_id=? ORDER BY score"
+                                 " LIMIT ?", (q, project_id, limit))
         sym_hits = self.find_symbol(project_id, query.strip(), limit=5) if " " not in query.strip() else []
         paths = {r["path"] for r in rows}
         for s in sym_hits:
