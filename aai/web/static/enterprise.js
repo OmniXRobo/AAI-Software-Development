@@ -157,7 +157,7 @@
       const l = svgEl("line", { x1: pos[e.from][0], y1: pos[e.from][1], x2: pos[e.to][0], y2: pos[e.to][1], stroke: e.verified ? "#7a8899" : "#b0b8c4", "stroke-width": e.verified ? 1.4 : 1, "stroke-dasharray": e.verified ? "" : "4 3" });
       l.append(svgEl("title", {}, `${e.rel} (${e.verified ? t("kg_verified") : t("kg_inferred")}): ${e.evidence}`)); svg.append(l); });
     g.nodes.forEach((n) => { if (!pos[n.id]) return;
-      const grp = svgEl("g", { style: "cursor:pointer" });
+      const grp = svgEl("g", { class: "kg-node" });
       grp.append(svgEl("circle", { cx: pos[n.id][0], cy: pos[n.id][1], r: n === center ? 11 : 7, fill: COLORS[n.kind] || "#888" }));
       grp.append(svgEl("text", { x: pos[n.id][0] + 10, y: pos[n.id][1] + 4, "font-size": 10, fill: "currentColor" }, n.label.length > 32 ? n.label.slice(0, 30) + "…" : n.label));
       grp.append(svgEl("title", {}, `${n.kind}: ${n.label}`));
