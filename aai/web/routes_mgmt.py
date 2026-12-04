@@ -50,6 +50,7 @@ def register(app: FastAPI, f: Any, *, session: Callable[..., Any], need: Callabl
                                                                              group=group)}
 
     register_reports(app, f, need=need, check_project=check_project, scope=scope)
+    register_quality(app, f, need=need, check_project=check_project)
 
 
 class ReportIn(BaseModel):
@@ -141,3 +142,139 @@ def register_reports(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
         own(sid, ctx)
         res = f.reports.run_schedule(f.reports.schedule(sid))
         return {"run": res["run"], "email": res["email"], "refused": res["refused"]}
+
+
+class TriageIn(BaseModel):
+    status: str
+    note: str = Field("", max_length=2000)
+
+
+class DefectIn(BaseModel):
+    title: str = Field(min_length=5, max_length=300)
+    description: str = Field("", max_length=20000)
+    severity: str = "medium"
+    source: str = "manual"
+    ref: str | None = Field(None, max_length=200)
+
+
+class DefectStatusIn(BaseModel):
+    status: str
+    note: str = Field("", max_length=2000)
+
+
+def _observations(f: Any, pid: int, tools: tuple[str, ...], limit: int = 200) -> list[dict[str, Any]]:
+    import json as _json
+    rows = f.db.query("SELECT e.id, e.ts, e.data, t.id AS task_id, t.title, t.agent_id FROM task_events e JOIN tasks t"
+                      " ON t.id=e.task_id WHERE t.project_id=? AND e.kind='observation' ORDER BY e.id DESC LIMIT 5000",
+                      (pid,))
+    out = []
+    for r in rows:
+        d = _json.loads(r["data"] or "{}")
+        if d.get("tool") in tools:
+            out.append({"ts": r["ts"], "task_id": r["task_id"], "title": r["title"], "agent_id": r["agent_id"],
+                        "tool": d.get("tool"), "ok": d.get("ok"), "output": str(d.get("output", ""))[:3000],
+                        "data": {k: v for k, v in (d.get("data") or {}).items() if not isinstance(v, (list, dict))}})
+            if len(out) >= limit:
+                break
+    return out
+
+
+def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project: Callable[..., None]) -> None:
+    import json as _json
+
+    from ..quality.defects import DefectError
+
+    # --- security testing ------------------------------------------------------------
+    @app.get("/api/projects/{pid}/security")
+    def security(pid: int, scan_id: int | None = None, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        scans = f.security.scans(pid)
+        sel = next((s for s in scans if s["id"] == scan_id), scans[0] if scans else None)
+        return {"tools": f.security.tools(), "scans": scans, "scan": sel,
+                "findings": f.security.findings(sel["id"]) if sel else []}
+
+    @app.post("/api/projects/{pid}/security/scan")
+    def security_scan(pid: int, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.security.scan(pid, actor=ctx.user.username)
+
+    @app.post("/api/security/findings/{fid}/triage")
+    def triage(fid: int, body: TriageIn, ctx: Any = Depends(need("security.triage"))) -> dict[str, Any]:
+        check_project(ctx, f.security.finding(fid)["project_id"])
+        return f.security.triage(fid, body.status, body.note, ctx.user.username)
+
+    @app.post("/api/security/findings/{fid}/defect")
+    def finding_defect(fid: int, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
+        fd = f.security.finding(fid)
+        check_project(ctx, fd["project_id"])
+        return f.defects.from_finding(fd, ctx.user.username)
+
+    # --- defects -------------------------------------------------------------------------
+    @app.get("/api/projects/{pid}/defects")
+    def defects(pid: int, status: str | None = None, ctx: Any = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, pid)
+        return f.defects.list(pid, status)
+
+    @app.post("/api/projects/{pid}/defects")
+    def new_defect(pid: int, body: DefectIn, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        try:
+            return f.defects.create(pid, title=body.title, description=body.description, severity=body.severity,
+                                    source=body.source, ref=body.ref, actor=ctx.user.username)
+        except DefectError as e:
+            raise ValueError(str(e)) from None
+
+    @app.post("/api/defects/{did}/status")
+    def defect_status(did: int, body: DefectStatusIn, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
+        d = f.defects.get(did)
+        check_project(ctx, d["project_id"])
+        if body.status == "verified" and not ({"qa_engineer", "qa_lead", "administrator"} & set(ctx.user.roles)):
+            raise PermissionError("Only QA engineers and QA leads confirm that a fix works.")
+        return f.defects.set_status(did, body.status, ctx.user.username, body.note)
+
+    @app.post("/api/defects/{did}/fix")
+    def defect_fix(did: int, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
+        d = f.defects.get(did)
+        check_project(ctx, d["project_id"])
+        return f.defects.create_fix_task(did, ctx.user.username)
+
+    # --- testing, performance and deployments (evidence already recorded by tasks and pipelines) ----
+    @app.get("/api/projects/{pid}/testing")
+    def testing(pid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        rows = f.db.query("SELECT e.ts, e.data, t.id AS task_id, t.title, t.agent_id FROM task_events e JOIN tasks t ON"
+                          " t.id=e.task_id WHERE t.project_id=? AND e.kind='verification' ORDER BY e.id DESC LIMIT 300",
+                          (pid,))
+        runs = []
+        for r in rows:
+            res = _json.loads(r["data"] or "{}").get("results", [])
+            runs.append({"ts": r["ts"], "task_id": r["task_id"], "title": r["title"], "agent_id": r["agent_id"],
+                         "ok": bool(res) and all(x.get("ok") for x in res),
+                         "commands": [{"argv": " ".join(x.get("argv", [])), "ok": x.get("ok"),
+                                       "exit_code": x.get("exit_code"), "output": (x.get("output") or "")[-1500:]}
+                                      for x in res]})
+        stages = f.db.query("SELECT s.key, s.title, s.status, s.finished_at, p.id AS pipeline_id, p.title AS ptitle FROM"
+                            " pipeline_stages s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.project_id=? AND (s.key"
+                            " LIKE '%test%' OR s.type='confirmation') ORDER BY s.id DESC LIMIT 100", (pid,))
+        return {"runs": runs, "stages": stages,
+                "passed": sum(1 for r in runs if r["ok"]), "failed": sum(1 for r in runs if not r["ok"])}
+
+    @app.get("/api/projects/{pid}/performance")
+    def performance(pid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        stages = f.db.query("SELECT s.title, s.status, s.finished_at, s.evidence, p.id AS pipeline_id FROM pipeline_stages"
+                            " s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.project_id=? AND s.key LIKE"
+                            " '%performance%' ORDER BY s.id DESC LIMIT 50", (pid,))
+        return {"runs": _observations(f, pid, ("load_test_run", "jmeter_run", "k6_run")), "stages": stages}
+
+    @app.get("/api/projects/{pid}/deployments")
+    def deployments(pid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        stages = f.db.query("SELECT s.key, s.title, s.status, s.started_at, s.finished_at, s.evidence, s.message,"
+                            " p.id AS pipeline_id, p.title AS ptitle FROM pipeline_stages s JOIN pipelines p ON"
+                            " p.id=s.pipeline_id WHERE p.project_id=? AND s.type='deploy' ORDER BY s.id DESC LIMIT 100",
+                            (pid,))
+        for s in stages:
+            s["evidence"] = _json.loads(s["evidence"] or "{}")
+        return {"pipeline": stages, "agent_runs": _observations(f, pid, ("deploy_run", "deploy_health_check",
+                                                                         "ci_trigger_build", "ci_build_status"))}

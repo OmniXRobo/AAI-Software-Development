@@ -32,6 +32,8 @@ from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
 from .pipeline.engine import PipelineEngine
+from .quality import defects as defects_mod
+from .quality.security import SecurityScanner
 from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
@@ -67,6 +69,7 @@ class Factory:
         ops_registry.register(self.registry)
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
+        defects_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
@@ -102,6 +105,9 @@ class Factory:
         self.functions = ops_registry.FunctionRegistry(self.db, connections=self.connections, approvals=self.approvals,
                                                        audit=self.audit, workspace_of=self.orchestrator.workspace)
         self.orchestrator.services.update({"support": self.support, "functions": self.functions})
+        self.security = SecurityScanner(self.db, workspace_of=self.orchestrator.workspace, audit=self.audit)
+        self.defects = defects_mod.DefectRegister(self.db, orchestrator=self.orchestrator, audit=self.audit)
+        self.orchestrator.services.update({"security": self.security, "defects": self.defects})
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,
