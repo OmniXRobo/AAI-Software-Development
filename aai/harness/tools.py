@@ -118,7 +118,9 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     root = ctx.policy.resolve(args.get("path", "."))
-    pattern = args.get("pattern", "*")
+    pattern = str(args.get("pattern") or "*")
+    # Models often send path globs ("**/*", "**/*.java", "src/*.ts"); match those against the relative path too.
+    name_pattern = pattern.split("/")[-1] if pattern.startswith("**/") else pattern
     if not root.is_dir():
         return ToolResult(False, f"Not a directory: {args.get('path', '.')}")
     out = []
@@ -126,7 +128,8 @@ def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"})
         for f in sorted(filenames):
             rel = Path(dirpath, f).relative_to(ctx.policy.workspace).as_posix()
-            if fnmatch.fnmatch(f, pattern):
+            if fnmatch.fnmatch(f, name_pattern) or fnmatch.fnmatch(rel, pattern) or \
+                    fnmatch.fnmatch(Path(dirpath, f).relative_to(root).as_posix(), pattern):
                 out.append(rel)
             if len(out) >= 500:
                 return ToolResult(True, "\n".join(out) + "\n... (truncated at 500 files)", {"count": len(out)})

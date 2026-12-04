@@ -66,3 +66,12 @@ def test_replace_that_drops_items_needs_confirmation(tmp_path):
     r = _save(ctx, {"kind": "user_stories", "content": json.dumps([s2])})
     assert not r.ok and "US-001" in r.output
     assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s2]), "remove_existing": True}).ok
+
+
+def test_list_files_understands_path_globs(tmp_path):
+    from aai.harness.tools import _list_files
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/user_stories.json").write_text("[]")
+    ctx = ToolContext(Policy(tmp_path, {"list_files"}, set(), 60, 10000), task_id=1, project_id=1, services={})
+    for pat in ("**/*", "**/*.json", "docs/aai/*.json", "*.json"):
+        assert "docs/aai/user_stories.json" in _list_files(ctx, {"path": ".", "pattern": pat}).output, pat
