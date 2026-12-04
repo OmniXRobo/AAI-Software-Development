@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, Response
 from pydantic import BaseModel, Field
 
 
@@ -52,6 +52,7 @@ def register(app: FastAPI, f: Any, *, session: Callable[..., Any], need: Callabl
     register_reports(app, f, need=need, check_project=check_project, scope=scope)
     register_quality(app, f, need=need, check_project=check_project)
     register_enterprise(app, f, need=need, check_project=check_project, scope=scope)
+    register_platform(app, f, need=need, check_project=check_project, scope=scope)
 
 
 class ReportIn(BaseModel):
@@ -550,3 +551,111 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
                            f" ({','.join('?' * len(cfg['agents']))}) ORDER BY id DESC LIMIT 50",
                            (pid, *cfg["agents"]))
         return {"documents": docs, "tasks": tasks, "agents": cfg["agents"]}
+
+
+class MapStatusIn(BaseModel):
+    status: str
+    note: str = Field("", max_length=200)
+
+
+def register_platform(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project: Callable[..., None],
+                      scope: Callable[[Any], list[int] | None]) -> None:
+    import tempfile
+    from pathlib import Path
+
+    from ..maps.engine import MapError
+    from ..patches.manager import PatchError
+
+    # --- patches and versions ----------------------------------------------------------------
+    @app.get("/api/patches")
+    def patches(ctx: Any = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        hist = f.patches.history()
+        return {"version": f.patches.effective_version(), "installed_version": f.patches.version,
+                "last_patch": f.patches.last_applied(),
+                "history": [{k: r[k] for k in ("id", "version", "file_name", "sha256", "status", "message",
+                                               "uploaded_by", "uploaded_at", "applied_by", "applied_at",
+                                               "rolled_back_at")} | {"title": r["manifest"].get("title"),
+                                                                     "components": r["manifest"].get("components", [])}
+                            for r in hist]}
+
+    @app.post("/api/patches")
+    async def upload_patch(request: Request, name: str, sha256: str,
+                           ctx: Any = Depends(need("system.control"))) -> dict[str, Any]:
+        body = await request.body()
+        if len(body) > 500 * 1024 * 1024:
+            raise ValueError("The patch is larger than 500 MB")
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / Path(name).name
+            p.write_bytes(body)
+            try:
+                res = f.patches.upload(p, sha256, ctx.user.username)
+            except PatchError as e:
+                raise ValueError(str(e)) from None
+        return {"id": res["id"], "status": res["status"], "problems": res["problems"], "number": res["number"],
+                "apply_command": f"aai stop  &&  aai patch apply {res['id']}  &&  aai launch" if res["ok"] else None}
+
+    # --- offline maps -------------------------------------------------------------------------
+    def layer_access(ctx: Any, lid: int) -> dict[str, Any]:
+        r = f.maps.layer(lid)
+        if r["project_id"] is not None:
+            check_project(ctx, r["project_id"])
+        return r
+
+    @app.get("/api/maps/layers")
+    def map_layers(ctx: Any = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        return f.maps.layers(scope(ctx))
+
+    @app.get("/api/maps/layers/{lid}/geojson")
+    def map_geojson(lid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        layer_access(ctx, lid)
+        return f.maps.geojson(lid)
+
+    @app.get("/api/maps/layers/{lid}/tiles/{z}/{x}/{y}")
+    def map_tile(lid: int, z: int, x: int, y: int, ctx: Any = Depends(need("project.read"))) -> Response:
+        layer_access(ctx, lid)
+        if not (0 <= z <= 22 and 0 <= x < (1 << z) and 0 <= y < (1 << z)):
+            return Response(status_code=404)
+        t = f.maps.tile(lid, z, x, y)
+        if t is None:
+            return Response(status_code=404)
+        return Response(content=t[0], media_type=t[1], headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.post("/api/maps/layers")
+    async def map_import(request: Request, name: str, attribution: str, kind: str = "geojson",
+                         project_id: int | None = None, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        body = await request.body()
+        try:
+            if kind == "geojson":
+                if project_id is not None:
+                    check_project(ctx, project_id)
+                elif "administrator" not in ctx.user.roles:
+                    raise PermissionError("Only administrators add shared (all projects) map layers.")
+                return f.maps.import_geojson(name=name, content=body, attribution=attribution,
+                                             actor=ctx.user.username, project_id=project_id)
+            if kind == "mbtiles":
+                if "administrator" not in ctx.user.roles:
+                    raise PermissionError("Only administrators import tile sets.")
+                with tempfile.TemporaryDirectory() as tmp:
+                    p = Path(tmp) / "upload.mbtiles"
+                    p.write_bytes(body)
+                    return f.maps.import_mbtiles(name=name, path=p, attribution=attribution, actor=ctx.user.username)
+        except MapError as e:
+            raise ValueError(str(e)) from None
+        raise ValueError("kind must be geojson or mbtiles")
+
+    @app.delete("/api/maps/layers/{lid}")
+    def map_delete(lid: int, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        r = layer_access(ctx, lid)
+        if r["project_id"] is None and "administrator" not in ctx.user.roles:
+            raise PermissionError("Only administrators remove shared layers.")
+        f.maps.delete(lid, ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/maps/layers/{lid}/features/{fid}/status")
+    def map_feature_status(lid: int, fid: str, body: MapStatusIn,
+                           ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
+        layer_access(ctx, lid)
+        try:
+            return f.maps.set_feature_status(lid, fid, body.status, ctx.user.username, body.note)
+        except MapError as e:
+            raise ValueError(str(e)) from None

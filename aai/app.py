@@ -34,6 +34,8 @@ from .notify import Notifier
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
+from .maps.engine import MapStore
+from .patches.manager import PatchManager
 from .pipeline.engine import PipelineEngine
 from .quality import defects as defects_mod
 from .quality.security import SecurityScanner
@@ -144,6 +146,9 @@ class Factory:
         self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
                                     mailer=self.mailer, audit=self.audit, users=self.users)
         self.scheduler.extra_ticks.append(self.reports.tick)
+        self.patches = PatchManager(self.db, home=settings.home, audit=self.audit)
+        self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
+        self.reports.extra_kinds["map"] = self.maps.summary
 
     @staticmethod
     def _background(fn: Any, *args: Any) -> None:

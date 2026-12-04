@@ -45,6 +45,7 @@ L = {
     "defects": ("Defect report", "تقرير العيوب"),
     "tests": ("Build and test results", "نتائج البناء والاختبار"),
     "traceability": ("Requirements traceability matrix", "مصفوفة تتبع المتطلبات"),
+    "map": ("Map report", "تقرير الخريطة"), "map_layers": ("Map layers", "طبقات الخريطة"), "layer": ("Layer", "الطبقة"),
     "summary": ("Summary", "الملخص"), "projects": ("Projects", "المشاريع"), "generated": ("Generated", "تاريخ الإنشاء"),
     "scope": ("Projects included", "المشاريع المشمولة"), "status": ("Status", "الحالة"), "fact": ("Fact", "المعلومة"),
     "name": ("Name", "الاسم"), "tasks": ("Tasks", "المهام"), "succeeded": ("Succeeded", "ناجحة"),

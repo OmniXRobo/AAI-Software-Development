@@ -75,14 +75,14 @@
       ["database", "project.read", true], ["integration", "project.read", true], ["sourcecontrol", "project.read", true],
       ["tfs", "project.read", true], ["cicd", "project.read", true], ["deployments", "project.read", true]]],
     ["g_quality", [["testing", "project.read", true], ["security", "project.read", true], ["performance", "project.read", true],
-      ["defects", "project.read", true], ["reports", "management.view", true], ["maps", "project.read", false]]],
+      ["defects", "project.read", true], ["reports", "management.view", true], ["maps", "project.read", true]]],
     ["g_meetings", [["standup", "project.read", true], ["blockers", "project.read", true], ["identities", "dashboard.view", true],
       ["notifications", "dashboard.view", true]]],
     ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],
       ["voice", "task.create", true], ["support", "project.read", true], ["scheduler", "project.read", true]]],
     ["g_admin", [["users", "users.manage", true], ["roles", "users.manage", true], ["audit", "audit.read", true],
       ["settings", "settings.write", true], ["health", "dashboard.view", true], ["backup", "system.control", true],
-      ["versions", "dashboard.view", false], ["help", "dashboard.view", true]]],
+      ["versions", "dashboard.view", true], ["help", "dashboard.view", true]]],
   ];
   function buildNav() {
     const nav = $("nav");
