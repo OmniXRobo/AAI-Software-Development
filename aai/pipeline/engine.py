@@ -464,7 +464,15 @@ class PipelineEngine:
                       test_url=ctx.get("deployments", {}).get("test", {}).get("url", "(not deployed)"),
                       production_url=ctx.get("deployments", {}).get("production", {}).get("url", "(not deployed)"),
                       change_text=change_text, fix_text=fix_text)
-        return d.get("instructions", "").format_map(values) + "\n\n" + _RULES
+        text = d.get("instructions", "").format_map(values)
+        if "{fix_text}" not in d.get("instructions", ""):
+            # Notes given when a person restarts this stage (e.g. after rejecting its document) must reach the
+            # agent; before, only the development stage received them.
+            own = [n for n in notes if n.get("stage") == d.get("key")]
+            if own:
+                text += "\n\nREVIEWER FEEDBACK ON YOUR PREVIOUS RESULT (fix all of it, newest last):\n" + "\n".join(
+                    f"- {n['detail'][:1500]}" for n in own[-3:])
+        return text + "\n\n" + _RULES
 
     def _verify(self, p: dict[str, Any], d: dict[str, Any]) -> list[list[str]]:
         if d.get("verify") == "technology":

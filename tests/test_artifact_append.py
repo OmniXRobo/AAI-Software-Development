@@ -35,3 +35,13 @@ def test_json_append_merges_items_by_id(tmp_path):
     assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(more), "mode": "append"}).ok
     data = json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())
     assert [(i["id"], i["status"]) for i in data] == [("P1", "done"), ("P2", "todo")]
+
+
+def test_restart_note_reaches_a_non_development_stage():
+    from aai.pipeline.engine import TEMPLATES, PipelineEngine
+    d = next(s for s in TEMPLATES["enterprise_application"] if s["key"] == "requirements")
+    p = {"context": {"request": "Bus trips", "fix_notes": [{"stage": "requirements", "detail": "po: only one section"}]}}
+    eng = PipelineEngine.__new__(PipelineEngine)
+    eng._design_brief = lambda p: ""
+    text = eng._fmt(p, d)
+    assert "REVIEWER FEEDBACK" in text and "only one section" in text
