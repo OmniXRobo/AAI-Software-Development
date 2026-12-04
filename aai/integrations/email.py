@@ -136,7 +136,9 @@ class Mailer:
         return f"{cfg['public_base_url']}/{path.lstrip('/')}" if cfg.get("public_base_url") else None
 
     def send(self, to: list[str], subject: str, body: str, *, actor: str, kind: str = "message",
-             project_id: int | None = None, ref: str | None = None) -> dict[str, Any]:
+             project_id: int | None = None, ref: str | None = None,
+             attachments: list[tuple[str, bytes, str]] = ()) -> dict[str, Any]:
+        """``attachments``: (file name, content, MIME type); at most 15 MB in total."""
         conn = self.connection(project_id)
         cfg = conn["config"]
         rcpt = sorted({a.strip() for a in to if a and a.strip()})
@@ -162,6 +164,12 @@ class Mailer:
         msg["Message-ID"] = make_msgid(domain=_domain(cfg["from_address"]))
         msg["Auto-Submitted"] = "auto-generated"
         msg.set_content(text + "\n\n-- \nSent by AAI Software Factory. Do not reply to this message.\n")
+        if sum(len(a[1]) for a in attachments) > 15 * 1024 * 1024:
+            raise EmailError("Attachments are larger than 15 MB.")
+        for name, content, mime in attachments:
+            main, _, sub = mime.partition("/")
+            msg.add_attachment(content, maintype=main, subtype=sub or "octet-stream",
+                               filename=re.sub(r"[^\w.\- ]", "_", name)[:120])
         status, error = "sent", None
         try:
             s = _open(cfg, self.connections.secret(conn["id"]))

@@ -254,3 +254,16 @@ label.inline input { width: auto; }
 .ws-chat .row { flex-wrap: wrap; }
 .ws-chat .row > * { min-width: 0; max-width: 100%; white-space: normal; }
 [data-testid="llm-routing"] select { min-width: 9rem; }
+/* management, quality and reports */
+.s-verified, .s-fixed, .s-closed, .s-passed, .s-sent { color: var(--ok); border-color: var(--ok); }
+.s-estimate, .s-open, .s-in_progress, .s-medium, .s-accepted_risk { color: var(--warn); border-color: var(--warn); }
+.s-unavailable, .s-false_positive, .s-low, .s-info { color: var(--muted, #777); border-color: var(--muted, #777); }
+.s-critical, .s-high { color: var(--bad); border-color: var(--bad); }
+.facts { list-style: none; padding: 0; margin: .5rem 0; }
+.facts li { padding: .45rem 0; border-bottom: 1px solid var(--border); }
+.facts .refs { margin-top: .2rem; font-size: .85rem; }
+.facts .refs a { margin-inline-end: .6rem; }
+.answer { font-size: 1.05rem; margin: .3rem 0 .6rem; white-space: pre-wrap; }
+.rec { padding: .35rem .5rem; border-inline-start: 3px solid var(--warn); margin: .3rem 0; }
+.bar { height: .55rem; background: var(--ok); border-radius: 3px; min-width: 2px; }
+.map-box { width: 100%; height: 520px; border: 1px solid var(--border); background: #eef3f7; touch-action: none; }

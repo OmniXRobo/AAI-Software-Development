@@ -66,6 +66,7 @@
   // ---------------- navigation ----------------
   // [route, i18n key, permission, implemented]
   const MENU = [
+    ["g_management", [["command", "management.view", true], ["scorecard", "management.view", true]]],
     ["g_overview", [["dashboard", "dashboard.view", true], ["pipeline", "project.read", true], ["workflow", "project.read", true], ["approvals", "project.read", true]]],
     ["g_delivery", [["projects", "project.read", true], ["applications", "project.read", false], ["requirements", "project.read", false],
       ["reverse", "project.read", false], ["modernization", "project.read", false], ["rules", "project.read", true],
@@ -74,7 +75,7 @@
       ["database", "project.read", true], ["integration", "project.read", true], ["sourcecontrol", "project.read", false],
       ["tfs", "project.read", true], ["cicd", "project.read", false], ["deployments", "project.read", false]]],
     ["g_quality", [["testing", "project.read", false], ["security", "project.read", false], ["performance", "project.read", false],
-      ["defects", "project.read", false], ["reports", "project.read", false], ["maps", "project.read", false]]],
+      ["defects", "project.read", false], ["reports", "management.view", true], ["maps", "project.read", false]]],
     ["g_meetings", [["standup", "project.read", true], ["blockers", "project.read", true], ["identities", "dashboard.view", true],
       ["notifications", "dashboard.view", true]]],
     ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],

@@ -25,11 +25,14 @@ from .knowledge.engine import KnowledgeEngine
 from .llm.benchmark import BenchmarkEngine
 from .llm.gateway import Gateway
 from .llm.manager import LLMManager
+from .management.command_center import CommandCenter
+from .management.scorecard import Scorecard
 from .notify import Notifier
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
 from .pipeline.engine import PipelineEngine
+from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
@@ -118,6 +121,12 @@ class Factory:
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
                               audit=self.audit, reload=self.reload_llm)
         self.benchmarks = BenchmarkEngine(self.db, self.gateway, self.llm, self.catalog, self.audit)
+        self.scorecard = Scorecard(self.db, self.catalog)
+        self.command = CommandCenter(self.db, gateway=self.gateway, scorecard=self.scorecard, monitor=self.llm.monitor,
+                                     connections=self.connections)
+        self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
+                                    mailer=self.mailer, audit=self.audit, users=self.users)
+        self.scheduler.extra_ticks.append(self.reports.tick)
 
     @staticmethod
     def _background(fn: Any, *args: Any) -> None:

@@ -1517,6 +1517,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def audit(limit: int = 200, ctx: Ctx = Depends(need("audit.read"))) -> dict[str, Any]:
         return {"records": f.audit.list(limit=min(limit, 1000)), "chain": f.audit.verify()}
 
+    from . import routes_mgmt
+    routes_mgmt.register(app, f, session=session, need=need, check_project=check_project,
+                         visible_projects=visible_projects)
+
     # --- static UI -----------------------------------------------------------------------
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
