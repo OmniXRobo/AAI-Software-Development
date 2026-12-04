@@ -788,6 +788,9 @@ MIGRATIONS: list[str] = [
         created_by TEXT NOT NULL,
         created_at TEXT NOT NULL
     );
+    """,    # 15: where an account signs in (local password, LDAP/Active Directory, OpenID Connect)
+    """
+    ALTER TABLE users ADD COLUMN auth_source TEXT NOT NULL DEFAULT 'local';
     """,
 ]
 

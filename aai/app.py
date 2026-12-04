@@ -40,6 +40,7 @@ from .quality.security import SecurityScanner
 from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
+from .security.directory import EnterpriseAuth
 from .security.secrets import SecretStore
 from .standup.blockers import BlockerEngine
 from .standup.identities import IdentityStore
@@ -61,6 +62,7 @@ class Factory:
         kwargs = {"iterations": password_iterations} if password_iterations else {}
         self.users = UserStore(self.db, session_hours=int(settings.get("server.session_hours", 8)), **kwargs)
         self.secrets = SecretStore(settings.home)
+        self.auth = EnterpriseAuth(self.db, self.users, settings=settings, secrets_get=self.secrets.get, audit=self.audit)
         self.gateway = gateway or Gateway(settings.data["llm"], self.db, secrets=self.secrets.get)
         self.registry = builtin_registry()
         browser_adapter.register(self.registry)

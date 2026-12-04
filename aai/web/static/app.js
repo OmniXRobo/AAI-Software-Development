@@ -876,7 +876,11 @@
   function showLogin() {
     $("app-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
-    api("GET", "/api/health").then((d) => $("setup-hint").classList.toggle("hidden", !d.setup_required)).catch(() => {});
+    api("GET", "/api/health").then((d) => {
+      $("setup-hint").classList.toggle("hidden", !d.setup_required);
+      const sso = $("login-sso");
+      if (sso && d.sign_in) { sso.classList.toggle("hidden", !d.sign_in.sso); sso.textContent = d.sign_in.sso_label || "Single sign-on"; }
+    }).catch(() => {});
   }
   async function enter(me) {
     S.user = me.user; S.csrf = me.csrf; S.perms = new Set(me.permissions);

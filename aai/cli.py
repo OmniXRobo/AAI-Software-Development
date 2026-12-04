@@ -287,6 +287,26 @@ def cmd_restore(args) -> int:
     return 0
 
 
+ALLOWED_SECRETS = ("auth.ldap.bind_password", "auth.oidc.client_secret")
+
+
+def cmd_secret(args) -> int:
+    """Store a server secret (directory service account, SSO client secret) in the Windows Credential Manager."""
+    from .app import Factory
+    if args.name not in ALLOWED_SECRETS:
+        print(f"Unknown secret. Choose one of: {', '.join(ALLOWED_SECRETS)}")
+        return 1
+    value = getpass.getpass(f"Value for {args.name} (not shown): ")
+    if not value:
+        print("Nothing stored.")
+        return 1
+    f = Factory.from_home(args.home)
+    f.secrets.set(args.name, value)
+    f.audit.record(actor="cli", actor_type="system", action="secret.set", target=args.name)
+    print(f"Stored {args.name}.")
+    return 0
+
+
 def cmd_verify_audit(args) -> int:
     from .app import Factory
     result = Factory.from_home(args.home).audit.verify()
@@ -322,6 +342,9 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("file")
     rs.set_defaults(fn=cmd_restore)
     sub.add_parser("verify-audit").set_defaults(fn=cmd_verify_audit)
+    se = sub.add_parser("secret-set", help="store the LDAP service account password or SSO client secret")
+    se.add_argument("name", choices=ALLOWED_SECRETS)
+    se.set_defaults(fn=cmd_secret)
     args = p.parse_args(argv)
     if args.home is None:
         args.home = default_home()

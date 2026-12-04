@@ -18,6 +18,7 @@
       <label><span data-i18n="password">Password</span>
         <input id="login-password" data-testid="login-password" type="password" autocomplete="current-password" required></label>
       <button class="btn primary" id="login-submit" data-testid="login-submit" type="submit" data-i18n="signin">Sign in</button>
+      <a id="login-sso" class="btn hidden" data-testid="login-sso" href="/api/auth/sso/start">Single sign-on</a>
       <p id="login-error" class="error" role="alert"></p>
       <p id="setup-hint" class="muted hidden" data-i18n="setup_hint">No administrator exists yet. Create one with: aai create-admin</p>
       <div class="login-tools">
