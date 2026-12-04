@@ -51,6 +51,7 @@ def register(app: FastAPI, f: Any, *, session: Callable[..., Any], need: Callabl
 
     register_reports(app, f, need=need, check_project=check_project, scope=scope)
     register_quality(app, f, need=need, check_project=check_project)
+    register_enterprise(app, f, need=need, check_project=check_project, scope=scope)
 
 
 class ReportIn(BaseModel):
@@ -278,3 +279,274 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
             s["evidence"] = _json.loads(s["evidence"] or "{}")
         return {"pipeline": stages, "agent_runs": _observations(f, pid, ("deploy_run", "deploy_health_check",
                                                                          "ci_trigger_build", "ci_build_status"))}
+
+
+class GitCommitIn(BaseModel):
+    message: str = Field(min_length=5, max_length=2000)
+
+
+class GitBranchIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    start: str | None = Field(None, max_length=100)
+
+
+class GitMergeIn(BaseModel):
+    source: str = Field(min_length=1, max_length=100)
+    target: str = Field(min_length=1, max_length=100)
+    approval_id: int | None = None
+
+
+class GitRefIn(BaseModel):
+    sha: str = Field(min_length=7, max_length=40)
+
+
+class GitPushIn(BaseModel):
+    remote: str = "origin"
+    branch: str
+
+
+class AppIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    project_id: int | None = None
+    data: dict[str, Any] = {}
+
+
+class AppDepIn(BaseModel):
+    to_app: int
+    kind: str
+    description: str = Field("", max_length=2000)
+    evidence: str = Field("", max_length=4000)
+    verified: bool = False
+
+
+class CITriggerIn(BaseModel):
+    job: str = Field(min_length=1, max_length=200)
+    params: dict[str, str] = {}
+
+
+STAGE_PAGES: dict[str, dict[str, Any]] = {
+    "requirements": {"globs": ["docs/aai/REQUIREMENTS.md", "docs/aai/user_stories.json", "docs/aai/test_cases.json",
+                               "docs/requirements/**/*"], "agents": ["business_requirements", "product_planning",
+                                                                     "test_case_generation"]},
+    "reverse": {"globs": ["docs/aai/reverse/**/*", "docs/aai/REVERSE_ENGINEERING*.md", "docs/aai/LEGACY*.md"],
+                "agents": ["reverse_engineering", "legacy_discovery", "business_rules_discovery"]},
+    "modernization": {"globs": ["docs/aai/modernization/**/*", "docs/aai/MODERNIZATION*.md",
+                                "docs/aai/change_requests/**/*"], "agents": ["modernization_advisory", "change_impact"]},
+    "masterdata": {"globs": ["docs/aai/master_data/**/*", "docs/aai/DATA_MATRIX*.md", "docs/aai/data/**/*"],
+                   "agents": ["data_matrix", "data_migration", "database_development"]},
+    "architecture": {"globs": ["docs/aai/ARCHITECTURE*.md", "docs/aai/architecture/**/*", "docs/architecture/**/*"],
+                     "agents": ["enterprise_architecture", "cross_app_dependency", "technology_selection"]},
+    "uiux": {"globs": ["docs/aai/UI_UX_DESIGN.md", "docs/aai/ui/**/*", "docs/ui/**/*"], "agents": ["ui_ux_design",
+                                                                                                 "frontend_development"]},
+}
+
+
+def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project: Callable[..., None],
+                        scope: Callable[[Any], list[int] | None]) -> None:
+    from ..integrations import ci as ci_mod
+    from ..integrations.git import GitError
+
+    def git(fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except GitError as e:
+            raise ValueError(str(e)) from None
+
+    # --- source control ----------------------------------------------------------------
+    @app.get("/api/projects/{pid}/git")
+    def git_overview(pid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.overview(pid))
+
+    @app.get("/api/projects/{pid}/git/diff")
+    def git_diff(pid: int, ref: str | None = None, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"diff": git(lambda: f.git.diff(pid, ref))}
+
+    @app.post("/api/projects/{pid}/git/init")
+    def git_init(pid: int, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.init(pid, ctx.user.username))
+
+    @app.post("/api/projects/{pid}/git/commit")
+    def git_commit(pid: int, body: GitCommitIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.commit(pid, body.message, ctx.user.username))
+
+    @app.post("/api/projects/{pid}/git/branch")
+    def git_branch(pid: int, body: GitBranchIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.create_branch(pid, body.name, body.start, ctx.user.username))
+
+    @app.post("/api/projects/{pid}/git/switch")
+    def git_switch(pid: int, body: GitBranchIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.switch(pid, body.name, ctx.user.username))
+
+    @app.post("/api/projects/{pid}/git/merge-request")
+    def git_merge_request(pid: int, body: GitMergeIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.request_merge(pid, body.source, body.target, ctx.user.username))
+
+    @app.post("/api/projects/{pid}/git/merge")
+    def git_merge(pid: int, body: GitMergeIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.merge(pid, body.source, body.target, ctx.user.username, body.approval_id))
+
+    @app.post("/api/projects/{pid}/git/revert")
+    def git_revert(pid: int, body: GitRefIn, ctx: Any = Depends(need("task.control"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return git(lambda: f.git.revert(pid, body.sha, ctx.user.username))
+
+    @app.post("/api/projects/{pid}/git/push")
+    def git_push(pid: int, body: GitPushIn, ctx: Any = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        if f.git.is_protected(body.branch) and not ({"technical_lead", "release_manager", "administrator"}
+                                                     & set(ctx.user.roles)):
+            raise PermissionError("Only a technical lead or release manager pushes a protected branch.")
+        return git(lambda: f.git.push(pid, body.remote, body.branch, ctx.user.username))
+
+    # --- CI/CD --------------------------------------------------------------------------
+    def ci_conns(ctx: Any) -> list[dict[str, Any]]:
+        sc = scope(ctx)
+        return [c for c in f.connections.list(kind="ci_server")
+                if c["enabled"] and (sc is None or c["project_id"] is None or c["project_id"] in sc)]
+
+    def ci_client(ctx: Any, cid: int) -> Any:
+        conn = next((c for c in ci_conns(ctx) if c["id"] == cid), None)
+        if conn is None:
+            raise PermissionError("Unknown CI connection or not one of your projects")
+        return ci_mod.CIClient(conn["config"], f.connections.secret(cid)), conn
+
+    @app.get("/api/cicd")
+    def cicd(ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        out = []
+        for conn in ci_conns(ctx):
+            item = {"id": conn["id"], "name": conn["name"], "type": conn["config"]["type"], "url": conn["config"]["url"],
+                    "allow_trigger": conn["config"].get("allow_trigger", False), "project_id": conn["project_id"]}
+            c = ci_mod.CIClient(conn["config"], f.connections.secret(conn["id"]))
+            try:
+                item["jobs"] = c.jobs()
+            except Exception as e:  # unreachable server: shown, not hidden
+                item["error"] = f"{type(e).__name__}: {str(e)[:300]}"
+            finally:
+                c.close()
+            out.append(item)
+        return {"servers": out, "targets": [{"name": c["name"], "environment": c["config"].get("environment"),
+                                             "url": c["config"].get("url")}
+                                            for c in f.connections.list(kind="deploy_target") if c["enabled"]]}
+
+    @app.post("/api/cicd/{cid}/trigger")
+    def cicd_trigger(cid: int, body: CITriggerIn, ctx: Any = Depends(need("task.control"))) -> dict[str, Any]:
+        c, conn = ci_client(ctx, cid)
+        try:
+            res = c.trigger(body.job, body.params)
+        except ci_mod.CIError as e:
+            raise ValueError(str(e)) from None
+        finally:
+            c.close()
+        f.audit.record(actor=ctx.user.username, action="ci.trigger", target=f"ci:{conn['name']}/{body.job}",
+                       details={"build": res.get("build")})
+        return res
+
+    @app.get("/api/cicd/{cid}/builds/{job}/{build}")
+    def cicd_build(cid: int, job: str, build: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        c, _ = ci_client(ctx, cid)
+        try:
+            return {"status": c.status(job, build), "log": c.log(job, build)}
+        except ci_mod.CIError as e:
+            raise ValueError(str(e)) from None
+        finally:
+            c.close()
+
+    # --- application catalogue -------------------------------------------------------------
+    def can_see_app(ctx: Any, a: dict[str, Any]) -> None:
+        sc = scope(ctx)
+        if sc is not None and a["project_id"] not in sc:
+            raise PermissionError("This application belongs to a project you are not assigned to.")
+
+    @app.get("/api/applications")
+    def applications(ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        sc = scope(ctx)
+        from ..enterprise.catalog import DEP_KINDS, FIELDS, MOD_STATUS
+        return {"apps": f.app_catalog.list(sc), "graph": f.app_catalog.enterprise_view(sc), "fields": FIELDS,
+                "dependency_kinds": DEP_KINDS, "modernization_statuses": [m for m in MOD_STATUS if m]}
+
+    @app.get("/api/applications/{aid}")
+    def application(aid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        a = f.app_catalog.get(aid)
+        can_see_app(ctx, a)
+        return a
+
+    @app.post("/api/applications")
+    def new_application(body: AppIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        if body.project_id is not None:
+            check_project(ctx, body.project_id)
+        elif "administrator" not in ctx.user.roles and not {"technical_lead", "product_owner"} & set(ctx.user.roles):
+            raise PermissionError("Only administrators, technical leads and product owners add applications that"
+                                  " are not AAI projects.")
+        return f.app_catalog.upsert(name=body.name, data=body.data, actor=ctx.user.username,
+                                    project_id=body.project_id)
+
+    @app.patch("/api/applications/{aid}")
+    def edit_application(aid: int, body: AppIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        a = f.app_catalog.get(aid)
+        can_see_app(ctx, a)
+        return f.app_catalog.upsert(name=body.name, data=body.data, actor=ctx.user.username, app_id=aid)
+
+    @app.post("/api/applications/{aid}/dependencies")
+    def add_dep(aid: int, body: AppDepIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        can_see_app(ctx, f.app_catalog.get(aid))
+        can_see_app(ctx, f.app_catalog.get(body.to_app))
+        return f.app_catalog.add_dependency(aid, body.to_app, kind=body.kind, description=body.description,
+                                            evidence=body.evidence, verified=body.verified, actor=ctx.user.username)
+
+    @app.delete("/api/app-dependencies/{did}")
+    def del_dep(did: int, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        d = f.db.one("SELECT * FROM app_dependencies WHERE id=?", (did,))
+        if not d:
+            raise ValueError("Unknown dependency")
+        can_see_app(ctx, f.app_catalog.get(d["from_app"]))
+        f.app_catalog.remove_dependency(did, ctx.user.username)
+        return {"ok": True}
+
+    # --- knowledge graph -------------------------------------------------------------------
+    @app.get("/api/projects/{pid}/graph")
+    def graph(pid: int, focus: str | None = None, depth: int = 1,
+              ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.graph.neighbourhood(pid, focus, max(1, min(depth, 3)))
+
+    @app.get("/api/projects/{pid}/graph/find")
+    def graph_find(pid: int, q: str, ctx: Any = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        check_project(ctx, pid)
+        return f.graph.find(pid, q)
+
+    @app.get("/api/projects/{pid}/graph/impact")
+    def graph_impact(pid: int, item: str, depth: int = 3, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.graph.impact(pid, item, max(1, min(depth, 5)))
+
+    # --- delivery stage documents (requirements, reverse engineering, ...) ------------------------
+    @app.get("/api/projects/{pid}/stage/{page}")
+    def stage_docs(pid: int, page: str, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        if page not in STAGE_PAGES:
+            raise ValueError("Unknown page")
+        cfg = STAGE_PAGES[page]
+        ws = f.orchestrator.workspace(pid).resolve()
+        docs = []
+        seen: set[str] = set()
+        for g in cfg["globs"]:
+            for p in sorted(ws.glob(g))[:50]:
+                rp = p.resolve()
+                if not rp.is_file() or not rp.is_relative_to(ws) or str(rp) in seen:
+                    continue
+                seen.add(str(rp))
+                text = rp.read_text(encoding="utf-8", errors="replace") if rp.stat().st_size < 400_000 else None
+                docs.append({"path": rp.relative_to(ws).as_posix(), "size": rp.stat().st_size,
+                             "content": text[:200_000] if text is not None else None})
+        tasks = f.db.query(f"SELECT id, title, agent_id, status, created_at FROM tasks WHERE project_id=? AND agent_id IN"  # nosec B608
+                           f" ({','.join('?' * len(cfg['agents']))}) ORDER BY id DESC LIMIT 50",
+                           (pid, *cfg["agents"]))
+        return {"documents": docs, "tasks": tasks, "agents": cfg["agents"]}

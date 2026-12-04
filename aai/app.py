@@ -10,7 +10,10 @@ from typing import Any
 from .agents.catalog import AgentCatalog
 from .approvals.engine import ApprovalEngine
 from .config import Settings, load_settings
+from .enterprise import graph as graph_mod
+from .enterprise.catalog import AppCatalog
 from .harness.tools import builtin_registry
+from .integrations.git import GitService
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
 from .integrations import ci as ci_adapter
@@ -70,6 +73,7 @@ class Factory:
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         defects_mod.register(self.registry)
+        graph_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
@@ -108,6 +112,11 @@ class Factory:
         self.security = SecurityScanner(self.db, workspace_of=self.orchestrator.workspace, audit=self.audit)
         self.defects = defects_mod.DefectRegister(self.db, orchestrator=self.orchestrator, audit=self.audit)
         self.orchestrator.services.update({"security": self.security, "defects": self.defects})
+        self.app_catalog = AppCatalog(self.db, audit=self.audit)
+        self.graph = graph_mod.KnowledgeGraph(self.db, workspace_of=self.orchestrator.workspace)
+        self.orchestrator.services["graph"] = self.graph
+        self.git = GitService(workspace_of=self.orchestrator.workspace, approvals=self.approvals, audit=self.audit,
+                              busy=self.orchestrator.busy_task)
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,

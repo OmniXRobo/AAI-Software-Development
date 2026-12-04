@@ -41,8 +41,8 @@ def validate_ci(cfg: dict[str, Any]) -> dict[str, Any]:
     from .connections import ConnectionError_, _http_url
 
     typ = cfg.get("type", "jenkins")
-    if typ not in ("jenkins", "tfs_build"):
-        raise ConnectionError_("type must be jenkins or tfs_build")
+    if typ not in ("jenkins", "tfs_build", "teamcity"):
+        raise ConnectionError_("type must be jenkins, tfs_build or teamcity")
     out: dict[str, Any] = {"type": typ, "url": _http_url(cfg.get("url"), "url"),
                            "allow_trigger": bool(cfg.get("allow_trigger", False)),
                            "verify_tls": bool(cfg.get("verify_tls", True)), "ca_bundle": cfg.get("ca_bundle") or None,
@@ -52,6 +52,11 @@ def validate_ci(cfg: dict[str, Any]) -> dict[str, Any]:
         if not jobs or not all(JOB_RX.match(j) for j in jobs):
             raise ConnectionError_("List the Jenkins jobs agents may use in 'jobs' (e.g. [\"fleet-build\"])")
         out.update(jobs=jobs, username=str(cfg.get("username", "")).strip())
+    elif typ == "teamcity":
+        bts = [str(j).strip() for j in cfg.get("build_types") or [] if str(j).strip()]
+        if not bts or not all(re.match(r"^[A-Za-z0-9_]{1,120}$", b) for b in bts):
+            raise ConnectionError_("List the TeamCity build configuration ids agents may use in 'build_types'")
+        out.update(build_types=bts)
     else:
         project = str(cfg.get("project", "")).strip()
         defs = cfg.get("definitions") or []
@@ -73,7 +78,9 @@ class CIClient:
         self.base = cfg["url"].rstrip("/")
         user = cfg.get("username", "") if cfg["type"] == "jenkins" else ""
         headers = {"Accept": "application/json"}
-        if secret:
+        if secret and cfg["type"] == "teamcity":
+            headers["Authorization"] = f"Bearer {secret}"
+        elif secret:
             headers["Authorization"] = "Basic " + base64.b64encode(f"{user}:{secret}".encode()).decode()
         verify: Any = cfg.get("ca_bundle") or cfg.get("verify_tls", True)
         self.http = httpx.Client(headers=headers, timeout=30, trust_env=False, verify=verify, transport=transport,
@@ -109,7 +116,15 @@ class CIClient:
         return {}
 
     # -- common --------------------------------------------------------------------------------
+    def _bt(self, bt: str) -> str:
+        if bt not in self.cfg["build_types"]:
+            raise PermissionError(f"Build configuration '{bt}' is not in this connection's allowed build_types.")
+        return bt
+
     def test(self) -> str:
+        if self.cfg["type"] == "teamcity":
+            d = self._req("GET", f"{self.base}/app/rest/server").json()
+            return f"Connected to TeamCity {d.get('version', '')}".strip()
         if self.cfg["type"] == "jenkins":
             d = self._req("GET", f"{self.base}/api/json", params={"tree": "mode,nodeDescription"}).json()
             return f"Connected to Jenkins ({d.get('nodeDescription') or d.get('mode', 'ok')})"
@@ -121,6 +136,14 @@ class CIClient:
 
     def jobs(self) -> list[dict[str, Any]]:
         out = []
+        if self.cfg["type"] == "teamcity":
+            for bt in self.cfg["build_types"]:
+                d = self._req("GET", f"{self.base}/app/rest/builds",
+                              params={"locator": f"buildType:(id:{bt}),count:1,defaultFilter:false"}).json()
+                b = (d.get("build") or [{}])[0]
+                out.append({"job": bt, "last_build": b.get("id"), "result": b.get("status"), "status": b.get("state"),
+                            "number": b.get("number")})
+            return out
         if self.cfg["type"] == "jenkins":
             for j in self.cfg["jobs"]:
                 d = self._req("GET", self._job(j) + "/api/json",
@@ -140,6 +163,12 @@ class CIClient:
     def trigger(self, job: str, params: dict[str, str]) -> dict[str, Any]:
         if not self.cfg.get("allow_trigger"):
             raise PermissionError("This CI connection does not allow starting builds (allow_trigger is off).")
+        if self.cfg["type"] == "teamcity":
+            body: dict[str, Any] = {"buildType": {"id": self._bt(job)}}
+            if params:
+                body["properties"] = {"property": [{"name": k, "value": str(v)} for k, v in params.items()]}
+            d = self._req("POST", f"{self.base}/app/rest/buildQueue", json=body).json()
+            return {"job": job, "build": d.get("id"), "status": d.get("state")}
         if self.cfg["type"] == "jenkins":
             url = self._job(job) + ("/buildWithParameters" if params else "/build")
             r = self._req("POST", url, params=params or None, headers=self._crumb())
@@ -169,6 +198,12 @@ class CIClient:
         return {"job": job, "build": d.get("id"), "status": d.get("status")}
 
     def status(self, job: str, build: int) -> dict[str, Any]:
+        if self.cfg["type"] == "teamcity":
+            d = self._req("GET", f"{self.base}/app/rest/builds/id:{int(build)}").json()
+            self._bt(d.get("buildTypeId", ""))
+            return {"job": d.get("buildTypeId"), "build": d.get("id"), "number": d.get("number"),
+                    "result": d.get("status"), "building": d.get("state") != "finished", "status": d.get("state"),
+                    "url": d.get("webUrl")}
         if self.cfg["type"] == "jenkins":
             d = self._req("GET", f"{self._job(job)}/{int(build)}/api/json",
                           params={"tree": "number,result,building,duration,timestamp,url"}).json()
@@ -182,6 +217,10 @@ class CIClient:
                 "building": d.get("status") != "completed", "status": d.get("status")}
 
     def log(self, job: str, build: int, max_chars: int = 8000) -> str:
+        if self.cfg["type"] == "teamcity":
+            self.status(job, build)
+            text = self._req("GET", f"{self.base}/downloadBuildLog.html", params={"buildId": int(build)}).text
+            return redact(text)[-max_chars:]
         if self.cfg["type"] == "jenkins":
             text = self._req("GET", f"{self._job(job)}/{int(build)}/consoleText").text
         else:

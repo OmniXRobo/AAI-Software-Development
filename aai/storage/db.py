@@ -737,6 +737,58 @@ MIGRATIONS: list[str] = [
         ts TEXT NOT NULL
     );
     """,
+    # 14: enterprise application catalogue and dependencies, patch history, offline map layers
+    """
+    CREATE TABLE app_catalog (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER UNIQUE REFERENCES projects(id),
+        name TEXT NOT NULL UNIQUE,
+        data TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT NOT NULL,
+        updated_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE app_dependencies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        from_app INTEGER NOT NULL REFERENCES app_catalog(id),
+        to_app INTEGER NOT NULL REFERENCES app_catalog(id),
+        kind TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        evidence TEXT NOT NULL DEFAULT '',
+        verified INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(from_app, to_app, kind)
+    );
+    CREATE TABLE patches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        version TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        signer TEXT,
+        manifest TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL,
+        message TEXT,
+        backup TEXT,
+        uploaded_by TEXT NOT NULL,
+        uploaded_at TEXT NOT NULL,
+        applied_by TEXT,
+        applied_at TEXT,
+        rolled_back_at TEXT
+    );
+    CREATE TABLE map_layers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id),
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        path TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        meta TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """,
 ]
 
 
