@@ -1,5 +1,9 @@
 # End-to-End Delivery Flow — Analysis (product owner request, 2026-12-03)
 
+> Update 2026-12-04: the product owner's extended flow (epics and features in TFS, parallel test and UI/UX design,
+> mock-up redesign loop, technology detail form, F1 manual and PDF) is implemented; see
+> [DELIVERY_FLOW.md](DELIVERY_FLOW.md) and Part C of the [traceability matrix](TRACEABILITY_MATRIX.md).
+
 ## 1. The flow as requested
 
 1. On an offline PC, the user **speaks** a request ("create transport software with these requirements").

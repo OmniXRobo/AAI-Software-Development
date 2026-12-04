@@ -25,7 +25,7 @@ verified only against the scripted model is never listed as verified with a real
 verified because a screen exists: each verified row names the test or recorded run.
 
 Test results come from the full suite run recorded in [verification/pytest.txt](verification/pytest.txt)
-(189 passed, 1 skipped: the skipped test needs a local PostgreSQL server, and passed in an earlier run with PostgreSQL 16). The Windows 11 acceptance run
+(201 passed, 2 skipped on SQLite: both skipped tests need a PostgreSQL server. With AAI's own storage on PostgreSQL 16 the suite gives 202 passed, 1 skipped, recorded in [verification/pytest_postgresql.txt](verification/pytest_postgresql.txt)). The Windows 11 acceptance run
 ([WINDOWS_ACCEPTANCE_TEST.md](WINDOWS_ACCEPTANCE_TEST.md)) has **not** been executed: every check it covers is
 listed as awaiting external verification.
 
@@ -61,12 +61,12 @@ agent does.
 | C-21 | Advanced automated QA and SkyGuard component reuse | Partial | `aai/integrations/browser.py`, `loadtest.py`, `aai/quality/` | playwright_automation, test_execution, database_testing | `test_integrations.py`, `test_quality.py` (pass) | `COMPONENT_REUSE_MATRIX.md` | SkyGuard used read-only | Built: Playwright automation, recording and playback, API and database testing, load testing, security scans, defects, fix and retest. Not built: screenshot comparison, OCR, fuzz testing, cross-application data comparison UI, TFS test-result sync | |
 | C-22 | JMeter and performance engineering | Awaiting external | `aai/integrations/loadtest.py` | performance_testing | `test_loadtest.py` (pass; built-in engine real, JMeter/k6 stand-ins) | `PERFORMANCE_TESTING.md` | Non-production targets only, capped load | | JMeter on the PC |
 | C-23 | Security testing and vulnerability management | Verified | `aai/quality/security.py` | security_testing | `test_quality.py` (pass) | `ui_security.png` | Triage needs a reason; findings carried over by fingerprint | bandit, semgrep and `dotnet list package --vulnerable` run only when installed; no DAST | |
-| C-24 | Complete enterprise integrations | Partial | `aai/integrations/` | tfs_management, cicd, database_development | `test_integrations.py`, `test_ci_deploy.py`, `test_database.py`, `test_enterprise.py` (pass) | `CI_AND_DEPLOYMENT.md` | Credentials in the secret store only | Built: Git, merge requests with approval, TFS work items (REST), Jenkins, TFS builds, TeamCity, deployments, SQL Server/Oracle/PostgreSQL/MySQL/SQLite. Not built: Red Hat Fuse/Camel/ActiveMQ, SOAP, TFVC, DB2 adapter, CA Plex | Real TFS, TeamCity, SQL Server, Oracle |
+| C-24 | Complete enterprise integrations | Partial | `aai/integrations/` | tfs_management, cicd, database_development, messaging_integration_testing | `test_integrations.py`, `test_ci_deploy.py`, `test_database.py`, `test_enterprise.py`, `test_messaging.py` (pass) | `CI_AND_DEPLOYMENT.md`, `ENTERPRISE_SERVER_MODE.md` | Credentials in the secret store only; broker sends off by default and never on production | Built: Git, merge requests with approval, TFS work items, test plans and suites (REST), Jenkins, TFS builds, TeamCity, deployments, SQL Server/Oracle/PostgreSQL/MySQL/DB2/SQLite, ActiveMQ/Artemis/AMQ 7 messaging (STOMP), Red Hat Fuse/Camel route status and queue depths (Jolokia). ActiveMQ, Fuse and DB2 verified only against test doubles. Not built: SOAP, TFVC, CA Plex | Real TFS, TeamCity, SQL Server, Oracle, DB2, ActiveMQ, Fuse |
 | C-25 | Enterprise application scale and context engineering | Partial | `aai/knowledge/engine.py`, `aai/enterprise/graph.py` | Platform | `test_knowledge_security.py` (pass), `bench_indexer.py` | `bench_indexer_50k.json` | | Indexed 50k files; 2,300-screen scale not tested; semantic search needs an embedding model | Large real repository |
 | C-26 | Business rules and data matrix verification | Partial | `aai/knowledge/engine.py` | business_rules_discovery, data_matrix | `test_knowledge_security.py`, `test_demo.py` (pass) | `BUSINESS_RULES_ENGINE.md` | Rules are drafts until a business analyst approves | No executable rule format; rules are verified through agent-written unit tests | |
 | C-27 | Complete PDF and enterprise reporting (PDF, Excel, CSV, schedules, e-mail) | Verified | `aai/reports/engine.py` | Platform | `test_reports.py` (pass, real Chromium PDF) | `ui_reports.png` | Formula injection guarded; recipients must have access to every project | No logo in Excel | Edge PDF on Windows |
 | C-28 | E-mail and approval management | Awaiting external | `aai/integrations/email.py`, `aai/approvals/` | email_approval | `test_email.py` (pass, local SMTP server) | `ui_email_*.png` | Internal domains only, no tokens in links | | Real mail server |
-| C-29 | Enterprise server hardening (200 users, 80 concurrent, LDAP/Keycloak, data-level access) | Partial | `aai/security/directory.py`, `rbac.py` | Platform | `test_directory.py` (pass, LDAP and OIDC doubles) | | Escaped LDAP filters, TLS required, PKCE, state and nonce | Not built: PostgreSQL storage for server mode, field-level and record-level access, multiple inference workers across servers. 80 concurrent users not load-tested | Real AD and Keycloak; load test |
+| C-29 | Enterprise server hardening (200 users, 80 concurrent, LDAP/Keycloak, data-level access) | Partial | `aai/security/directory.py`, `rbac.py`, `access.py`, `aai/storage/postgres.py` | Platform | `test_directory.py` (pass, LDAP and OIDC doubles), `test_access.py` (pass), full suite on PostgreSQL 16 (202 passed) | `ENTERPRISE_SERVER_MODE.md` | Escaped LDAP filters, TLS required, PKCE, state and nonce; record policies never restrict administrators | Built: PostgreSQL storage for server mode, record-level and field-level access policies, directory groups for group-level policies. Not built: multiple inference workers across servers. 80 concurrent users not load-tested | Real AD and Keycloak; load test; the organisation's PostgreSQL |
 | C-30 | Intelligent service lifecycle management | Verified | `aai/cli.py`, `aai/web/server.py` | Platform | `test_api.py`, `test_windows_fixes.py` (pass) | | Port conflict detection; idle shutdown only with no active work | | Acceptance checks `service`, `restart_recovery` |
 | C-31 | Offline maps and GIS | Verified | `aai/maps/engine.py`, `aai/web/static/platform.js` | Platform | `test_patches_maps.py` (pass) | `ui_maps.png` | No internet tiles; attribution required; trip status only by recorded events | Own renderer (no Leaflet); raster MBTiles only | |
 | C-32 | Future patch and update management | Verified | `aai/patches/manager.py` | Platform | `test_patches_maps.py` (pass) | `ui_versions.png` | Published SHA-256, per-file checksums, allowed folders only, backup before apply | No code signature: authenticity rests on the checksum from an approved channel | Apply a patch on Windows |
@@ -128,7 +128,7 @@ Columns as in Part A. Rows whose content is covered by a Part A row point to it.
 | M-030 | Data matrix and cascading lookups | Verified | `aai/knowledge/engine.py` | data_matrix | `test_knowledge_security.py`, `test_demo.py` (pass) | `DATA_MATRIX_ENGINE.md` | | | |
 | M-031 | Master data and lookup screens | Partial | masterdata page | master_data | browser run | | | Generated by agents for each application; AAI shows the catalogue | Real model |
 | M-032 | Workflow and approval engine | Verified | `aai/approvals/` | | approvals tests (pass) | | SHA-bound, requester cannot approve | | |
-| M-033 | Multiple enterprise databases | Partial | `aai/integrations/database.py` | database_development | `test_database.py` (pass) | | | SQLite and PostgreSQL verified; SQL Server, Oracle, MySQL unverified; DB2 not built | Real servers |
+| M-033 | Multiple enterprise databases | Partial | `aai/integrations/database.py` | database_development | `test_database.py`, `test_messaging.py` (pass) | | | SQLite and PostgreSQL verified; DB2 built (ibm_db, verified against a driver double); SQL Server, Oracle, MySQL, DB2 unverified against real servers | Real servers |
 | M-034 | Enterprise integration engine | Partial | `aai/integrations/` | integration | see C-24 | | | See C-24 | |
 | M-035 | Data synchronisation with legacy applications | Not implemented | | data_migration | | | | No sync engine; the Data Migration agent can run approved scripts | |
 | M-036 | Cross-application dependency and impact analysis | Verified | `aai/enterprise/catalog.py`, `graph.py` | impact_analysis | `test_enterprise.py` (pass) | | | | |
@@ -166,13 +166,13 @@ Columns as in Part A. Rows whose content is covered by a Part A row point to it.
 | M-068 | Enterprise security (release requirement) | Verified | `aai/security/`, `SECURITY_REPORT.md` | | `test_knowledge_security.py`, `test_api.py` (pass), bandit, pip-audit | `verification/bandit.txt`, `pip-audit.txt` | | No external penetration test | Organisation's pen test |
 | M-069 | Agent security and sandboxing | Verified | `aai/harness/policy.py` | | `test_harness.py` (pass) | | | Process sandbox, not an OS container | |
 | M-070 | User login and accounts | Verified | `aai/security/auth.py`, `directory.py` | | `test_api.py`, `test_directory.py` (pass) | | PBKDF2, no default account | | Real AD |
-| M-071 | Role-based and data-level access | Partial | `aai/security/rbac.py` | | `test_api.py` (pass) | | Project-level isolation enforced in every API | Field-level and record-level not built | |
+| M-071 | Role-based and data-level access | Verified | `aai/security/rbac.py`, `aai/security/access.py` | | `test_api.py`, `test_access.py` (pass) | `ENTERPRISE_SERVER_MODE.md` | Project-level isolation in every API; record-level (group, department, owner) and field-level policies on tasks, approvals, defects, tickets, change requests and projects; hidden records answer 404 | Screen-level access is by role permission only | |
 | M-072 | E-mail configuration and notifications | Awaiting external | see C-28 | | | | | | Real mail server |
 | M-073 | Human approval management | Verified | `aai/approvals/` | | approvals tests (pass) | `ui_pipeline_approval_document.png` | | | |
 | M-074 | Change request and impact analysis | Verified | `aai/pipeline/engine.py` | impact_analysis | `test_pipeline.py` (pass) | | | | |
 | M-075 | Demo and UAT | Verified | pipeline UAT stage | | `test_pipeline.py` (pass) | | QA roles only | | |
 | M-076 | Automatic production deployment | Verified | `aai/integrations/deploy.py` | deployment | `test_ci_deploy.py` (pass) | | Always needs human approval | | Real servers |
-| M-077 | Documentation and user manual agent | Partial | `documentation` agent | documentation | `test_acceptance.py` (pass, scripted model) | | | Quality model-dependent | Real model |
+| M-077 | Documentation and user manual agent | Partial | `documentation` agent, `aai/pipeline/manual.py` | documentation | `test_pipeline.py` (pass, scripted model; real Chromium PDF) | `DELIVERY_FLOW.md` | Manual Markdown is escaped; help page has its own CSP | Published as an offline help site with F1 context help and a PDF. Quality model-dependent; AI videos deferred by the product owner | Real model |
 | M-078 | Production AI chatbot | Verified | `aai/support/` | production_chatbot | `test_support.py` (pass) | `ui_support_*.png` | Origin allow-list, hashed channel token | Answer quality model-dependent | Real model |
 | M-079 | AI application operations agent | Verified | `aai/operations/registry.py` | application_operations | `test_operations_chatbot.py` (pass) | `ui_functions.png` | Changes need approval, one run per approval | | |
 | M-080 | Production support agent | Verified | `aai/support/` | production_support | `test_support.py` (pass) | | | | |
@@ -201,15 +201,39 @@ Columns as in Part A. Rows whose content is covered by a Part A row point to it.
 | M-103 | Non-negotiable rules | Verified | see C-48 | | | | | | |
 | M-104 | Final objective | Partial | see C-49 | | | | | | |
 
+## Part C: delivery flow requested by the product owner (2026-12-04)
+
+The flow is described in [DELIVERY_FLOW.md](DELIVERY_FLOW.md). AI videos for the manual were deferred by the
+product owner and are not part of this part.
+
+| ID | Step | Status | Code | Tests / evidence | Missing or external |
+|---|---|---|---|---|---|
+| F-01 | Voice requirement becomes the requirements specification | Awaiting external | `aai/voice/`, pipeline stage `requirements` | `test_voice*.py`, `test_pipeline.py` (pass, scripted model) | A real Whisper model and a real local LLM |
+| F-02 | Epics, features, user stories, acceptance criteria and details in TFS, linked parent/child | Awaiting external | `aai/integrations/tfs.py`, `PipelineEngine._tfs_epics_features` | `test_pipeline.py::test_full_lifecycle_to_production` (pass, TFS double checks Epic → Feature → Story links) | A real TFS / Azure DevOps Server |
+| F-03 | After BA approval, test design and UI/UX design run in parallel | Verified | `aai/pipeline/engine.py` (group `design`, tracks `tests` and `ui`) | `test_pipeline.py` (pass) | |
+| F-04 | Test plan, test cases and test data; plan and suites in TFS | Awaiting external | `create_test_plan`, `create_suite`, stage `tfs_test_plan` | `test_pipeline.py` (pass, TFS double) | A real TFS |
+| F-05 | Screen-wise mock-ups for approval; redesign from text, voice or uploaded images; organisation theme and colours | Verified | `validate_mockup`, `design_feedback`, `design` settings | `test_pipeline.py` (pass), `verification/ui_pipeline_design_review.png` | Describing uploaded images needs a vision-capable local model (said honestly when none is configured) |
+| F-06 | Developer chooses the technology (.NET, Java, PHP, Node, Python, custom) | Verified | stage `technology` | `test_pipeline.py`, `verification/ui_pipeline_technology_details.png` | |
+| F-07 | Detail form per technology: framework, version, data access, architecture, coding style, database | Verified | `TECH_DETAILS`, `COMMON_DETAILS`, `check_details` | `test_pipeline.py::test_technology_details_validation` (pass) | |
+| F-08 | Integration choices (REST, SOAP, Fuse/Camel, ActiveMQ/JMS, Kafka, outbox, files) and developer-supplied APIs | Verified | `COMMON_DETAILS["integration"]`, `api_specs` | `test_pipeline.py` (pass) | |
+| F-09 | "Start generating": the agent reads requirements, tests and test data, writes the code, builds, tests and fixes itself | Awaiting external | stage `development` | `test_pipeline.py` (pass, scripted model; build and test commands really run) | A real local model; quality on large applications unmeasured |
+| F-10 | Two-pane progress: task breakdown with ticks and screen previews | Verified | `/api/pipelines/{id}/screens`, pipeline page | `test_pipeline.py::test_pipeline_screens_api_previews_and_design_upload` (pass), browser check | |
+| F-11 | Agent reports done; deployment to the test server needs human confirmation | Verified | stages `approve_test_deploy`, `deploy_test` | `test_pipeline.py` (pass) | |
+| F-12 | On the test server: Python Playwright scripts, functional, end-to-end UI, security and performance tests; issues go back to the developer | Awaiting external | stages `security_scan`, `system_test`, `performance` | `test_pipeline.py::test_security_findings_and_failed_tests_go_back_to_development` (pass) | A real test server and a real model writing the scripts |
+| F-13 | Product owner demo; change request → impact analysis → developer approval → same cycle | Verified | `create_change_request`, stage `po_acceptance` | `test_pipeline.py` (pass) | |
+| F-14 | PDF user manual and F1 help site in the application before production | Verified | `aai/pipeline/manual.py`, stage `publish_manual` | `test_pipeline.py::test_manual_markdown_is_escaped_and_real_pdf` (pass, real Chromium) | Manual content quality depends on the model |
+| F-15 | Production deployment with approval, then AI support embedded in the application | Verified | stages `approve_production`, `deploy_production`, `support_handover`; `aai/support/` | `test_pipeline.py`, `test_operations_chatbot.py` (pass) | Real production server |
+| F-16 | Applications of 300 to 700 pages with rules and data matrices, with correct TFS links | Partial | pipeline + business rules and data matrix (`aai/knowledge/engine.py`, `BUSINESS_RULES_ENGINE.md`, `DATA_MATRIX_ENGINE.md`) | TFS link structure verified on the double | Never run at that scale with a real model; no measurement of page throughput yet |
+
 ## Summary
 
-| Status | Part A (49) | Part B (104) |
-|---|---|---|
-| Verified | 26 | 58 |
-| Awaiting external | 7 | 11 |
-| Partial | 15 | 28 |
-| Not implemented | 0 | 2 |
-| Blocked | 1 | 4 |
-| N/A | 0 | 1 |
+| Status | Part A (49) | Part B (104) | Part C (16) |
+|---|---|---|---|
+| Verified | 26 | 59 | 10 |
+| Awaiting external | 7 | 11 | 5 |
+| Partial | 15 | 27 | 1 |
+| Not implemented | 0 | 2 | 0 |
+| Blocked | 1 | 4 | 0 |
+| N/A | 0 | 1 | 0 |
 
 The counts are recomputed by `python -c` over this file in the release check; if a row changes, recount.

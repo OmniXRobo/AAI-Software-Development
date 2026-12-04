@@ -107,15 +107,22 @@ required adapter is not built is listed as *unavailable* and a task assigned to 
 
 ## Not yet built (summary)
 
-Red Hat Fuse / Camel / ActiveMQ and SOAP adapters, TFVC, DB2 adapter, CA Plex analysis, PostgreSQL storage for
-server mode, field-level and record-level access control, screenshot comparison, OCR, fuzz testing,
-cross-application data comparison, legacy data synchronisation. See [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md).
+SOAP adapter, TFVC, CA Plex analysis, screenshot comparison, OCR, fuzz testing, cross-application data comparison,
+legacy data synchronisation. See [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md).
+
+Built on 2026-12-04 (see [DELIVERY_FLOW.md](DELIVERY_FLOW.md) and [ENTERPRISE_SERVER_MODE.md](ENTERPRISE_SERVER_MODE.md)):
+epics/features/stories with parent links and test plans in TFS; parallel test and UI/UX design; mock-ups with a
+redesign loop (text, voice, uploaded images) in the organisation's theme; technology detail form with integrations
+and developer APIs; development task plan with ticks and screen previews; security scan gate; Python Playwright
+system tests; user manual as F1 help site and PDF; PostgreSQL storage for server mode (verified on PostgreSQL 16);
+record-level and field-level access policies; ActiveMQ/AMQ messaging and Fuse/Camel route status; IBM DB2
+connections (the last three verified against test doubles only).
 
 ## End-to-end delivery pipeline (added 2026-12-03, see END_TO_END_FLOW_ANALYSIS.md)
 
 | Area | Status | Evidence / notes |
 |---|---|---|
-| Pipeline engine: 21 stages from request to production support; stage types agent / approval / question / confirmation / TFS sync / deploy / load test; evidence per stage; history kept on restart | Implemented + verified | `tests/test_pipeline.py` (4), `ui_pipeline_completed.png` |
+| Pipeline engine: 26 stages from request to production support (test design and UI/UX design in parallel); stage types agent / approval / design review / question / confirmation / TFS sync / security scan / deploy / load test / manual; evidence per stage; history kept on restart | Implemented + verified | `tests/test_pipeline.py` (7), `ui_pipeline_completed.png` |
 | Requirements → user stories (with acceptance criteria) → test cases (steps + test data) as validated artifacts (`save_artifact`) | Implemented + verified with the model test double | Validation feedback lets small models correct their output |
 | Push of approved stories (acceptance criteria, priority, area/iteration) and test cases (TFS steps format, test data, "Tested By" link to the story) to TFS; idempotent retry; skip only with a recorded reason | Implemented, verified against the **TFS REST test double** | Real TFS not available here |
 | "Which technology?" question (.NET, Java, PHP, Node, Python or custom with its own build/test commands) | Implemented + verified in the browser | `ui_pipeline_technology_question.png` |
