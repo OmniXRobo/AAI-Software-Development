@@ -146,6 +146,10 @@ class Factory:
         self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
                                     mailer=self.mailer, audit=self.audit, users=self.users)
         self.scheduler.extra_ticks.append(self.reports.tick)
+        self.pipelines.security = self.security
+        self.pipelines.gateway = self.gateway
+        self.pipelines.design_defaults = dict(settings.get("design", {}) or {})
+        self.pipelines.pdf = self.reports.pdf
         self.patches = PatchManager(self.db, home=settings.home, audit=self.audit)
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary

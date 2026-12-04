@@ -69,3 +69,21 @@ window.I18N = {
     lang_toggle: "English",
   },
 };
+Object.assign(window.I18N.en, {
+  api_specs: "APIs to integrate (URLs, OpenAPI/WSDL locations, queues)", api_specs_hint: "e.g. Driver registry REST: https://drivers.local/api (OpenAPI at /swagger.json); queue TRIP.APPROVED on ActiveMQ",
+  other_tech_hint: "Anything else (other technology, library or standard to use)",
+  design_feedback_hint: "What should change? e.g. Use our green header, put Save on the right, add the depot filter",
+  design_change_intro: "Not happy with the design? Type or speak the changes, or upload your own mock-up images. The UI/UX agent redesigns and you review again.",
+  upload_mockups: "Your mock-ups (PNG, JPEG, WebP, GIF; up to 5)", ask_redesign: "Ask for a redesign", approve_design: "Review and approve the design",
+  design_feedback_sent: "Sent: the UI/UX agent is redesigning", progress_and_screens: "Progress, screens and manual",
+  screen_preview: "Screen preview", open_help: "Open the user manual (F1 help)",
+});
+Object.assign(window.I18N.ar, {
+  api_specs: "واجهات برمجية للتكامل (روابط، مواقع OpenAPI/WSDL، طوابير الرسائل)", api_specs_hint: "مثال: سجل السائقين REST: https://drivers.local/api؛ الطابور TRIP.APPROVED على ActiveMQ",
+  other_tech_hint: "أي شيء آخر (تقنية أو مكتبة أو معيار)",
+  design_feedback_hint: "ما الذي يجب تغييره؟ مثال: استخدم الترويسة الخضراء، ضع زر الحفظ على اليمين",
+  design_change_intro: "إن لم يعجبك التصميم، اكتب التغييرات أو قلها بصوتك، أو ارفع صور نماذجك. يعيد وكيل تصميم الواجهات التصميم ثم تراجعه من جديد.",
+  upload_mockups: "نماذجك (PNG أو JPEG أو WebP أو GIF، حتى 5)", ask_redesign: "طلب إعادة التصميم", approve_design: "مراجعة التصميم واعتماده",
+  design_feedback_sent: "تم الإرسال: وكيل التصميم يعيد التصميم", progress_and_screens: "التقدم والشاشات والدليل",
+  screen_preview: "معاينة الشاشة", open_help: "فتح دليل المستخدم (مساعدة F1)",
+});

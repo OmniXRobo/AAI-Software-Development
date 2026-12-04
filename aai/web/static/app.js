@@ -561,17 +561,56 @@
         const notes = h("input", { placeholder: t("ui_notes"), testid: "answer-notes" });
         const customLabel = h("input", { placeholder: t("custom_label"), testid: "answer-custom-label" });
         const customVerify = h("textarea", { rows: 2, placeholder: t("custom_verify"), testid: "answer-custom-verify" });
-        acts.push(h("div", { class: "opts", testid: "answer-options" },
-          s.options.map((o, i) => h("label", {}, h("input", { type: "radio", name, value: o.id, checked: i === 0, testid: `answer-${o.id}` }), o.label)),
-          h("label", {}, h("input", { type: "radio", name, value: "custom", testid: "answer-custom" }), t("custom_option"))),
-          customLabel, customVerify, notes,
+        const detailBox = h("div", { class: "tech-details", testid: "answer-details" });
+        const apiSpecs = h("textarea", { rows: 3, placeholder: t("api_specs_hint"), testid: "answer-api-specs" });
+        const other = h("input", { placeholder: t("other_tech_hint"), testid: "answer-other" });
+        const field = (f) => {
+          const choices = f.choices.map((c, i) => h("label", {}, h("input", { type: f.multiple ? "checkbox" : "radio", name: `${name}-${f.key}`, value: c,
+            checked: !f.multiple && i === 0, testid: `detail-${f.key}-${i}` }), c));
+          return h("fieldset", { class: "opts", testid: `detail-${f.key}` }, h("legend", {}, f.label), choices);
+        };
+        const renderDetails = () => {
+          const v = (document.querySelector(`input[name=${name}]:checked`) || {}).value || (s.options[0] || {}).id;
+          const opt = s.options.find((o) => o.id === v);
+          detailBox.replaceChildren(...((opt ? opt.details : []).concat(s.common_details || [])).map(field));
+        };
+        const pick = h("div", { class: "opts", testid: "answer-options" },
+          s.options.map((o, i) => h("label", {}, h("input", { type: "radio", name, value: o.id, checked: i === 0, testid: `answer-${o.id}`, onchange: renderDetails }), o.label)),
+          h("label", {}, h("input", { type: "radio", name, value: "custom", testid: "answer-custom", onchange: renderDetails }), t("custom_option")));
+        setTimeout(renderDetails, 0);
+        acts.push(pick, detailBox, h("label", {}, h("span", {}, t("api_specs")), apiSpecs), other, customLabel, customVerify, notes,
           h("div", { class: "row" }, h("button", { class: "btn primary", testid: "answer-button", onclick: () => {
             const v = (document.querySelector(`input[name=${name}]:checked`) || {}).value;
-            const payload = { stage: s.key, notes: notes.value };
+            const details = {};
+            const opt = s.options.find((o) => o.id === v);
+            for (const f of ((opt ? opt.details : []).concat(s.common_details || []))) {
+              const sel = [...document.querySelectorAll(`input[name="${name}-${f.key}"]:checked`)].map((x) => x.value);
+              if (sel.length) details[f.key] = f.multiple ? sel : sel[0];
+            }
+            if (apiSpecs.value.trim()) details.api_specs = apiSpecs.value;
+            if (other.value.trim()) details.other = other.value;
+            const payload = { stage: s.key, notes: notes.value, details };
             if (v === "custom") payload.custom = { label: customLabel.value || "Custom", verify: customVerify.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split(/\s+/)) };
             else payload.option_id = v;
             post("answer", payload);
           } }, t("answer"))));
+      }
+      if (s.type === "design_review" && ["waiting", "failed"].includes(s.status)) {
+        const fb = h("textarea", { rows: 3, placeholder: t("design_feedback_hint"), testid: "design-feedback" });
+        const files = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", multiple: true, testid: "design-upload" });
+        acts.push(s.approval_id && s.status === "waiting" ? h("div", { class: "row" },
+          h("a", { class: "btn primary", href: `#/approvals/${s.approval_id}`, testid: "open-approval-approve_design" }, t("approve_design"))) : null,
+          h("p", { class: "muted" }, t("design_change_intro")), voiceInput(fb), fb, h("label", {}, h("span", {}, t("upload_mockups")), files),
+          h("div", { class: "row" }, h("button", { class: "btn", testid: "design-feedback-send", onclick: () => guarded(async () => {
+            const up = [];
+            for (const f of files.files) {
+              const b64 = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = bad; r.readAsDataURL(f); });
+              up.push({ name: f.name, data_base64: b64 });
+            }
+            await api("POST", `/api/pipelines/${id}/design-feedback`, { text: fb.value, files: up });
+            toast(t("design_feedback_sent")); route();
+          }) }, t("ask_redesign"))),
+          (s.design_feedback || []).length ? h("ul", { class: "muted" }, s.design_feedback.map((d) => h("li", {}, `${d.by}: ${d.text}`, d.files.length ? ` (${d.files.join(", ")})` : ""))) : null);
       }
       if (s.type === "confirmation" && s.status === "waiting") {
         const note = h("textarea", { rows: 2, placeholder: t("confirm_note"), testid: `confirm-note-${s.key}` });
@@ -600,6 +639,20 @@
         h("div", { class: "head" }, h("span", { class: "n" }, s.seq + 1), h("strong", {}, s.title), pill(s.status), facts.length ? h("span", { class: "muted" }, ...facts.flatMap((x, i) => (i ? [" · ", x] : [x]))) : null),
         s.message ? h("p", { class: "msg" }, s.message) : null, acts.length ? h("div", { class: "act" }, ...acts) : null);
     };
+    const screens = await api("GET", `/api/pipelines/${id}/screens`);
+    const preview = h("iframe", { class: "mock-frame", sandbox: "", title: t("screen_preview"), testid: "mockup-frame" });
+    const showMock = (n) => { preview.src = `/api/pipelines/${id}/mockups/${encodeURIComponent(n)}`; };
+    if (screens.mockups.length) showMock(screens.mockups[0]);
+    const screensCard = (screens.mockups.length || screens.plan.length || screens.screenshots.length || screens.manual.help) ? h("div", { class: "card", testid: "pipeline-screens" },
+      h("h3", {}, t("progress_and_screens")),
+      screens.plan.length ? h("ul", { class: "dev-plan", testid: "dev-plan" }, screens.plan.map((it) => h("li", { class: `plan-${it.status}` },
+        h("span", { class: "tick" }, it.status === "done" ? "\u2714" : it.status === "doing" ? "\u25B6" : "\u25CB"), " ", it.title))) : null,
+      screens.mockups.length ? [h("div", { class: "row" }, screens.mockups.map((n) => h("button", { class: "btn small", testid: `mockup-${n}`, onclick: () => showMock(n) }, n))), preview] : null,
+      screens.screenshots.length ? h("div", { class: "shots" }, screens.screenshots.map((n) => h("a", { href: `/api/pipelines/${id}/screenshots/${n}`, target: "_blank", rel: "noopener" },
+        h("img", { src: `/api/pipelines/${id}/screenshots/${n}`, alt: n, class: "shot" })))) : null,
+      screens.manual.help ? h("p", {}, h("a", { href: `/api/pipelines/${id}/help/index.html`, target: "_blank", rel: "noopener", testid: "manual-help" }, t("open_help")),
+        screens.manual.pdf ? [" · ", h("a", { href: `/api/pipelines/${id}/help/USER_MANUAL.pdf`, target: "_blank", rel: "noopener", testid: "manual-pdf" }, "PDF")] : null,
+        " · ", h("a", { href: `/api/pipelines/${id}/help/f1-help.js`, testid: "manual-f1" }, "f1-help.js")) : null) : null;
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
     return h("div", { testid: "pipeline-view" },
@@ -608,6 +661,7 @@
         h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
+      screensCard,
       h("div", { class: "card", testid: "change-requests" }, h("h3", {}, t("change_requests")),
         table(["id", "title", "status", "message", "created_by"], p.change_requests, null, "cr-table"),
         h("div", { class: "act" }, crTitle, voiceInput(crPrompt), crPrompt, h("div", { class: "row" },

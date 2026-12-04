@@ -40,6 +40,10 @@ class PipelineError(ValueError):
     pass
 
 
+def _feature_key(story: dict[str, Any]) -> str:
+    return f"{str(story.get('epic') or '').strip()}/{str(story.get('feature') or '').strip()}"
+
+
 # Technology choices offered by the "technology" question. ``verify`` are the build/test commands that
 # development must pass (the harness runs them; the executables must be installed on the PC).
 TECH_OPTIONS: list[dict[str, Any]] = [
@@ -54,6 +58,97 @@ TECH_OPTIONS: list[dict[str, Any]] = [
      "verify": [["python", "-m", "pytest", "-q"]]},
 ]
 
+# Detailed choices shown after the technology: each field is (key, label, choices, multiple). A choice may carry
+# "verify" to replace the build/test commands (for example Gradle instead of Maven).
+COMMON_DETAILS: list[dict[str, Any]] = [
+    {"key": "architecture", "label": "Architecture", "multiple": False, "choices": [
+        "Layered (controllers, services, repositories)", "Clean architecture (domain at the centre)",
+        "Modular monolith (one module per business area)", "Microservices (one service per business area)"]},
+    {"key": "coding_style", "label": "Coding style", "multiple": False, "choices": [
+        "Organisation standard (from docs/standards if present)", "Language community standard",
+        "Strict: static analysis and formatting enforced in the build"]},
+    {"key": "database", "label": "Database", "multiple": False, "choices": [
+        "Microsoft SQL Server", "Oracle", "PostgreSQL", "MySQL / MariaDB", "IBM DB2", "SQLite (demonstration only)"]},
+    {"key": "integration", "label": "Integration", "multiple": True, "choices": [
+        "REST API with OpenAPI documentation", "SOAP web services (WSDL)", "Red Hat Fuse / Apache Camel routes",
+        "ActiveMQ / JMS messaging", "Kafka events", "Transactional outbox table polled by a worker",
+        "File exchange (CSV / XML)", "No external integration"]},
+    {"key": "authentication", "label": "Sign-in", "multiple": False, "choices": [
+        "Active Directory / LDAP", "OpenID Connect (Keycloak, AD FS)", "Application accounts (hashed passwords)"]},
+    {"key": "testing", "label": "Testing", "multiple": True, "choices": [
+        "Unit tests for every business rule", "API tests", "Playwright UI tests (Python)", "Database integration tests"]},
+]
+TECH_DETAILS: dict[str, list[dict[str, Any]]] = {
+    "dotnet": [
+        {"key": "framework", "label": "Framework", "multiple": False, "choices": [
+            "ASP.NET Core MVC", "ASP.NET Core Razor Pages", "Blazor Server", "ASP.NET Core Web API + Angular",
+            "ASP.NET Core Web API + React"]},
+        {"key": "version", "label": "Version", "multiple": False, "choices": [".NET 8 (LTS)", ".NET 6", ".NET Framework 4.8"]},
+        {"key": "data_access", "label": "Data access", "multiple": False, "choices": [
+            "Entity Framework Core", "Dapper", "ADO.NET"]},
+    ],
+    "java": [
+        {"key": "framework", "label": "Framework", "multiple": False, "choices": [
+            "Spring Boot (MVC + Thymeleaf)", "Spring Boot (REST) + Angular", "Spring Boot (REST) + React", "Jakarta EE"]},
+        {"key": "version", "label": "Version", "multiple": False, "choices": ["Java 17 (LTS)", "Java 21 (LTS)", "Java 11"]},
+        {"key": "build_tool", "label": "Build tool", "multiple": False, "choices": [
+            {"label": "Maven", "verify": [["mvn", "-q", "verify"]]},
+            {"label": "Gradle", "verify": [["gradle", "build"]]}]},
+        {"key": "data_access", "label": "Data access", "multiple": False, "choices": [
+            "Spring Data JPA (Hibernate)", "MyBatis", "JDBC templates"]},
+    ],
+    "php": [
+        {"key": "framework", "label": "Framework", "multiple": False, "choices": [
+            {"label": "Laravel", "verify": [["composer", "install"], ["php", "artisan", "test"]]},
+            {"label": "Symfony", "verify": [["composer", "install"], ["php", "bin/phpunit"]]},
+            {"label": "Plain PHP with Composer", "verify": [["composer", "install"], ["php", "vendor/bin/phpunit"]]}]},
+        {"key": "version", "label": "Version", "multiple": False, "choices": ["PHP 8.3", "PHP 8.2", "PHP 8.1"]},
+    ],
+    "node": [
+        {"key": "framework", "label": "Front end", "multiple": False, "choices": ["React", "Angular", "Vue"]},
+        {"key": "version", "label": "Version", "multiple": False, "choices": ["Node.js 20 (LTS)", "Node.js 22 (LTS)"]},
+    ],
+    "python": [
+        {"key": "framework", "label": "Framework", "multiple": False, "choices": ["FastAPI", "Django", "Flask"]},
+    ],
+}
+
+def _public_fields(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"key": f["key"], "label": f["label"], "multiple": f["multiple"],
+             "choices": [c["label"] if isinstance(c, dict) else c for c in f["choices"]]} for f in fields]
+
+
+def check_details(option_id: str, details: dict[str, Any]) -> tuple[dict[str, Any], list[list[str]] | None]:
+    """Validate the detailed technology choices. Returns (clean details, verify override or None)."""
+    fields = {f["key"]: f for f in TECH_DETAILS.get(option_id, []) + COMMON_DETAILS}
+    clean: dict[str, Any] = {}
+    verify = None
+    for key, value in (details or {}).items():
+        if key == "other":
+            if str(value).strip():
+                clean["other"] = str(value).strip()[:1000]
+            continue
+        if key == "api_specs":
+            if str(value).strip():
+                clean["api_specs"] = str(value).strip()[:4000]
+            continue
+        f = fields.get(key)
+        if f is None:
+            raise PipelineError(f"Unknown choice '{key}' for this technology")
+        values = value if isinstance(value, list) else [value]
+        if not f["multiple"] and len(values) > 1:
+            raise PipelineError(f"Choose one {f['label'].lower()}")
+        labels = {(c["label"] if isinstance(c, dict) else c): c for c in f["choices"]}
+        for v in values:
+            if v not in labels:
+                raise PipelineError(f"'{v}' is not a {f['label'].lower()} option")
+            if isinstance(labels[v], dict) and labels[v].get("verify"):
+                verify = labels[v]["verify"]
+        if values:
+            clean[key] = values if f["multiple"] else values[0]
+    return clean, verify
+
+
 _RULES = ("Work only from the files in the workspace and the information in this task. Mark anything you"
           " assume as ASSUMPTION. Never invent data, results or test outcomes.")
 
@@ -62,26 +157,33 @@ def _stage(key: str, type_: str, title: str, **kw: Any) -> dict[str, Any]:
     return {"key": key, "type": type_, "title": title, **kw}
 
 
+# Stages with the same "group" run side by side, one "track" each; a track's stages run in order.
 TEMPLATES: dict[str, list[dict[str, Any]]] = {
     "enterprise_application": [
         _stage("requirements", "agent", "Write the complete requirements specification", agent="business_requirements",
                artifact="requirements",
                instructions="Turn the user's request below into a complete, structured requirements specification"
-                            " (purpose, users and roles, modules/screens, business rules, data, integrations,"
-                            " non-functional requirements, open questions). Save it with save_artifact kind"
-                            " 'requirements' (Markdown).\n\nUSER REQUEST:\n{request}"),
+                            " (purpose, users and roles, modules and screens, business rules, data, integrations,"
+                            " non-functional requirements, open questions). Large applications are organised by"
+                            " module; give every screen an id. Save it with save_artifact kind 'requirements'"
+                            " (Markdown).\n\nUSER REQUEST:\n{request}"),
         _stage("approve_requirements", "approval", "Approve the requirements", approval_stage="requirements",
                artifacts=["requirements"]),
-        _stage("user_stories", "agent", "Split into user stories with acceptance criteria",
+        _stage("user_stories", "agent", "Break down into epics, features and user stories",
                agent="business_requirements", artifact="user_stories",
-               instructions="Read docs/aai/REQUIREMENTS.md and split it into user stories. Save them with save_artifact"
-                            " kind 'user_stories' as a JSON array of {{id (e.g. US-001), title, as_a, i_want, so_that,"
-                            " acceptance_criteria: [testable statements], priority (1-4)}}. Cover every requirement."),
-        _stage("approve_stories", "approval", "Approve the user stories", approval_stage="requirements",
-               artifacts=["user_stories"]),
-        _stage("tfs_stories", "tfs_sync", "Create the user stories in TFS", what="user_stories"),
-        _stage("test_design", "agent", "Write test cases and test data", agent="test_case_generation",
-               artifact="test_cases",
+               instructions="Read docs/aai/REQUIREMENTS.md and break it down into epics (business areas), features"
+                            " (capabilities inside an epic) and user stories. Save the stories with save_artifact kind"
+                            " 'user_stories' as a JSON array of {{id (e.g. US-001), epic (epic title), feature (feature"
+                            " title), title, as_a, i_want, so_that, acceptance_criteria: [testable statements],"
+                            " priority (1-4), screen (screen id, optional)}}. Stories of the same feature use exactly"
+                            " the same epic and feature titles. Cover every requirement."),
+        _stage("approve_stories", "approval", "Approve the epics, features and user stories",
+               approval_stage="requirements", artifacts=["user_stories"]),
+        _stage("tfs_stories", "tfs_sync", "Create epics, features and user stories in TFS (linked)",
+               what="user_stories"),
+        # --- after the business analyst's approval: test design and UI/UX design side by side
+        _stage("test_design", "agent", "Write the test plan, test cases and test data", agent="test_case_generation",
+               artifact="test_cases", group="design", track="tests",
                instructions="Read docs/aai/user_stories.json and docs/aai/REQUIREMENTS.md. Write test cases covering"
                             " every acceptance criterion, including negative cases and boundary values. Save them with"
                             " save_artifact kind 'test_cases' as a JSON array of {{id (TC-001), story_id, title, type"
@@ -89,23 +191,39 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
                             " [{{action, expected}}], test_data: {{field: value}} or [rows]}}. Every story needs at"
                             " least one test case."),
         _stage("approve_tests", "approval", "Approve the test cases and test data", approval_stage="test_cases",
-               artifacts=["test_cases"]),
-        _stage("tfs_tests", "tfs_sync", "Create the test cases in TFS", what="test_cases"),
-        _stage("technology", "question", "Choose the technology for the application",
-               question="Which technology and user interface should the application use?", options="tech"),
-        _stage("ui_ux", "agent", "Design the screens (UI/UX)", agent="ui_ux_design", artifact="ui_ux_design",
-               instructions="Technology: {technology_label}. UI preferences: {technology_notes}.\nRead the requirements"
-                            " and user stories in docs/aai/. Design every screen: layout, fields, validation,"
-                            " navigation, roles, English/Arabic (RTL) support, accessibility, and a stable data-testid"
-                            " for every interactive element. Save it with save_artifact kind 'ui_ux_design'. You may"
-                            " also add HTML prototypes under docs/aai/prototypes/."),
-        _stage("development", "agent", "Build the application (compile, test, fix until green)",
+               artifacts=["test_cases"], group="design", track="tests"),
+        _stage("tfs_tests", "tfs_sync", "Create the test cases in TFS (Tested By links)", what="test_cases",
+               group="design", track="tests"),
+        _stage("tfs_test_plan", "tfs_sync", "Create the test plan and suites in TFS", what="test_plan",
+               group="design", track="tests"),
+        _stage("ui_ux", "agent", "Design the screens: mock-ups for approval", agent="ui_ux_design",
+               artifact="ui_ux_design", group="design", track="ui", prepare="design",
+               instructions="Read docs/aai/REQUIREMENTS.md and docs/aai/user_stories.json, and the design brief in"
+                            " docs/aai/design_inputs/ (THEME.json: organisation, colours, fonts; any descriptions of"
+                            " uploaded mock-ups).\nDESIGN BRIEF: {design_brief}{design_feedback}\n\nFor every screen:"
+                            " save a static HTML mock-up with save_artifact kind 'mockup' and name = the screen id"
+                            " (inline CSS only, no scripts, no external files, the organisation's colours and fonts,"
+                            " realistic sample data, a data-testid on every interactive element, dir=\"rtl\" variant"
+                            " notes for Arabic). Then save the design document with save_artifact kind 'ui_ux_design':"
+                            " screen list with ids, navigation, fields, validation, roles, accessibility and the"
+                            " data-testid of every control."),
+        _stage("approve_design", "design_review", "Approve the UI/UX design (or ask for changes)",
+               approval_stage="ui_ux", group="design", track="ui"),
+        _stage("technology", "question", "Choose the technology, framework, coding style and integrations",
+               question="Which technology, framework, coding style and integrations should the application use?",
+               options="tech"),
+        _stage("development", "agent", "Build the application (plan, compile, test, fix until green)",
                agent="autonomous_coding", verify="technology",
-               instructions="Build the application in {technology_label} ({technology_notes}) in this workspace,"
-                            " following docs/aai/REQUIREMENTS.md, docs/aai/user_stories.json, docs/aai/UI_UX_DESIGN.md"
-                            " and docs/aai/test_cases.json. Use the data-testid values from the design. Write unit"
-                            " tests for business rules. Run the build and tests yourself with run_command, read the"
-                            " errors, fix and repeat until everything passes, then call finish. The task only"
+               instructions="Build the application with: {technology_label}.\nCHOICES:\n{technology_details}\nNOTES:"
+                            " {technology_notes}\n\nFollow docs/aai/REQUIREMENTS.md, docs/aai/user_stories.json, the"
+                            " approved design docs/aai/UI_UX_DESIGN.md and mock-ups in docs/aai/mockups/, and the test"
+                            " cases and test data in docs/aai/test_cases.json. FIRST save your task list with"
+                            " save_artifact kind 'dev_plan' (JSON array of {{id, title, status: todo|doing|done}}, one"
+                            " item per module or screen) and save it again whenever an item starts or is done, so"
+                            " people can follow your progress. Use the data-testid values from the mock-ups, put"
+                            " data-help-id=<screen id> on each page's body and include help/f1-help.js. Write unit"
+                            " tests for every business rule. Run the build and tests yourself with run_command, read"
+                            " the errors, fix and repeat until everything passes, then call finish. The task only"
                             " succeeds when these commands pass: {verify_text}.{change_text}{fix_text}"),
         _stage("code_review", "agent", "Independent code review", agent="code_review", artifact="review_report",
                instructions="Review the implementation against docs/aai/REQUIREMENTS.md and the user stories:"
@@ -114,22 +232,36 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
                             " review with save_artifact kind 'review_report': a verdict line 'VERDICT: PASS' or"
                             " 'VERDICT: FAIL', then the issues (severity, file, line, fix).",
                verdict=True, on_fail="development"),
+        _stage("security_scan", "security_scan", "Security scan of the source code", on_fail="development",
+               block_on=["critical", "high"]),
         _stage("approve_test_deploy", "approval", "Approve deployment to the test server",
                approval_stage="test_deployment", artifacts=["@source"]),
         _stage("deploy_test", "deploy", "Deploy to the test server", environment="test"),
-        _stage("system_test", "agent", "Automated functional, UI and API tests on the test server",
+        _stage("system_test", "agent", "Automated functional, UI (Playwright), API and security tests on the test server",
                agent="regression_testing", artifact="test_report", verify="technology", on_fail="development",
                instructions="The application is deployed on the test server at {test_url}. Implement automated"
-                            " tests for docs/aai/test_cases.json (functional, UI and API) in the project's test"
-                            " suite, pointing at {test_url}, run them with run_command and report REAL results only."
-                            " Save the report with save_artifact kind 'test_report': a verdict line 'VERDICT: PASS'"
-                            " or 'VERDICT: FAIL', then each test case id with PASS/FAIL and the evidence.{change_text}",
+                            " tests for every case in docs/aai/test_cases.json: UI and functional cases as Python"
+                            " Playwright scripts in tests/e2e/ (pytest, sync API, data-testid selectors, a screenshot"
+                            " per screen saved under docs/aai/screenshots/), API cases as API tests, and security"
+                            " cases (access by each role, input validation, injection attempts) against {test_url}."
+                            " Run them with run_command and report REAL results only. Save the report with"
+                            " save_artifact kind 'test_report': a verdict line 'VERDICT: PASS' or 'VERDICT: FAIL',"
+                            " then each test case id with PASS/FAIL and the evidence.{change_text}",
                verdict=True),
         _stage("performance", "load_test", "Performance test on the test server", on_fail="development"),
         _stage("manual_testing", "confirmation", "Manual testing sign-off by testers", confirm_as="manual_testing"),
-        _stage("po_acceptance", "confirmation", "Product owner acceptance", confirm_as="po_acceptance"),
+        _stage("po_acceptance", "confirmation", "Product owner demo and acceptance", confirm_as="po_acceptance"),
+        _stage("user_manual", "agent", "Write the user manual", agent="documentation", artifact="user_manual",
+               instructions="Write the user manual of the delivered application for its end users, from"
+                            " docs/aai/REQUIREMENTS.md, docs/aai/UI_UX_DESIGN.md, the mock-ups and screenshots in"
+                            " docs/aai/, and the code. One '## ' section per screen with the heading followed by"
+                            " {{#<screen id>}} (the same id as data-help-id), explaining its purpose, fields,"
+                            " buttons, rules and messages step by step; then sections for common tasks, roles and"
+                            " permissions, and FAQ. Plain language. Save it with save_artifact kind 'user_manual'."
+                            "{change_text}"),
+        _stage("publish_manual", "manual", "Publish the user manual (PDF and F1 help site)"),
         _stage("approve_production", "approval", "Approve the production release",
-               approval_stage="production_release", artifacts=["@source"]),
+               approval_stage="production_release", artifacts=["@source", "user_manual"]),
         _stage("deploy_production", "deploy", "Deploy to production", environment="production"),
         _stage("support_handover", "agent", "Production support runbook", agent="production_support",
                artifact="support_runbook",
@@ -166,6 +298,11 @@ class PipelineEngine:
         self.max_fix_cycles = max_fix_cycles
         self.tfs_transport: Any = None  # tests only
         self.health_attempts = 5
+        # optional services wired by the Factory (None in a bare engine: the stage then reports what is missing)
+        self.security: Any = None          # SecurityScanner, for the security_scan stage
+        self.gateway: Any = None           # Gateway, to describe uploaded mock-up images with a vision model
+        self.pdf: Any = None               # callable(html) -> bytes, for the user manual PDF
+        self.design_defaults: dict[str, Any] = {}  # settings "design": organisation, colours, fonts
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -211,7 +348,11 @@ class PipelineEngine:
             d = defs.get(s["key"], {})
             if s["type"] == "question" and s["status"] == "waiting":
                 s["question"] = d.get("question")
-                s["options"] = [{k: o[k] for k in ("id", "label")} for o in TECH_OPTIONS] if d.get("options") == "tech" else []
+                s["options"] = [{"id": o["id"], "label": o["label"], "details": _public_fields(TECH_DETAILS.get(o["id"], []))}
+                                for o in TECH_OPTIONS] if d.get("options") == "tech" else []
+                s["common_details"] = _public_fields(COMMON_DETAILS) if d.get("options") == "tech" else []
+            if s["type"] == "design_review":
+                s["design_feedback"] = (p["context"].get("design_feedback") or [])[-5:]
             if s["type"] == "confirmation":
                 s["confirm_roles"] = sorted(CONFIRMERS.get(d.get("confirm_as", ""), set()))
         p["stages"] = stages
@@ -270,6 +411,15 @@ class PipelineEngine:
                 parts.append("source:" + source_hash(ws))
                 refs.append("workspace source")
                 continue
+            if n == "@mockups":
+                folder = ws / "docs/aai/mockups"
+                files = sorted(folder.glob("*.html")) if folder.is_dir() else []
+                if not files:
+                    raise PipelineError("No mock-ups were saved in docs/aai/mockups/")
+                for f in files:
+                    parts.append(f.name + "\n" + f.read_text(encoding="utf-8"))
+                refs.append(f"{len(files)} mock-ups")
+                continue
             f = ws / ARTIFACTS[n]
             if not f.exists():
                 raise PipelineError(f"Artifact {ARTIFACTS[n]} does not exist")
@@ -291,7 +441,17 @@ class PipelineEngine:
         if notes:
             fix_text = "\n\nFAILURES TO FIX FROM LATER STAGES (most recent last):\n" + "\n".join(
                 f"- [{n['stage']}] {n['detail'][:1500]}" for n in notes[-3:])
+        details = tech.get("details") or {}
+        tech_details = "\n".join(f"- {k.replace('_', ' ')}: {', '.join(v) if isinstance(v, list) else v}"
+                                  for k, v in details.items() if v) or "- none given"
+        feedback = ctx.get("design_feedback") or []
+        design_fb = ""
+        if feedback:
+            design_fb = "\n\nDESIGN FEEDBACK TO APPLY (newest last; keep everything else that was approved):\n" + "\n".join(
+                f"- {f['by']}: {f['text']}" + (f" (uploaded: {', '.join(f['files'])})" if f.get("files") else "")
+                for f in feedback[-5:])
         values = _Ctx(request=ctx.get("request", ""), technology_label=tech.get("label", ""),
+                      technology_details=tech_details, design_brief=self._design_brief(p), design_feedback=design_fb,
                       technology_notes=tech.get("notes") or "none given",
                       verify_text=" && ".join(" ".join(c) for c in verify) or "(none)",
                       test_url=ctx.get("deployments", {}).get("test", {}).get("url", "(not deployed)"),
@@ -342,7 +502,13 @@ class PipelineEngine:
                                       project_id=p["project_id"], target=f"pipeline:{pid}")
                     self._complete_change_requests(p)
                     return "completed"
-                d = self._defs(p)[stage["key"]]
+                defs = self._defs(p)
+                d = defs[stage["key"]]
+                if d.get("group"):
+                    result = self._advance_group(p, d["group"])
+                    if result is None:
+                        continue
+                    return result
                 if stage["status"] in ("failed", "blocked"):
                     self._save_ctx(pid, p["context"], "needs_attention")
                     return "needs_attention"
@@ -358,8 +524,54 @@ class PipelineEngine:
                     return self.get(pid)["status"]
             return "running"
 
+    def _advance_group(self, p: dict[str, Any], group: str) -> str | None:
+        """Run the current stage of every track of a parallel group. None means: keep walking forward."""
+        defs = self._defs(p)
+        open_ = [s for s in p["stages"] if defs[s["key"]].get("group") == group
+                 and s["status"] not in ("succeeded", "skipped")]
+        heads: dict[str, dict[str, Any]] = {}
+        for s in open_:
+            heads.setdefault(defs[s["key"]].get("track", ""), s)
+        if any(h["status"] in ("failed", "blocked") for h in heads.values()):
+            self._save_ctx(p["id"], p["context"], "needs_attention")
+            return "needs_attention"
+        progressed = False
+        for h in heads.values():
+            if getattr(self, f"_run_{h['type']}")(p, h, defs[h["key"]]):
+                progressed = True
+        if progressed:
+            return None
+        p2 = self.get(p["id"])
+        now = [s for s in p2["stages"] if s["id"] in {h["id"] for h in heads.values()}]
+        if p2["status"] in ("running", "waiting"):
+            if any(s["status"] in ("failed", "blocked") for s in now):
+                new = "needs_attention"
+            elif all(s["status"] == "waiting" for s in now):
+                new = "waiting"
+            else:
+                new = "running"
+            if new != p2["status"]:
+                self._save_ctx(p["id"], p2["context"], new)
+        return self.get(p["id"])["status"]
+
     # ------------------------------------------------------------------ stage types
+    def _design_theme(self, p: dict[str, Any]) -> dict[str, Any]:
+        theme = {k: v for k, v in (self.design_defaults or {}).items() if v not in (None, "", [])}
+        theme.update({k: v for k, v in ((p["context"].get("options") or {}).get("design") or {}).items()
+                      if v not in (None, "", [])})
+        return theme
+
+    def _design_brief(self, p: dict[str, Any]) -> str:
+        theme = self._design_theme(p)
+        return ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in theme.items()) or \
+            "no organisation theme configured: use a clean, accessible enterprise style"
+
     def _run_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        if stage["status"] == "pending" and d.get("prepare") == "design":
+            folder = self._workspace(p) / "docs/aai/design_inputs"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "THEME.json").write_text(json.dumps(self._design_theme(p), indent=2, ensure_ascii=False),
+                                               encoding="utf-8")
         if stage["status"] == "pending":
             tid = self.orch.create_task(project_id=p["project_id"], title=f"[Pipeline #{p['id']}] {d['title']}",
                                         agent_id=d["agent"], instructions=self._fmt(p, d),
@@ -462,7 +674,13 @@ class PipelineEngine:
                                     ("System.IterationPath", cfg.get("iteration_path"))) if v}
         created = 0
         try:
-            items = json.loads((ws / ARTIFACTS[d["what"]]).read_text(encoding="utf-8"))
+            if d["what"] == "test_plan":
+                created = self._tfs_test_plan(p, ctx, client, cfg, mapping)
+                items = []
+            else:
+                items = json.loads((ws / ARTIFACTS[d["what"]]).read_text(encoding="utf-8"))
+            if d["what"] == "user_stories":
+                created += self._tfs_epics_features(p, ctx, client, cfg, common, items)
             for it in items:
                 if it["id"] in mapping:
                     continue
@@ -472,6 +690,7 @@ class PipelineEngine:
                                                          f"{tfs_mod._esc(it['i_want'])} <b>so that</b> "
                                                          f"{tfs_mod._esc(it['so_that'])}.</p>",
                                              tags=f"AAI; pipeline-{p['id']}",
+                                             parent_id=ctx["tfs"].get("features", {}).get(_feature_key(it)),
                                              fields={**common, "Microsoft.VSTS.Common.AcceptanceCriteria":
                                                      tfs_mod.html_list(it["acceptance_criteria"]),
                                                      **({"Microsoft.VSTS.Common.Priority": int(it["priority"])}
@@ -506,6 +725,104 @@ class PipelineEngine:
                                                              "mapping": mapping},
                         message=f"{len(mapping)} {d['what'].replace('_', ' ')} in TFS ({created} created now)")
         return True
+
+    def _run_design_review(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        """The design (document and every mock-up) is approved as one SHA-256-bound artifact. Instead of approving,
+        a designer or product owner can ask for changes (text, voice or uploaded mock-ups): see design_feedback."""
+        return self._run_approval(p, stage, {**d, "artifacts": ["ui_ux_design", "@mockups"]})
+
+    def _run_security_scan(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        if self.security is None:
+            self._set_stage(stage["id"], "blocked", message="The security scanner is not available in this service.")
+            return False
+        self._set_stage(stage["id"], "running", message="Scanning the source code")
+        scan = self.security.scan(p["project_id"], actor=f"pipeline:{p['id']}")
+        open_ = scan["summary"].get("open", {})
+        blocking = {sev: n for sev, n in open_.items() if sev in d.get("block_on", ["critical", "high"]) and n}
+        evidence = {"scan_id": scan["id"], "open": open_, "total": scan["summary"].get("total"),
+                    "tools": scan["summary"].get("tools")}
+        if blocking:
+            items = self.security.findings(scan["id"], status="open")
+            lines = [f"{f['severity']} {f['cwe'] or ''} {f['file']}:{f['line']} {f['message']}" for f in items
+                     if f["severity"] in blocking][:25]
+            self._set_stage(stage["id"], "running", evidence=evidence)
+            self._fail_or_fix(p, stage, d, f"Security scan #{scan['id']} found {blocking} open findings. Fix them"
+                                           " (or a security engineer triages them as false positive / accepted"
+                                           " risk with a reason):\n" + "\n".join(lines))
+            return False
+        self._set_stage(stage["id"], "succeeded", evidence=evidence,
+                        message=f"Scan #{scan['id']}: no open {' or '.join(d.get('block_on', []))} findings"
+                                f" ({sum(open_.values())} lower-severity open)")
+        return True
+
+    def _run_manual(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        from . import manual
+        ws = self._workspace(p)
+        if not (ws / ARTIFACTS["user_manual"]).exists():
+            self._set_stage(stage["id"], "failed", message="docs/aai/USER_MANUAL.md does not exist")
+            return False
+        project = self.orch.project(p["project_id"])
+        try:
+            res = manual.publish(ws, title=f"{project['name']}: user manual", pdf=self.pdf)
+        except Exception as e:  # the PDF needs the installed Edge/Chromium; report the real reason
+            self._set_stage(stage["id"], "failed", message=f"Publishing the manual failed: {e}")
+            return False
+        msg = f"Help site with {res['sections']} sections (F1 script help/f1-help.js)"
+        msg += f" and PDF {res['pdf']}" if res["pdf"] else "; no PDF: no browser for PDF rendering in this service"
+        self._set_stage(stage["id"], "succeeded", evidence=res, message=msg)
+        return True
+
+    def _tfs_epics_features(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, cfg: dict[str, Any],
+                            common: dict[str, Any], stories: list[dict[str, Any]]) -> int:
+        """Epic -> Feature -> User Story, each linked to its parent (Hierarchy-Reverse)."""
+        epics: dict[str, int] = ctx["tfs"].setdefault("epics", {})
+        features: dict[str, int] = ctx["tfs"].setdefault("features", {})
+        created = 0
+        for it in stories:
+            epic, feature = str(it.get("epic") or "").strip(), str(it.get("feature") or "").strip()
+            if epic and epic not in epics:
+                epics[epic] = client.create_item(cfg.get("epic_type", "Epic"), epic, tags=f"AAI; pipeline-{p['id']}",
+                                                 fields=common)["id"]
+                created += 1
+                self._save_ctx(p["id"], ctx)
+            fk = _feature_key(it)
+            if feature and fk not in features:
+                features[fk] = client.create_item(cfg.get("feature_type", "Feature"), feature,
+                                                  tags=f"AAI; pipeline-{p['id']}", fields=common,
+                                                  parent_id=epics.get(epic))["id"]
+                created += 1
+                self._save_ctx(p["id"], ctx)
+        return created
+
+    def _tfs_test_plan(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, cfg: dict[str, Any],
+                       mapping: dict[str, Any]) -> int:
+        """Test plan -> static suite per feature -> requirement-based suite per story (lists its Tested By cases)."""
+        ws = self._workspace(p)
+        stories = json.loads((ws / ARTIFACTS["user_stories"]).read_text(encoding="utf-8"))
+        story_ids: dict[str, int] = ctx["tfs"].get("user_stories", {})
+        if not story_ids:
+            raise tfs_mod.TfsError("The user stories are not in TFS yet (stage 'tfs_stories').")
+        created = 0
+        if "plan" not in mapping:
+            project = self.orch.project(p["project_id"])
+            plan = client.create_test_plan(f"{project['name']}: pipeline {p['id']}", area_path=cfg.get("area_path"),
+                                           iteration_path=cfg.get("iteration_path"))
+            mapping["plan"], mapping["root_suite"] = plan["id"], plan["root_suite"]
+            created += 1
+            self._save_ctx(p["id"], ctx)
+        for it in stories:
+            fk = "FEATURE:" + _feature_key(it)
+            if fk not in mapping:
+                mapping[fk] = client.create_suite(mapping["plan"], mapping["root_suite"],
+                                                  name=str(it.get("feature") or "General"))
+                created += 1
+                self._save_ctx(p["id"], ctx)
+            sk = "STORY:" + it["id"]
+            if sk not in mapping and story_ids.get(it["id"]):
+                mapping[sk] = client.create_suite(mapping["plan"], mapping[fk], requirement_id=story_ids[it["id"]])
+                created += 1
+                self._save_ctx(p["id"], ctx)
+        return created
 
     def _run_deploy(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         env = d["environment"]
@@ -566,7 +883,7 @@ class PipelineEngine:
         return p, stage, self._defs(p)[key]
 
     def answer(self, pid: int, key: str, *, user: Any, option_id: str | None = None, notes: str = "",
-               custom: dict[str, Any] | None = None) -> None:
+               custom: dict[str, Any] | None = None, details: dict[str, Any] | None = None) -> None:
         with self._lock:
             p, stage, d = self._waiting_stage(pid, key, "question")
             if not set(user.roles) & PIPELINE_DECIDERS:
@@ -584,11 +901,16 @@ class PipelineEngine:
                 choice = next((dict(o) for o in TECH_OPTIONS if o["id"] == option_id), None)
                 if choice is None:
                     raise PipelineError(f"Unknown option '{option_id}'")
+            clean, verify = check_details(choice["id"] if not custom else "custom", details or {})
+            if verify and not custom:
+                choice["verify"] = verify
+            choice["details"] = clean
             choice["notes"] = notes.strip()
             p["context"]["technology"] = choice
             self._save_ctx(pid, p["context"], "running")
             self.db.execute("UPDATE projects SET technology=? WHERE id=?",
-                            (dumps({"language": choice["language"], "stack": choice["label"], "notes": notes}),
+                            (dumps({"language": choice["language"], "stack": choice["label"], "notes": notes,
+                                    "details": clean}),
                              p["project_id"]))
             self._set_stage(stage["id"], "succeeded", evidence={"answer": choice, "by": user.username},
                             message=f"{choice['label']} — chosen by {user.username}")
@@ -620,6 +942,82 @@ class PipelineEngine:
                                 message=f"Not accepted by {user.username}: {note}. Raise a change request.")
                 return
         self.advance(pid)
+
+    DESIGN_ROLES = {"ui_ux_designer", "product_owner", "business_analyst", "administrator"}
+    IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+                   ".gif": "image/gif"}
+
+    def design_feedback(self, pid: int, *, user: Any, text: str, files: list[tuple[str, bytes]] | None = None) -> dict[str, Any]:
+        """Ask the UI/UX agent to redesign: typed or spoken instructions, optionally with the designer's own
+        mock-up images. The pending design approval is withdrawn and the design stage runs again."""
+        if not set(user.roles) & self.DESIGN_ROLES:
+            raise PipelineError("Only UI/UX designers, product owners, business analysts or administrators can ask"
+                                " for design changes.")
+        files = files or []
+        if not text.strip() and not files:
+            raise PipelineError("Describe the change or upload a mock-up")
+        if len(files) > 5:
+            raise PipelineError("Upload at most 5 images at a time")
+        with self._lock:
+            p = self.get(pid)
+            stage = next((s for s in p["stages"] if s["key"] == "approve_design"), None)
+            ui = next((s for s in p["stages"] if s["key"] == "ui_ux"), None)
+            if stage is None or ui is None:
+                raise PipelineError("This pipeline has no design stage")
+            if ui["status"] in ("pending", "running") or stage["status"] not in ("waiting", "failed", "succeeded"):
+                raise PipelineError("Wait until the current design is ready for review")
+            dev = next((s for s in p["stages"] if s["key"] == "development"), None)
+            if dev and dev["status"] not in ("pending",):
+                raise PipelineError("Development has started on the approved design: raise a change request instead.")
+            ws = self._workspace(p)
+            folder = ws / "docs/aai/design_inputs"
+            folder.mkdir(parents=True, exist_ok=True)
+            saved, described = [], []
+            for name, data in files:
+                ext = Path(name).suffix.lower()
+                if ext not in self.IMAGE_TYPES:
+                    raise PipelineError(f"{name}: upload PNG, JPEG, WebP or GIF images")
+                if len(data) > 10 * 1024 * 1024:
+                    raise PipelineError(f"{name}: larger than 10 MB")
+                safe = f"upload-{len(p['context'].get('design_feedback') or []) + 1}-{len(saved) + 1}{ext}"
+                (folder / safe).write_bytes(data)
+                saved.append(safe)
+                described.append(self._describe_image(folder / safe, self.IMAGE_TYPES[ext], text))
+            entry = {"by": user.username, "at": now_iso(), "text": text.strip()[:4000], "files": saved,
+                     "described": [d for d in described if d]}
+            p["context"].setdefault("design_feedback", []).append(entry)
+            self._save_ctx(pid, p["context"])
+            if stage["approval_id"]:
+                self.approvals.invalidate_if_changed(stage["approval_id"], "redesign-requested")
+            self._restart(pid, "ui_ux", actor=user.username, reason="design changes requested")
+            self.audit.record(actor=user.username, action="pipeline.design_feedback", project_id=p["project_id"],
+                              target=f"pipeline:{pid}", details={"files": saved, "chars": len(text)})
+        self.advance(pid)
+        return entry
+
+    def _describe_image(self, path: Path, mime: str, note: str) -> str:
+        """With a vision-capable model routed as 'vision', write what the uploaded mock-up shows next to it.
+        Without one, say so: the UI/UX agent then works from the designer's note only."""
+        out = path.with_suffix(path.suffix + ".md")
+        from ..llm.types import ChatMessage, ChatRequest, LLMError
+        gw = self.gateway
+        capable = [m for m in (gw.chain("vision") if gw is not None else [])
+                   if "vision" in (gw.models.get(m, {}).get("capabilities") or [])]
+        if not capable:
+            out.write_text(f"# {path.name}\n\nNo vision-capable model is configured (a model with the 'vision' capability), so this image"
+                           f" was not analysed. Designer's note: {note or '(none)'}\n", encoding="utf-8")
+            return ""
+        try:
+            resp = gw.chat("vision", ChatRequest(messages=[ChatMessage(
+                "user", "This is a UI mock-up uploaded by our designer. Describe it precisely for a UI developer:"
+                        " layout, every field and button with its label, colours (hex), fonts, spacing and any"
+                        f" text. Designer's note: {note or '(none)'}", images=[(mime, path.read_bytes())])],
+                max_tokens=1500), models=capable)
+        except LLMError as e:
+            out.write_text(f"# {path.name}\n\nThe vision model could not analyse it: {e}\n", encoding="utf-8")
+            return ""
+        out.write_text(f"# {path.name}\n\n{resp.content}\n", encoding="utf-8")
+        return path.name
 
     def _restart(self, pid: int, key: str, *, actor: str, reason: str) -> None:
         p = self.get(pid)

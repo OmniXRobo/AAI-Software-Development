@@ -35,7 +35,8 @@ from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..security.redaction import redact_text
 from ..storage.db import Database, dumps, now_iso
 
-PUBLIC_DOCS = ["docs/aai/REQUIREMENTS.md", "docs/aai/user_stories.json", "docs/aai/UI_UX_DESIGN.md", "docs/support"]
+PUBLIC_DOCS = ["docs/aai/USER_MANUAL.md", "docs/aai/REQUIREMENTS.md", "docs/aai/user_stories.json", "docs/aai/UI_UX_DESIGN.md",
+               "docs/support"]
 STAFF_DOCS = PUBLIC_DOCS + ["docs/aai/SUPPORT_RUNBOOK.md", "docs/aai/TEST_REPORT.md", "docs/aai/test_cases.json",
                             "docs/aai/CODE_REVIEW.md"]
 DOC_SUFFIXES = {".md", ".txt", ".json"}

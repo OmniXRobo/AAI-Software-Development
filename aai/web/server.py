@@ -133,6 +133,17 @@ class AnswerIn(BaseModel):
     option_id: str | None = None
     notes: str = Field("", max_length=4000)
     custom: dict[str, Any] | None = None
+    details: dict[str, Any] | None = None
+
+
+class UploadIn(BaseModel):
+    name: str = Field(..., max_length=200)
+    data_base64: str = Field(..., max_length=14_000_000)
+
+
+class DesignFeedbackIn(BaseModel):
+    text: str = Field("", max_length=4000)
+    files: list[UploadIn] = Field(default_factory=list, max_length=5)
 
 
 class ConfirmIn(BaseModel):
@@ -393,11 +404,17 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.middleware("http")
     async def security_headers(request: Request, call_next: Callable) -> Response:
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data:; style-src 'self';"
-                                                       " media-src 'self' blob:; script-src 'self'; connect-src 'self'; frame-ancestors"
-                                                       " 'none'; base-uri 'none'; form-action 'self'")
+        preview_csp = response.headers.get("Content-Security-Policy") if response.headers.get("X-AAI-Preview") else None
+        if preview_csp:  # sandboxed preview of generated pages (mock-ups, manual), framed only by AAI itself
+            del response.headers["X-AAI-Preview"]
+            response.headers["Content-Security-Policy"] = preview_csp + "; frame-ancestors 'self'"
+            response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        else:
+            response.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data:; style-src 'self';"
+                                                           " media-src 'self' blob:; script-src 'self'; connect-src 'self';"
+                                                           " frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=(), payment=()"
         response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api") else "no-cache"
@@ -1396,8 +1413,85 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def pipeline_answer(pid: int, body: AnswerIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         pipeline_for(ctx, pid)
         f.pipelines.answer(pid, body.stage, user=ctx.user, option_id=body.option_id, notes=body.notes,
-                           custom=body.custom)
+                           custom=body.custom, details=body.details)
         return f.pipelines.get(pid)
+
+    @app.post("/api/pipelines/{pid}/design-feedback")
+    def pipeline_design_feedback(pid: int, body: DesignFeedbackIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        import base64
+        import binascii
+        pipeline_for(ctx, pid)
+        try:
+            files = [(u.name, base64.b64decode(u.data_base64, validate=True)) for u in body.files]
+        except (binascii.Error, ValueError):
+            raise HTTPException(400, "An uploaded file is not valid base64") from None
+        entry = f.pipelines.design_feedback(pid, user=ctx.user, text=body.text, files=files)
+        return {"feedback": entry, "pipeline": f.pipelines.get(pid)}
+
+    def _pipeline_ws(ctx: Ctx, pid: int) -> Path:
+        return f.orchestrator.workspace(pipeline_for(ctx, pid)["project_id"])
+
+    @app.get("/api/pipelines/{pid}/screens")
+    def pipeline_screens(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        ws = _pipeline_ws(ctx, pid)
+        plan: Any = []
+        pf = ws / "docs/aai/dev_plan.json"
+        if pf.is_file():
+            try:
+                plan = json.loads(pf.read_text(encoding="utf-8"))
+            except ValueError:
+                plan = []
+        mock = ws / "docs/aai/mockups"
+        shots = ws / "docs/aai/screenshots"
+        return {"mockups": sorted(p.stem for p in mock.glob("*.html")) if mock.is_dir() else [],
+                "screenshots": sorted(p.name for p in shots.glob("*.png")) if shots.is_dir() else [],
+                "plan": plan if isinstance(plan, list) else [],
+                "manual": {"help": (ws / "help/index.html").is_file(), "pdf": (ws / "help/USER_MANUAL.pdf").is_file()}}
+
+    PREVIEW_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
+                   "form-action 'none'; base-uri 'none'; sandbox")
+
+    @app.get("/api/pipelines/{pid}/mockups/{name}")
+    def pipeline_mockup(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
+        from ..pipeline.artifacts import MOCKUP_NAME
+        if not MOCKUP_NAME.match(name):
+            raise HTTPException(404, "Unknown mock-up")
+        fp = _pipeline_ws(ctx, pid) / "docs/aai/mockups" / f"{name}.html"
+        if not fp.is_file():
+            raise HTTPException(404, "Unknown mock-up")
+        return Response(fp.read_bytes(), media_type="text/html; charset=utf-8",
+                        headers={"Content-Security-Policy": PREVIEW_CSP, "X-AAI-Preview": "1",
+                                 "Cache-Control": "no-store"})
+
+    @app.get("/api/pipelines/{pid}/screenshots/{name}")
+    def pipeline_screenshot(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
+        import re as _re
+        if not _re.fullmatch(r"[A-Za-z0-9_.-]{1,100}\.png", name) or ".." in name:
+            raise HTTPException(404, "Unknown screenshot")
+        fp = _pipeline_ws(ctx, pid) / "docs/aai/screenshots" / name
+        if not fp.is_file():
+            raise HTTPException(404, "Unknown screenshot")
+        return Response(fp.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/pipelines/{pid}/help/{name}")
+    def pipeline_help(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
+        types = {"index.html": "text/html; charset=utf-8", "help.css": "text/css", "USER_MANUAL.pdf": "application/pdf",
+                 "f1-help.js": "text/javascript"}
+        if name not in types:
+            raise HTTPException(404, "Unknown file")
+        fp = _pipeline_ws(ctx, pid) / "help" / name
+        if not fp.is_file():
+            raise HTTPException(404, "The manual is not published yet")
+        headers = {"Cache-Control": "no-store"}
+        data = fp.read_bytes()
+        if name == "index.html":  # the sandboxed preview cannot fetch help.css with the session: inline it
+            css = (fp.parent / "help.css").read_text(encoding="utf-8") if (fp.parent / "help.css").is_file() else ""
+            data = data.replace(b'<link rel="stylesheet" href="help.css">', b"<style>" + css.encode() + b"</style>")
+            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; sandbox"
+            headers["X-AAI-Preview"] = "1"
+        if name.endswith(".js"):
+            headers["Content-Disposition"] = "attachment; filename=f1-help.js"
+        return Response(data, media_type=types[name], headers=headers)
 
     @app.post("/api/pipelines/{pid}/confirm")
     def pipeline_confirm(pid: int, body: ConfirmIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:

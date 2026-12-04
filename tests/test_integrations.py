@@ -192,6 +192,8 @@ class FakeTfs:
                             "Microsoft.VSTS.Common.AcceptanceCriteria": "Medical clearance required"}}
         self.calls = []
         self.ops = []
+        self.plans = []
+        self.suites = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
@@ -217,6 +219,14 @@ class FakeTfs:
             return httpx.Response(200, json={"id": new_id, "rev": 1, "url": f"https://tfs/{new_id}"})
         if "/_apis/wit/workitems/" in path and request.method == "PATCH":
             return httpx.Response(200, json={"id": int(path.rsplit("/", 1)[1]), "rev": 2})
+        if path.endswith("/Fleet/_apis/test/plans") and request.method == "POST":
+            body = json.loads(request.content)
+            self.plans.append(body)
+            return httpx.Response(200, json={"id": 500 + len(self.plans), "rootSuite": {"id": 900}})
+        if "/Fleet/_apis/test/Plans/" in path and "/suites/" in path and request.method == "POST":
+            body = json.loads(request.content)
+            self.suites.append({"parent": int(path.rsplit("/", 1)[1]), **body})
+            return httpx.Response(200, json={"value": [{"id": 900 + len(self.suites)}]})
         return httpx.Response(404, json={"message": "not found"})
 
 
