@@ -55,3 +55,14 @@ def test_append_refuses_reused_story_ids(tmp_path):
     r = _save(ctx, {"kind": "user_stories", "content": json.dumps([{**story, "title": "Other"}]), "mode": "append"})
     assert not r.ok and "US-001" in r.output
     assert json.loads((tmp_path / "docs/aai/user_stories.json").read_text())[0]["title"] == "Create trip"
+
+
+def test_replace_that_drops_items_needs_confirmation(tmp_path):
+    ctx = _ctx(tmp_path)
+    s1 = {"id": "US-001", "epic": "Trips", "feature": "Create", "title": "Create trip", "as_a": "creator",
+          "i_want": "to create a trip", "so_that": "it can be approved", "acceptance_criteria": ["saved"]}
+    s2 = {**s1, "id": "US-002", "title": "Approve trip"}
+    assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s1])}).ok
+    r = _save(ctx, {"kind": "user_stories", "content": json.dumps([s2])})
+    assert not r.ok and "US-001" in r.output
+    assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s2]), "remove_existing": True}).ok

@@ -185,6 +185,19 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                                  ensure_ascii=False)
         else:
             content = previous.rstrip() + "\n\n" + content.strip() + "\n"
+    if (mode == "replace" and previous.strip() and ARTIFACTS[kind].endswith(".json") and kind != "dev_plan"
+            and not args.get("remove_existing")):
+        # A replace that drops earlier items is almost always a mistake by the agent (it meant to add items).
+        try:
+            old_ids = {str(i.get("id")) for i in json.loads(previous) if isinstance(i, dict)}
+            new_ids = {str(i.get("id")) for i in json.loads(content) if isinstance(i, dict)}
+        except (json.JSONDecodeError, TypeError):
+            old_ids, new_ids = set(), set()
+        lost = sorted(old_ids - new_ids)
+        if lost:
+            return ToolResult(False, f"{kind} not saved: replacing the file would delete {len(lost)} existing items"
+                              f" ({', '.join(lost[:15])}{'...' if len(lost) > 15 else ''}). To add items use mode"
+                              " 'append'. Only if they really must be deleted, call again with remove_existing true.")
     problems = validate(kind, content)
     if not problems and kind == "test_cases":
         stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
@@ -218,6 +231,8 @@ def register(reg: ToolRegistry) -> None:
                       " in several calls.",
                       _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"},
                             "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"},
-                            "mode": {"type": "string", "enum": ["replace", "append"]}},
+                            "mode": {"type": "string", "enum": ["replace", "append"]},
+                            "remove_existing": {"type": "boolean", "description": "JSON artifacts, mode replace:"
+                                                " allow deleting existing items"}},
                            ["kind", "content"]),
                       "control", _save))
