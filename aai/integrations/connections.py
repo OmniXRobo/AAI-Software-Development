@@ -66,9 +66,20 @@ def _validate_database(cfg: dict[str, Any]) -> dict[str, Any]:
         raise ConnectionError_(str(e)) from None
 
 
+def _validate_ci(cfg: dict[str, Any]) -> dict[str, Any]:
+    from .ci import validate_ci
+    return validate_ci(cfg)
+
+
+def _validate_smtp(cfg: dict[str, Any]) -> dict[str, Any]:
+    from .email import validate_smtp
+    return validate_smtp(cfg)
+
+
 KINDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {"web_app": _validate_web_app, "tfs": _validate_tfs,
                                                                 "deploy_target": _validate_deploy,
-                                                                "database": _validate_database}
+                                                                "database": _validate_database, "smtp": _validate_smtp,
+                                                                "ci_server": _validate_ci}
 
 
 class ConnectionStore:

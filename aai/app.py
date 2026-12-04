@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +13,19 @@ from .config import Settings, load_settings
 from .harness.tools import builtin_registry
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
+from .integrations import ci as ci_adapter
+from .integrations import deploy as deploy_mod
+from .integrations import email as email_adapter
+from .integrations import loadtest as loadtest_adapter
 from .integrations import tfs as tfs_adapter
+from .operations import registry as ops_registry
+from .support import agent_tools as support_tools
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
+from .llm.benchmark import BenchmarkEngine
 from .llm.gateway import Gateway
+from .llm.manager import LLMManager
+from .notify import Notifier
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
@@ -22,17 +33,16 @@ from .pipeline.engine import PipelineEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.secrets import SecretStore
-from .storage.db import Database
-from .notify import Notifier
 from .standup.blockers import BlockerEngine
 from .standup.identities import IdentityStore
 from .standup.meetings import MeetingEngine
+from .storage.db import Database
 from .support.engine import SupportEngine
 from .voice.speech import SpeechService
+from .voice.transcriber import VoiceService
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
 from .workspace.files import WorkspaceFiles
-from .voice.transcriber import VoiceService
 
 
 class Factory:
@@ -47,12 +57,21 @@ class Factory:
         self.registry = builtin_registry()
         browser_adapter.register(self.registry)
         tfs_adapter.register(self.registry)
+        email_adapter.register(self.registry)
+        loadtest_adapter.register(self.registry)
+        ci_adapter.register(self.registry)
+        support_tools.register(self.registry)
+        ops_registry.register(self.registry)
         database_adapter.register(self.registry)
         artifacts_mod.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
         self.connections.testers["database"] = database_adapter.tester
+        self.connections.testers["smtp"] = email_adapter.tester
+        self.connections.testers["ci_server"] = ci_adapter.tester
+        self.connections.testers["deploy_target"] = lambda cfg, _secret: deploy_mod.health_check(
+            cfg["url"].rstrip("/") + "/" + cfg["health_path"].lstrip("/"), verify=cfg.get("verify_tls", True), attempts=1)
         self.catalog = AgentCatalog(settings.home / "config" / "agents.json")
         self.catalog.adapter_status = self.adapter_status
         self.knowledge = KnowledgeEngine(self.db, max_file_bytes=int(settings.get("knowledge.max_file_bytes")),
@@ -73,6 +92,13 @@ class Factory:
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
         self.speech = SpeechService(settings.data.get("tts", {}), settings.home)
         self.notifier = Notifier(self.db)
+        self.mailer = email_adapter.Mailer(self.db, self.connections, self.audit)
+        self.notifier.mailers.append(lambda note: self._background(self.mailer.on_notification, note))
+        self.approvals.listeners.append(lambda aid: self._background(self._email_approval, aid))
+        self.orchestrator.services.update({"mailer": self.mailer, "approvals": self.approvals})
+        self.functions = ops_registry.FunctionRegistry(self.db, connections=self.connections, approvals=self.approvals,
+                                                       audit=self.audit, workspace_of=self.orchestrator.workspace)
+        self.orchestrator.services.update({"support": self.support, "functions": self.functions})
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,
@@ -89,6 +115,25 @@ class Factory:
                                        audit=self.audit)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
+        self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
+                              audit=self.audit, reload=self.reload_llm)
+        self.benchmarks = BenchmarkEngine(self.db, self.gateway, self.llm, self.catalog, self.audit)
+
+    @staticmethod
+    def _background(fn: Any, *args: Any) -> None:
+        """E-mail runs beside the request so a slow mail server never delays the user or an agent."""
+        if os.environ.get("AAI_EMAIL_SYNC"):  # tests
+            fn(*args)
+            return
+        threading.Thread(target=fn, args=args, daemon=True, name="aai-email").start()
+
+    def _email_approval(self, aid: int) -> None:
+        if not self.mailer.configured():
+            return
+        try:
+            self.mailer.approval_email(self.approvals.get(aid), actor="system")
+        except email_adapter.EmailError:
+            pass  # recorded in email_log when sending failed; no approver with an address is not an error
 
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""
@@ -101,7 +146,35 @@ class Factory:
             "tfs": ("tfs" in configured, "ready" if "tfs" in configured else "no TFS connection configured"),
             "database_connections": ("database" in configured, "ready" if "database" in configured
                                      else "no database connection configured"),
+            "smtp": ("smtp" in configured, "ready" if "smtp" in configured else "no SMTP (e-mail) connection configured"),
+            "load_tools": self._load_status(),
+            "ci_server": ("ci_server" in configured, "ready" if "ci_server" in configured
+                          else "no CI server (Jenkins or TFS build) connection configured"),
+            "deployment_targets": self._deploy_status(),
+            "chatbot_runtime": (True, "built-in support assistant (answers only from each project's approved"
+                                      " documentation)"),
+            "business_function_registry": self._functions_status(),
         }
+
+    def _functions_status(self) -> tuple[bool, str]:
+        n = self.functions.enabled_count() if hasattr(self, "functions") else 0
+        return (n > 0, f"ready: {n} business function(s) registered" if n else
+                "no business functions registered (Integration Manager → Business functions)")
+
+    def _deploy_status(self) -> tuple[bool, str]:
+        n = len(ci_adapter.deploy_targets(self.connections, None))
+        return (n > 0, f"ready: {n} non-production target(s); production only through the pipeline" if n else
+                "no development, test or UAT deploy_target connection configured")
+
+    def _load_status(self) -> tuple[bool, str]:
+        n = len(loadtest_adapter.targets(self.connections, None))
+        eng = loadtest_adapter.engines()
+        tools = ", ".join(f"{k} {'installed' if v['available'] else 'not installed'}" for k, v in eng.items()
+                          if k != "builtin")
+        if not n:
+            return False, ("no non-production test target configured (add a deploy_target or web_app connection"
+                           f" for test or uat); {tools}")
+        return True, f"ready: {n} test target(s), built-in engine; {tools}"
 
     def _test_web_app(self, config: dict[str, Any], secret: str | None) -> tuple[bool, str]:
         """Open the application's start page in the configured browser and report title and HTTP status."""

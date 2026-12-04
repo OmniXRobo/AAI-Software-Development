@@ -103,3 +103,33 @@ def test_standup_wording_and_follow_up_questions(monkeypatch):
     assert eng._answer(meeting, "a", "Any problems?", "en")[0] == "canned problems"
     monkeypatch.setattr(eng, "_llm_answer", lambda a, q, f, lang: ("no model", False), raising=False)
     assert eng._answer(meeting, "a", "Why did the test fail?", "en")[0] == "canned problems"
+
+
+def test_busy_port_moves_aai_to_a_free_port(tmp_path):
+    import http.server
+    import threading
+
+    from aai.cli import ensure_port
+    from aai.config import load_settings
+
+    class Other(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"<html><title>Only the SkyGuard extension can use this service</title></html>"
+            self.send_response(403)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    busy = srv.server_address[1]
+    settings = load_settings(tmp_path)
+    settings.update({"server": {"port": busy}})
+    try:
+        new = ensure_port(settings)
+    finally:
+        srv.shutdown()
+    assert new != busy and load_settings(tmp_path).get("server.port") == new

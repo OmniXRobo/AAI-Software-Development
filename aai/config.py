@@ -43,6 +43,12 @@ DEFAULTS: dict[str, Any] = {
         # Routes map a purpose (an agent or a task kind) to an ordered list of model ids.
         "routes": {"default": ["coder"], "embeddings": ["embed"]},
         "retries": 2,
+        # Model servers AAI starts and stops itself (llama.cpp server, Ollama); see LLMManager.
+        "managed": [],
+        # Extra folders searched for .gguf model files (besides <home>/models/gguf).
+        "model_dirs": [],
+        # Full paths of inference engine executables when they are not on PATH.
+        "engine_paths": {},
         # The gateway refuses endpoints whose host is not in this list (offline guarantee).
         "allowed_hosts": ["127.0.0.1", "localhost", "::1"],
     },
@@ -134,6 +140,9 @@ class Settings:
         for m in self.data["llm"]["models"]:
             if m.get("endpoint") not in endpoint_ids:
                 errors.append(f"Model {m['id']} references unknown endpoint {m.get('endpoint')}")
+        for p in self.data["llm"].get("managed", []):
+            if p.get("endpoint") not in endpoint_ids:
+                errors.append(f"Managed process {p.get('id')} references unknown endpoint {p.get('endpoint')}")
         for purpose, chain in self.data["llm"]["routes"].items():
             for mid in chain:
                 if mid not in model_ids:

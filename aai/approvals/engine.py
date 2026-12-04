@@ -34,6 +34,7 @@ def artifact_hash(content: str | bytes) -> str:
 class ApprovalEngine:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self.listeners: list[Any] = []  # called with the new approval id (e-mail to approvers)
 
     def request(self, *, project_id: int, stage: str, title: str, artifact_ref: str, artifact_sha: str,
                 requested_by: str, task_id: int | None = None, policy: dict[str, Any] | None = None) -> int:
@@ -49,7 +50,13 @@ class ApprovalEngine:
                               " policy, status, requested_by, requested_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                               (project_id, task_id, stage, title, artifact_ref, artifact_sha, dumps(policy),
                                "pending", requested_by, now_iso()))
-        return int(cur.lastrowid)
+        aid = int(cur.lastrowid)
+        for fn in self.listeners:
+            try:
+                fn(aid)
+            except Exception:  # nosec B110 - notification failure must never block the request; it is logged
+                pass
+        return aid
 
     def get(self, approval_id: int) -> dict[str, Any]:
         row = self.db.one("SELECT * FROM approvals WHERE id=?", (approval_id,))

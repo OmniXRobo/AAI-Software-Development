@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import re
 import os
 import shutil
 import signal
@@ -57,6 +58,39 @@ def _port_free(host: str, port: int) -> bool:
             return True
         except OSError:
             return False
+
+
+def _who_answers(url: str) -> str:
+    try:
+        r = httpx.get(url, timeout=3, trust_env=False)
+    except httpx.HTTPError as e:
+        return f"no web page ({type(e).__name__})"
+    m = re.search(r"<title>(.*?)</title>", r.text, re.I | re.S)
+    text = (m.group(1) if m else r.text).strip().replace("\n", " ")
+    return f"HTTP {r.status_code}: {text[:100]}"
+
+
+def ensure_port(settings) -> int:
+    """Keep the configured port when it is free or already serving AAI; otherwise move AAI to the next free port
+    and save it, so another program on the default port (seen with a SkyGuard service) cannot block start-up."""
+    host, port = settings.get("server.host"), int(settings.get("server.port"))
+    if _port_free(host, port) or _healthy(_url(settings)):
+        return port
+    who = _who_answers(_url(settings))
+    if "AAI Software Factory" in who:
+        return port  # AAI itself, still starting or busy
+    for cand in range(port + 1, port + 40):
+        if _port_free(host, cand):
+            settings.update({"server": {"port": cand}})
+            print(f"Port {port} is used by another program ({who}). AAI now uses port {cand}; saved in "
+                  f"{settings.config_path}.")
+            return cand
+    raise SystemExit(f"No free port found between {port} and {port + 39}; set server.port in {settings.config_path}")
+
+
+def cmd_ensure_port(args) -> int:
+    print(ensure_port(load_settings(args.home)))
+    return 0
 
 
 def cmd_init(args) -> int:
@@ -152,6 +186,9 @@ def _start_failure(code: int, log: Path, start: int) -> str:
 def cmd_launch(args) -> int:
     settings = load_settings(args.home)
     url = _url(settings)
+    if not _healthy(url):
+        ensure_port(settings)
+        url = _url(settings)
     if not _healthy(url):
         py = Path(sys.executable)
         pyw = py.with_name("pythonw.exe")
@@ -268,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     ca.add_argument("--password-from-env", action="store_true", help="read AAI_ADMIN_PASSWORD (installer use)")
     ca.set_defaults(fn=cmd_create_admin)
     sub.add_parser("serve").set_defaults(fn=cmd_serve)
+    sub.add_parser("ensure-port").set_defaults(fn=cmd_ensure_port)
     la = sub.add_parser("launch")
     la.add_argument("--no-browser", action="store_true")
     la.set_defaults(fn=cmd_launch)

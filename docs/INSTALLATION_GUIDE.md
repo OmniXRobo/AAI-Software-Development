@@ -59,9 +59,15 @@ Needs Python 3.12 (`python3.12`, glibc 2.28 or later, e.g. RHEL 8+, Ubuntu 20.04
 
 ## After installing: connect a local model
 
-1. Install a model server from your approved offline share (e.g. Ollama) and import a coding model.
-2. In the dashboard open **LLM**, set the endpoint (default `http://127.0.0.1:11434`, kind `ollama`), the model
-   names and routes, then **Test**. Remote hosts must be added to *allowed hosts* explicitly.
+1. Put `llama-server.exe` (llama.cpp) or Ollama from your approved offline share on this PC, and copy approved
+   GGUF model files, or import them in **Local LLM Manager → Models → Import approved offline model** with the
+   SHA-256 from the approved list.
+2. In **Local LLM Manager → Model processes** add a process (engine, port, model file), tick *Start with AAI*
+   and press **Start**. AAI creates the endpoint for it. For a shared or enterprise server, add the endpoint in
+   **Configuration** instead (remote hosts must be added to *allowed hosts*).
+3. Register the model (**Models → Register model**), then choose it as the default in **Agent models**.
+4. Optional: run **Benchmarks** on your models and apply the recommended model per agent.
+   See [LOCAL_LLM_MANAGER.md](LOCAL_LLM_MANAGER.md).
 
 ## Optional: connect TFS and legacy web applications
 
@@ -73,6 +79,10 @@ Open **Integration Manager** (administrators, technical leads, integration engin
 - **Legacy web application**: kind `web_app`, start URL, environment (production connections are read-only),
   browser (auto uses Edge, then Chrome), the test user name and password. Press **Test**: it opens the page in the
   real browser and shows the HTTP status and page title.
+- **E-mail (SMTP)**: kind `smtp`, the mail server, security (`starttls` on 587 or `ssl` on 465), the service
+  account and its password, the sender address, the internal domains mail may go to, and the address people use to
+  open AAI (for links). Press **Test** (it signs in but sends nothing), then **Send test e-mail**. Set each user's
+  e-mail address on the **Users** page. See [EMAIL_AND_APPROVALS.md](EMAIL_AND_APPROVALS.md).
 
 Passwords and tokens are stored in Windows Credential Manager, never in the configuration file.
 

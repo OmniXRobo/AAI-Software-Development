@@ -71,6 +71,7 @@ STAGE_APPROVERS: dict[str, set[str]] = {
     "production_release": {"release_manager"},
     "test_deployment": {"technical_lead", "project_manager", "release_manager"},
     "change_request": {"developer", "technical_lead"},
+    "operations": {"product_owner", "technical_lead", "release_manager"},
 }
 
 # Human confirmations inside a pipeline (not approvals of an artifact, but sign-offs of an outcome).

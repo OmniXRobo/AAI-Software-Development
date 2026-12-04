@@ -11,6 +11,7 @@ Security controls (spec sections 68-71):
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -31,10 +32,13 @@ from ..config import find_secret_keys
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..harness.policy import PolicyError
 from ..orchestrator.engine import OrchestratorError
+from ..llm.manager import ManagerError
 from ..prereq.detector import detect_all, gpu_status, system_resources
 from ..security.auth import AuthError, User
 from ..standup.meetings import KINDS as MEETING_KINDS
 from ..integrations.connections import ConnectionError_
+from ..integrations.email import EmailError
+from ..operations.registry import OpsError
 from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
 
@@ -291,11 +295,62 @@ class UserIn(BaseModel):
     projects: list[Any] = []
 
 
+class EmailTestIn(BaseModel):
+    to: str
+
+
+class FunctionCallIn(BaseModel):
+    params: dict[str, Any] = {}
+    approval_id: int | None = None
+
+
 class UserPatch(BaseModel):
+    email: str | None = None
     roles: list[str] | None = None
     projects: list[Any] | None = None
     active: bool | None = None
     temporary_password: str | None = None
+
+
+class LLMModelIn(BaseModel):
+    id: str
+    endpoint: str
+    model: str
+    context_window: int = 8192
+    capabilities: list[str] = ["chat", "code", "json"]
+    native_tools: bool = False
+
+
+class LLMImportIn(BaseModel):
+    source: str
+    name: str
+    sha256: str = ""
+    ollama_create: bool = False
+
+
+class LLMProcessIn(BaseModel):
+    id: str
+    engine: str
+    port: int
+    exe: str = ""
+    endpoint: str = ""
+    model_path: str = ""
+    models_dir: str = ""
+    context: int = 8192
+    threads: int = 0
+    gpu_layers: int = 0
+    parallel: int = 1
+    autostart: bool = False
+    extra_args: list[str] = []
+
+
+class LLMRoutesIn(BaseModel):
+    routes: dict[str, list[str]]
+
+
+class BenchIn(BaseModel):
+    models: list[str]
+    categories: list[str] = []
 
 
 class LLMTestIn(BaseModel):
@@ -319,6 +374,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     async def lifespan(_app: FastAPI):
         f.orchestrator.recover()
         if start_workers:
+            threading.Thread(target=f.llm.autostart, daemon=True, name="llm-autostart").start()
             f.orchestrator.start_workers(int(f.settings.get("workers.count", 2)),
                                          float(f.settings.get("workers.poll_seconds", 1.0)))
             f.scheduler.start(float(f.settings.get("workers.scheduler_poll_seconds", 30)))
@@ -327,6 +383,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.stop_runner()
         f.scheduler.stop()
         f.orchestrator.stop_workers()
+        f.llm.shutdown()
 
     app = FastAPI(title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
@@ -585,6 +642,16 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             t = f.orchestrator.task(a["task_id"])
             a["artifact"] = {k: t[k] for k in ("title", "instructions", "agent_id", "stage", "verify_commands")}
             a["current_sha"] = f.orchestrator.task_hash(a["task_id"])
+        elif (a["artifact_ref"] or "").startswith("function:"):  # a business function call waiting for approval
+            req = f.db.one("SELECT name, params, actor FROM ops_calls WHERE approval_id=? ORDER BY id LIMIT 1", (aid,))
+            try:
+                fn = f.functions.get(int(a["artifact_ref"].split(":", 1)[1]))
+            except (OpsError, ValueError):
+                fn = {}
+            a["artifact"] = {"function": fn.get("name"), "description": fn.get("description"),
+                             "kind": fn.get("kind"), "target": fn.get("path") or fn.get("command"),
+                             "method": fn.get("method"), "parameters": json.loads(req["params"]) if req else None,
+                             "requested_by": req["actor"] if req else a["requested_by"]}
         else:  # pipeline approvals reference documents in the project workspace: show what is being approved
             ws = f.orchestrator.workspace(a["project_id"]).resolve()
             docs = []
@@ -605,6 +672,65 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                        target=f"approval:{aid}", details={"decision": body.decision, "status": status})
         f.orchestrator.sync_approvals()
         return {"status": status}
+
+    @app.post("/api/approvals/{aid}/remind")
+    def remind(aid: int, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        a = f.approvals.get(aid)
+        check_project(ctx, a["project_id"])
+        try:
+            return f.mailer.approval_email(a, actor=ctx.user.username, reminder=True)
+        except EmailError as e:
+            raise HTTPException(400, str(e)) from None
+
+    # --- business functions (AI Application Operations) --------------------------------
+    def ops(fn: Any, *a: Any, **kw: Any) -> Any:
+        try:
+            return fn(*a, **kw)
+        except OpsError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/projects/{pid}/functions")
+    def functions(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"functions": f.functions.list(pid), "calls": f.functions.calls(pid)}
+
+    @app.post("/api/projects/{pid}/functions")
+    def new_function(pid: int, body: dict[str, Any], ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"id": ops(f.functions.create, pid, body, actor=ctx.user.username)}
+
+    @app.patch("/api/functions/{fid}")
+    def toggle_function(fid: int, body: dict[str, Any], ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_project(ctx, ops(f.functions.get, fid)["project_id"])
+        f.functions.set_enabled(fid, bool(body.get("enabled")), actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.delete("/api/functions/{fid}")
+    def delete_function(fid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_project(ctx, ops(f.functions.get, fid)["project_id"])
+        f.functions.delete(fid, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/functions/{fid}/call")
+    def call_function(fid: int, body: FunctionCallIn, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
+        fn = ops(f.functions.get, fid)
+        check_project(ctx, fn["project_id"])
+        return ops(f.functions.call, fn["project_id"], fn["name"], body.params, actor=ctx.user.username,
+                   approval_id=body.approval_id)
+
+    # --- e-mail ------------------------------------------------------------------------
+    @app.get("/api/email/log")
+    def email_log(limit: int = 100, ctx: Ctx = Depends(need("integrations.manage"))) -> list[dict[str, Any]]:
+        return f.mailer.log(min(limit, 500))
+
+    @app.post("/api/email/test")
+    def email_test(body: EmailTestIn, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        try:
+            return f.mailer.send([body.to], "[AAI] Test message", "This is a test message from AAI Software Factory."
+                                 f" It was sent by {ctx.user.username} from the Integration Manager.",
+                                 actor=ctx.user.username, kind="test")
+        except EmailError as e:
+            raise HTTPException(400, str(e)) from None
 
     # --- LLM ---------------------------------------------------------------------------
     @app.get("/api/llm")
@@ -630,6 +756,88 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             return {"ok": False, "error": str(e)}
         return {"ok": True, "model": r.model_id, "reply": r.content[:500], "latency_ms": r.latency_ms,
                 "tokens": r.prompt_tokens + r.completion_tokens}
+
+    # --- Local LLM Manager ---------------------------------------------------------------
+    def llm_call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except (ManagerError, ValueError) as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/llm/monitor")
+    def llm_monitor(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return f.llm.monitor()
+
+    @app.get("/api/llm/engines")
+    def llm_engines(ctx: Ctx = Depends(need("llm.manage"))) -> list[dict[str, Any]]:
+        return f.llm.engines()
+
+    @app.get("/api/llm/models")
+    def llm_models(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return f.llm.discover()
+
+    @app.post("/api/llm/models")
+    def llm_model_register(body: LLMModelIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return llm_call(f.llm.register_model, body.model_dump(), actor=ctx.user.username)
+
+    @app.delete("/api/llm/models/{mid}")
+    def llm_model_remove(mid: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        llm_call(f.llm.remove_model, mid, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/llm/models/import")
+    def llm_model_import(body: LLMImportIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return llm_call(f.llm.import_model, body.source, name=body.name, sha256=body.sha256,
+                        actor=ctx.user.username, ollama_create=body.ollama_create)
+
+    @app.put("/api/llm/routes")
+    def llm_routes(body: LLMRoutesIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return {"routes": llm_call(f.llm.set_routes, body.routes, actor=ctx.user.username)}
+
+    @app.get("/api/llm/processes")
+    def llm_processes(ctx: Ctx = Depends(need("dashboard.view"))) -> list[dict[str, Any]]:
+        return f.llm.processes()
+
+    @app.post("/api/llm/processes")
+    def llm_process_save(body: LLMProcessIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return llm_call(f.llm.save_process, body.model_dump(), actor=ctx.user.username)
+
+    @app.delete("/api/llm/processes/{pid_}")
+    def llm_process_delete(pid_: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        llm_call(f.llm.delete_process, pid_, actor=ctx.user.username)
+        return {"ok": True}
+
+    @app.post("/api/llm/processes/{pid_}/{op}")
+    def llm_process_control(pid_: str, op: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        if op not in ("start", "stop", "restart"):
+            raise HTTPException(404, "Unknown operation")
+        return llm_call(getattr(f.llm, op), pid_, actor=ctx.user.username)
+
+    @app.get("/api/llm/processes/{pid_}/log")
+    def llm_process_log(pid_: str, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        llm_call(f.llm._proc_cfg, pid_)
+        return {"log": f.llm.log_tail(pid_, 200)}
+
+    @app.get("/api/llm/benchmarks")
+    def bench_list(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return {"suite": f.benchmarks.suite(), "runs": f.benchmarks.runs(), "latest": f.benchmarks.latest_scores()}
+
+    @app.post("/api/llm/benchmarks")
+    def bench_start(body: BenchIn, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        return {"id": llm_call(f.benchmarks.start, body.models, body.categories or None, actor=ctx.user.username)}
+
+    @app.get("/api/llm/benchmarks/recommendations")
+    def bench_recommend(ctx: Ctx = Depends(need("dashboard.view"))) -> list[dict[str, Any]]:
+        return f.benchmarks.recommendations()
+
+    @app.get("/api/llm/benchmarks/{rid}")
+    def bench_detail(rid: int, ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        return llm_call(f.benchmarks.run_detail, rid)
+
+    @app.post("/api/llm/benchmarks/{rid}/cancel")
+    def bench_cancel(rid: int, ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:
+        f.benchmarks.cancel(rid)
+        return {"ok": True}
 
     # --- scheduler -----------------------------------------------------------------------
     @app.get("/api/schedules")
@@ -1298,7 +1506,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.patch("/api/users/{uid}")
     def patch_user(uid: int, body: UserPatch, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
-        f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active)
+        f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active, email=body.email)
         if body.temporary_password:
             f.users.set_password(uid, body.temporary_password, temporary=True)
         f.audit.record(actor=ctx.user.username, action="user.update", target=f"user:{uid}",
