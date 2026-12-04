@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import difflib
 import fnmatch
+import json
+import re
 import os
 import subprocess
 import time
@@ -254,10 +256,21 @@ def _record_decision(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(True, f"Decision #{did} recorded.", {"decision_id": did})
 
 
+ARTIFACT_KINDS = {"requirements", "user_stories", "test_cases", "ui_ux_design", "dev_plan", "test_report",
+                  "review_report", "user_manual", "support_runbook"}
+
+
 def _propose_business_rule(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     knowledge = ctx.services.get("knowledge")
     if knowledge is None or ctx.project_id is None:
         return ToolResult(False, "Knowledge store not available.")
+    details = args.get("details", {})
+    size = len(json.dumps(details, ensure_ascii=False)) if not isinstance(details, str) else len(details)
+    key = str(args.get("rule_key", ""))
+    if size > 3000 or key in ARTIFACT_KINDS or re.search(r"stor(y|ies)|epics?|test_?cases?", key, re.I):
+        # Small models used this tool to store whole documents (user stories); point them to the right tool.
+        return ToolResult(False, "Not saved: a business rule is ONE rule (a short description and its parameters)."
+                          " Documents such as user stories, test cases or requirements are saved with save_artifact.")
     rid = knowledge.upsert_rule(ctx.project_id, args["rule_key"], args["name"], args["description"],
                                 body=args.get("details", {}), source=args.get("source", ""),
                                 created_by=f"agent:task{ctx.task_id}")

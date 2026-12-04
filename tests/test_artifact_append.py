@@ -75,3 +75,13 @@ def test_list_files_understands_path_globs(tmp_path):
     ctx = ToolContext(Policy(tmp_path, {"list_files"}, set(), 60, 10000), task_id=1, project_id=1, services={})
     for pat in ("**/*", "**/*.json", "docs/aai/*.json", "*.json"):
         assert "docs/aai/user_stories.json" in _list_files(ctx, {"path": ".", "pattern": pat}).output, pat
+
+
+def test_business_rule_tool_refuses_documents(tmp_path):
+    from aai.harness.tools import _propose_business_rule
+    ctx = ToolContext(Policy(tmp_path, set(), set(), 60, 10000), task_id=1, project_id=1,
+                      services={"knowledge": object()})
+    r = _propose_business_rule(ctx, {"rule_key": "user_stories", "name": "Stories", "description": "all stories"})
+    assert not r.ok and "save_artifact" in r.output
+    r = _propose_business_rule(ctx, {"rule_key": "BR-1", "name": "x", "description": "y", "details": {"a": "z" * 4000}})
+    assert not r.ok
