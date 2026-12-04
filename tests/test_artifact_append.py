@@ -45,3 +45,13 @@ def test_restart_note_reaches_a_non_development_stage():
     eng._design_brief = lambda p: ""
     text = eng._fmt(p, d)
     assert "REVIEWER FEEDBACK" in text and "only one section" in text
+
+
+def test_append_refuses_reused_story_ids(tmp_path):
+    ctx = _ctx(tmp_path)
+    story = {"id": "US-001", "epic": "Trips", "feature": "Create", "title": "Create trip", "as_a": "creator",
+             "i_want": "to create a trip", "so_that": "it can be approved", "acceptance_criteria": ["saved"]}
+    assert _save(ctx, {"kind": "user_stories", "content": json.dumps([story])}).ok
+    r = _save(ctx, {"kind": "user_stories", "content": json.dumps([{**story, "title": "Other"}]), "mode": "append"})
+    assert not r.ok and "US-001" in r.output
+    assert json.loads((tmp_path / "docs/aai/user_stories.json").read_text())[0]["title"] == "Create trip"

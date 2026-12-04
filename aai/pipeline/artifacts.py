@@ -175,6 +175,12 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             if not isinstance(old, list):
                 old = []
             ids = {str(i.get("id")) for i in new if isinstance(i, dict)}
+            existing = {str(i.get("id")) for i in old if isinstance(i, dict)}
+            clash = sorted(ids & existing)
+            if clash and kind != "dev_plan":
+                # Only the plan is updated item by item; elsewhere a reused id would silently drop earlier work.
+                return ToolResult(False, f"{kind} not saved: ids already used in the file: {', '.join(clash[:20])}."
+                                  " Give new items new ids, or use mode 'replace' with the complete list.")
             content = json.dumps([i for i in old if not (isinstance(i, dict) and str(i.get("id")) in ids)] + new,
                                  ensure_ascii=False)
         else:
