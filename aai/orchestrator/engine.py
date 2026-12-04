@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import shutil
+from datetime import datetime, timezone
 import socket
 import threading
 import time
@@ -283,6 +284,25 @@ class Orchestrator:
                 self.db.execute("UPDATE tasks SET status='rejected', finished_at=? WHERE id=?", (now_iso(), t["id"]))
                 self.add_event(t["id"], "rejected", {"approval_id": a["id"]})
 
+    model_retry_seconds = 120
+
+    def resume_after_model_outage(self) -> int:
+        """Re-queue tasks paused because the local model was unreachable, after a short wait. If the model is
+        still down they pause again; the checkpoint is kept, so no work is lost and no attempt is used."""
+        n = 0
+        for t in self.db.query("SELECT id FROM tasks WHERE status='paused' AND error LIKE 'model_unavailable%'"):
+            last = self.db.one("SELECT ts FROM task_events WHERE task_id=? AND kind='model_unavailable'"
+                               " ORDER BY id DESC LIMIT 1", (t["id"],))
+            if last is None:
+                continue
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(last["ts"])).total_seconds()
+            if age >= self.model_retry_seconds:
+                self.db.execute("UPDATE tasks SET status='queued', error=NULL WHERE id=? AND status='paused'",
+                                (t["id"],))
+                self.add_event(t["id"], "model_retry", {"after_seconds": int(age)})
+                n += 1
+        return n
+
     def _block_dependents(self) -> None:
         for t in self.db.query("SELECT id, depends_on FROM tasks WHERE status='queued'"):
             deps = loads(t["depends_on"], [])
@@ -302,6 +322,7 @@ class Orchestrator:
         with self._claim_lock:
             self.sync_approvals()
             self._block_dependents()
+            self.resume_after_model_outage()
             busy_writers = {r["project_id"] for r in self.db.query(
                 "SELECT t.project_id, t.agent_id FROM tasks t WHERE t.status IN ('running','cancel_requested',"
                 "'pause_requested')") if not self.catalog.agents.get(r["agent_id"], {}).get("read_only")}
@@ -364,6 +385,12 @@ class Orchestrator:
                     cleanup()
                 except Exception:
                     traceback.print_exc()
+        if result.status == "paused" and result.error.startswith("model_unavailable"):
+            # Paused until the local model answers again (see resume_after_model_outage); not a used attempt.
+            self.db.execute("UPDATE tasks SET status='paused', worker=NULL, error=?, attempts=MAX(attempts-1, 0)"
+                            " WHERE id=?", (result.error[:2000], tid))
+            hooks.emit("model_unavailable", {"step": result.steps, "error": result.error[:1000]})
+            return "paused"
         if result.status in ("paused", "cancelled"):
             self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (result.status, tid))
             hooks.emit(result.status, {"step": result.steps})

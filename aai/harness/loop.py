@@ -150,8 +150,11 @@ class AgentRunner:
                 resp = self.gateway.chat(agent.model_purpose, req, required=agent.required_capabilities)
             except LLMError as e:
                 hooks.emit("llm_error", {"error": str(e)})
+                state["step"] -= 1  # this step did not happen; it is repeated when the task resumes
                 hooks.checkpoint(state["step"], state)
-                return RunResult("failed", "Model unavailable", state["step"], error=str(e), state=state)
+                # The model being down is not the agent's failure: keep the progress and wait for the model.
+                return RunResult("paused", "Model unavailable", state["step"], error=f"model_unavailable: {e}",
+                                 state=state)
             model_used = resp.model_id
             call, parse_error = self._parse(resp, native)
             state["messages"].append({"role": "assistant", "content": resp.content or json.dumps(

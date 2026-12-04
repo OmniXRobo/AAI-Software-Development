@@ -205,3 +205,19 @@ def test_restart_does_not_use_up_a_retry(factory):
     o.recover()
     o.claim("w1")  # resumed after the restart: still the first attempt
     assert o.task(tid)["attempts"] == 1
+
+
+def test_model_outage_pauses_and_resumes_without_using_an_attempt(factory, fake_server):
+    o = factory.orchestrator
+    pid = o.create_project(name="Outage", created_by="admin", automation_mode="fully_automatic")
+    fake_server.fail_times = 50  # the local model server is down
+    tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin", max_attempts=1)
+    o.run_until_idle()
+    t = o.task(tid)
+    assert t["status"] == "paused" and t["attempts"] == 0 and t["error"].startswith("model_unavailable")
+    assert any(e["kind"] == "model_unavailable" for e in o.events(tid))
+    fake_server.fail_times = 0  # the model is back
+    o.model_retry_seconds = 0
+    fake_server.replies = lambda body: act("finish", summary="done")
+    o.run_until_idle()
+    assert o.task(tid)["status"] == "succeeded"
