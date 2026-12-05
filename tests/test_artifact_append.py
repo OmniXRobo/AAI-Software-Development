@@ -174,3 +174,11 @@ def test_plan_replace_cannot_drop_items_silently(tmp_path):
     assert not r.ok
     r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done"}]), "mode": "append"})
     assert r.ok and [i["status"] for i in json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())] == ["todo", "done"]
+
+
+def test_edit_with_copied_line_numbers_still_applies(tmp_path):
+    from aai.harness.tools import _edit_file
+    (tmp_path / "m.py").write_text("import os\nx = 1\n")
+    ctx = ToolContext(Policy(tmp_path, {"edit_file"}, set(), 60, 10000), task_id=1, project_id=1, services={})
+    r = _edit_file(ctx, {"path": "m.py", "old_text": "    2| x = 1", "new_text": "    2| x = 2"})
+    assert r.ok and (tmp_path / "m.py").read_text() == "import os\nx = 2\n"

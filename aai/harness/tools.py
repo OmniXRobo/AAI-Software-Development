@@ -161,12 +161,27 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).", {"diff": diff})
 
 
+_NUMBERED = re.compile(r"^ *\d+\| ")
+
+
+def _unnumber(text: str) -> str:
+    """Strip read_file's line-number prefixes when every non-empty line has one."""
+    lines = text.split("\n")
+    if not all(_NUMBERED.match(ln) for ln in lines if ln.strip()):
+        return text
+    return "\n".join(_NUMBERED.sub("", ln, count=1) for ln in lines)
+
+
 def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"], for_write=True)
     if not p.is_file():
         return ToolResult(False, f"File not found: {args['path']}")
     text = p.read_text(encoding="utf-8")
     count = text.count(args["old_text"])
+    if count == 0 and _NUMBERED.match(args["old_text"] or ""):
+        # Found in the Bus Trip acceptance test: the agent copied read_file's "    1| " line numbers into its edit.
+        args = {**args, "old_text": _unnumber(args["old_text"]), "new_text": _unnumber(args.get("new_text", ""))}
+        count = text.count(args["old_text"])
     if count == 0:
         return ToolResult(False, "old_text not found; read the file again and copy the exact text (old_text is"
                           " usually the part you want to replace, not the new code). For a short or broken file,"
