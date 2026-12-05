@@ -586,6 +586,13 @@ class PipelineEngine:
         return ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in theme.items()) or \
             "no organisation theme configured: use a clean, accessible enterprise style"
 
+    def _wrote_code(self, task_id: int) -> bool:
+        """Did the task change files other than its documents (save_artifact does not count)?"""
+        for e in self.orch.events(task_id):
+            if e["kind"] == "observation" and e["data"].get("ok") and e["data"].get("tool") in ("write_file", "edit_file"):
+                return True
+        return False
+
     def _wrote_files(self, task_id: int) -> bool:
         """Did the task save anything (a re-save of identical content or code changes in development count)?"""
         for e in self.orch.events(task_id):
@@ -646,7 +653,14 @@ class PipelineEngine:
                 return None
             if not self._plan_items(p):
                 return self._plan_problem(p)
-            return None if not [i for i in self._plan_items(p) if i.get("status") != "done"] else self._plan_problem(p)
+            problem = self._plan_problem(p)
+            if problem:
+                return problem
+            notes = p["context"].get("fix_notes") or []
+            if notes and notes[-1].get("stage") not in (d["key"], None) and not self._wrote_code(task_id):
+                return (f"you have not changed any code in this task, but the {notes[-1]['stage']} stage sent the"
+                        " work back with findings to fix. Fix them in the code with write_file or edit_file.")
+            return None
         if not d.get("artifact") or "{name}" in ARTIFACTS[d["artifact"]]:
             return None
         rel = ARTIFACTS[d["artifact"]]
@@ -689,8 +703,15 @@ class PipelineEngine:
                          f" [{{\"id\": \"{focus['id']}\", \"title\": ..., \"status\": \"done\"}}] (this updates that"
                          f" item), and call finish.")
             elif self._plan_items(p):
-                text += ("\n\nTHIS TASK: every plan item is marked done. Make the whole test suite pass, fix what"
-                         " fails, then call finish.")
+                notes = p["context"].get("fix_notes") or []
+                if notes and notes[-1].get("stage") not in (d["key"], None):
+                    text += (f"\n\nTHIS TASK: every plan item is marked done, but the {notes[-1]['stage']} stage"
+                             " sent the work back. Fix its findings (listed above) in the code, one finding per"
+                             " step, add or update tests for them, make the whole test suite pass, then call finish."
+                             " Do not change the plan instead of the code.")
+                else:
+                    text += ("\n\nTHIS TASK: every plan item is marked done. Make the whole test suite pass, fix"
+                             " what fails, then call finish.")
         title = f"[Pipeline #{p['id']}] {d['title']}" + (f" — {focus['id']} {focus['title']}"[:120] if focus else "")
         tid = self.orch.create_task(project_id=p["project_id"], title=title, agent_id=d["agent"], instructions=text,
                                     verify_commands=self._verify(p, d), created_by=f"pipeline:{p['id']}",
@@ -729,7 +750,9 @@ class PipelineEngine:
             finished = task["status"] == "succeeded" and not open_items and self._plan_problem(p) is None
             if not finished:
                 rounds, stalls = int(ev.get("rounds", 1)), int(ev.get("stalls", 0))
-                stalls = 0 if self._wrote_files(task["id"]) else stalls + 1
+                # Only code counts: found in the Bus Trip acceptance test, a fix-cycle task rewrote the plan as
+                # "all done" without touching code, and that counted as progress.
+                stalls = 0 if self._wrote_code(task["id"]) else stalls + 1
                 limit = 3 * max(len(self._plan_items(p)), 1) + 3
                 if rounds < limit and stalls < 3:
                     self._queue_agent(p, stage, d, focus=self._next_focus(p), rounds=rounds + 1, stalls=stalls)

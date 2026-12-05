@@ -163,3 +163,14 @@ def test_development_is_not_done_with_an_empty_or_unfinished_plan(tmp_path):
     plan.write_text(json.dumps([{"id": "D1", "title": "Trips", "status": "done"},
                                 {"id": "D2", "title": "Master data", "status": "done"}]))
     assert eng._plan_problem({}) is None
+
+
+def test_plan_replace_cannot_drop_items_silently(tmp_path):
+    # Found in the Bus Trip acceptance test: a replace cut the 12-item plan to one item marked done.
+    ctx = _ctx(tmp_path)
+    plan = [{"id": "D1", "title": "Trips", "status": "todo"}, {"id": "D2", "title": "Reports", "status": "todo"}]
+    assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(plan)}).ok
+    r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done"}]), "mode": "replace"})
+    assert not r.ok
+    r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done"}]), "mode": "append"})
+    assert r.ok and [i["status"] for i in json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())] == ["todo", "done"]

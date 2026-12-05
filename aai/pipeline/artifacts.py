@@ -202,7 +202,8 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                                  ensure_ascii=False)
         else:
             content = previous.rstrip() + "\n\n" + content.strip() + "\n"
-    if mode == "replace" and previous.strip() and ARTIFACTS[kind].endswith(".json") and kind != "dev_plan":
+    if mode == "replace" and previous.strip() and ARTIFACTS[kind].endswith(".json"):
+        # The plan too: in the Bus Trip acceptance test a replace cut the 12-item plan to one item marked done.
         # A replace that drops earlier items is almost always a mistake by the agent (it meant to add items).
         try:
             old_ids = {str(i.get("id")) for i in json.loads(previous) if isinstance(i, dict)}
