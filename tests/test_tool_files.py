@@ -31,3 +31,15 @@ def test_delete_file_respects_the_read_only_kit(tmp_path):
     except Exception as exc:  # the policy refuses with an exception the registry turns into a tool error
         assert "read-only" in str(exc)
     assert (tmp_path / "aai_security" / "users.py").exists()
+
+
+def test_rewrite_that_drops_most_of_a_file_needs_replace_whole_file(tmp_path):
+    reg, ctx = builtin_registry(), _ctx(tmp_path)
+    write = reg.get("write_file").handler
+    big = "\n".join(f"line_{n} = {n}" for n in range(40)) + "\n"
+    assert write(ctx, {"path": "app/db.py", "content": big}).ok
+    r = write(ctx, {"path": "app/db.py", "content": "class CitySchema:\n    pass\n"})
+    assert not r.ok and "most of the file would be lost" in r.output
+    assert (tmp_path / "app/db.py").read_text() == big
+    assert write(ctx, {"path": "app/db.py", "content": big + "x = 1\n"}).ok      # growing is fine
+    assert write(ctx, {"path": "app/db.py", "content": "x = 1\n", "replace_whole_file": True}).ok

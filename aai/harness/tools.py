@@ -174,6 +174,14 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, f"'{blocker}' is a file, so it cannot be used as a folder. Delete it with"
                           f" delete_file first, or use another folder name.")
     before = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+    old_lines, new_lines = len(before.splitlines()), len(args["content"].splitlines())
+    if old_lines >= 30 and new_lines < old_lines * 0.4 and not args.get("replace_whole_file"):
+        # Found in the Bus Trip rebuild: to add one schema class, the agent overwrote app/db.py (the whole database
+        # layer) with six lines. A rewrite that drops most of a file must be deliberate.
+        return ToolResult(False, f"Refused: {args['path']} has {old_lines} lines and this content has {new_lines},"
+                          " so most of the file would be lost. To add or change part of it use edit_file; to put"
+                          " new code elsewhere write a new file. If you really mean to replace the whole file, call"
+                          " write_file again with replace_whole_file: true.")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(args["content"], encoding="utf-8")
     diff = _diff(args["path"], before, args["content"])
@@ -349,7 +357,8 @@ def builtin_registry() -> ToolRegistry:
     reg.register(Tool("read_file", "Read a text file with line numbers (optionally a line range).",
                       _obj({"path": s, "start_line": i, "end_line": i}, ["path"]), "read", _read_file))
     reg.register(Tool("write_file", "Create or overwrite a text file with the full content.",
-                      _obj({"path": s, "content": s}, ["path", "content"]), "write", _write_file))
+                      _obj({"path": s, "content": s, "replace_whole_file": {"type": "boolean"}}, ["path", "content"]),
+                      "write", _write_file))
     reg.register(Tool("edit_file", "Replace one exact, unique occurrence of old_text with new_text in a file.",
                       _obj({"path": s, "old_text": s, "new_text": s}, ["path", "old_text", "new_text"]), "write",
                       _edit_file))
