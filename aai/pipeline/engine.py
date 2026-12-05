@@ -592,8 +592,12 @@ class PipelineEngine:
                                         agent_id=d["agent"], instructions=self._fmt(p, d),
                                         verify_commands=self._verify(p, d), created_by=f"pipeline:{p['id']}",
                                         requires_approval=False, max_attempts=2)
+            before = None
+            if d.get("artifact") and "{name}" not in ARTIFACTS[d["artifact"]]:
+                af = self._workspace(p) / ARTIFACTS[d["artifact"]]
+                before = hashlib.sha256(af.read_bytes()).hexdigest() if af.exists() else None
             self._set_stage(stage["id"], "running", task_id=tid, attempts=stage["attempts"] + 1,
-                            message=f"Task #{tid} queued for {d['agent']}")
+                            message=f"Task #{tid} queued for {d['agent']}", evidence={"artifact_before": before})
             self._save_ctx(p["id"], p["context"], "running")
             return False
         task = self.orch.task(stage["task_id"])
@@ -616,6 +620,13 @@ class PipelineEngine:
                                 message=f"The agent finished without saving {ARTIFACTS[d['artifact']]}. Retry the stage.")
                 return False
             content = f.read_text(encoding="utf-8")
+            before = (stage.get("evidence") or {}).get("artifact_before")
+            if before and hashlib.sha256(content.encode()).hexdigest() == before:
+                # The agent's finish is a claim; a rerun that left the document untouched did not do the work.
+                self._set_stage(stage["id"], "failed", evidence=evidence,
+                                message=f"The agent finished without changing {ARTIFACTS[d['artifact']]} (it claimed:"
+                                        f" {str(result.get('summary') or '')[:300]}). Retry the stage.")
+                return False
             problems = validate(d["artifact"], content)
             if problems:
                 self._set_stage(stage["id"], "failed", evidence=evidence, message="Invalid artifact: " + "; ".join(problems[:5]))

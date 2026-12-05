@@ -101,3 +101,10 @@ def test_a_flag_alone_does_not_delete_items(tmp_path):
     assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s1])}).ok
     r = _save(ctx, {"kind": "user_stories", "content": json.dumps([{**s1, "id": "US-002"}]), "remove_existing": True})
     assert not r.ok
+
+
+def test_list_files_with_empty_path_lists_the_workspace(tmp_path):
+    from aai.harness.tools import _list_files
+    (tmp_path / "a.txt").write_text("x")
+    ctx = ToolContext(Policy(tmp_path, {"list_files"}, set(), 60, 10000), task_id=1, project_id=1, services={})
+    assert "a.txt" in _list_files(ctx, {"path": "", "pattern": "*"}).output

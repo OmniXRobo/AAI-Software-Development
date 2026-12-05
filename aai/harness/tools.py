@@ -119,7 +119,7 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 # --- built-in tool handlers ----------------------------------------------------
 
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-    root = ctx.policy.resolve(args.get("path", "."))
+    root = ctx.policy.resolve(str(args.get("path") or "."))  # "" from a model means the workspace root
     pattern = str(args.get("pattern") or "*")
     # Models often send path globs ("**/*", "**/*.java", "src/*.ts"); match those against the relative path too.
     name_pattern = pattern.split("/")[-1] if pattern.startswith("**/") else pattern
