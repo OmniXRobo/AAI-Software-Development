@@ -243,3 +243,12 @@ def test_usage_records_the_model_that_really_answered(factory):
     assert resp.served_model == "other-model"
     row = factory.db.one("SELECT ok, error FROM llm_usage ORDER BY id DESC LIMIT 1")
     assert row["ok"] == 1 and "served by 'other-model'" in row["error"]
+
+
+def test_finish_before_any_tool_use_gets_one_reminder(factory, fake_server):
+    o = factory.orchestrator
+    pid = o.create_project(name="Early", created_by="admin", automation_mode="fully_automatic")
+    fake_server.replies = lambda body: act("finish", summary="files missing, cannot proceed")
+    tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+    o.run_until_idle()
+    assert any(e["kind"] == "early_finish_refused" for e in o.events(tid))

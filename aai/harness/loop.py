@@ -194,6 +194,15 @@ class AgentRunner:
                 hooks.emit("strategy_change", {"tool": call.name})
                 continue
 
+            if call.name == "finish" and not state.get("tools_used") and not state.get("early_finish_warned"):
+                # Found in the Bus Trip acceptance test: gpt-oss-20B finished at step 1 saying the documents were
+                # missing, without looking. A finish before any tool use gets one reminder to check first.
+                state["early_finish_warned"] = True
+                state["messages"].append({"role": "user", "content": "You have not used any tool yet, so you have no"
+                                          " evidence for that. The files named in the task exist in the workspace:"
+                                          " list and read them, do the task, then call finish."})
+                hooks.emit("early_finish_refused", {"step": state["step"]})
+                continue
             if call.name == "finish":
                 summary = str(call.arguments.get("summary", ""))
                 results = self._verify(ctx, verify_cmds)
@@ -213,6 +222,7 @@ class AgentRunner:
                 hooks.checkpoint(state["step"], state)
                 continue
 
+            state["tools_used"] = state.get("tools_used", 0) + 1
             result = self.registry.execute(ctx, call.name, call.arguments)
             output = redact_text(result.output)
             hooks.emit("observation", {"step": state["step"], "tool": call.name, "ok": result.ok,
