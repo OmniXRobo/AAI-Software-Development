@@ -25,6 +25,9 @@ from ..security.redaction import redact_text
 from .tools import ToolContext, ToolRegistry, run_argv
 
 
+READ_ONLY_TOOLS = {"read_file", "list_files", "search_code", "git_diff"}
+WRITE_TOOLS = {"write_file", "edit_file"}
+READ_STREAK_NUDGE = 6
 PLAN_TESTS = "{plan_tests:"
 
 
@@ -296,6 +299,19 @@ class AgentRunner:
                                   f"{output[:300]}", model_used)
             state["messages"].append({"role": "user", "content": f"RESULT of {call.name} "
                                       f"({'ok' if result.ok else 'error'}):\n" + untrusted(output)})
+            if call.name in READ_ONLY_TOOLS:
+                state["read_streak"] = state.get("read_streak", 0) + 1
+            else:
+                state["read_streak"] = 0
+            if state.get("read_streak", 0) >= READ_STREAK_NUDGE and WRITE_TOOLS & set(agent.tools):
+                # Found in the Bus Trip rebuild: the agent cycled through reading the same five files for 30+ minutes
+                # without a change. Repeats of different files escape the identical-action detector.
+                state["read_streak"] = 0
+                state["messages"].append({"role": "user", "content": f"You have read {READ_STREAK_NUDGE} times in a"
+                                          " row without changing anything, and the contents are above. Now act: make"
+                                          " one change with edit_file or write_file that fixes the first failing"
+                                          " test, then run the tests."})
+                hooks.emit("read_streak_nudge", {"step": state["step"]})
             hooks.checkpoint(state["step"], state)
 
         return self._fail(hooks, state, f"Step budget of {agent.max_steps} exhausted.", model_used)
