@@ -54,3 +54,11 @@ def test_run_command_args_given_as_a_list_are_taken_as_argv():
     assert err == "" and call.arguments == {"argv": ["python", "-m", "pytest", "-q"], "cwd": "", "timeout_seconds": 600}
     resp = SimpleNamespace(tool_calls=None, content='{"tool": "write_file", "args": ["x"]}')
     assert AgentLoop._parse(resp, False)[1] == "'args' must be an object"
+
+
+def test_edit_with_identical_text_is_not_progress(tmp_path):
+    reg, ctx = builtin_registry(), ToolContext(Policy(tmp_path, {"edit_file"}, set(), 60, 10000), task_id=1,
+                                               project_id=1, services={})
+    (tmp_path / "a.py").write_text("x = 1\n")
+    r = reg.get("edit_file").handler(ctx, {"path": "a.py", "old_text": "x = 1", "new_text": "x = 1"})
+    assert not r.ok and "identical" in r.output
