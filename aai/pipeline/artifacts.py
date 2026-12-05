@@ -202,8 +202,7 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                                  ensure_ascii=False)
         else:
             content = previous.rstrip() + "\n\n" + content.strip() + "\n"
-    if (mode == "replace" and previous.strip() and ARTIFACTS[kind].endswith(".json") and kind != "dev_plan"
-            and not args.get("remove_existing")):
+    if mode == "replace" and previous.strip() and ARTIFACTS[kind].endswith(".json") and kind != "dev_plan":
         # A replace that drops earlier items is almost always a mistake by the agent (it meant to add items).
         try:
             old_ids = {str(i.get("id")) for i in json.loads(previous) if isinstance(i, dict)}
@@ -211,10 +210,12 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         except (json.JSONDecodeError, TypeError):
             old_ids, new_ids = set(), set()
         lost = sorted(old_ids - new_ids)
-        if lost:
+        confirmed = {str(i) for i in (args.get("remove_ids") or [])} if isinstance(args.get("remove_ids"), list) else set()
+        if lost and not set(lost) <= confirmed:
+            # A yes/no flag was not enough: a small model set it and deleted 39 stories. Deleting needs the ids.
             return ToolResult(False, f"{kind} not saved: replacing the file would delete {len(lost)} existing items"
                               f" ({', '.join(lost[:15])}{'...' if len(lost) > 15 else ''}). To add items use mode"
-                              " 'append'. Only if they really must be deleted, call again with remove_existing true.")
+                              " 'append' with new ids. To really delete items, list every id to delete in remove_ids.")
     problems = validate(kind, content)
     if not problems and kind == "test_cases":
         stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
@@ -249,7 +250,7 @@ def register(reg: ToolRegistry) -> None:
                       _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"},
                             "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"},
                             "mode": {"type": "string", "enum": ["replace", "append"]},
-                            "remove_existing": {"type": "boolean", "description": "JSON artifacts, mode replace:"
-                                                " allow deleting existing items"}},
+                            "remove_ids": {"type": "array", "items": {"type": "string"},
+                                           "description": "JSON artifacts, mode replace: every existing id to delete"}},
                            ["kind", "content"]),
                       "control", _save))

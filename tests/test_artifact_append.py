@@ -65,7 +65,7 @@ def test_replace_that_drops_items_needs_confirmation(tmp_path):
     assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s1])}).ok
     r = _save(ctx, {"kind": "user_stories", "content": json.dumps([s2])})
     assert not r.ok and "US-001" in r.output
-    assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s2]), "remove_existing": True}).ok
+    assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s2]), "remove_ids": ["US-001"]}).ok
 
 
 def test_list_files_understands_path_globs(tmp_path):
@@ -92,3 +92,12 @@ def test_json_with_one_closing_bracket_too_many_is_accepted(tmp_path):
     plan = json.dumps([{"id": "P1", "title": "Trip screen", "status": "todo"}]) + "}"
     assert _save(ctx, {"kind": "dev_plan", "content": plan}).ok
     assert not _save(ctx, {"kind": "dev_plan", "content": plan[:-1] + " trailing words", "mode": "replace"}).ok
+
+
+def test_a_flag_alone_does_not_delete_items(tmp_path):
+    ctx = _ctx(tmp_path)
+    s1 = {"id": "US-001", "epic": "Trips", "feature": "Create", "title": "Create trip", "as_a": "creator",
+          "i_want": "to create a trip", "so_that": "it can be approved", "acceptance_criteria": ["saved"]}
+    assert _save(ctx, {"kind": "user_stories", "content": json.dumps([s1])}).ok
+    r = _save(ctx, {"kind": "user_stories", "content": json.dumps([{**s1, "id": "US-002"}]), "remove_existing": True})
+    assert not r.ok
