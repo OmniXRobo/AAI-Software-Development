@@ -17,6 +17,10 @@ onnxruntime==1.32.0
 tokenizers==0.23.3
 huggingface_hub==2.5.0
 numpy==2.5.5
+# Second offline speech recognition engine (Whisper ONNX via sherpa-onnx; runs where CTranslate2 models are not
+# available) used by the Universal Voice Orchestrator; models are copied in separately like the others
+sherpa-onnx==2.0.3
+sherpa-onnx-core==2.0.3
 # Database connections for agents (pure-Python / self-contained drivers; no database client install needed)
 python-tds==1.17.1
 oracledb==26.2.0

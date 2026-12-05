@@ -58,6 +58,11 @@ class FakeModelServer:
         if path == "/api/embed":
             return httpx.Response(200, json={"embeddings": [[float(len(t)), 1.0] for t in body["input"]]})
         reply = self._next(body)
+        if path == "/v1/chat/completions" and body.get("stream"):  # server-sent events, a few characters each
+            text = reply if isinstance(reply, str) else ""
+            parts = [text[i:i + 7] for i in range(0, len(text), 7)]
+            sse = "".join("data: " + json.dumps({"choices": [{"delta": {"content": p}}]}) + "\n\n" for p in parts)
+            return httpx.Response(200, text=sse + "data: [DONE]\n\n", headers={"Content-Type": "text/event-stream"})
         if path == "/v1/chat/completions":
             msg: dict[str, Any] = {"role": "assistant", "content": reply if isinstance(reply, str) else ""}
             if isinstance(reply, dict) and "tool_calls" in reply:

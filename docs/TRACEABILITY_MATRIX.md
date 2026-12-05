@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-04. Branch `claude/project-thread-ba55is`.
 
+The 2026-12-05 voice specification (Universal Voice Orchestrator) is traced separately in
+[REQUIREMENTS_TRACEABILITY_MATRIX.md](REQUIREMENTS_TRACEABILITY_MATRIX.md).
+
 This matrix covers every section of:
 
 - the V1.0 completion prompt (`docs/prompts/V1_MASTER_COMPLETION_PROMPT.md`, 49 sections, IDs `C-nn`);
@@ -51,7 +54,7 @@ agent does.
 | C-11 | Interactive manager-to-agent communication | Partial | `aai/standup/meetings.py` | scrum_master | `test_standup.py` (pass) | | Instructions permission-checked | Intent answers verified; model answers only with the scripted model | Real-model questions |
 | C-12 | Agent-to-agent meeting communication | Verified | `aai/standup/meetings.py` (edge turns) | involved agents | `test_standup.py` (pass) | | Turns only from real task dependencies | | |
 | C-13 | Customisable agent identities | Verified | `aai/standup/identities.py` | Platform | `test_standup.py` (pass) | `ui_agent_identities.png` | Immutable id and AI badge | | |
-| C-14 | Offline English and Arabic voice (recognition and spoken replies, male and female) | Awaiting external | `aai/voice/` | Platform | `test_voice.py`, `test_speech.py` (pass, probe recogniser and test-tone voice) | `ui_voice_input.png` | Audio never stored | No Whisper or Piper model could be downloaded here | Acceptance checks `tts`, `stt` |
+| C-14 | Offline English and Arabic voice (recognition and spoken replies, male and female) | Awaiting external | `aai/voice/` (Universal Voice Orchestrator: `orchestrator.py`, `engines.py`, `vad.py`) | Platform | `test_voice.py`, `test_speech.py`, `test_voice_orchestrator.py` (pass; 3 real-engine tests with real Whisper, Piper and Silero on recorded English speech) | `ui_voice_input.png` | Audio never stored | Real Whisper ONNX and Piper models measured on the build machine; physical microphone, Windows 11, Arabic speakers and Arabic female voice open (see VOICE_TEST_RESULTS.md) | Acceptance checks `tts`, `stt` |
 | C-15 | Professional AI meeting interface | Verified | `aai/web/static/standup.js` | Platform | browser run (recorded) | `ui_standup_room.png`, `ui_standup_arabic.png` | | | |
 | C-16 | Meeting memory and historical comparison | Verified | `aai/standup/meetings.py` | scrum_master | `test_standup.py` (pass) | | | | |
 | C-17 | Automatic minutes and management reports (EN/AR/bilingual, PDF) | Verified | `aai/standup/render.py` | scrum_master | `test_standup.py` (pass) | `standup_minutes_ar_sample.pdf` | | PDF via installed Edge/Chromium | Edge PDF on Windows |

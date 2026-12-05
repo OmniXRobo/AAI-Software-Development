@@ -85,7 +85,7 @@
     };
     q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
     page.append(h("div", { class: "card" }, q,
-      h("div", { class: "row" }, h("button", { class: "btn primary", testid: "cc-ask", onclick: () => ask() }, t("cc_ask")), voiceInput(q)),
+      h("div", { class: "row" }, h("button", { class: "btn primary", testid: "cc-ask", onclick: () => ask() }, t("cc_ask")), voiceInput(q, { bind_type: "command" })),
       h("details", {}, h("summary", {}, t("cc_examples")), h("div", { class: "row" },
         (EXAMPLES[lang()] || EXAMPLES.en).map((x) => h("button", { class: "btn", onclick: () => ask(x) }, x))))),
     out, h("div", { class: "card" }, hist));

@@ -167,7 +167,7 @@
             ["java", "dotnet", "php", "python", "javascript", "typescript", "other"].map((s) => h("option", { value: s }, s)))),
           h("label", {}, h("span", {}, t("mode")), h("select", { name: "automation_mode", testid: "project-mode" },
             ["semi_automatic", "fully_automatic"].map((s) => h("option", { value: s }, s))))),
-        h("label", {}, h("span", {}, t("description")), h("textarea", { name: "description", testid: "project-description" })),
+        (() => { const ta = h("textarea", { name: "description", testid: "project-description" }); return h("div", { class: "field" }, h("label", {}, h("span", {}, t("description")), ta), voiceInput(ta)); })(),
         h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path" })),
         h("label", {}, h("span", {}, t("department")), h("input", { name: "department", testid: "project-department" })),
         h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create")));
@@ -217,7 +217,7 @@
         h("label", {}, h("span", {}, t("title")), h("input", { name: "title", required: true, testid: "task-title" })),
         h("label", {}, h("span", {}, t("agent")), h("select", { name: "agent_id", testid: "task-agent" },
           agents.map((a) => h("option", { value: a.id, disabled: !a.available }, `${a.name}${a.available ? "" : " (needs " + a.missing_adapters.join(", ") + ")"}`))))),
-      h("label", {}, h("span", {}, t("instructions")), h("textarea", { name: "instructions", testid: "task-instructions" })),
+      (() => { const ta = h("textarea", { name: "instructions", testid: "task-instructions" }); return h("div", { class: "field" }, h("label", {}, h("span", {}, t("instructions")), ta), voiceInput(ta)); })(),
       h("label", {}, h("span", {}, t("verify")), h("textarea", { name: "verify", testid: "task-verify" })),
       h("button", { class: "btn primary", type: "submit", testid: "task-create-button" }, t("create")));
     f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
@@ -397,72 +397,9 @@
   });
 
 
-  // ---------------- offline voice input ----------------
-  // Records from the microphone, converts to 16 kHz mono 16-bit WAV in the browser and asks the server to
-  // transcribe it with the local speech model. The text goes into the target box for the person to check.
-  function encodeWav(chunks, inRate) {
-    let len = 0; for (const c of chunks) len += c.length;
-    const all = new Float32Array(len); let off = 0; for (const c of chunks) { all.set(c, off); off += c.length; }
-    const ratio = inRate / 16000, outLen = Math.floor(all.length / ratio), pcm = new Int16Array(outLen);
-    for (let i = 0; i < outLen; i++) {  // average the input samples that fall into each output sample
-      const a = Math.floor(i * ratio), b = Math.min(all.length, Math.floor((i + 1) * ratio));
-      let sum = 0; for (let j = a; j < b; j++) sum += all[j];
-      const v = Math.max(-1, Math.min(1, sum / Math.max(1, b - a)));
-      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
-    }
-    const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
-    const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
-    str(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
-    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
-    dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, "data");
-    dv.setUint32(40, pcm.length * 2, true); new Int16Array(buf, 44).set(pcm);
-    return new Blob([buf], { type: "audio/wav" });
-  }
-
-  function voiceInput(target) {
-    const status = h("span", { class: "muted", testid: "voice-status" });
-    const lang = h("select", { testid: "voice-language", class: "voice-lang" },
-      ["auto", "en", "ar"].map((l) => h("option", { value: l }, t(`voice_lang_${l}`))));
-    const btn = h("button", { class: "btn", type: "button", testid: "voice-button", disabled: true }, "\u{1F3A4} " + t("voice_record"));
-    let rec = null;
-    if (!voiceInput.cache || Date.now() - voiceInput.cache.at > 60000) voiceInput.cache = { at: Date.now(), p: api("GET", "/api/voice/status") };
-    voiceInput.cache.p.then((st) => {
-      if (st.available) { btn.disabled = false; status.textContent = `${t("voice_ready")} (${st.model})`; }
-      else { status.textContent = `${t("voice_unavailable")}: ${st.reason}`; }
-    }).catch((e) => { status.textContent = e.message; });
-    const stop = async () => {
-      const r = rec; rec = null;
-      r.proc.disconnect(); r.src.disconnect(); r.stream.getTracks().forEach((tr) => tr.stop());
-      await r.ctx.close();
-      btn.textContent = "\u{1F3A4} " + t("voice_record"); btn.classList.remove("danger");
-      btn.disabled = true; status.textContent = t("voice_transcribing");
-      try {
-        const res = await api("POST", `/api/voice/transcribe?language=${lang.value}`, encodeWav(r.chunks, r.ctx.sampleRate));
-        target.value = (target.value ? target.value.trimEnd() + "\n" : "") + res.text;
-        target.dispatchEvent(new Event("input"));
-        status.textContent = `${t("voice_done")} (${res.seconds}s, ${res.language})`;
-      } catch (e) { status.textContent = e.message; toast(e.message, true); }
-      btn.disabled = false;
-    };
-    btn.addEventListener("click", () => guarded(async () => {
-      if (rec) return stop();
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error(t("voice_no_mic"));
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-      const ctx = new AudioContext();
-      const src = ctx.createMediaStreamSource(stream);
-      const proc = ctx.createScriptProcessor(4096, 1, 1);
-      const chunks = [];
-      proc.onaudioprocess = (ev) => chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
-      src.connect(proc); proc.connect(ctx.destination);
-      rec = { stream, ctx, src, proc, chunks, started: Date.now() };
-      btn.textContent = "\u23F9 " + t("voice_stop"); btn.classList.add("danger");
-      status.textContent = t("voice_listening");
-      const r0 = rec;
-      setTimeout(() => { if (rec === r0) stop(); }, 590000);  // server limit is 10 minutes
-    }));
-    return h("div", { class: "row voice", testid: "voice-input" }, btn, lang, status);
-  }
-
+  // ---------------- offline voice (dictation + conversation) ----------------
+  // The Universal Voice components live in voice.js (loaded right after this file); every prompt box uses them.
+  function voiceInput(target, opts) { return window.AAI.voiceInput(target, opts); }
 
   // ---------------- voice input status / test ----------------
   PAGES.voice = async (page) => {
@@ -493,7 +430,7 @@
       log.scrollTop = log.scrollHeight;
     });
     parts.push(h("div", { class: "card", testid: "support-chat" }, h("h3", {}, t("support_chat")), h("p", { class: "muted" }, t("support_intro")),
-      log, voiceInput(q), q, h("div", { class: "row" }, h("button", { class: "btn primary", testid: "support-ask", onclick: ask }, t("support_ask")),
+      log, voiceInput(q, { bind_type: "assistant" }), q, h("div", { class: "row" }, h("button", { class: "btn primary", testid: "support-ask", onclick: ask }, t("support_ask")),
         h("button", { class: "btn", testid: "support-ticket", onclick: () => guarded(async () => {
           const summary = q.value.trim() || (log.lastChild ? log.lastChild.textContent : "");
           if (!summary) throw new Error(t("support_question"));
@@ -875,7 +812,10 @@
     page.replaceChildren(h("div", { class: "card" }, h("h3", {}, "System"), h("pre", {}, JSON.stringify(d.system))),
       h("div", { class: "card" }, h("h3", {}, "Prerequisites"), table(["name", "category", "status", "version", "path", "reason", "resolution"], d.items, null, "prereq-table"),
         h("button", { class: "btn", testid: "prereq-recheck", onclick: () => route() }, t("refresh"))),
-      h("div", { class: "card" }, h("h3", {}, "LLM endpoints"), table(["id", "url", "reachable", "error"], d.llm_endpoints)));
+      h("div", { class: "card" }, h("h3", {}, "LLM endpoints"), table(["id", "url", "reachable", "error"], d.llm_endpoints)),
+      h("div", { class: "card", testid: "prereq-voice" }, h("h3", {}, "Offline voice components"),
+        table(["name", "kind", "status", "required_version", "installed_version", "license", "install"], d.voice || [], null, "prereq-voice-table"),
+        h("p", { class: "muted small" }, "Voice resource packages (models too large for the core installer) are imported on the Voice Command Center page or with: aai voice-import <file.zip>")));
   };
 
   // ---------------- admin ----------------

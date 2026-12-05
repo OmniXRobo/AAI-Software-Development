@@ -810,6 +810,62 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX access_policies_resource ON access_policies(resource, enabled);
     """,
+    # 17: Universal Voice Orchestrator (sessions, transcripts, background-task watches, terminology dictionary)
+    """
+    CREATE TABLE voice_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token TEXT NOT NULL UNIQUE,
+        username TEXT NOT NULL,
+        project_id INTEGER REFERENCES projects(id),
+        mode TEXT NOT NULL,
+        agent_id TEXT,
+        language TEXT NOT NULL DEFAULT 'auto',
+        bind_type TEXT NOT NULL DEFAULT 'assistant',
+        bind_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'active',
+        settings TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        ended_at TEXT
+    );
+    CREATE INDEX voice_sessions_user ON voice_sessions(username, status);
+    CREATE TABLE voice_segments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL REFERENCES voice_sessions(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL,
+        speaker TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL,
+        language TEXT,
+        seconds REAL NOT NULL DEFAULT 0,
+        meta TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX voice_segments_session ON voice_segments(session_id, seq);
+    CREATE TABLE voice_watches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL REFERENCES voice_sessions(id) ON DELETE CASCADE,
+        task_id INTEGER NOT NULL REFERENCES tasks(id),
+        username TEXT NOT NULL,
+        project_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'watching',
+        last_event_id INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        done_at TEXT
+    );
+    CREATE INDEX voice_watches_status ON voice_watches(status);
+    CREATE TABLE voice_terms (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER REFERENCES projects(id),
+        term TEXT NOT NULL,
+        aliases TEXT NOT NULL DEFAULT '[]',
+        spoken_as TEXT NOT NULL DEFAULT '',
+        language TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

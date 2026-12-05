@@ -1,0 +1,962 @@
+{
+  "generated_at": "2026-12-05T02:56:20+00:00",
+  "hardware": {
+    "cpu_model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "logical_cores": 4,
+    "physical_cores": 4,
+    "ram_total_mb": 16087,
+    "ram_used_mb": 517,
+    "gpus": [],
+    "gpu_runtime": {
+      "cuda_devices_ctranslate2": 0,
+      "onnxruntime_providers": [
+        "AzureExecutionProvider",
+        "CPUExecutionProvider"
+      ]
+    },
+    "os": "Linux 6.18.44-fc-v1252 (#1 SMP PREEMPT_DYNAMIC @0)",
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "disk_free_gb": 56.1,
+    "local_llm_processes": [],
+    "nvidia_driver": null,
+    "summary": "Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical cores, 15.7 GB RAM, no NVIDIA GPU, Linux 6.18.44-fc-v1252 (#1 SMP PREEMPT_DYNAMIC @0)"
+  },
+  "audio_dir": "/tmp/bench_audio",
+  "stt": [
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-base",
+      "load_and_warmup_seconds": 0.897,
+      "peak_rss_mb": 1330.4,
+      "rss_before_load_mb": 30.3,
+      "cases": [
+        {
+          "file": "en_jfk.wav",
+          "language": "en",
+          "source": "Recorded human speech: J. F. Kennedy inaugural address 1961 (public domain), sample from the whisper.cpp repository",
+          "synthetic": false,
+          "audio_seconds": 11.0,
+          "compute_seconds": 0.664,
+          "rtf": 0.06,
+          "cpu_util_pct": 83.5,
+          "wer": 0.0455,
+          "cer": 0.0241,
+          "hypothesis": "And so my fellow Americans asked not what your country can do for you, ask what you can do for your country.",
+          "reference": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_0.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 6.62,
+          "compute_seconds": 0.506,
+          "rtf": 0.076,
+          "cpu_util_pct": 92.9,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "After early nightfall, the yellow lamps would light up here and there, the squalid quarter of the brothels.",
+          "reference": "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_1.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 16.71,
+          "compute_seconds": 1.178,
+          "rtf": 0.07,
+          "cpu_util_pct": 91.9,
+          "wer": 0.0625,
+          "cer": 0.005,
+          "hypothesis": "God as a direct consequence of the sin which man thus punished had given her a lovely child whose place was on that same dishonored bosom to connect her parent forever with the race and descent of mortals and to be finally a blessed soul in heaven.",
+          "reference": "GOD AS A DIRECT CONSEQUENCE OF THE SIN WHICH MAN THUS PUNISHED HAD GIVEN HER A LOVELY CHILD WHOSE PLACE WAS ON THAT SAME DISHONOURED BOSOM TO CONNECT HER PARENT FOR EVER WITH THE RACE AND DESCENT OF MORTALS AND TO BE FINALLY A BLESSED SOUL IN HEAVEN",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_8k.wav",
+          "language": "en",
+          "source": "Recorded human read speech, 8 kHz telephone-band copy (LibriSpeech, CC BY 4.0)",
+          "synthetic": false,
+          "audio_seconds": 4.83,
+          "compute_seconds": 0.336,
+          "rtf": 0.07,
+          "cpu_util_pct": 95.3,
+          "wer": 0.0909,
+          "cer": 0.0469,
+          "hypothesis": "Yet these thoughts affected Hester Prin less with hope than apprehension.",
+          "reference": "YET THESE THOUGHTS AFFECTED HESTER PRYNNE LESS WITH HOPE THAN APPREHENSION",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        }
+      ],
+      "concurrency": [
+        {
+          "concurrent_requests": 1,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 1.217,
+          "latency_p95": 1.217,
+          "wall_seconds": 1.218,
+          "throughput_audio_s_per_s": 13.73
+        },
+        {
+          "concurrent_requests": 2,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 1.967,
+          "latency_p95": 1.981,
+          "wall_seconds": 1.994,
+          "throughput_audio_s_per_s": 16.77
+        },
+        {
+          "concurrent_requests": 4,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 3.128,
+          "latency_p95": 3.18,
+          "wall_seconds": 3.236,
+          "throughput_audio_s_per_s": 20.66
+        }
+      ]
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-small",
+      "load_and_warmup_seconds": 2.007,
+      "peak_rss_mb": 2929.0,
+      "rss_before_load_mb": 30.4,
+      "cases": [
+        {
+          "file": "en_jfk.wav",
+          "language": "en",
+          "source": "Recorded human speech: J. F. Kennedy inaugural address 1961 (public domain), sample from the whisper.cpp repository",
+          "synthetic": false,
+          "audio_seconds": 11.0,
+          "compute_seconds": 1.845,
+          "rtf": 0.168,
+          "cpu_util_pct": 96.6,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+          "reference": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_0.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 6.62,
+          "compute_seconds": 1.45,
+          "rtf": 0.219,
+          "cpu_util_pct": 97.9,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "After early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels.",
+          "reference": "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_1.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 16.71,
+          "compute_seconds": 4.157,
+          "rtf": 0.249,
+          "cpu_util_pct": 97.3,
+          "wer": 0.0625,
+          "cer": 0.005,
+          "hypothesis": "God, as a direct consequence of the sin which man thus punished, had given her a lovely child, whose place was on that same dishonored bosom to connect her parent forever with the race and descent of mortals, and to be finally a blessed soul in heaven.",
+          "reference": "GOD AS A DIRECT CONSEQUENCE OF THE SIN WHICH MAN THUS PUNISHED HAD GIVEN HER A LOVELY CHILD WHOSE PLACE WAS ON THAT SAME DISHONOURED BOSOM TO CONNECT HER PARENT FOR EVER WITH THE RACE AND DESCENT OF MORTALS AND TO BE FINALLY A BLESSED SOUL IN HEAVEN",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_8k.wav",
+          "language": "en",
+          "source": "Recorded human read speech, 8 kHz telephone-band copy (LibriSpeech, CC BY 4.0)",
+          "synthetic": false,
+          "audio_seconds": 4.83,
+          "compute_seconds": 1.052,
+          "rtf": 0.218,
+          "cpu_util_pct": 98.2,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "Yet these thoughts affected Hester Prynne less with hope than apprehension.",
+          "reference": "YET THESE THOUGHTS AFFECTED HESTER PRYNNE LESS WITH HOPE THAN APPREHENSION",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        }
+      ],
+      "concurrency": [
+        {
+          "concurrent_requests": 1,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 4.351,
+          "latency_p95": 4.351,
+          "wall_seconds": 4.351,
+          "throughput_audio_s_per_s": 3.84
+        },
+        {
+          "concurrent_requests": 2,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 6.899,
+          "latency_p95": 7.042,
+          "wall_seconds": 7.057,
+          "throughput_audio_s_per_s": 4.74
+        },
+        {
+          "concurrent_requests": 4,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 11.359,
+          "latency_p95": 11.48,
+          "wall_seconds": 11.484,
+          "throughput_audio_s_per_s": 5.82
+        }
+      ]
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-tiny",
+      "load_and_warmup_seconds": 0.626,
+      "peak_rss_mb": 879.5,
+      "rss_before_load_mb": 30.4,
+      "cases": [
+        {
+          "file": "en_jfk.wav",
+          "language": "en",
+          "source": "Recorded human speech: J. F. Kennedy inaugural address 1961 (public domain), sample from the whisper.cpp repository",
+          "synthetic": false,
+          "audio_seconds": 11.0,
+          "compute_seconds": 0.338,
+          "rtf": 0.031,
+          "cpu_util_pct": 84.4,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "And so my fellow Americans ask not what your country can do for you, ask what you can do for your country.",
+          "reference": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_0.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 6.62,
+          "compute_seconds": 0.318,
+          "rtf": 0.048,
+          "cpu_util_pct": 86.6,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "After early nightfall, the yellow lamps would light up here and there the squalid quarter of the brothels.",
+          "reference": "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_1.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 16.71,
+          "compute_seconds": 0.683,
+          "rtf": 0.041,
+          "cpu_util_pct": 86.0,
+          "wer": 0.0625,
+          "cer": 0.005,
+          "hypothesis": "God, as a direct consequence of the sin which man thus punished, had given her a lovely child, whose place was on that same dishonored bosom to connect her parent forever with the race and descent of mortals, and to be finally a blessed soul in heaven.",
+          "reference": "GOD AS A DIRECT CONSEQUENCE OF THE SIN WHICH MAN THUS PUNISHED HAD GIVEN HER A LOVELY CHILD WHOSE PLACE WAS ON THAT SAME DISHONOURED BOSOM TO CONNECT HER PARENT FOR EVER WITH THE RACE AND DESCENT OF MORTALS AND TO BE FINALLY A BLESSED SOUL IN HEAVEN",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_8k.wav",
+          "language": "en",
+          "source": "Recorded human read speech, 8 kHz telephone-band copy (LibriSpeech, CC BY 4.0)",
+          "synthetic": false,
+          "audio_seconds": 4.83,
+          "compute_seconds": 0.191,
+          "rtf": 0.04,
+          "cpu_util_pct": 93.1,
+          "wer": 0.1818,
+          "cer": 0.0938,
+          "hypothesis": "Yet these thoughts affected her prin less with hope than apprehension.",
+          "reference": "YET THESE THOUGHTS AFFECTED HESTER PRYNNE LESS WITH HOPE THAN APPREHENSION",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        }
+      ],
+      "concurrency": [
+        {
+          "concurrent_requests": 1,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 0.699,
+          "latency_p95": 0.699,
+          "wall_seconds": 0.699,
+          "throughput_audio_s_per_s": 23.91
+        },
+        {
+          "concurrent_requests": 2,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 1.066,
+          "latency_p95": 1.116,
+          "wall_seconds": 1.131,
+          "throughput_audio_s_per_s": 29.55
+        },
+        {
+          "concurrent_requests": 4,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 1.757,
+          "latency_p95": 1.833,
+          "wall_seconds": 1.834,
+          "throughput_audio_s_per_s": 36.46
+        }
+      ]
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-turbo",
+      "load_and_warmup_seconds": 3.188,
+      "peak_rss_mb": 4164.1,
+      "rss_before_load_mb": 30.3,
+      "cases": [
+        {
+          "file": "en_jfk.wav",
+          "language": "en",
+          "source": "Recorded human speech: J. F. Kennedy inaugural address 1961 (public domain), sample from the whisper.cpp repository",
+          "synthetic": false,
+          "audio_seconds": 11.0,
+          "compute_seconds": 1.398,
+          "rtf": 0.127,
+          "cpu_util_pct": 95.7,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+          "reference": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_0.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 6.62,
+          "compute_seconds": 0.959,
+          "rtf": 0.145,
+          "cpu_util_pct": 97.0,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "after early nightfall the yellow lamps would light up here and there the squalid quarter of the brothels",
+          "reference": "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_1.wav",
+          "language": "en",
+          "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+          "synthetic": false,
+          "audio_seconds": 16.71,
+          "compute_seconds": 2.725,
+          "rtf": 0.163,
+          "cpu_util_pct": 95.9,
+          "wer": 0.0625,
+          "cer": 0.005,
+          "hypothesis": "god as a direct consequence of the sin which man thus punished had given her a lovely child whose place was on that same dishonored bosom to connect her parent forever with the race and descent of mortals and to be finally a blessed soul in heaven",
+          "reference": "GOD AS A DIRECT CONSEQUENCE OF THE SIN WHICH MAN THUS PUNISHED HAD GIVEN HER A LOVELY CHILD WHOSE PLACE WAS ON THAT SAME DISHONOURED BOSOM TO CONNECT HER PARENT FOR EVER WITH THE RACE AND DESCENT OF MORTALS AND TO BE FINALLY A BLESSED SOUL IN HEAVEN",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        },
+        {
+          "file": "en_libri_8k.wav",
+          "language": "en",
+          "source": "Recorded human read speech, 8 kHz telephone-band copy (LibriSpeech, CC BY 4.0)",
+          "synthetic": false,
+          "audio_seconds": 4.83,
+          "compute_seconds": 0.798,
+          "rtf": 0.165,
+          "cpu_util_pct": 97.5,
+          "wer": 0.0,
+          "cer": 0.0,
+          "hypothesis": "yet these thoughts affected hester prynne less with hope than apprehension",
+          "reference": "YET THESE THOUGHTS AFFECTED HESTER PRYNNE LESS WITH HOPE THAN APPREHENSION",
+          "detected_language": "en",
+          "language_detected_correctly": true
+        }
+      ],
+      "concurrency": [
+        {
+          "concurrent_requests": 1,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 2.616,
+          "latency_p95": 2.616,
+          "wall_seconds": 2.616,
+          "throughput_audio_s_per_s": 6.39
+        },
+        {
+          "concurrent_requests": 2,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 5.378,
+          "latency_p95": 5.389,
+          "wall_seconds": 5.39,
+          "throughput_audio_s_per_s": 6.2
+        },
+        {
+          "concurrent_requests": 4,
+          "audio_seconds_each": 16.71,
+          "latency_p50": 9.371,
+          "latency_p95": 9.635,
+          "wall_seconds": 9.638,
+          "throughput_audio_s_per_s": 6.94
+        }
+      ]
+    }
+  ],
+  "tts": [
+    {
+      "voice": "ar_JO-kareem-medium",
+      "language": "ar",
+      "load_seconds": 0.292,
+      "first_sentence_seconds": 0.338,
+      "sentences": [
+        {
+          "text": "أكمل وكيل التطوير وحدة إنشاء الرحلات.",
+          "synth_seconds": 0.338,
+          "audio_seconds": 4.32,
+          "rtf": 0.078,
+          "cpu_util_pct": 56.2,
+          "sample": "/tmp/bench_out/samples_20261205_025620/ar_JO-kareem-medium_1.wav"
+        },
+        {
+          "text": "يقوم وكيل الجودة حالياً بتنفيذ الاختبارات الآلية.",
+          "synth_seconds": 0.187,
+          "audio_seconds": 5.99,
+          "rtf": 0.031,
+          "cpu_util_pct": 100.1,
+          "sample": "/tmp/bench_out/samples_20261205_025620/ar_JO-kareem-medium_2.wav"
+        },
+        {
+          "text": "الموافقة النهائية بانتظار شخص مخول.",
+          "synth_seconds": 0.154,
+          "audio_seconds": 4.31,
+          "rtf": 0.036,
+          "cpu_util_pct": 99.2,
+          "sample": "/tmp/bench_out/samples_20261205_025620/ar_JO-kareem-medium_3.wav"
+        }
+      ],
+      "peak_rss_mb": 283.6,
+      "gender": "male"
+    },
+    {
+      "voice": "en_US-amy-medium",
+      "language": "en",
+      "load_seconds": 0.367,
+      "first_sentence_seconds": 0.361,
+      "sentences": [
+        {
+          "text": "The Development Agent has completed the trip creation module.",
+          "synth_seconds": 0.361,
+          "audio_seconds": 3.88,
+          "rtf": 0.093,
+          "cpu_util_pct": 34.7,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-amy-medium_1.wav"
+        },
+        {
+          "text": "The QA Agent is currently executing automated tests on Spring Boot and SQL Server.",
+          "synth_seconds": 0.162,
+          "audio_seconds": 6.23,
+          "rtf": 0.026,
+          "cpu_util_pct": 101.6,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-amy-medium_2.wav"
+        },
+        {
+          "text": "Final authorization is waiting for an authorized human approver.",
+          "synth_seconds": 0.107,
+          "audio_seconds": 4.45,
+          "rtf": 0.024,
+          "cpu_util_pct": 100.8,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-amy-medium_3.wav"
+        }
+      ],
+      "peak_rss_mb": 291.0,
+      "gender": "female"
+    },
+    {
+      "voice": "en_US-lessac-medium",
+      "language": "en",
+      "load_seconds": 0.323,
+      "first_sentence_seconds": 0.256,
+      "sentences": [
+        {
+          "text": "The Development Agent has completed the trip creation module.",
+          "synth_seconds": 0.256,
+          "audio_seconds": 3.34,
+          "rtf": 0.077,
+          "cpu_util_pct": 42.0,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-lessac-medium_1.wav"
+        },
+        {
+          "text": "The QA Agent is currently executing automated tests on Spring Boot and SQL Server.",
+          "synth_seconds": 0.136,
+          "audio_seconds": 5.26,
+          "rtf": 0.026,
+          "cpu_util_pct": 99.6,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-lessac-medium_2.wav"
+        },
+        {
+          "text": "Final authorization is waiting for an authorized human approver.",
+          "synth_seconds": 0.089,
+          "audio_seconds": 3.54,
+          "rtf": 0.025,
+          "cpu_util_pct": 98.4,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-lessac-medium_3.wav"
+        }
+      ],
+      "peak_rss_mb": 241.0,
+      "gender": "female"
+    },
+    {
+      "voice": "en_US-ryan-medium",
+      "language": "en",
+      "load_seconds": 0.33,
+      "first_sentence_seconds": 0.232,
+      "sentences": [
+        {
+          "text": "The Development Agent has completed the trip creation module.",
+          "synth_seconds": 0.232,
+          "audio_seconds": 3.03,
+          "rtf": 0.077,
+          "cpu_util_pct": 42.0,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-ryan-medium_1.wav"
+        },
+        {
+          "text": "The QA Agent is currently executing automated tests on Spring Boot and SQL Server.",
+          "synth_seconds": 0.134,
+          "audio_seconds": 5.29,
+          "rtf": 0.025,
+          "cpu_util_pct": 99.0,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-ryan-medium_2.wav"
+        },
+        {
+          "text": "Final authorization is waiting for an authorized human approver.",
+          "synth_seconds": 0.081,
+          "audio_seconds": 3.32,
+          "rtf": 0.024,
+          "cpu_util_pct": 98.8,
+          "sample": "/tmp/bench_out/samples_20261205_025620/en_US-ryan-medium_3.wav"
+        }
+      ],
+      "peak_rss_mb": 240.9,
+      "gender": "male"
+    }
+  ],
+  "round_trip": {
+    "recogniser": "sherpa_whisper:whisper-small",
+    "cases": [
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/ar_JO-kareem-medium_1.wav",
+        "language": "ar",
+        "source": "synthetic: Piper voice ar_JO-kareem-medium",
+        "synthetic": true,
+        "audio_seconds": 4.32,
+        "compute_seconds": 3.127,
+        "rtf": 0.724,
+        "cpu_util_pct": 60.2,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "أكمل وكيل التطوير وحدة إنشاء الرحلات",
+        "reference": "أكمل وكيل التطوير وحدة إنشاء الرحلات.",
+        "voice": "ar_JO-kareem-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/ar_JO-kareem-medium_2.wav",
+        "language": "ar",
+        "source": "synthetic: Piper voice ar_JO-kareem-medium",
+        "synthetic": true,
+        "audio_seconds": 5.99,
+        "compute_seconds": 1.768,
+        "rtf": 0.295,
+        "cpu_util_pct": 98.0,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "يقوم وكيل الجودة حالياً بتنفيذ الإختبارات الآلية",
+        "reference": "يقوم وكيل الجودة حالياً بتنفيذ الاختبارات الآلية.",
+        "voice": "ar_JO-kareem-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/ar_JO-kareem-medium_3.wav",
+        "language": "ar",
+        "source": "synthetic: Piper voice ar_JO-kareem-medium",
+        "synthetic": true,
+        "audio_seconds": 4.31,
+        "compute_seconds": 1.298,
+        "rtf": 0.301,
+        "cpu_util_pct": 97.3,
+        "wer": 0.2,
+        "cer": 0.0333,
+        "hypothesis": "الموافقة النهاية بانتظار شخص مخول",
+        "reference": "الموافقة النهائية بانتظار شخص مخول.",
+        "voice": "ar_JO-kareem-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-amy-medium_1.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-amy-medium",
+        "synthetic": true,
+        "audio_seconds": 3.88,
+        "compute_seconds": 0.778,
+        "rtf": 0.201,
+        "cpu_util_pct": 98.0,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "The development agent has completed the trip creation module.",
+        "reference": "The Development Agent has completed the trip creation module.",
+        "voice": "en_US-amy-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-amy-medium_2.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-amy-medium",
+        "synthetic": true,
+        "audio_seconds": 6.23,
+        "compute_seconds": 1.164,
+        "rtf": 0.187,
+        "cpu_util_pct": 97.5,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "The QA agent is currently executing automated tests on Spring Boot and SQL Server.",
+        "reference": "The QA Agent is currently executing automated tests on Spring Boot and SQL Server.",
+        "voice": "en_US-amy-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-amy-medium_3.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-amy-medium",
+        "synthetic": true,
+        "audio_seconds": 4.45,
+        "compute_seconds": 0.81,
+        "rtf": 0.182,
+        "cpu_util_pct": 97.0,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "Final authorization is waiting for an authorized human approver.",
+        "reference": "Final authorization is waiting for an authorized human approver.",
+        "voice": "en_US-amy-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-lessac-medium_1.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-lessac-medium",
+        "synthetic": true,
+        "audio_seconds": 3.34,
+        "compute_seconds": 0.71,
+        "rtf": 0.212,
+        "cpu_util_pct": 97.5,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "The development agent has completed the trip creation module.",
+        "reference": "The Development Agent has completed the trip creation module.",
+        "voice": "en_US-lessac-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-lessac-medium_2.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-lessac-medium",
+        "synthetic": true,
+        "audio_seconds": 5.26,
+        "compute_seconds": 1.092,
+        "rtf": 0.208,
+        "cpu_util_pct": 97.8,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "The QA agent is currently executing automated tests on Spring Boot and SQL Server.",
+        "reference": "The QA Agent is currently executing automated tests on Spring Boot and SQL Server.",
+        "voice": "en_US-lessac-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-lessac-medium_3.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-lessac-medium",
+        "synthetic": true,
+        "audio_seconds": 3.54,
+        "compute_seconds": 0.743,
+        "rtf": 0.21,
+        "cpu_util_pct": 98.6,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "Final authorization is waiting for an authorized human approver.",
+        "reference": "Final authorization is waiting for an authorized human approver.",
+        "voice": "en_US-lessac-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-ryan-medium_1.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-ryan-medium",
+        "synthetic": true,
+        "audio_seconds": 3.03,
+        "compute_seconds": 0.674,
+        "rtf": 0.222,
+        "cpu_util_pct": 99.8,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "The development agent has completed the trip creation module.",
+        "reference": "The Development Agent has completed the trip creation module.",
+        "voice": "en_US-ryan-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-ryan-medium_2.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-ryan-medium",
+        "synthetic": true,
+        "audio_seconds": 5.29,
+        "compute_seconds": 1.068,
+        "rtf": 0.202,
+        "cpu_util_pct": 98.1,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "The QA agent is currently executing automated tests on Spring Boot and SQL Server.",
+        "reference": "The QA Agent is currently executing automated tests on Spring Boot and SQL Server.",
+        "voice": "en_US-ryan-medium"
+      },
+      {
+        "file": "/tmp/bench_out/samples_20261205_025620/en_US-ryan-medium_3.wav",
+        "language": "en",
+        "source": "synthetic: Piper voice en_US-ryan-medium",
+        "synthetic": true,
+        "audio_seconds": 3.32,
+        "compute_seconds": 0.739,
+        "rtf": 0.223,
+        "cpu_util_pct": 99.1,
+        "wer": 0.0,
+        "cer": 0.0,
+        "hypothesis": "Final authorization is waiting for an authorized human approver.",
+        "reference": "Final authorization is waiting for an authorized human approver.",
+        "voice": "en_US-ryan-medium"
+      }
+    ],
+    "error": null,
+    "label": "SYNTHETIC speech (TTS output). Intelligibility proxy only; not speech recognition accuracy and not a voice quality rating."
+  },
+  "notes": [
+    "STT engine faster_whisper not measured: no CTranslate2 Whisper model in /tmp/aai_home/models/whisper"
+  ],
+  "cases": [
+    {
+      "file": "en_jfk.wav",
+      "language": "en",
+      "source": "Recorded human speech: J. F. Kennedy inaugural address 1961 (public domain), sample from the whisper.cpp repository",
+      "synthetic": false,
+      "reference": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    {
+      "file": "en_libri_0.wav",
+      "language": "en",
+      "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+      "synthetic": false,
+      "reference": "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS"
+    },
+    {
+      "file": "en_libri_1.wav",
+      "language": "en",
+      "source": "Recorded human read speech: LibriSpeech test sample (CC BY 4.0), shipped with sherpa-onnx test_wavs",
+      "synthetic": false,
+      "reference": "GOD AS A DIRECT CONSEQUENCE OF THE SIN WHICH MAN THUS PUNISHED HAD GIVEN HER A LOVELY CHILD WHOSE PLACE WAS ON THAT SAME DISHONOURED BOSOM TO CONNECT HER PARENT FOR EVER WITH THE RACE AND DESCENT OF MORTALS AND TO BE FINALLY A BLESSED SOUL IN HEAVEN"
+    },
+    {
+      "file": "en_libri_8k.wav",
+      "language": "en",
+      "source": "Recorded human read speech, 8 kHz telephone-band copy (LibriSpeech, CC BY 4.0)",
+      "synthetic": false,
+      "reference": "YET THESE THOUGHTS AFFECTED HESTER PRYNNE LESS WITH HOPE THAN APPREHENSION"
+    }
+  ],
+  "concurrency": [
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-base",
+      "concurrent_requests": 1,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 1.217,
+      "latency_p95": 1.217,
+      "wall_seconds": 1.218,
+      "throughput_audio_s_per_s": 13.73
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-base",
+      "concurrent_requests": 2,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 1.967,
+      "latency_p95": 1.981,
+      "wall_seconds": 1.994,
+      "throughput_audio_s_per_s": 16.77
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-base",
+      "concurrent_requests": 4,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 3.128,
+      "latency_p95": 3.18,
+      "wall_seconds": 3.236,
+      "throughput_audio_s_per_s": 20.66
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-small",
+      "concurrent_requests": 1,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 4.351,
+      "latency_p95": 4.351,
+      "wall_seconds": 4.351,
+      "throughput_audio_s_per_s": 3.84
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-small",
+      "concurrent_requests": 2,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 6.899,
+      "latency_p95": 7.042,
+      "wall_seconds": 7.057,
+      "throughput_audio_s_per_s": 4.74
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-small",
+      "concurrent_requests": 4,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 11.359,
+      "latency_p95": 11.48,
+      "wall_seconds": 11.484,
+      "throughput_audio_s_per_s": 5.82
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-tiny",
+      "concurrent_requests": 1,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 0.699,
+      "latency_p95": 0.699,
+      "wall_seconds": 0.699,
+      "throughput_audio_s_per_s": 23.91
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-tiny",
+      "concurrent_requests": 2,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 1.066,
+      "latency_p95": 1.116,
+      "wall_seconds": 1.131,
+      "throughput_audio_s_per_s": 29.55
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-tiny",
+      "concurrent_requests": 4,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 1.757,
+      "latency_p95": 1.833,
+      "wall_seconds": 1.834,
+      "throughput_audio_s_per_s": 36.46
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-turbo",
+      "concurrent_requests": 1,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 2.616,
+      "latency_p95": 2.616,
+      "wall_seconds": 2.616,
+      "throughput_audio_s_per_s": 6.39
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-turbo",
+      "concurrent_requests": 2,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 5.378,
+      "latency_p95": 5.389,
+      "wall_seconds": 5.39,
+      "throughput_audio_s_per_s": 6.2
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-turbo",
+      "concurrent_requests": 4,
+      "audio_seconds_each": 16.71,
+      "latency_p50": 9.371,
+      "latency_p95": 9.635,
+      "wall_seconds": 9.638,
+      "throughput_audio_s_per_s": 6.94
+    }
+  ],
+  "summary": [
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-base",
+      "language": "en",
+      "synthetic": false,
+      "recordings": 4,
+      "audio_seconds": 39.2,
+      "wer": 0.0505,
+      "cer": 0.013,
+      "rtf": 0.069,
+      "language_id_correct": 4,
+      "load_seconds": 0.897,
+      "peak_rss_mb": 1330.4
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-small",
+      "language": "en",
+      "synthetic": false,
+      "recordings": 4,
+      "audio_seconds": 39.2,
+      "wer": 0.0303,
+      "cer": 0.0024,
+      "rtf": 0.217,
+      "language_id_correct": 4,
+      "load_seconds": 2.007,
+      "peak_rss_mb": 2929.0
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-tiny",
+      "language": "en",
+      "synthetic": false,
+      "recordings": 4,
+      "audio_seconds": 39.2,
+      "wer": 0.0505,
+      "cer": 0.0128,
+      "rtf": 0.039,
+      "language_id_correct": 4,
+      "load_seconds": 0.626,
+      "peak_rss_mb": 879.5
+    },
+    {
+      "engine": "sherpa_whisper",
+      "model": "whisper-turbo",
+      "language": "en",
+      "synthetic": false,
+      "recordings": 4,
+      "audio_seconds": 39.2,
+      "wer": 0.0303,
+      "cer": 0.0024,
+      "rtf": 0.15,
+      "language_id_correct": 4,
+      "load_seconds": 3.188,
+      "peak_rss_mb": 4164.1
+    }
+  ]
+}

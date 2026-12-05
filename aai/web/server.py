@@ -402,7 +402,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                          float(f.settings.get("workers.poll_seconds", 1.0)))
             f.scheduler.start(float(f.settings.get("workers.scheduler_poll_seconds", 30)))
             f.pipelines.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
+            f.voice_orch.start()
         yield
+        f.voice_orch.stop()
         f.pipelines.stop_runner()
         f.scheduler.stop()
         f.orchestrator.stop_workers()
@@ -1621,14 +1623,20 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     # --- system --------------------------------------------------------------------------
     @app.get("/api/system/prerequisites")
     def prereqs(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
-        return detect_all(f.settings.data["llm"]["endpoints"])
+        from ..voice.components import components
+        out = detect_all(f.settings.data["llm"]["endpoints"])
+        out["voice"] = components(f.settings.home, f.settings.data.get("voice", {}), f.settings.data.get("tts", {}))
+        return out
 
     @app.get("/api/system/health")
     def system_health(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        vh = f.voice_orch.health()
         return {"version": __version__, "deployment_mode": f.settings.get("deployment_mode"),
                 "gpu": gpu_status(), "resources": system_resources(), "tasks": f.orchestrator.active_work(),
                 "active_sessions": f.users.active_session_count(), "kill_switch": f.orchestrator.kill_switch(),
-                "secret_backend": f.secrets.backend(), "workers": len(f.orchestrator._threads)}
+                "secret_backend": f.secrets.backend(), "workers": len(f.orchestrator._threads),
+                "voice": {k: vh[k] for k in ("accepting", "stt_ready", "vad", "sessions", "queues", "watching_tasks",
+                                             "counters", "pump_alive")} | {"tts_available": vh["tts"]["available"]}}
 
     @app.post("/api/system/kill-switch")
     def kill(body: KillIn, ctx: Ctx = Depends(need("system.control"))) -> dict[str, Any]:
@@ -1712,6 +1720,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     from . import routes_mgmt
     routes_mgmt.register(app, f, session=session, need=need, check_project=check_project,
                          visible_projects=visible_projects)
+    from . import routes_voice
+    routes_voice.register(app, f, session=session, need=need, check_project=check_project,
+                          visible_projects=visible_projects)
 
     # --- static UI -----------------------------------------------------------------------
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
