@@ -175,8 +175,15 @@ class AgentRunner:
                 hint = (f" Your reply was cut off at the limit of {agent.max_reply_tokens} tokens: write less per"
                         " action, e.g. save a large document in several save_artifact calls with mode 'append'."
                         if cut else "")
-                again = (" Call the tool again with complete, valid JSON arguments." if native else
-                         " Reply with exactly one JSON object as specified.")
+                if native and parse_error.startswith("the arguments"):
+                    again = " Call the tool again with complete, valid JSON arguments."
+                elif native:
+                    # gpt-oss-20B answered "I'm sorry, but I can't complete this task" in plain text: steer it to a
+                    # small next step instead of only asking for a tool call.
+                    again = (" Reply with a tool call. Do not give up: if the task looks too large, do only the next"
+                             " small step now (read one file, write one file, or run the tests).")
+                else:
+                    again = " Reply with exactly one JSON object as specified."
                 state["messages"].append({"role": "user", "content": f"Your reply was not a valid action ({parse_error})."
                                           + again + hint})
                 if state["consecutive_errors"] >= agent.max_consecutive_errors:

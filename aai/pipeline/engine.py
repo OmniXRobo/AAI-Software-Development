@@ -635,7 +635,18 @@ class PipelineEngine:
         p = self.get(row["pipeline_id"])
         d = self._defs(p).get(row["key"]) or {}
         if d.get("plan"):
-            return self._plan_problem(p)
+            ev = row["evidence"]
+            ev = json.loads(ev) if isinstance(ev, str) and ev else (ev or {})
+            focus = ev.get("focus")
+            if focus:
+                item = next((i for i in self._plan_items(p) if str(i.get("id")) == focus["id"]), None)
+                if item is None or item.get("status") != "done":
+                    return (f"plan item {focus['id']} ({focus['title']}) is not marked done in"
+                            f" {ARTIFACTS['dev_plan']}. Build it, run its tests, then mark it done.")
+                return None
+            if not self._plan_items(p):
+                return self._plan_problem(p)
+            return None if not [i for i in self._plan_items(p) if i.get("status") != "done"] else self._plan_problem(p)
         if not d.get("artifact") or "{name}" in ARTIFACTS[d["artifact"]]:
             return None
         rel = ARTIFACTS[d["artifact"]]
@@ -649,6 +660,54 @@ class PipelineEngine:
             return f"{rel} is unchanged since this stage started: you have not saved it (kind '{d['artifact']}')."
         return None
 
+    def _plan_items(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        pf = self._workspace(p) / ARTIFACTS["dev_plan"]
+        try:
+            plan = json.loads(pf.read_text(encoding="utf-8")) if pf.exists() else []
+        except ValueError:
+            return []
+        return [i for i in plan if isinstance(i, dict)] if isinstance(plan, list) else []
+
+    def _next_focus(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        """The plan item the next development task works on (doing first, then todo), or None."""
+        items = self._plan_items(p)
+        for status in ("doing", "todo"):
+            for i in items:
+                if i.get("status") == status:
+                    return {"id": str(i.get("id")), "title": str(i.get("title", ""))}
+        return None
+
+    def _queue_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any], *,
+                     focus: dict[str, Any] | None = None, rounds: int = 1, stalls: int = 0) -> int:
+        text = self._fmt(p, d)
+        if d.get("plan"):
+            if focus:
+                text += (f"\n\nTHIS TASK: build only plan item {focus['id']} ({focus['title']}). The plan is in"
+                         f" docs/aai/dev_plan.json and other items are handled by later tasks. Read the existing code"
+                         f" first, add or change the files this item needs, write its tests, run them, then mark"
+                         f" {focus['id']} done: save_artifact kind 'dev_plan', mode 'append', content"
+                         f" [{{\"id\": \"{focus['id']}\", \"title\": ..., \"status\": \"done\"}}] (this updates that"
+                         f" item), and call finish.")
+            elif self._plan_items(p):
+                text += ("\n\nTHIS TASK: every plan item is marked done. Make the whole test suite pass, fix what"
+                         " fails, then call finish.")
+        title = f"[Pipeline #{p['id']}] {d['title']}" + (f" — {focus['id']} {focus['title']}"[:120] if focus else "")
+        tid = self.orch.create_task(project_id=p["project_id"], title=title, agent_id=d["agent"], instructions=text,
+                                    verify_commands=self._verify(p, d), created_by=f"pipeline:{p['id']}",
+                                    requires_approval=False, max_attempts=2)
+        before = None
+        if d.get("artifact") and "{name}" not in ARTIFACTS[d["artifact"]]:
+            af = self._workspace(p) / ARTIFACTS[d["artifact"]]
+            before = hashlib.sha256(af.read_bytes()).hexdigest() if af.exists() else None
+        evidence: dict[str, Any] = {"artifact_before": before}
+        if d.get("plan"):
+            evidence.update({"rounds": rounds, "stalls": stalls, "focus": focus})
+        self._set_stage(stage["id"], "running", task_id=tid, attempts=stage["attempts"] + 1,
+                        message=f"Task #{tid} queued for {d['agent']}" + (f" ({focus['id']} {focus['title']})"
+                                                                         if focus else ""), evidence=evidence)
+        self._save_ctx(p["id"], p["context"], "running")
+        return tid
+
     def _run_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         if stage["status"] == "pending" and d.get("prepare") == "design":
             folder = self._workspace(p) / "docs/aai/design_inputs"
@@ -656,21 +715,25 @@ class PipelineEngine:
             (folder / "THEME.json").write_text(json.dumps(self._design_theme(p), indent=2, ensure_ascii=False),
                                                encoding="utf-8")
         if stage["status"] == "pending":
-            tid = self.orch.create_task(project_id=p["project_id"], title=f"[Pipeline #{p['id']}] {d['title']}",
-                                        agent_id=d["agent"], instructions=self._fmt(p, d),
-                                        verify_commands=self._verify(p, d), created_by=f"pipeline:{p['id']}",
-                                        requires_approval=False, max_attempts=2)
-            before = None
-            if d.get("artifact") and "{name}" not in ARTIFACTS[d["artifact"]]:
-                af = self._workspace(p) / ARTIFACTS[d["artifact"]]
-                before = hashlib.sha256(af.read_bytes()).hexdigest() if af.exists() else None
-            self._set_stage(stage["id"], "running", task_id=tid, attempts=stage["attempts"] + 1,
-                            message=f"Task #{tid} queued for {d['agent']}", evidence={"artifact_before": before})
-            self._save_ctx(p["id"], p["context"], "running")
+            focus = self._next_focus(p) if d.get("plan") else None
+            self._queue_agent(p, stage, d, focus=focus, rounds=1, stalls=0)
             return False
         task = self.orch.task(stage["task_id"])
         if task["status"] in ("queued", "running", "paused", "pause_requested", "waiting_approval", "cancel_requested"):
             return False
+        if d.get("plan") and task["status"] in ("succeeded", "failed"):
+            # Work through the plan one item per task: found in the Bus Trip acceptance test, a CPU-hosted 20B
+            # model refused ("I can't complete this task") when handed the whole application in one task.
+            ev = stage.get("evidence") or {}
+            open_items = [i for i in self._plan_items(p) if i.get("status") != "done"]
+            finished = task["status"] == "succeeded" and not open_items and self._plan_problem(p) is None
+            if not finished:
+                rounds, stalls = int(ev.get("rounds", 1)), int(ev.get("stalls", 0))
+                stalls = 0 if self._wrote_files(task["id"]) else stalls + 1
+                limit = 3 * max(len(self._plan_items(p)), 1) + 3
+                if rounds < limit and stalls < 3:
+                    self._queue_agent(p, stage, d, focus=self._next_focus(p), rounds=rounds + 1, stalls=stalls)
+                    return False
         result = task.get("result") or {}
         evidence = {"task_id": task["id"], "task_status": task["status"], "summary": result.get("summary"),
                     "verification": result.get("verification")}

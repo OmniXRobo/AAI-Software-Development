@@ -512,3 +512,40 @@ def test_rerun_that_saves_nothing_fails_on_the_agents_claim(factory, fake_server
     assert st["status"] == "failed" and "without changing" in st["message"], st
     ev = factory.orchestrator.events(st["task_id"])
     assert sum(e["kind"] == "finish_refused" for e in ev) == 2
+
+
+def test_development_works_through_the_plan_one_item_per_task(factory, fake_server, env):
+    # Found in the Bus Trip acceptance test: a CPU-hosted 20B model refused the whole application in one task.
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    to_design_and_tests(f, users, p)
+    approve(f, p, "approve_tests", users["qa_lead"])
+    approve(f, p, "approve_design", users["product_owner"])
+    ws = f.orchestrator.workspace(pid)
+    plan = [{"id": "D1", "title": "Trip rules", "status": "todo"}, {"id": "D2", "title": "Trip screen", "status": "todo"}]
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps(plan))
+
+    def dev(body):  # one item per task: build it, mark it done, finish
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        item = "D1" if "plan item D1" in task else "D2" if "plan item D2" in task else None
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if item is None:
+            return act("finish", summary="all done")
+        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\n"),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": item, "title": item, "status": "done"}])),
+                act("finish", summary=f"{item} built")][min(step, 2)]
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f)
+    dev_tasks = [t for t in f.orchestrator.tasks(project_id=pid) if t["agent_id"] == "autonomous_coding"]
+    titles = sorted(t["title"] for t in dev_tasks)
+    assert any("D1 Trip rules" in t for t in titles) and any("D2 Trip screen" in t for t in titles), titles
+    assert status(f, p)["development"] == "succeeded"
+    assert (ws / "d1.py").exists() and (ws / "d2.py").exists()
