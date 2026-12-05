@@ -27,6 +27,7 @@ class Hooks(Protocol):
     def emit(self, kind: str, data: dict[str, Any]) -> None: ...
     def checkpoint(self, step: int, state: dict[str, Any]) -> None: ...
     def control(self) -> str | None: ...  # "cancel" | "pause" | None
+    # Optional: def finish_check(self) -> str | None -- why a finish is not yet true (e.g. the document is unsaved)
 
 
 class NullHooks:
@@ -209,6 +210,16 @@ class AgentRunner:
                                           " evidence for that. The files named in the task exist in the workspace:"
                                           " list and read them, do the task, then call finish."})
                 hooks.emit("early_finish_refused", {"step": state["step"]})
+                continue
+            unmet = getattr(hooks, "finish_check", lambda: None)()
+            if call.name == "finish" and unmet and state.get("finish_checks", 0) < 2:
+                # Found in the Bus Trip acceptance test: the UI/UX agent finished saying the design document was
+                # saved when it was not. The stage failed only afterwards; now the agent hears it while it can act.
+                state["finish_checks"] = state.get("finish_checks", 0) + 1
+                state["messages"].append({"role": "user", "content": "NOT DONE: " + unmet + " Do that now with"
+                                          " save_artifact, check the result, then call finish."})
+                hooks.emit("finish_refused", {"step": state["step"], "reason": unmet})
+                hooks.checkpoint(state["step"], state)
                 continue
             if call.name == "finish":
                 summary = str(call.arguments.get("summary", ""))

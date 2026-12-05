@@ -474,3 +474,41 @@ def test_pipeline_screens_api_previews_and_design_upload(factory, fake_server, e
         assert r.json()["feedback"]["files"] == ["upload-1-1.png"]
         login(c, "tester", "Manual!Qa2026xx")
         assert c.post(f"/api/pipelines/{p}/design-feedback", json={"text": "no"}).status_code in (400, 403)
+
+
+def test_finish_without_saving_the_document_is_refused_while_the_agent_can_act(factory, fake_server):
+    # Found in the Bus Trip acceptance test: the UI/UX agent finished saying the design document was saved when it
+    # was not; the stage failed only after the agent had stopped. Now the finish is refused and the agent is told.
+    factory.users.create("admin", "Adm1n!Passw0rd", roles=["administrator"])
+    pid = factory.orchestrator.create_project(name="Claim", created_by="admin", automation_mode="fully_automatic")
+    replies = iter([act("list_files", path="."), act("finish", summary="requirements saved"),
+                    act("save_artifact", kind="requirements", content="# Fleet transport\n\nTrip planning, drivers,"
+                        " buses, medical clearance and maintenance rules."),
+                    act("finish", summary="requirements saved")])
+    fake_server.replies = lambda body: next(replies)
+    p = factory.pipelines.start(project_id=pid, request="Transport app", created_by="admin")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "succeeded", st
+    ev = factory.orchestrator.events(st["task_id"])
+    assert any(e["kind"] == "finish_refused" and "docs/aai" in e["data"]["reason"] for e in ev)
+
+
+def test_rerun_that_saves_nothing_fails_on_the_agents_claim(factory, fake_server):
+    # Found in the Bus Trip acceptance test: a rerun answered "Appended US-001 to US-014" without saving, and passed.
+    po = factory.users.create("po", "Pr0duct!Owner26", roles=["product_owner"])
+    factory.users.create("admin", "Adm1n!Passw0rd", roles=["administrator"])
+    pid = factory.orchestrator.create_project(name="Rerun", created_by="admin", automation_mode="fully_automatic")
+    fake_server.replies = Model()
+    P = factory.pipelines
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    drive(factory)
+    assert stage(factory, p, "approve_requirements")["status"] == "waiting"
+    fake_server.replies = lambda body: (act("list_files", path=".") if not any(m["role"] == "assistant" for m in
+                                        body.get("messages", [])) else act("finish", summary="Updated the document"))
+    P.retry(p, "requirements", user=po, note="Add the offline map rules")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "failed" and "without changing" in st["message"], st
+    ev = factory.orchestrator.events(st["task_id"])
+    assert sum(e["kind"] == "finish_refused" for e in ev) == 2

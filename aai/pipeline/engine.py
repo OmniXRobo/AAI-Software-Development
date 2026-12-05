@@ -310,6 +310,7 @@ class PipelineEngine:
         self.speech: Any = None            # SpeechService (Piper), narration of the manual videos
         self.manual_video: dict[str, Any] = {"required": True, "rate": 1.0}
         self.design_defaults: dict[str, Any] = {}  # settings "design": organisation, colours, fonts
+        orchestrator.finish_checks.append(self._artifact_finish_check)
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -581,6 +582,35 @@ class PipelineEngine:
         return ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in theme.items()) or \
             "no organisation theme configured: use a clean, accessible enterprise style"
 
+    def _wrote_files(self, task_id: int) -> bool:
+        """Did the task save anything (a re-save of identical content or code changes in development count)?"""
+        for e in self.orch.events(task_id):
+            if e["kind"] == "observation" and e["data"].get("ok") and \
+                    e["data"].get("tool") in ("save_artifact", "write_file", "edit_file"):
+                return True
+        return False
+
+    def _artifact_finish_check(self, task_id: int) -> str | None:
+        """Asked when a pipeline agent calls finish: is the stage's document saved and changed?"""
+        row = self.db.one("SELECT pipeline_id, key, evidence FROM pipeline_stages WHERE task_id=? AND status='running'"
+                          " AND type='agent'", (task_id,))
+        if not row:
+            return None
+        p = self.get(row["pipeline_id"])
+        d = self._defs(p).get(row["key"]) or {}
+        if not d.get("artifact") or "{name}" in ARTIFACTS[d["artifact"]]:
+            return None
+        rel = ARTIFACTS[d["artifact"]]
+        f = self._workspace(p) / rel
+        if not f.exists():
+            return f"{rel} has not been saved (save_artifact kind '{d['artifact']}')."
+        ev = row["evidence"]
+        ev = json.loads(ev) if isinstance(ev, str) and ev else (ev or {})
+        before = ev.get("artifact_before")
+        if before and hashlib.sha256(f.read_bytes()).hexdigest() == before and d["artifact"] != "dev_plan":
+            return f"{rel} is unchanged since this stage started: you have not saved it (kind '{d['artifact']}')."
+        return None
+
     def _run_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         if stage["status"] == "pending" and d.get("prepare") == "design":
             folder = self._workspace(p) / "docs/aai/design_inputs"
@@ -621,7 +651,7 @@ class PipelineEngine:
                 return False
             content = f.read_text(encoding="utf-8")
             before = (stage.get("evidence") or {}).get("artifact_before")
-            if before and hashlib.sha256(content.encode()).hexdigest() == before:
+            if before and hashlib.sha256(content.encode()).hexdigest() == before and not self._wrote_files(task["id"]):
                 # The agent's finish is a claim; a rerun that left the document untouched did not do the work.
                 self._set_stage(stage["id"], "failed", evidence=evidence,
                                 message=f"The agent finished without changing {ARTIFACTS[d['artifact']]} (it claimed:"

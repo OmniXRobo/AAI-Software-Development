@@ -53,6 +53,13 @@ class _TaskHooks:
                              "excluded.updated_at", (self.task_id, step, dumps(state), now_iso()))
         self.orch.db.execute("UPDATE tasks SET heartbeat_at=? WHERE id=?", (now_iso(), self.task_id))
 
+    def finish_check(self) -> str | None:
+        for check in self.orch.finish_checks:
+            reason = check(self.task_id)
+            if reason:
+                return reason
+        return None
+
     def control(self) -> str | None:
         if self.orch.kill_switch():
             return "pause"
@@ -66,6 +73,8 @@ class Orchestrator:
                  harness_cfg: dict[str, Any], approvals_cfg: dict[str, Any]) -> None:
         self.db = db
         self.gateway = gateway
+        # Callables (task_id) -> reason or None, asked when an agent calls finish (the pipeline registers one).
+        self.finish_checks: list[Any] = []
         self.registry = registry
         self.catalog = catalog
         self.knowledge = knowledge
