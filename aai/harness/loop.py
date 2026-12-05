@@ -176,7 +176,8 @@ class AgentRunner:
                 continue
 
             hooks.emit("action", {"step": state["step"], "tool": call.name, "args": _short_args(call.arguments),
-                                  "model": resp.model_id, "tokens": resp.prompt_tokens + resp.completion_tokens})
+                                  "model": resp.model_id, "served_model": resp.served_model,
+                                  "tokens": resp.prompt_tokens + resp.completion_tokens})
 
             # Loop detection
             key = _action_key(call)

@@ -232,3 +232,14 @@ def test_agent_replies_are_capped(factory, fake_server):
     chat = [r for r in fake_server.requests if r["path"].endswith("/chat/completions") or r["path"] == "/api/chat"]
     assert chat and all((r["body"].get("max_tokens") or r["body"].get("options", {}).get("num_predict")) == 3000
                         for r in chat)
+
+
+def test_usage_records_the_model_that_really_answered(factory):
+    from aai.llm.types import ChatMessage, ChatRequest, ChatResponse
+    gw = factory.gateway
+    adapter = next(iter(gw._adapters.values()))
+    adapter.chat = lambda model, req: ChatResponse(content="{}", raw={"model": "other-model"})
+    resp = gw.chat("default", ChatRequest([ChatMessage("user", "hi")]))
+    assert resp.served_model == "other-model"
+    row = factory.db.one("SELECT ok, error FROM llm_usage ORDER BY id DESC LIMIT 1")
+    assert row["ok"] == 1 and "served by 'other-model'" in row["error"]
