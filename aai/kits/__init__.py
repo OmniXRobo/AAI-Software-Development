@@ -52,7 +52,7 @@ def changed_files(workspace: Path, tech_id: str) -> list[str]:
     if tech_id not in KITS:
         return []
     src, rel, _ = KITS[tech_id]
-    dest = workspace / rel
+    dest = Path(workspace) / rel
     if not dest.exists():
         return []
     out = []
