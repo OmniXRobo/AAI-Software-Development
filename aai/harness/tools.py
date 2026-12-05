@@ -202,7 +202,8 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
 
 
 def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-    return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd", "."))
+    # An empty cwd means the workspace (gpt-oss-20B sends "" in the Bus Trip acceptance test)
+    return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd") or ".")
 
 
 def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:

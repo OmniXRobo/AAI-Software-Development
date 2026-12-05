@@ -134,3 +134,13 @@ def test_test_cases_can_be_saved_in_parts(tmp_path):
     assert r.ok and "US-2" in r.output
     bad = {**tc, "id": "TC-2", "story_id": "US-9"}
     assert not _save(ctx, {"kind": "test_cases", "content": json.dumps([bad]), "mode": "append"}).ok
+
+
+def test_run_command_with_empty_cwd_runs_in_the_workspace(tmp_path):
+    import sys
+    from pathlib import Path
+    from aai.harness.tools import _run_command
+    ctx = ToolContext(Policy(tmp_path, {"run_command"}, {Path(sys.executable).name}, 60, 10000), task_id=1,
+                      project_id=1, services={})
+    r = _run_command(ctx, {"argv": [Path(sys.executable).name, "-c", "print('hi')"], "cwd": ""})
+    assert r.ok and "hi" in r.output
