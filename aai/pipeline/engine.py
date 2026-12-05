@@ -1106,8 +1106,24 @@ class PipelineEngine:
             "at": now_iso(), "by": actor, "reason": reason, "from": key,
             "stages": [{"key": s["key"], "status": s["status"], "task_id": s["task_id"], "message": s["message"]}
                        for s in p["stages"] if s["seq"] >= stage["seq"] and s["status"] != "pending"]})
-        self.db.execute("UPDATE pipeline_stages SET status='pending', task_id=NULL, approval_id=NULL, message=NULL,"
-                        " started_at=NULL, finished_at=NULL WHERE pipeline_id=? AND seq>=?", (pid, stage["seq"]))
+        defs = self._defs(p)
+        d0 = defs.get(key, {})
+        reset = [s for s in p["stages"] if s["seq"] >= stage["seq"] and not (
+            d0.get("group") and defs.get(s["key"], {}).get("group") == d0["group"]
+            and defs.get(s["key"], {}).get("track") != d0.get("track"))]  # parallel tracks keep their own work
+        for s in reset:
+            if s["task_id"]:
+                # Stop the old stage's agent: otherwise it keeps running beside the new task (found in the
+                # Bus Trip acceptance test: a retry of test design left the UI/UX task running twice).
+                try:
+                    if self.orch.task(s["task_id"])["status"] in ("queued", "running", "paused", "pause_requested"):
+                        self.orch.control(s["task_id"], "cancel", f"pipeline:{pid}")
+                except (OrchestratorError, KeyError):
+                    pass
+        ids = [s["id"] for s in reset]
+        if ids:
+            self.db.execute("UPDATE pipeline_stages SET status='pending', task_id=NULL, approval_id=NULL, message=NULL,"
+                            f" started_at=NULL, finished_at=NULL WHERE id IN ({','.join('?' * len(ids))})", ids)  # nosec B608
         self.db.execute("UPDATE pipelines SET context=?, status='running', cycle=cycle+1, updated_at=? WHERE id=?",
                         (dumps(ctx), now_iso(), pid))
         self.audit.record(actor=actor, action="pipeline.restart", project_id=p["project_id"],
