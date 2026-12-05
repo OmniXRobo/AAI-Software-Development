@@ -85,3 +85,10 @@ def test_business_rule_tool_refuses_documents(tmp_path):
     assert not r.ok and "save_artifact" in r.output
     r = _propose_business_rule(ctx, {"rule_key": "BR-1", "name": "x", "description": "y", "details": {"a": "z" * 4000}})
     assert not r.ok
+
+
+def test_json_with_one_closing_bracket_too_many_is_accepted(tmp_path):
+    ctx = _ctx(tmp_path)
+    plan = json.dumps([{"id": "P1", "title": "Trip screen", "status": "todo"}]) + "}"
+    assert _save(ctx, {"kind": "dev_plan", "content": plan}).ok
+    assert not _save(ctx, {"kind": "dev_plan", "content": plan[:-1] + " trailing words", "mode": "replace"}).ok

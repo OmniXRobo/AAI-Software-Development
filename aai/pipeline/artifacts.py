@@ -143,6 +143,21 @@ def cross_check(test_cases: list[dict[str, Any]], stories: list[dict[str, Any]])
     return problems
 
 
+def _trim_closers(content: str) -> str:
+    """Small models often close a long JSON array with one bracket too many ('...}]}'). If the text is a
+    complete JSON value followed only by closing brackets, keep the value; anything else is left as it is."""
+    try:
+        json.loads(content)
+        return content
+    except json.JSONDecodeError:
+        pass
+    try:
+        value, end = json.JSONDecoder().raw_decode(content.strip())
+    except json.JSONDecodeError:
+        return content
+    return json.dumps(value, ensure_ascii=False) if re.fullmatch(r"[\s\]\}]*", content.strip()[end:]) else content
+
+
 def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     kind = args["kind"]
     allowed = ctx.services.get("allowed_artifacts")
@@ -158,6 +173,8 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     content = args["content"]
     if not isinstance(content, str):
         content = json.dumps(content, indent=2, ensure_ascii=False)
+    if ARTIFACTS[kind].endswith(".json"):
+        content = _trim_closers(content)
     mode = str(args.get("mode") or "replace").strip().lower()
     if mode not in ("replace", "append"):
         return ToolResult(False, "'mode' must be 'replace' (default: the content becomes the whole file) or 'append'")
