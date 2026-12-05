@@ -33,6 +33,8 @@ from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
 from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS
 from ..storage.db import Database, dumps, loads, now_iso
+from . import recovery as recovery_mod
+from .. import kits
 from .artifacts import ARTIFACTS, validate
 
 
@@ -218,13 +220,28 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
                             " {technology_notes}\n\nFollow docs/aai/REQUIREMENTS.md, docs/aai/user_stories.json, the"
                             " approved design docs/aai/UI_UX_DESIGN.md and mock-ups in docs/aai/mockups/, and the test"
                             " cases and test data in docs/aai/test_cases.json. FIRST save your task list with"
-                            " save_artifact kind 'dev_plan' (JSON array of {{id, title, status: todo|doing|done}}, one"
-                            " item per module or screen) and save it again whenever an item starts or is done, so"
-                            " people can follow your progress. Use the data-testid values from the mock-ups, put"
+                            " save_artifact kind 'dev_plan': a JSON array of {{id, title, status: todo|doing|done,"
+                            " stories: [story ids], depends_on: [item ids], files: [], tests: []}}, one item per"
+                            " module or screen, in build order: project foundation and database first, then the"
+                            " security foundation (sign-in, sessions, roles, permissions, audit), master data, then"
+                            " each business workflow, reports and integrations, each depending on what it uses."
+                            " When an item is done save it again with 'files' (the files that implement it) and"
+                            " 'tests' (its test files): AAI checks both. Use the security foundation kit in the"
+                            " workspace ({security_kit}) for passwords, sign-in, sessions, roles, record-level"
+                            " permissions, separation of duties and audit; do not write your own. Save"
+                            " save_artifact kind 'run_config' (how AAI starts the application and signs in: {{start:"
+                            " [command with {{port}}], health: '/', pages: ['/...'], login: {{path, form, token_field}},"
+                            " users: [one TEST account per role: {{role, username, password}}]}}) and kind"
+                            " 'access_matrix' (JSON array of {{id, method, path, roles: [allowed roles, or '*' for"
+                            " public], story_id, body (example JSON for writes)}}, one per endpoint): after you"
+                            " finish, AAI starts the application, opens every page in a browser and tests every"
+                            " permission with every role. Use the data-testid values from the mock-ups, put"
                             " data-help-id=<screen id> on each page's body and include help/f1-help.js. Write unit"
                             " tests for every business rule. Run the build and tests yourself with run_command, read"
                             " the errors, fix and repeat until everything passes, then call finish. The task only"
                             " succeeds when these commands pass: {verify_text}.{change_text}{fix_text}"),
+        _stage("verify_app", "evidence", "Platform verification: start the app, open every page in a browser,"
+               " test sign-in and permissions, trace every story to code and tests", on_fail="development"),
         _stage("code_review", "agent", "Independent code review", agent="code_review", artifact="review_report",
                instructions="Review the implementation against docs/aai/REQUIREMENTS.md and the user stories:"
                             " correctness, security (injection, authorisation, secrets), error handling,"
@@ -278,6 +295,9 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+RECOVERY_AGENT = "technical_recovery"
+LANGUAGE = {"python": "python", "php": "php", "java": "java", "dotnet": "dotnet", "node": "javascript"}
+
 SOURCE_SKIP = {".git", ".aai", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv"}
 
 
@@ -302,6 +322,8 @@ class PipelineEngine:
                  connections: ConnectionStore, audit: Any, max_fix_cycles: int = 3) -> None:
         self.db, self.orch, self.approvals, self.connections, self.audit = db, orchestrator, approvals, connections, audit
         self.max_fix_cycles = max_fix_cycles
+        self.browser_checks = True
+        self.evidence_gate: Any = None  # tests replace the gate; production uses aai.quality.evidence.run_gate
         self.tfs_transport: Any = None  # tests only
         self.health_attempts = 5
         # optional services wired by the Factory (None in a bare engine: the stage then reports what is missing)
@@ -470,7 +492,8 @@ class PipelineEngine:
                       verify_text=" && ".join(" ".join(c) for c in verify) or "(none)",
                       test_url=ctx.get("deployments", {}).get("test", {}).get("url", "(not deployed)"),
                       production_url=ctx.get("deployments", {}).get("production", {}).get("url", "(not deployed)"),
-                      change_text=change_text, fix_text=fix_text)
+                      change_text=change_text, fix_text=fix_text,
+                      security_kit=kits.describe(tech.get("id") or ""))
         text = d.get("instructions", "").format_map(values)
         if "{fix_text}" not in d.get("instructions", ""):
             # Notes given when a person restarts this stage (e.g. after rejecting its document) must reach the
@@ -492,6 +515,10 @@ class PipelineEngine:
         target = d.get("on_fail")
         if target and ctx.get("fix_cycles", 0) < self.max_fix_cycles:
             ctx["fix_cycles"] = ctx.get("fix_cycles", 0) + 1
+            last = (ctx.get("fix_notes") or [{}])[-1]
+            # The same stage failing twice in a row means the fix strategy did not work: the next fix task goes
+            # to the recovery agent with the facts of the earlier attempts.
+            ctx["stuck_cycles"] = ctx.get("stuck_cycles", 0) + 1 if last.get("stage") == stage["key"] else 0
             ctx.setdefault("fix_notes", []).append({"stage": stage["key"], "detail": detail})
             self._set_stage(stage["id"], "failed", message=detail)
             self._save_ctx(p["id"], ctx)
@@ -511,7 +538,32 @@ class PipelineEngine:
                 traceback.print_exc()
         self.advance_change_requests()
 
+    def _sync_stages(self, pid: int) -> None:
+        """Add stages that the template gained after this pipeline started (V1.0 corrections), in template order.
+
+        Finished stages keep their results; a new stage is pending, so a resumed pipeline runs it."""
+        p = self.db.one("SELECT template, status FROM pipelines WHERE id=?", (pid,))
+        if not p or p["status"] in ("completed", "cancelled") or p["template"] not in TEMPLATES:
+            return
+        rows = self.db.query("SELECT id, key FROM pipeline_stages WHERE pipeline_id=?", (pid,))
+        have = {r["key"]: r["id"] for r in rows}
+        order = [st["key"] for st in TEMPLATES[p["template"]]]
+        missing = [st for st in TEMPLATES[p["template"]] if st["key"] not in have]
+        if not missing:
+            return
+        for st in missing:
+            cur = self.db.execute("INSERT INTO pipeline_stages (pipeline_id, seq, key, type, title) VALUES (?,?,?,?,?)",
+                                  (pid, 10_000, st["key"], st["type"], st["title"]))
+            have[st["key"]] = int(cur.lastrowid)
+        extra = [k for k in have if k not in order]
+        for i, key in enumerate(order + extra):
+            if key in have:
+                self.db.execute("UPDATE pipeline_stages SET seq=? WHERE id=?", (i, have[key]))
+        self.audit.record(actor="pipeline", actor_type="system", action="pipeline.stages_added",
+                          target=f"pipeline:{pid}", details={"stages": [st["key"] for st in missing]})
+
     def advance(self, pid: int) -> str:
+        self._sync_stages(pid)
         with self._lock:
             for _ in range(100):  # walk forward while stages complete synchronously
                 p = self.get(pid)
@@ -685,25 +737,74 @@ class PipelineEngine:
         return [i for i in plan if isinstance(i, dict)] if isinstance(plan, list) else []
 
     def _next_focus(self, p: dict[str, Any]) -> dict[str, Any] | None:
-        """The plan item the next development task works on (doing first, then todo), or None."""
+        """The plan item the next development task works on (doing first, then todo), or None.
+
+        Items wait for the items they depend on; an item that depends on a blocked item is skipped (it cannot be
+        built on a failed foundation) while unrelated items continue."""
         items = self._plan_items(p)
-        for status in ("doing", "todo"):
+        status = {str(i.get("id")): i.get("status") for i in items}
+
+        def blocked(i: dict[str, Any], seen: frozenset[str] = frozenset()) -> bool:
+            for dep in [str(x) for x in i.get("depends_on") or []]:
+                if status.get(dep) == "blocked" or dep in seen:
+                    return True
+                d = next((x for x in items if str(x.get("id")) == dep), None)
+                if d is not None and blocked(d, seen | {str(i.get("id"))}):
+                    return True
+            return False
+
+        def ready(i: dict[str, Any]) -> bool:
+            return all(status.get(str(dep)) in ("done", None) for dep in i.get("depends_on") or [])
+
+        for st in ("doing", "todo"):
             for i in items:
-                if i.get("status") == status:
+                if i.get("status") == st and not blocked(i) and ready(i):
                     return {"id": str(i.get("id")), "title": str(i.get("title", ""))}
         return None
+
+    def _blocked_items(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        return [i for i in self._plan_items(p) if i.get("status") == "blocked"]
+
+    def _set_item(self, p: dict[str, Any], iid: str, **fields: Any) -> None:
+        """The platform changes a plan item (reopen a false claim, mark a blocker); recorded in the item."""
+        pf = self._workspace(p) / ARTIFACTS["dev_plan"]
+        items = self._plan_items(p)
+        for i in items:
+            if str(i.get("id")) == iid:
+                i.update(fields)
+        pf.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def _attempts(self, task_ids: list[int]) -> list[dict[str, Any]]:
+        out = []
+        for tid in task_ids[-4:]:
+            try:
+                out.append(recovery_mod.attempt_history(self.orch.events(tid), self.orch.task(tid)))
+            except Exception:  # noqa: BLE001 - a missing task only shortens the history
+                continue
+        return out
 
     def _queue_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any], *,
                      focus: dict[str, Any] | None = None, rounds: int = 1, stalls: int = 0) -> int:
         text = self._fmt(p, d)
+        agent = d["agent"]
+        ctx = p["context"]
         if d.get("plan"):
             if focus:
+                track = ctx.setdefault("items", {}).setdefault(focus["id"], {"tasks": []})
+                item = next((i for i in self._plan_items(p) if str(i.get("id")) == focus["id"]), focus)
                 text += (f"\n\nTHIS TASK: build only plan item {focus['id']} ({focus['title']}). The plan is in"
                          f" docs/aai/dev_plan.json and other items are handled by later tasks. Read the existing code"
                          f" first, add or change the files this item needs, write its tests, run them, then mark"
                          f" {focus['id']} done: save_artifact kind 'dev_plan', mode 'append', content"
-                         f" [{{\"id\": \"{focus['id']}\", \"title\": ..., \"status\": \"done\"}}] (this updates that"
-                         f" item), and call finish.")
+                         f" [{{\"id\": \"{focus['id']}\", \"status\": \"done\", \"files\": [...], \"tests\": [...],"
+                         f" \"stories\": [...]}}] (this updates that item), and call finish.")
+                text += "\n\n" + recovery_mod.context_pack(self._workspace(p), item, history=track.get("notes"))
+                if len(track["tasks"]) >= 2:
+                    # Two tasks did not finish this item: a different agent with a different strategy, and the
+                    # facts of the failed attempts. Not a higher retry count.
+                    agent = RECOVERY_AGENT
+                    text += "\n\n" + recovery_mod.recovery_brief(
+                        self._attempts(track["tasks"]), f"plan item {focus['id']} ({focus['title']}) is still not done")
             elif self._plan_items(p):
                 notes = [n for n in p["context"].get("fix_notes") or [] if n.get("stage") not in (d["key"], None)]
                 if notes:
@@ -711,11 +812,20 @@ class PipelineEngine:
                              " sent the work back. Fix its findings (listed above) in the code, one finding per"
                              " step, add or update tests for them, make the whole test suite pass, then call finish."
                              " Do not change the plan instead of the code.")
+                    text += "\n\nCODE THAT EXISTS (file: symbols and routes):\n" + recovery_mod.repo_index(self._workspace(p))
+                    if ctx.get("stuck_cycles", 0) >= 1:
+                        agent = RECOVERY_AGENT
+                        text += "\n\n" + recovery_mod.recovery_brief(
+                            self._attempts(ctx.get("fix_tasks") or []),
+                            f"the {notes[-1]['stage']} stage failed again with the same findings",
+                            notes[-1]["detail"][:1500])
                 else:
                     text += ("\n\nTHIS TASK: every plan item is marked done. Make the whole test suite pass, fix"
                              " what fails, then call finish.")
         title = f"[Pipeline #{p['id']}] {d['title']}" + (f" — {focus['id']} {focus['title']}"[:120] if focus else "")
-        tid = self.orch.create_task(project_id=p["project_id"], title=title, agent_id=d["agent"], instructions=text,
+        if agent != d["agent"]:
+            title = title.replace(f"[Pipeline #{p['id']}]", f"[Pipeline #{p['id']}] RECOVERY:")
+        tid = self.orch.create_task(project_id=p["project_id"], title=title, agent_id=agent, instructions=text,
                                     verify_commands=self._verify(p, d), created_by=f"pipeline:{p['id']}",
                                     requires_approval=False, max_attempts=2)
         before = None
@@ -724,7 +834,16 @@ class PipelineEngine:
             before = hashlib.sha256(af.read_bytes()).hexdigest() if af.exists() else None
         evidence: dict[str, Any] = {"artifact_before": before}
         if d.get("plan"):
-            evidence.update({"rounds": rounds, "stalls": stalls, "focus": focus})
+            evidence.update({"rounds": rounds, "stalls": stalls, "focus": focus, "agent": agent})
+            if focus:
+                ctx["items"][focus["id"]]["tasks"].append(tid)
+            else:
+                ctx.setdefault("fix_tasks", []).append(tid)
+            if agent == RECOVERY_AGENT:
+                ctx["recoveries"] = ctx.get("recoveries", 0) + 1
+                self.audit.record(actor="pipeline", actor_type="system", action="pipeline.recovery",
+                                  project_id=p["project_id"], target=f"task:{tid}",
+                                  details={"item": focus["id"] if focus else None})
         self._set_stage(stage["id"], "running", task_id=tid, attempts=stage["attempts"] + 1,
                         message=f"Task #{tid} queued for {d['agent']}" + (f" ({focus['id']} {focus['title']})"
                                                                          if focus else ""), evidence=evidence)
@@ -737,6 +856,8 @@ class PipelineEngine:
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "THEME.json").write_text(json.dumps(self._design_theme(p), indent=2, ensure_ascii=False),
                                                encoding="utf-8")
+        if stage["status"] == "pending" and d.get("plan"):
+            kits.install(self._workspace(p), (p["context"].get("technology") or {}).get("id") or "")
         if stage["status"] == "pending":
             focus = self._next_focus(p) if d.get("plan") else None
             self._queue_agent(p, stage, d, focus=focus, rounds=1, stalls=0)
@@ -750,11 +871,36 @@ class PipelineEngine:
             ev = stage.get("evidence") or {}
             open_items = [i for i in self._plan_items(p) if i.get("status") != "done"]
             finished = task["status"] == "succeeded" and not open_items and self._plan_problem(p) is None
+            focus = ev.get("focus")
+            moved_on = False
+            if focus and not finished:
+                item = next((i for i in self._plan_items(p) if str(i.get("id")) == focus["id"]), None)
+                track = p["context"].setdefault("items", {}).setdefault(focus["id"], {"tasks": []})
+                if item is not None and item.get("status") != "done":
+                    a = recovery_mod.attempt_history(self.orch.events(task["id"]), task)
+                    track.setdefault("notes", []).append(
+                        f"task #{task['id']} ({a['agent']}) ended {task['status']} without finishing it; files changed:"
+                        f" {', '.join(a['files_changed'][:6]) or 'none'}; errors: {'; '.join(a['error_samples'][:2])}"[:400])
+                    if ev.get("agent") == RECOVERY_AGENT:
+                        # The recovery agent could not finish it either: name the blocker, keep its state, and go on
+                        # with the items that do not depend on it.
+                        self._set_item(p, focus["id"], status="blocked",
+                                       blocker=f"Not finished after {len(track['tasks'])} tasks including a recovery"
+                                               f" task (#{task['id']}): {a['summary'][:300]}")
+                        moved_on = True
+                self._save_ctx(p["id"], p["context"])
+            if not finished and self._next_focus(p) is None and self._blocked_items(p):
+                blocked = self._blocked_items(p)
+                self._set_stage(stage["id"], "failed", evidence={**ev, "task_id": task["id"]},
+                                message="Development is blocked; the state is kept and the other items are done."
+                                        " Blockers: " + "; ".join(f"{i.get('id')} {i.get('title')}: {i.get('blocker', '')}"
+                                                                   for i in blocked)[:1500])
+                return False
             if not finished:
                 rounds, stalls = int(ev.get("rounds", 1)), int(ev.get("stalls", 0))
                 # Only code counts: found in the Bus Trip acceptance test, a fix-cycle task rewrote the plan as
                 # "all done" without touching code, and that counted as progress.
-                stalls = 0 if self._wrote_code(task["id"]) else stalls + 1
+                stalls = 0 if moved_on or self._wrote_code(task["id"]) else stalls + 1
                 limit = 3 * max(len(self._plan_items(p)), 1) + 3
                 if rounds < limit and stalls < 3:
                     self._queue_agent(p, stage, d, focus=self._next_focus(p), rounds=rounds + 1, stalls=stalls)
@@ -830,6 +976,49 @@ class PipelineEngine:
                                                    f"{ARTIFACTS[d['artifact']]}:\n{content[:1500]}")
                     return False
         self._set_stage(stage["id"], "succeeded", evidence=evidence, message=result.get("summary") or "done")
+        return True
+
+    def _run_evidence(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        """AAI verifies the application itself (aai/quality/evidence.py); no language model is involved."""
+        from ..quality import evidence as ev_mod
+
+        ctx = p["context"]
+        tech = ctx.get("technology") or {}
+        ws = self._workspace(p)
+        self._set_stage(stage["id"], "running", message="Starting the application and checking it")
+        try:
+            gate = self.evidence_gate or ev_mod.run_gate
+            res = gate(ws, language=LANGUAGE.get(tech.get("id") or "", "python"),
+                                  previous=ctx.get("last_evidence"), browser=self.browser_checks)
+        except Exception as e:  # noqa: BLE001 - a crash of the gate is a failure, never a pass
+            self._set_stage(stage["id"], "failed", message=f"The verification could not run: {e}")
+            return False
+        claims = [f for f in res["findings"] if f["check"] == "claim"]
+        ctx["false_claims"] = ctx.get("false_claims", 0) + len({f.get("item_id") for f in claims})
+        for iid in sorted({str(f.get("item_id")) for f in claims}):
+            # A "done" that AAI cannot verify is reopened, so development builds it for real.
+            self._set_item(p, iid, status="todo", reopened="AAI could not verify the claimed files: "
+                           + "; ".join(f["message"] for f in claims if str(f.get("item_id")) == iid)[:300])
+        ctx["last_evidence"] = {"findings": [{"key": f["key"]} for f in res["findings"]], "verdict": res["verdict"],
+                                "coverage": res["coverage"]}
+        evidence = {"verdict": res["verdict"], "coverage": res["coverage"], "report": ev_mod.REPORT_MD,
+                    "findings": len(res["findings"]),
+                    "blocking": sum(1 for f in res["findings"] if f["severity"] == "blocker"),
+                    "by_check": {k: sum(1 for f in res["findings"] if f["check"] == k)
+                                 for k in sorted({f["check"] for f in res["findings"]})},
+                    "comparison": {k: len(v) for k, v in res["comparison"].items()},
+                    "browser": (res.get("browser") or {}).get("engine"), "seconds": res["seconds"]}
+        self._save_ctx(p["id"], ctx)
+        if res["verdict"] != "PASS":
+            self._set_stage(stage["id"], "running", evidence=evidence)
+            self._fail_or_fix(p, stage, d, f"Platform verification FAILED ({evidence['blocking']} blocking findings,"
+                                           f" story coverage {res['coverage']['percent']} %). Full report:"
+                                           f" {ev_mod.REPORT_MD}. Fix these:\n" + ev_mod.fix_brief(res))
+            return False
+        self._set_stage(stage["id"], "succeeded", evidence=evidence,
+                        message=f"Verified: application starts, {len(res.get('browser', {}).get('pages') or [])} pages"
+                                f" opened without errors, access rules hold, {res['coverage']['percent']} % of stories"
+                                " implemented and tested")
         return True
 
     def _run_approval(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:

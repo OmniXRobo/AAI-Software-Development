@@ -31,7 +31,7 @@ def test_json_append_merges_items_by_id(tmp_path):
     ctx = _ctx(tmp_path)
     plan = [{"id": "P1", "title": "Trip screen", "status": "todo"}]
     assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(plan)}).ok
-    more = [{"id": "P1", "title": "Trip screen", "status": "done"}, {"id": "P2", "title": "Approval", "status": "todo"}]
+    more = [{"id": "P1", "title": "Trip screen", "status": "done", "files": ["app.py"]}, {"id": "P2", "title": "Approval", "status": "todo"}]
     assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(more), "mode": "append"}).ok
     data = json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())
     assert [(i["id"], i["status"]) for i in data] == [("P1", "done"), ("P2", "todo")]
@@ -170,9 +170,9 @@ def test_plan_replace_cannot_drop_items_silently(tmp_path):
     ctx = _ctx(tmp_path)
     plan = [{"id": "D1", "title": "Trips", "status": "todo"}, {"id": "D2", "title": "Reports", "status": "todo"}]
     assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(plan)}).ok
-    r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done"}]), "mode": "replace"})
+    r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done", "files": ["a.py"]}]), "mode": "replace"})
     assert not r.ok
-    r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done"}]), "mode": "append"})
+    r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done", "files": ["a.py"]}]), "mode": "append"})
     assert r.ok and [i["status"] for i in json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())] == ["todo", "done"]
 
 

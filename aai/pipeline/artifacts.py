@@ -26,11 +26,14 @@ ARTIFACTS: dict[str, str] = {
     "impact_analysis": "docs/aai/change_requests/IMPACT_ANALYSIS.md",
     "mockup": "docs/aai/mockups/{name}.html",
     "dev_plan": "docs/aai/dev_plan.json",
+    "run_config": "docs/aai/run.json",
+    "access_matrix": "docs/aai/access_matrix.json",
     "user_manual": "docs/aai/USER_MANUAL.md",
     "user_manual_ar": "docs/aai/USER_MANUAL.ar.md",
 }
 MOCKUP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,59}$")
-PLAN_STATUSES = {"todo", "doing", "done"}
+PLAN_STATUSES = {"todo", "doing", "done", "blocked"}
+HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 MAX_MOCKUP = 300_000
 TEST_TYPES = {"functional", "ui", "api", "integration", "performance", "security", "regression"}
 
@@ -86,6 +89,8 @@ def validate(kind: str, content: str) -> list[str]:
         return problems
     if not ARTIFACTS[kind].endswith(".json"):
         return [] if len(content.strip()) >= 40 else ["The document is empty or too short."]
+    if kind == "run_config":
+        return validate_run_config(content)
     try:
         data = json.loads(content)
     except json.JSONDecodeError as e:
@@ -109,6 +114,22 @@ def validate(kind: str, content: str) -> list[str]:
                 problems.append(f"{where}: 'title' is required")
             if item.get("status") not in PLAN_STATUSES:
                 problems.append(f"{where}: 'status' must be one of {sorted(PLAN_STATUSES)}")
+            for f in ("files", "stories", "tests", "depends_on"):
+                if f in item and not (isinstance(item[f], list) and all(_str(x) for x in item[f])):
+                    problems.append(f"{where}: '{f}' must be a list of strings")
+            if item.get("status") == "done" and not item.get("files"):
+                # Evidence, not a claim: found in the Bus Trip acceptance test, all 12 items were marked done
+                # while most stories had no code at all.
+                problems.append(f"{where} ({item.get('id')}): an item marked done must list the files that"
+                                " implement it in 'files' (and its tests in 'tests'); AAI checks that they exist")
+        elif kind == "access_matrix":
+            if str(item.get("method", "")).upper() not in HTTP_METHODS:
+                problems.append(f"{where}: 'method' must be one of {sorted(HTTP_METHODS)}")
+            if not _str(item.get("path")) or not str(item["path"]).startswith("/"):
+                problems.append(f"{where}: 'path' must start with / (path parameters as {{id}})")
+            roles = item.get("roles")
+            if not isinstance(roles, list) or not roles or not all(_str(r) for r in roles):
+                problems.append(f"{where}: 'roles' must list the roles allowed to call it (['*'] for public)")
         elif kind == "user_stories":
             for f in ("title", "as_a", "i_want", "so_that", "epic", "feature"):
                 if not _str(item.get(f)):
@@ -130,6 +151,37 @@ def validate(kind: str, content: str) -> list[str]:
                 problems.append(f"{where}: 'test_data' must be an object or a list")
         if len(problems) > 20:
             break
+    return problems
+
+
+def validate_run_config(content: str) -> list[str]:
+    """docs/aai/run.json tells AAI how to start the application and sign in, so it can verify it itself."""
+    try:
+        cfg = json.loads(content)
+    except json.JSONDecodeError as e:
+        return [f"Not valid JSON: {e}"]
+    if not isinstance(cfg, dict):
+        return ["Expected a JSON object {start, health, pages, login, users}"]
+    problems = []
+    start = cfg.get("start")
+    if not isinstance(start, list) or not start or not all(isinstance(x, str) for x in start):
+        problems.append("'start' must be the command as a list of strings, with {port} where the port goes, e.g."
+                        " [\"python\", \"-m\", \"uvicorn\", \"app.main:app\", \"--port\", \"{port}\"]")
+    elif not any("{port}" in x for x in start) and "PORT" not in json.dumps(cfg.get("env") or {}):
+        problems.append("'start' must contain {port} (or the application must read the PORT variable: say so in"
+                        " 'env': {\"PORT\": \"{port}\"})")
+    if "pages" in cfg and not (isinstance(cfg["pages"], list) and all(isinstance(x, str) and x.startswith("/")
+                                                                        for x in cfg["pages"])):
+        problems.append("'pages' must list page paths starting with /")
+    lg = cfg.get("login")
+    if not isinstance(lg, dict) or not _str(lg.get("path")):
+        problems.append("'login' must be an object {path, form (true for an HTML form post), username_field,"
+                        " password_field, token_field}")
+    users = cfg.get("users")
+    if not isinstance(users, list) or not users or not all(
+            isinstance(u, dict) and _str(u.get("role")) and _str(u.get("username")) and _str(u.get("password"))
+            for u in users):
+        problems.append("'users' must list one TEST account per role: {role, username, password} (test data only)")
     return problems
 
 
@@ -180,6 +232,8 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, "'mode' must be 'replace' (default: the content becomes the whole file) or 'append'")
     path: Path = ctx.policy.resolve(rel, for_write=True)
     previous = path.read_text(encoding="utf-8") if path.exists() else ""
+    if mode == "append" and kind == "run_config":
+        mode = "replace"  # one object: always the whole file
     if mode == "append" and previous.strip():
         # Large documents can be written section by section (small local models cannot emit them in one reply).
         if ARTIFACTS[kind].endswith(".json"):
@@ -198,6 +252,10 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                 # Only the plan is updated item by item; elsewhere a reused id would silently drop earlier work.
                 return ToolResult(False, f"{kind} not saved: ids already used in the file: {', '.join(clash[:20])}."
                                   " Give new items new ids, or use mode 'replace' with the complete list.")
+            if kind == "dev_plan":
+                # An update of one item keeps the fields it does not repeat (files, stories, depends_on ...).
+                prev = {str(i.get("id")): i for i in old if isinstance(i, dict)}
+                new = [{**prev.get(str(i.get("id")), {}), **i} if isinstance(i, dict) else i for i in new]
             content = json.dumps([i for i in old if not (isinstance(i, dict) and str(i.get("id")) in ids)] + new,
                                  ensure_ascii=False)
         else:
@@ -250,7 +308,8 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 def register(reg: ToolRegistry) -> None:
     reg.register(Tool("save_artifact", "Save a delivery artifact (requirements, user_stories, test_cases, ui_ux_design,"
-                      " mockup (with name), dev_plan, review_report, test_report, user_manual, user_manual_ar"
+                      " mockup (with name), dev_plan, run_config (how AAI starts and signs in to the application), access_matrix"
+                      " (who may call each endpoint), review_report, test_report, user_manual, user_manual_ar"
                       " (Arabic manual), support_runbook,"
                       " impact_analysis). Artifacts are validated; fix any reported problems and save again. mode 'replace'"
                       " (default) writes the whole file; mode 'append' adds a section to a Markdown document, or adds"
