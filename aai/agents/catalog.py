@@ -20,7 +20,7 @@ from ..harness.loop import AgentSpec
 
 READ = {"list_files", "read_file", "search_code", "record_decision", "save_artifact", "graph_impact", "finish"}
 ANALYST = READ | {"propose_business_rule"}
-DEV = READ | {"write_file", "edit_file", "run_command", "git_diff"}
+DEV = READ | {"write_file", "edit_file", "delete_file", "run_command", "git_diff"}
 ORCH = READ | {"delegate"}
 QUALITY = {"defect_log", "defect_list", "security_scan"}
 

@@ -164,11 +164,42 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"], for_write=True)
+    if p.is_dir():
+        return ToolResult(False, f"{args['path']} is a folder, not a file: write a file inside it, such as"
+                          f" {args['path'].rstrip('/')}/__init__.py.")
+    blocker = _file_in_the_way(ctx.policy.workspace, p)
+    if blocker:
+        # Found in the Bus Trip acceptance test: the agent wrote a file called 'media' and then could not create
+        # the folder 'media/', getting a raw FileExistsError four times in a row.
+        return ToolResult(False, f"'{blocker}' is a file, so it cannot be used as a folder. Delete it with"
+                          f" delete_file first, or use another folder name.")
     before = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(args["content"], encoding="utf-8")
     diff = _diff(args["path"], before, args["content"])
     return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).", {"diff": diff})
+
+
+def _file_in_the_way(root: Path, p: Path) -> str:
+    """The workspace-relative path of a parent of p that exists as a file, or ''."""
+    root = Path(root).resolve()
+    for parent in reversed(p.parents):
+        if parent == root or root not in parent.parents:
+            continue
+        if parent.is_file():
+            return parent.relative_to(root).as_posix()
+    return ""
+
+
+def _delete_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    p = ctx.policy.resolve(args["path"], for_write=True)
+    if p.is_dir():
+        return ToolResult(False, f"{args['path']} is a folder; delete_file removes single files only.")
+    if not p.is_file():
+        return ToolResult(False, f"File not found: {args['path']}")
+    before = p.read_text(encoding="utf-8", errors="replace")
+    p.unlink()
+    return ToolResult(True, f"Deleted {args['path']}.", {"diff": _diff(args["path"], before, "")})
 
 
 _NUMBERED = re.compile(r"^ *\d+\| ")
@@ -322,6 +353,8 @@ def builtin_registry() -> ToolRegistry:
     reg.register(Tool("edit_file", "Replace one exact, unique occurrence of old_text with new_text in a file.",
                       _obj({"path": s, "old_text": s, "new_text": s}, ["path", "old_text", "new_text"]), "write",
                       _edit_file))
+    reg.register(Tool("delete_file", "Delete one file in the workspace (not a folder).",
+                      _obj({"path": s}, ["path"]), "write", _delete_file))
     reg.register(Tool("search_code", "Search the project's code index (or workspace text) for a query.",
                       _obj({"query": s, "limit": i}, ["query"]), "read", _search_code))
     reg.register(Tool("run_command", "Run an allowed build/test tool as an argv list (no shell). Returns exit code"
