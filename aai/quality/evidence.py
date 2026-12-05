@@ -150,7 +150,7 @@ def run_python_tests(work: Path, timeout: int = 600) -> dict[str, Any]:
     """Run pytest once with a JUnit report; return the outcome per test file (real results only)."""
     junit = work / ".aai_junit.xml"
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
+        r = subprocess.run([_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
                            cwd=work, capture_output=True, text=True, timeout=timeout, env=_env())
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"pytest did not finish in {timeout} s", "files": {}}
@@ -221,6 +221,10 @@ def traceability(ws: Path, stories: list[dict[str, Any]], cases: list[dict[str, 
 
 
 # ---------------------------------------------------------------------------------------------- running the app
+def _python() -> str:
+    """The same 'python' the agents' run_command and verification use (from PATH), not AAI's own interpreter."""
+    return shutil.which("python") or shutil.which("python3") or sys.executable
+
 def _env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -243,7 +247,7 @@ class RunningApp:
         if not cmd:
             return "docs/aai/run.json has no 'start' command"
         if cmd[0] in ("python", "python3"):
-            cmd[0] = sys.executable
+            cmd[0] = _python()
         env = _env()
         env.update({"PORT": str(self.port), **{k: str(v) for k, v in (self.cfg.get("env") or {}).items()}})
         self.log.parent.mkdir(parents=True, exist_ok=True)
