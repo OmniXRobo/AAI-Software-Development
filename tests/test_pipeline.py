@@ -664,3 +664,43 @@ def test_recovery_agent_then_named_blocker_and_independent_items_continue(factor
     assert st["status"] == "failed" and "F1 Foundation" in st["message"] and "Blockers" in st["message"]
     plan = {i["id"]: i for i in json.loads((f.orchestrator.workspace(pid) / "docs/aai/dev_plan.json").read_text())}
     assert plan["F1"]["status"] == "blocked" and plan["W1"]["status"] == "todo" and plan["R1"]["status"] == "done"
+
+
+def test_done_claim_from_a_failed_task_is_reopened(factory, fake_server, env):
+    """Found in the Bus Trip rebuild: the agent marked its item done, then its task failed verification. That claim
+    must not stand: the item is reopened and built again (here the recovery agent repairs the build)."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    _to_development(f, users, model, fake_server, p, [{"id": "F1", "title": "Foundation", "status": "todo"}])
+    seen = []
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        recovery = "RECOVERY TASK" in task
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if step == 0:
+            seen.append(recovery)
+        acts = [act("write_file", path="f1.py", content="x = 1\ny = 2\nz = x + y\n"),
+                act("delete_file", path="broken.flag") if recovery else act("write_file", path="broken.flag",
+                                                                                 content="x"),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": "F1", "status": "done", "files": ["f1.py"]}])),
+                act("finish", summary="F1 built")]
+        return acts[min(step, 3)]
+
+    P.evidence_gate = lambda ws, **kw: dict(PASS_EVIDENCE)
+    fake_server.replies = dev
+    check = "import os, sys; sys.exit(1 if os.path.exists('broken.flag') else 0)"
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", check]]})
+    drive(f, limit=120)
+    # the failed "done" did not end the item: normal attempts (each task retries once), then the recovery agent
+    assert seen[-1] is True and seen.count(True) == 1 and seen.count(False) >= 2, seen
+    plan = {i["id"]: i for i in json.loads((f.orchestrator.workspace(pid) / "docs/aai/dev_plan.json").read_text())}
+    assert plan["F1"]["status"] == "done" and "Marked done by task" in plan["F1"]["reopened"]
+    assert status(f, p)["development"] == "succeeded"

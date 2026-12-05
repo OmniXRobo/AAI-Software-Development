@@ -883,6 +883,13 @@ class PipelineEngine:
             if focus and not finished:
                 item = next((i for i in self._plan_items(p) if str(i.get("id")) == focus["id"]), None)
                 track = p["context"].setdefault("items", {}).setdefault(focus["id"], {"tasks": []})
+                if item is not None and item.get("status") == "done" and task["status"] != "succeeded":
+                    # Found in the Bus Trip rebuild: the agent marked its item done, then its task failed with the
+                    # tests not passing. A done claim counts only from a task whose verification passed.
+                    self._set_item(p, focus["id"], status="todo",
+                                   reopened=f"Marked done by task #{task['id']}, but that task {task['status']}"
+                                            f" (its verification did not pass): {(task.get('error') or '')[:200]}")
+                    item = next((i for i in self._plan_items(p) if str(i.get("id")) == focus["id"]), None)
                 if item is not None and item.get("status") != "done":
                     a = recovery_mod.attempt_history(self.orch.events(task["id"]), task)
                     track.setdefault("notes", []).append(
