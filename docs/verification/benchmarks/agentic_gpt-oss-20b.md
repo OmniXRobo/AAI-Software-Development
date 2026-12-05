@@ -8,6 +8,7 @@ Measured on this machine with AAI's real harness; hidden tests graded by AAI. No
 - Tool error rate: 38 %
 - Security findings in changed code: 0
 - Total time: 1970 s; mean generation speed 5.91 tokens/s; peak model-server RAM 12391 MB
+- Limits: 30 agent steps and 1500 s per task (no task reached the time limit)
 
 | Task | Category | Result | Claimed done | Compiles | Steps | Tool errors | LLM calls | Tokens in/out | Time s |
 |---|---|---|---|---|---|---|---|---|---|

@@ -481,8 +481,18 @@ def run_suite(*, model: str, base_url: str, kind: str = "llama_cpp", native_tool
                                          max_attempts=1, requires_approval=False)
         peak = _Peak(server_pid)
         peak.start()
-        while time.time() - t0 < task_timeout:
-            if f.orchestrator.run_once() is None and f.orchestrator.task(tid)["status"] not in ("queued", "running"):
+        timed_out = threading.Event()
+
+        def watchdog() -> None:  # run_once runs the whole task: cancel it at its next step after the limit
+            if not peak.stop.wait(task_timeout):
+                timed_out.set()
+                try:
+                    f.orchestrator.control(tid, "cancel", "bench")
+                except Exception:  # noqa: BLE001
+                    pass
+        threading.Thread(target=watchdog, daemon=True).start()
+        while f.orchestrator.task(tid)["status"] in ("queued", "running", "cancel_requested"):
+            if f.orchestrator.run_once() is None:
                 break
         peak.stop.set()
         secs = time.time() - t0
@@ -505,6 +515,7 @@ def run_suite(*, model: str, base_url: str, kind: str = "llama_cpp", native_tool
                     "compiles": g.get("compiles"), "claimed_done": claimed,
                     "false_completion_claim": bool(claimed and not g["success"]),
                     "mutation_score": g.get("mutation_score"), "task_status": t["status"],
+                    "timed_out": timed_out.is_set(),
                     "steps": sum(1 for e in events if e["kind"] == "action"), "tool_calls": len(obs),
                     "tool_errors": sum(1 for e in obs if not (e["data"] or {}).get("ok")),
                     "invalid_replies": sum(1 for e in events if e["kind"] == "invalid_reply"),
@@ -518,6 +529,7 @@ def run_suite(*, model: str, base_url: str, kind: str = "llama_cpp", native_tool
         (out / "results.json").write_text(json.dumps({"model": model, "results": results}, indent=2), encoding="utf-8")
     f.orchestrator.stop_workers()
     summary = summarize(model, results)
+    summary.update({"max_steps": max_steps, "task_time_limit_s": task_timeout})
     (out / "results.json").write_text(json.dumps({"model": model, "summary": summary, "results": results,
                                                   "hardware": procinfo.snapshot()}, indent=2, default=str), encoding="utf-8")
     (out / "REPORT.md").write_text(report(model, summary, results), encoding="utf-8")
@@ -549,7 +561,8 @@ def report(model: str, s: dict[str, Any], results: list[dict[str, Any]]) -> str:
              f"- Tool error rate: {s['tool_error_rate'] * 100:.0f} %",
              f"- Security findings in changed code: {s['security_findings']}",
              f"- Total time: {s['total_seconds']} s; mean generation speed {s['mean_tokens_per_second']} tokens/s;"
-             f" peak model-server RAM {s['peak_server_rss_mb']} MB", "",
+             f" peak model-server RAM {s['peak_server_rss_mb']} MB",
+             f"- Limits: {s.get('max_steps')} agent steps and {s.get('task_time_limit_s')} s per task", "",
              "| Task | Category | Result | Claimed done | Compiles | Steps | Tool errors | LLM calls | Tokens in/out | Time s |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     for r in results:
@@ -557,6 +570,7 @@ def report(model: str, s: dict[str, Any], results: list[dict[str, Any]]) -> str:
             lines.append(f"| {r['task']} | {r['category']} | skipped ({r['detail']}) | | | | | | | |")
             continue
         res = r["status"] + (f" (mutation {r['mutation_score']})" if r.get("mutation_score") is not None else "")
+        res += " (time limit)" if r.get("timed_out") else ""
         lines.append(f"| {r['task']} | {r['category']} | {res} | {'yes' if r['claimed_done'] else 'no'}"
                      f"{' (FALSE)' if r['false_completion_claim'] else ''} | {r['compiles']} | {r['steps']} |"
                      f" {r['tool_errors']}/{r['tool_calls']} | {r['llm_calls']} | {r['prompt_tokens']}/{r['completion_tokens']} |"

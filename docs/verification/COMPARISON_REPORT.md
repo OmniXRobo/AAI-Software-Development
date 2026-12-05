@@ -18,7 +18,7 @@ of the improved platform so far; the "improved run" column is filled from AAI's 
 | Human interventions | 15 restarts (PO), 6 restarts + 1 answer (tech lead), 9 approval decisions (BA), 3 TFS skips, 1 workspace reject | — | — |
 | Claude interventions | see the acceptance report (supervision, approvals as role users, platform fixes, one workspace restore via the API) | ran the verification module on the paused checkpoint; wrote a start/sign-in config in a separate evaluation copy; ran benchmarks; no change to the Bus Trip application | — |
 | Remaining platform defects | 30 fixed during the run (PR 9) | see KNOWN_LIMITATIONS.md 19–21 | — |
-| Model limitations | refusals on large tasks, inexact edits, framework API errors | gpt-oss-20b: 6 of 8 benchmark tasks passed; failures on cascading dropdown API and SQL-injection fix (tool-error loops) | — |
+| Model limitations | refusals on large tasks, inexact edits, framework API errors | gpt-oss-20b: 6 of 8 benchmark tasks passed; failures on cascading dropdown API and SQL-injection fix (tool-error loops); Qwen3-8B: 0 of 8 within 10 min per task (4 tokens/s) | — |
 
 ## What drove the improvement so far
 
