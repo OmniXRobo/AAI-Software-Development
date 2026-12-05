@@ -168,7 +168,9 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     text = p.read_text(encoding="utf-8")
     count = text.count(args["old_text"])
     if count == 0:
-        return ToolResult(False, "old_text not found; read the file again and copy the exact text.")
+        return ToolResult(False, "old_text not found; read the file again and copy the exact text (old_text is"
+                          " usually the part you want to replace, not the new code). For a short or broken file,"
+                          " rewrite it whole with write_file.")
     if count > 1:
         return ToolResult(False, f"old_text occurs {count} times; include more surrounding lines to make it unique.")
     new = text.replace(args["old_text"], args["new_text"], 1)
