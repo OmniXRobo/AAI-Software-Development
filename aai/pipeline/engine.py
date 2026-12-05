@@ -628,6 +628,11 @@ class PipelineEngine:
                                         f" {str(result.get('summary') or '')[:300]}). Retry the stage.")
                 return False
             problems = validate(d["artifact"], content)
+            if not problems and d["artifact"] == "test_cases":
+                from .artifacts import cross_check
+                sf = self._workspace(p) / ARTIFACTS["user_stories"]
+                if sf.exists():
+                    problems = cross_check(json.loads(content), json.loads(sf.read_text(encoding="utf-8")))
             if problems:
                 self._set_stage(stage["id"], "failed", evidence=evidence, message="Invalid artifact: " + "; ".join(problems[:5]))
                 return False

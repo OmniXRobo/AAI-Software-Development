@@ -108,3 +108,15 @@ def test_list_files_with_empty_path_lists_the_workspace(tmp_path):
     (tmp_path / "a.txt").write_text("x")
     ctx = ToolContext(Policy(tmp_path, {"list_files"}, set(), 60, 10000), task_id=1, project_id=1, services={})
     assert "a.txt" in _list_files(ctx, {"path": "", "pattern": "*"}).output
+
+
+def test_test_cases_can_be_saved_in_parts(tmp_path):
+    ctx = _ctx(tmp_path)
+    base = {"epic": "Trips", "feature": "Create", "title": "t", "as_a": "a", "i_want": "b", "so_that": "c",
+            "acceptance_criteria": ["x"]}
+    _save(ctx, {"kind": "user_stories", "content": json.dumps([{**base, "id": "US-1"}, {**base, "id": "US-2"}])})
+    tc = {"id": "TC-1", "story_id": "US-1", "title": "create", "steps": [{"action": "a", "expected": "b"}]}
+    r = _save(ctx, {"kind": "test_cases", "content": json.dumps([tc]), "mode": "append"})
+    assert r.ok and "US-2" in r.output
+    bad = {**tc, "id": "TC-2", "story_id": "US-9"}
+    assert not _save(ctx, {"kind": "test_cases", "content": json.dumps([bad]), "mode": "append"}).ok

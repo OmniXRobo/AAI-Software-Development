@@ -217,10 +217,18 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                               f" ({', '.join(lost[:15])}{'...' if len(lost) > 15 else ''}). To add items use mode"
                               " 'append' with new ids. To really delete items, list every id to delete in remove_ids.")
     problems = validate(kind, content)
+    note = ""
     if not problems and kind == "test_cases":
         stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
         if stories_file.exists():
             problems = cross_check(json.loads(content), json.loads(stories_file.read_text(encoding="utf-8")))
+            # Test cases are written in parts, so coverage of every story is checked when the stage finishes
+            # (pipeline engine); here only references to unknown stories are refused.
+            uncovered = [x for x in problems if x.endswith("has no test case")]
+            problems = [x for x in problems if x not in uncovered]
+            if not problems and uncovered:
+                note = (f" Stories still without a test case ({len(uncovered)}): "
+                        + ", ".join(x.split()[1] for x in uncovered[:15]) + ".")
     if problems:
         return ToolResult(False, f"{kind} not saved. Fix these problems and call save_artifact again:\n- "
                           + "\n- ".join(problems[:20]))
@@ -236,7 +244,7 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     how = ("appended; the file now has " if mode == "append" and previous.strip() else
            ("REPLACED the previous content; the file now has " if previous.strip() else "the file has "))
     return ToolResult(True, f"Saved {kind} to {rel} ({how}{size}). To add more, call save_artifact again with"
-                      " mode 'append'.", {"path": rel, "kind": kind})
+                      " mode 'append'." + note, {"path": rel, "kind": kind})
 
 
 def register(reg: ToolRegistry) -> None:
