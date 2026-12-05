@@ -858,6 +858,13 @@ class PipelineEngine:
                                                encoding="utf-8")
         if stage["status"] == "pending" and d.get("plan"):
             kits.install(self._workspace(p), (p["context"].get("technology") or {}).get("id") or "")
+            # Revalidate before reuse: on a restart or resume, "done" items whose files AAI cannot verify are
+            # reopened, so verified work is kept and unverified claims are built again.
+            from ..quality.evidence import check_claims
+            findings, _ = check_claims(self._workspace(p), self._plan_items(p))
+            for iid in sorted({str(f.get("item_id")) for f in findings}):
+                self._set_item(p, iid, status="todo", reopened="Revalidated at restart: " + "; ".join(
+                    f["message"] for f in findings if str(f.get("item_id")) == iid)[:300])
         if stage["status"] == "pending":
             focus = self._next_focus(p) if d.get("plan") else None
             self._queue_agent(p, stage, d, focus=focus, rounds=1, stalls=0)

@@ -3,9 +3,10 @@
 Stated plainly so nobody relies on something that has not been proven.
 
 ## Not verified
-1. **No real local LLM was used.** The build environment could not reach ollama.com or Hugging Face, so the
-   Ollama and OpenAI-compatible adapters were tested only against scripted test doubles. Quality of agent work
-   with real models (e.g. Qwen2.5-Coder 14B/32B) is unknown until tested on the target PC/server.
+1. **The enterprise acceptance test has NOT passed.** The first real run (Bus Trip, gpt-oss-20b and Qwen3-8B on a
+   4-core CPU machine without GPU) was not accepted: see `docs/verification/BUS_TRIP_ROOT_CAUSE_ANALYSIS.md`.
+   The platform corrections are in this build; the repeat run needs the GPU server
+   (`docs/GPU_SERVER_RECOMMENDATION.md`). Agent quality with stronger models is unmeasured until then.
 2. **The Windows installer was built but not run on Windows.** `install.ps1`, the bundled Python 3.12 runtime,
    Windows Credential Manager (keyring) and the `.cmd` service scripts are untested on Windows.
 3. Prerequisite detection was exercised on Linux only; Windows paths (registry, `Program Files`, `vswhere`)
@@ -37,6 +38,16 @@ Stated plainly so nobody relies on something that has not been proven.
 13. Context compression does not summarise: it shortens older observations and then drops the oldest
     exchanges (keeping the task statement and the last six messages); very long tasks can lose detail.
 14. `fastapi`/`starlette` pull in `opentelemetry-api` (API only, no exporter, no network). It is listed in the SBOM.
+
+19. The platform verification stage (`verify_app`) needs the application to provide `docs/aai/run.json` and
+    `docs/aai/access_matrix.json`; it opens pages with Playwright (Python, or Node.js as fallback). Without a
+    browser it fails instead of passing. It checks pages, sign-in, every access rule with every role, claimed
+    files, traceability and tests; it does not yet generate and run a full business-workflow script by itself
+    (that remains the system-test agent's job, checked by the test report).
+20. Security foundation kits exist for Python (FastAPI) and PHP. Java and .NET have none yet; the platform names
+    Spring Security and ASP.NET Core Identity instead, and the gate's kit check applies only where a kit exists.
+21. The agentic coding benchmark runs Python, PHP and Java tasks; C#/.NET tasks are skipped where no .NET SDK
+    is installed (recorded as skipped, never as passed).
 
 ## Operational
 15. Closing the browser does not stop agents. The service keeps running until stopped; the optional idle

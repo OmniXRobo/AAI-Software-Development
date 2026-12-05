@@ -591,7 +591,7 @@ def test_development_verification_reopens_false_claims(factory, fake_server, env
             built.append(item)
             assert "This item lists no stories" in task  # the context pack reaches the agent
             assert item == "D1" or "CODE THAT EXISTS" in task
-        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\n"),
+        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\ny = 2\nz = x + y\n"),
                 act("save_artifact", kind="dev_plan", mode="append",
                     content=json.dumps([{"id": item, "status": "done", "files": [f"{item.lower()}.py"]}])),
                 act("finish", summary=f"{item} built")][min(step, 2)]
