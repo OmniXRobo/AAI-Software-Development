@@ -144,3 +144,22 @@ def test_run_command_with_empty_cwd_runs_in_the_workspace(tmp_path):
                       project_id=1, services={})
     r = _run_command(ctx, {"argv": [Path(sys.executable).name, "-c", "print('hi')"], "cwd": ""})
     assert r.ok and "hi" in r.output
+
+
+def test_development_is_not_done_with_an_empty_or_unfinished_plan(tmp_path):
+    # Found in the Bus Trip acceptance test: an empty plan and a /ping skeleton passed the development stage.
+    from aai.pipeline.engine import PipelineEngine
+    eng = PipelineEngine.__new__(PipelineEngine)
+    eng._workspace = lambda p: tmp_path
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/user_stories.json").write_text(json.dumps(
+        [{"id": "US-1", "epic": "Trips"}, {"id": "US-2", "epic": "Master data"}]))
+    plan = tmp_path / "docs/aai/dev_plan.json"
+    plan.write_text("[]")
+    assert "2 epics" in eng._plan_problem({})
+    plan.write_text(json.dumps([{"id": "D1", "title": "Trips", "status": "done"},
+                                {"id": "D2", "title": "Master data", "status": "todo"}]))
+    assert "D2 Master data" in eng._plan_problem({})
+    plan.write_text(json.dumps([{"id": "D1", "title": "Trips", "status": "done"},
+                                {"id": "D2", "title": "Master data", "status": "done"}]))
+    assert eng._plan_problem({}) is None

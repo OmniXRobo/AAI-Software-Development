@@ -213,7 +213,7 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
                question="Which technology, framework, coding style and integrations should the application use?",
                options="tech"),
         _stage("development", "agent", "Build the application (plan, compile, test, fix until green)",
-               agent="autonomous_coding", verify="technology",
+               agent="autonomous_coding", verify="technology", plan=True,
                instructions="Build the application with: {technology_label}.\nCHOICES:\n{technology_details}\nNOTES:"
                             " {technology_notes}\n\nFollow docs/aai/REQUIREMENTS.md, docs/aai/user_stories.json, the"
                             " approved design docs/aai/UI_UX_DESIGN.md and mock-ups in docs/aai/mockups/, and the test"
@@ -594,6 +594,38 @@ class PipelineEngine:
                 return True
         return False
 
+    def _plan_problem(self, p: dict[str, Any]) -> str | None:
+        """Development is done only when its plan covers the work and every item is done.
+
+        Found in the Bus Trip acceptance test: the coding agent saved an empty plan, wrote a 49-line skeleton with
+        one /ping test, and the stage passed because that test passed."""
+        ws = self._workspace(p)
+        pf = ws / ARTIFACTS["dev_plan"]
+        try:
+            plan = json.loads(pf.read_text(encoding="utf-8")) if pf.exists() else []
+        except ValueError:
+            return f"{ARTIFACTS['dev_plan']} is not valid JSON."
+        if not isinstance(plan, list):
+            plan = []
+        epics: set[str] = set()
+        sf = ws / ARTIFACTS["user_stories"]
+        if sf.exists():
+            try:
+                epics = {str(s.get("epic")) for s in json.loads(sf.read_text(encoding="utf-8"))
+                         if isinstance(s, dict) and s.get("epic")}
+            except ValueError:
+                pass
+        need = max(len(epics), 1)
+        if len(plan) < need:
+            return (f"The development plan {ARTIFACTS['dev_plan']} has {len(plan)} item(s); the user stories have"
+                    f" {need} epics, so plan at least one item per epic (module or screen) and build them all.")
+        open_items = [f"{i.get('id')} {i.get('title')}" for i in plan
+                      if isinstance(i, dict) and i.get("status") != "done"]
+        if open_items:
+            return (f"{len(open_items)} plan item(s) are not done: {'; '.join(open_items[:8])}. Build them (and mark"
+                    " them done in the plan) before finishing.")
+        return None
+
     def _artifact_finish_check(self, task_id: int) -> str | None:
         """Asked when a pipeline agent calls finish: is the stage's document saved and changed?"""
         row = self.db.one("SELECT pipeline_id, key, evidence FROM pipeline_stages WHERE task_id=? AND status='running'"
@@ -602,6 +634,8 @@ class PipelineEngine:
             return None
         p = self.get(row["pipeline_id"])
         d = self._defs(p).get(row["key"]) or {}
+        if d.get("plan"):
+            return self._plan_problem(p)
         if not d.get("artifact") or "{name}" in ARTIFACTS[d["artifact"]]:
             return None
         rel = ARTIFACTS[d["artifact"]]
@@ -647,6 +681,12 @@ class PipelineEngine:
             else:
                 self._set_stage(stage["id"], "failed", message=detail, evidence=evidence)
             return False
+        if d.get("plan"):
+            problem = self._plan_problem(p)
+            if problem:
+                self._set_stage(stage["id"], "failed", evidence=evidence,
+                                message=f"Development is not complete although its tests pass: {problem} Retry the stage.")
+                return False
         if d.get("artifact"):
             f = self._workspace(p) / ARTIFACTS[d["artifact"]]
             if not f.exists():
