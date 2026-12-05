@@ -87,30 +87,31 @@ Open **Integration Manager** (administrators, technical leads, integration engin
 
 Passwords and tokens are stored in Windows Credential Manager, never in the configuration file.
 
-## Optional: voice input (offline)
+## Optional: voice (offline dictation and conversation)
 
-1. On a computer with internet access, download a faster-whisper model folder, for example
-   `Systran/faster-whisper-small` (about 500 MB, good English) or `Systran/faster-whisper-large-v3` (about 3 GB,
-   better Arabic, needs a strong CPU or a GPU).
-2. Copy the folder to `%USERPROFILE%\AAI_Software_Factory\home\models\whisper\` on the offline PC. It must
-   contain `model.bin`, `config.json` and `tokenizer.json`.
-3. Open **Voice** in the dashboard: it shows "ready" and the model name. Use the Speak button on the Delivery
-   Pipeline page. The browser asks for microphone permission once. The microphone works on
+The speech engines (faster-whisper, sherpa-onnx, Piper) are installed with AAI. Models and voices are separate
+files, copied in once. Details: [VOICE_CONFIGURATION_GUIDE.md](VOICE_CONFIGURATION_GUIDE.md).
+
+1. On a computer with internet access, get a speech-recognition model:
+   - sherpa-onnx Whisper (CPU): `sherpa-onnx-whisper-turbo.tar.bz2` or `sherpa-onnx-whisper-small.tar.bz2` from the
+     k2-fsa/sherpa-onnx GitHub release `asr-models`; extract into
+     `%USERPROFILE%\AAI_Software_Factory\home\models\sherpa-whisper\whisper-turbo\`; or
+   - faster-whisper (CPU or GPU): `Systran/faster-whisper-small` or `Systran/faster-whisper-large-v3`
+     into `home\models\whisper\<name>\` (must contain `model.bin`, `config.json`, `tokenizer.json`).
+2. Voices: Piper voices from `rhasspy/piper-voices` (`<voice>.onnx` + `<voice>.onnx.json`, about 60 MB each), e.g.
+   `en_US-lessac-medium` (female), `en_US-ryan-medium` (male, non-commercial licence), `ar_JO-kareem-medium`
+   (Arabic, male), into `home\models\piper\`.
+3. Voice activity detection: `silero_vad.onnx` (from the `silero-vad` package) into `home\models\vad\`.
+4. Alternatively build one zip on the internet machine and import it offline: Voice page → *Import offline voice
+   package*, or `aai voice-import voice_pack.zip` (every file is checked against its SHA-256 first).
+5. Open **Voice** in the dashboard (Voice Command Center): engines and voices show "ready". Choose the microphone and
+   speaker, test them, then try 🎤 (dictation) and 〰 (conversation). The microphone works on
    `http://127.0.0.1:8790`; from other computers it needs HTTPS (team server mode).
-
-## Optional: spoken agent replies (offline)
-
-The speech engine (Piper) is installed with AAI. Voices are separate files:
-
-1. On a computer with internet access, download Piper voices from the `rhasspy/piper-voices` collection. Each
-   voice is two files: `<voice>.onnx` and `<voice>.onnx.json`. Suggested: `en_US-ryan-medium` (male),
-   `en_US-lessac-medium` (female), `ar_JO-kareem-medium` (Arabic, male). About 60 MB each.
-2. Copy both files of each voice to `%USERPROFILE%\AAI_Software_Factory\home\models\piper\`.
-3. In **Agent Identity Manager**, pick a voice per agent, or leave it empty: AAI then chooses a voice of the
-   agent's language and gender. For voices whose name AAI does not know, set the gender in `config/settings.json`
-   under `tts.voices`, e.g. `{"ar_JO-custom-medium": "female"}`.
-4. In a stand-up, tick **Read replies aloud**. Without Piper voices, AAI uses the Windows voices installed on the
-   PC (Settings > Time & language > Speech; add the Arabic speech pack for Arabic).
+6. Measure this PC: `aai voice-benchmark --audio-dir <your recordings>` (see VOICE_MODEL_BENCHMARKS.md), then set
+   `voice.sherpa_model` / `voice.model` to the chosen model.
+7. In **Agent Identity Manager**, pick a voice per agent, or leave it empty: AAI then chooses a voice of the
+   agent's language and gender. Without Piper voices, the browser uses the Windows voices installed on the PC
+   (Settings > Time & language > Speech; add the Arabic speech pack for Arabic).
 
 ## Optional: database connections
 

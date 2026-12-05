@@ -51,6 +51,8 @@ from .standup.meetings import MeetingEngine
 from .storage.postgres import open_database
 from .support.engine import SupportEngine
 from .voice.speech import SpeechService
+from .voice.engines import EngineHub
+from .voice.orchestrator import VoiceOrchestrator
 from .voice.transcriber import VoiceService
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
@@ -110,6 +112,8 @@ class Factory:
                                      pipelines=self.pipelines, audit=self.audit, cfg=settings.data.get("support", {}))
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
         self.speech = SpeechService(settings.data.get("tts", {}), settings.home)
+        # Universal Voice Orchestrator: one shared engine hub for every agent, session and module.
+        self.voice_hub = EngineHub(settings.data.get("voice", {}), settings.home, speech=self.speech, voice=self.voice)
         self.notifier = Notifier(self.db)
         self.mailer = email_adapter.Mailer(self.db, self.connections, self.audit)
         self.notifier.mailers.append(lambda note: self._background(self.mailer.on_notification, note))
@@ -134,6 +138,12 @@ class Factory:
                                       notifier=self.notifier, orchestrator=self.orchestrator, pipelines=self.pipelines,
                                       connections=self.connections, gateway=self.gateway, audit=self.audit)
         self.scheduler.extra_ticks += [self.blockers.sync, self.meetings.tick]
+        self.voice_orch = VoiceOrchestrator(self.db, settings.data.get("voice", {}), settings.home, hub=self.voice_hub,
+                                            gateway=self.gateway, identities=self.identities, command=None,
+                                            orchestrator=self.orchestrator, meetings=self.meetings,
+                                            functions=self.functions, notifier=self.notifier, audit=self.audit,
+                                            catalog=self.catalog, support=self.support)
+        self.scheduler.extra_ticks.append(self._voice_tick)
         self.checkpoints = CheckpointStore(self.db, settings.home / "checkpoints", self.orchestrator.workspace,
                                            self.orchestrator.busy_task)
         self.orchestrator.services["checkpoints"] = self.checkpoints
@@ -148,6 +158,7 @@ class Factory:
         self.scorecard = Scorecard(self.db, self.catalog)
         self.command = CommandCenter(self.db, gateway=self.gateway, scorecard=self.scorecard, monitor=self.llm.monitor,
                                      connections=self.connections)
+        self.voice_orch.command, self.voice_orch.chat = self.command, self.chat
         self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
                                     mailer=self.mailer, audit=self.audit, users=self.users)
         self.scheduler.extra_ticks.append(self.reports.tick)
@@ -162,6 +173,10 @@ class Factory:
         self.patches = PatchManager(self.db, home=settings.home, audit=self.audit)
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary
+
+    def _voice_tick(self, *_a: Any) -> None:
+        """Scheduler tick: transcript retention (spoken progress runs on the voice service's own pump)."""
+        self.voice_orch.cleanup()
 
     @staticmethod
     def _background(fn: Any, *args: Any) -> None:

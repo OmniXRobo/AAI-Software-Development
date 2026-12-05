@@ -79,7 +79,7 @@
       if (can("task.create")) {
         const title = h("input", { testid: "defect-title" }); const desc = h("textarea", { rows: 3 });
         const sev = h("select", {}, ["critical", "high", "medium", "low"].map((x) => h("option", { value: x }, x))); sev.value = "medium";
-        kids.unshift(h("div", { class: "card" }, h("h3", {}, t("q_new_defect")), field(t("q_title"), title), field(t("q_description"), desc), field(t("q_severity"), sev),
+        kids.unshift(h("div", { class: "card" }, h("h3", {}, t("q_new_defect")), field(t("q_title"), title), field(t("q_description"), desc), window.AAI.voiceInput(desc, { project_id: pid }), field(t("q_severity"), sev),
           h("button", { class: "btn primary", testid: "defect-create", onclick: () => guarded(async () => {
             await api("POST", `/api/projects/${pid}/defects`, { title: title.value, description: desc.value, severity: sev.value }); title.value = ""; desc.value = ""; await load();
           }) }, t("q_new_defect"))));

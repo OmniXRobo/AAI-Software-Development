@@ -21,6 +21,7 @@ downloaded at install time or run time. The dashboard uses no CDN (all CSS/JS/ic
 | playwright (+ greenlet) | 1.65.3 (3.5.6) | Apache-2.0 (MIT/PSF). Includes its Node driver; **no browser is bundled** — it uses the installed Edge/Chrome |
 | faster-whisper, ctranslate2, av, onnxruntime, tokenizers, huggingface_hub, numpy | 1.2.1, 4.9.1, 19.0.2, 1.32.0, 0.23.3, 2.5.0, 2.5.5 | MIT / MIT / BSD-3 / MIT / Apache-2.0 / Apache-2.0 / BSD-3. Offline voice input (about 90 MB of wheels). **The speech model is not bundled**: copy a faster-whisper model folder into `home/models/whisper/` |
 | piper-tts (with espeak-ng data and the Arabic diacritizer model inside the wheel), onnxruntime | 1.8.0, 1.32.0 | GPL-3.0 (piper-tts; it bundles espeak-ng, GPL-3.0) / MIT. Offline spoken replies. **Voices are not bundled**: copy Piper voice files into `home/models/piper/`. Licence note: piper-tts is GPL-3.0; it is installed as a separate, unmodified package and called through its Python API. Legal review before redistribution outside the organisation |
+| sherpa-onnx, sherpa-onnx-core | 2.0.3, 2.0.3 | Apache-2.0. Second offline speech-recognition engine (Whisper ONNX on CPU) for the Universal Voice Orchestrator; Windows wheels about 20 MB. **Models are not bundled**: copy `sherpa-onnx-whisper-<size>` folders into `home/models/sherpa-whisper/` |
 | tzdata | 2026.6 | Apache-2.0. Time zones for stand-up schedules (Windows has no IANA database) |
 | python-tds, oracledb, pg8000, PyMySQL | 1.17.1, 26.2.0, 1.31.7, 1.2.4 | MIT / Apache-2.0 or UPL / BSD-3 / MIT. Database connections; pure Python or self-contained (Oracle thin mode), no database client install |
 
@@ -33,6 +34,22 @@ The Microsoft C++ runtime 14.51.36231 (`msvcp140*.dll`, `vcruntime140*.dll`, `co
 `msvc-runtime` wheel) is placed next to `python.exe`, with its licence in `VC_RUNTIME_LICENSE.txt`. Older runtimes
 (14.0 to 14.3x, still common on servers) make onnxruntime and ctranslate2 fail to load or crash the process. The
 build fails if any pinned requirement or any dependency in `pyproject.toml` has no wheel in the package.
+
+## Voice models (not bundled; copied in or imported as a verified voice package)
+
+| Model | Folder | Size | Licence (from the model card) | Measured here |
+|---|---|---|---|---|
+| Whisper tiny / base / small / large-v3-turbo, sherpa-onnx int8 ONNX | `models/sherpa-whisper/` | ~0.10 / 0.15 / 0.36 / 0.99 GB (int8 files) | MIT (OpenAI Whisper weights) | yes |
+| faster-whisper CTranslate2 models | `models/whisper/` | 0.5–3 GB | MIT | no (not downloadable here) |
+| Piper en_US-lessac-medium (female) | `models/piper/` | 63 MB | Blizzard 2013 licence (see model card) | yes |
+| Piper en_US-amy-medium (female) | `models/piper/` | 63 MB | see model card URL | yes |
+| Piper en_US-ryan-medium (male) | `models/piper/` | 63 MB | **CC BY-NC-SA 4.0 (non-commercial)** | yes |
+| Piper ar_JO-kareem-medium (male) | `models/piper/` | 63 MB | see model card URL | yes |
+| Arabic female Piper voice | — | — | does not exist publicly | — |
+| Silero VAD v5 | `models/vad/silero_vad.onnx` | 2.2 MB | MIT | yes |
+
+`aai voice-components --checksums` prints the SHA-256 of every installed model file. A voice package
+(`voice_package.json` + files) carries the same checksums and is verified before import.
 
 ## Not bundled (by design)
 

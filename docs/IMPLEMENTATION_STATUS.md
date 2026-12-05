@@ -1,6 +1,6 @@
 # Implementation Status — AAI Software Factory V1.0 (development build 1.0.0-dev)
 
-Last updated: 2026-12-04. Branch `claude/project-thread-ba55is`.
+Last updated: 2026-12-05. Branch `claude/project-thread-4efb8q` (voice orchestrator).
 
 This file is the single source of truth for **what exists and how it was verified**. Legend:
 
@@ -179,3 +179,17 @@ Guide: [MANAGEMENT_QUALITY_PLATFORM.md](MANAGEMENT_QUALITY_PLATFORM.md).
 | Transport demonstration seed (`aai demo transport`) | Implemented + verified; the application itself needs a real-model pipeline run | `tests/test_demo.py`, [TRANSPORT_DEMO.md](TRANSPORT_DEMO.md) |
 | Windows 11 / offline acceptance test utility (`ACCEPTANCE_TEST_AAI.cmd`, `aai acceptance`, 18 checks) | Implemented; the utility is tested, the acceptance run has **not** been executed | `tests/test_acceptance.py`, [WINDOWS_ACCEPTANCE_TEST.md](WINDOWS_ACCEPTANCE_TEST.md) |
 | Requirements traceability matrix (153 rows) | Done | [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md) |
+
+## Universal Voice Orchestrator (added 2026-12-05)
+
+| Item | Status | Evidence |
+|---|---|---|
+| One shared voice service: engine hub (faster-whisper + sherpa-onnx Whisper with fallback, Piper), Silero VAD, priority queues, sessions with user/project isolation | Implemented + verified | `tests/test_voice_orchestrator.py` (24 pass, incl. 3 with real models) |
+| Dictation mode (🎤): continuous, incremental ~20 s pieces, waveform, duration, Stop/Cancel, editable, review of uncertain terms and values, recovery | Implemented + verified in Chromium with real recorded English speech | `docs/verification/voice/dictation_real_recording.png` |
+| Conversation mode (〰): hands-free turn detection, push-to-talk, barge-in, stop speaking, pause, mute, voice/text switch, states, agent/language/voice/speed/volume/progress settings | Implemented + verified in Chromium with synthetic spoken input (EN/AR) | `conversation_en.png`, `conversation_ar.png` |
+| Agentic voice: acknowledgement, records answers, task status/control, run tests, application operations, all confirmed and permission-checked; spoken progress from real task events; notification after the session ends | Implemented + verified (logic tests with scripted speech engines) | VOICE_TEST_RESULTS.md |
+| Stand-up meetings by voice, each agent in its identity voice | Implemented + verified (logic) | `test_meeting_question_by_name_uses_each_agents_voice` |
+| Voice Command Center page: service control, health, engines, voices + preview, devices + tests, settings, terminology, recovery, benchmark, components, package import, troubleshooting | Implemented + verified in Chromium | `voice_command_center.png` |
+| Prerequisite Manager voice components with versions, licences, checksums; offline voice packages | Implemented + verified | `test_components_report_coverage_and_licences`, `test_voice_package_import_verifies_everything` |
+| Benchmark utility `aai voice-benchmark` | Implemented + run on the build machine | `docs/verification/voice/benchmark_cloud_container_20261205.md` |
+| Physical microphone, Windows 11 Edge/Chrome, Arabic real-speaker accuracy, Arabic female voice, GPU, 80 concurrent voice users, six demonstrations | Not verified (open acceptance tests) | VOICE_TEST_RESULTS.md, KNOWN_LIMITATIONS.md 51–59 |
