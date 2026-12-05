@@ -292,6 +292,10 @@ class AgentRunner:
         if not isinstance(obj, dict) or not isinstance(obj.get("tool"), str):
             return None, "JSON must contain a string field 'tool'"
         args = obj.get("args", {})
+        if isinstance(args, list) and obj["tool"] == "run_command" and all(isinstance(a, str) for a in args):
+            # Found in the Bus Trip rebuild: gpt-oss-20B often sends {"tool": "run_command", "args": ["python", ...],
+            # "cwd": ""}; the meaning is unambiguous, so it is taken as the argv instead of costing a model call.
+            args = {"argv": args, **{k: v for k, v in obj.items() if k in ("cwd", "timeout_seconds")}}
         if not isinstance(args, dict):
             return None, "'args' must be an object"
         return ToolCall(obj["tool"], args), ""

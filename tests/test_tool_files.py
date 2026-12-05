@@ -43,3 +43,14 @@ def test_rewrite_that_drops_most_of_a_file_needs_replace_whole_file(tmp_path):
     assert (tmp_path / "app/db.py").read_text() == big
     assert write(ctx, {"path": "app/db.py", "content": big + "x = 1\n"}).ok      # growing is fine
     assert write(ctx, {"path": "app/db.py", "content": "x = 1\n", "replace_whole_file": True}).ok
+
+
+def test_run_command_args_given_as_a_list_are_taken_as_argv():
+    from types import SimpleNamespace
+    from aai.harness.loop import AgentRunner as AgentLoop
+    resp = SimpleNamespace(tool_calls=None, content='{"tool": "run_command", "args": ["python", "-m", "pytest", "-q"],'
+                                                    ' "cwd": "", "timeout_seconds": 600}')
+    call, err = AgentLoop._parse(resp, False)
+    assert err == "" and call.arguments == {"argv": ["python", "-m", "pytest", "-q"], "cwd": "", "timeout_seconds": 600}
+    resp = SimpleNamespace(tool_calls=None, content='{"tool": "write_file", "args": ["x"]}')
+    assert AgentLoop._parse(resp, False)[1] == "'args' must be an object"
