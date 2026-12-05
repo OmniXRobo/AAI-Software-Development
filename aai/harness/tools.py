@@ -121,6 +121,11 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     root = ctx.policy.resolve(str(args.get("path") or "."))  # "" from a model means the workspace root
     pattern = str(args.get("pattern") or "*")
+    # Models also send regular expressions or bare suffixes ("\\.py", ".*\\.py$", ".py", "py"): found in the Bus
+    # Trip acceptance test, a reviewer got "(no files)" for "\\.py" and failed the build for "missing code".
+    plain = pattern.replace("\\.", ".").lstrip("^").rstrip("$").replace(".*", "*")
+    bare = "" if any(ch in plain for ch in "*?[") else plain  # a name or suffix: "Makefile", ".py", "py"
+    pattern = plain
     # Models often send path globs ("**/*", "**/*.java", "src/*.ts"); match those against the relative path too.
     name_pattern = pattern.split("/")[-1] if pattern.startswith("**/") else pattern
     if not root.is_dir():
@@ -130,12 +135,17 @@ def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"})
         for f in sorted(filenames):
             rel = Path(dirpath, f).relative_to(ctx.policy.workspace).as_posix()
-            if fnmatch.fnmatch(f, name_pattern) or fnmatch.fnmatch(rel, pattern) or \
+            if (bare and (f == bare or f.endswith(bare if bare.startswith(".") else "." + bare))) or \
+                    fnmatch.fnmatch(f, name_pattern) or fnmatch.fnmatch(rel, pattern) or \
                     fnmatch.fnmatch(Path(dirpath, f).relative_to(root).as_posix(), pattern):
                 out.append(rel)
             if len(out) >= 500:
                 return ToolResult(True, "\n".join(out) + "\n... (truncated at 500 files)", {"count": len(out)})
-    return ToolResult(True, "\n".join(out) or "(no files)", {"count": len(out)})
+    if not out:
+        total = sum(len(fs) for _, _, fs in os.walk(root))
+        return ToolResult(True, f"(no files match '{pattern}'; the folder holds {total} files: call list_files with"
+                                f" pattern '*' to see them)", {"count": 0})
+    return ToolResult(True, "\n".join(out), {"count": len(out)})
 
 
 def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:

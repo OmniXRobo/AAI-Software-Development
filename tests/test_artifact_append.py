@@ -182,3 +182,16 @@ def test_edit_with_copied_line_numbers_still_applies(tmp_path):
     ctx = ToolContext(Policy(tmp_path, {"edit_file"}, set(), 60, 10000), task_id=1, project_id=1, services={})
     r = _edit_file(ctx, {"path": "m.py", "old_text": "    2| x = 1", "new_text": "    2| x = 2"})
     assert r.ok and (tmp_path / "m.py").read_text() == "import os\nx = 2\n"
+
+
+def test_list_files_accepts_regex_and_suffix_patterns(tmp_path):
+    # Found in the Bus Trip acceptance test: "\\.py" listed no files and the reviewer failed the build.
+    from aai.harness.tools import _list_files
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app/main.py").write_text("x")
+    (tmp_path / "Makefile").write_text("x")
+    ctx = ToolContext(Policy(tmp_path, {"list_files"}, set(), 60, 10000), task_id=1, project_id=1, services={})
+    for pat in ["\\.py", ".*\\.py$", ".py", "py", "*.py", "**/*.py"]:
+        assert "app/main.py" in _list_files(ctx, {"path": "", "pattern": pat}).output, pat
+    assert "Makefile" in _list_files(ctx, {"path": "", "pattern": "Makefile"}).output
+    assert "2 files" in _list_files(ctx, {"path": "", "pattern": "*.java"}).output

@@ -228,7 +228,9 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
         _stage("code_review", "agent", "Independent code review", agent="code_review", artifact="review_report",
                instructions="Review the implementation against docs/aai/REQUIREMENTS.md and the user stories:"
                             " correctness, security (injection, authorisation, secrets), error handling,"
-                            " maintainability and test coverage. Run the tests ({verify_text}) to confirm. Save the"
+                            " maintainability and test coverage. List the source files with list_files (pattern"
+                            " '*') and read them; you cannot run commands (this review is read-only), so judge the"
+                            " tests by reading them (the build runs: {verify_text}). Save the"
                             " review with save_artifact kind 'review_report': a verdict line 'VERDICT: PASS' or"
                             " 'VERDICT: FAIL', then the issues (severity, file, line, fix).",
                verdict=True, on_fail="development"),
