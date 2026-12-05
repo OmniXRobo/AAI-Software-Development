@@ -822,11 +822,20 @@ class PipelineEngine:
                 else:
                     text += ("\n\nTHIS TASK: every plan item is marked done. Make the whole test suite pass, fix"
                              " what fails, then call finish.")
+        verify = self._verify(p, d)
+        if d.get("plan") and focus and any("pytest" in a for argv in verify for a in argv):
+            # One item per task: verify the item's tests plus the done items' tests (see expand_plan_tests). The
+            # whole suite is required once every item is done, and the verification stage runs it again.
+            verify = [argv + [f"{{plan_tests:{focus['id']}}}"] if any("pytest" in a for a in argv) else argv
+                      for argv in verify]
+            text += (f"\n\nHOW THIS TASK IS CHECKED: AAI runs the tests listed in item {focus['id']}'s 'tests' plus"
+                     " the tests of the items already done. Tests of items not rebuilt yet may still fail: leave"
+                     " them to their own tasks. The whole suite must pass when every item is done.")
         title = f"[Pipeline #{p['id']}] {d['title']}" + (f" — {focus['id']} {focus['title']}"[:120] if focus else "")
         if agent != d["agent"]:
             title = title.replace(f"[Pipeline #{p['id']}]", f"[Pipeline #{p['id']}] RECOVERY:")
         tid = self.orch.create_task(project_id=p["project_id"], title=title, agent_id=agent, instructions=text,
-                                    verify_commands=self._verify(p, d), created_by=f"pipeline:{p['id']}",
+                                    verify_commands=verify, created_by=f"pipeline:{p['id']}",
                                     requires_approval=False, max_attempts=2)
         before = None
         if d.get("artifact") and "{name}" not in ARTIFACTS[d["artifact"]]:

@@ -62,3 +62,20 @@ def test_edit_with_identical_text_is_not_progress(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
     r = reg.get("edit_file").handler(ctx, {"path": "a.py", "old_text": "x = 1", "new_text": "x = 1"})
     assert not r.ok and "identical" in r.output
+
+
+def test_plan_tests_expand_to_the_item_and_done_items(tmp_path):
+    import json
+    from aai.harness.loop import expand_plan_tests
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "tests").mkdir()
+    for n in ("t1", "t2", "t3"):
+        (tmp_path / f"tests/test_{n}.py").write_text("def test_x():\n    assert True\n")
+    plan = [{"id": "1", "status": "done", "tests": ["tests/test_t1.py"]},
+            {"id": "2", "status": "doing", "tests": ["tests/test_t2.py", "tests/missing.py"]},
+            {"id": "3", "status": "todo", "tests": ["tests/test_t3.py"]}]
+    (tmp_path / "docs/aai/dev_plan.json").write_text(json.dumps(plan))
+    argv, problem = expand_plan_tests(tmp_path, ["python", "-m", "pytest", "-q", "{plan_tests:2}"])
+    assert problem == "" and argv == ["python", "-m", "pytest", "-q", "tests/test_t2.py", "tests/test_t1.py"]
+    argv, problem = expand_plan_tests(tmp_path, ["python", "-m", "pytest", "{plan_tests:9}"])
+    assert "lists no test files" in problem

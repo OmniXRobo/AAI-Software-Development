@@ -92,7 +92,13 @@ decided by evidence AAI collects itself, without a model:
    strategy and split the work; it cannot bypass tests, security checks, review or approvals. If it fails too,
    the item is blocked with its reason, the state is kept, and other items continue. Its model is routed with
    `llm.routes.technical_recovery` (e.g. a stronger model).
-7. **Dashboard**: the pipeline page shows story coverage, findings, traceability, permissions tested and
+7. **Per-item checks** (Python/pytest stacks): a task for one plan item is verified with that item's listed tests
+   plus the tests of the items already done (regression), so stale tests of items not rebuilt yet do not block it.
+   An item with no existing test files fails verification. When every item is done the whole suite must pass, and
+   `verify_app` runs it again. A "done" set by a task that then failed verification is reopened. Agent tools also
+   refuse a rewrite that drops most of an existing file (unless `replace_whole_file`), refuse edits that change
+   nothing, and offer `delete_file` (never on the read-only kit).
+8. **Dashboard**: the pipeline page shows story coverage, findings, traceability, permissions tested and
    screenshots from `GET /api/pipelines/{id}/verification`.
 
 ## 7. Prompt-injection posture

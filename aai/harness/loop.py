@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -21,6 +22,39 @@ from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError, ToolCall, estimate_tokens
 from ..security.redaction import redact_text
 from .tools import ToolContext, ToolRegistry, run_argv
+
+
+PLAN_TESTS = "{plan_tests:"
+
+
+def expand_plan_tests(workspace: Path, argv: list[str]) -> tuple[list[str], str]:
+    """Replace "{plan_tests:<id>}" with the test files of plan item <id> and of the items already done.
+
+    Found in the Bus Trip rebuild: building one plan item at a time while verifying with the whole test suite meant
+    module 2 could never pass, because old tests of modules not rebuilt yet failed. An item is verified by its own
+    tests plus those of the done items (regression); the whole suite runs when every item is done, and the
+    verification stage runs it again independently."""
+    token = next(a for a in argv if a.startswith(PLAN_TESTS))
+    iid = token[len(PLAN_TESTS):-1]
+    try:
+        items = json.loads((Path(workspace) / "docs/aai/dev_plan.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        items = []
+    items = items if isinstance(items, list) else []
+    mine = next((i for i in items if isinstance(i, dict) and str(i.get("id")) == iid), {})
+    own = [t for t in mine.get("tests") or [] if isinstance(t, str) and (Path(workspace) / t).is_file()]
+    if not own:
+        return argv, (f"Plan item {iid} lists no test files that exist. Write its tests, then save them in its"
+                      f" 'tests' list in docs/aai/dev_plan.json (save_artifact kind 'dev_plan', mode 'append').")
+    tests = list(own)
+    for i in items:
+        if isinstance(i, dict) and i.get("status") == "done" and str(i.get("id")) != iid:
+            tests += [t for t in i.get("tests") or [] if isinstance(t, str) and (Path(workspace) / t).is_file()
+                      and t not in tests]
+    out: list[str] = []
+    for a in argv:
+        out.extend(tests if a == token else [a])
+    return out, ""
 
 
 class Hooks(Protocol):
@@ -276,6 +310,11 @@ class AgentRunner:
     def _verify(self, ctx: ToolContext, commands: list[list[str]]) -> list[dict[str, Any]]:
         results = []
         for argv in commands:
+            if any(a.startswith(PLAN_TESTS) for a in argv):
+                argv, problem = expand_plan_tests(ctx.policy.workspace, argv)
+                if problem:
+                    results.append({"argv": argv, "ok": False, "exit_code": None, "output": problem})
+                    continue
             r = run_argv(ctx.policy, argv)
             results.append({"argv": argv, "ok": r.ok, "exit_code": r.data.get("exit_code"),
                             "output": redact_text(r.output)[-6000:]})

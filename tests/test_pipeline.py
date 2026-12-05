@@ -704,3 +704,46 @@ def test_done_claim_from_a_failed_task_is_reopened(factory, fake_server, env):
     plan = {i["id"]: i for i in json.loads((f.orchestrator.workspace(pid) / "docs/aai/dev_plan.json").read_text())}
     assert plan["F1"]["status"] == "done" and "Marked done by task" in plan["F1"]["reopened"]
     assert status(f, p)["development"] == "succeeded"
+
+
+def test_item_task_is_verified_by_its_tests_and_done_items_tests(factory, fake_server, env):
+    """Found in the Bus Trip rebuild: with the whole suite as each item's check, old failing tests of items not rebuilt
+    yet made every item task fail. An item task is checked with its own tests plus the done items' tests."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [
+        {"id": "F1", "title": "Foundation", "status": "todo"}, {"id": "O1", "title": "Old module", "status": "todo"}])
+    (ws / "tests").mkdir(exist_ok=True)
+    (ws / "tests/test_o1.py").write_text("def test_old():\n    assert False\n")   # stale test of a later item
+    checks = {}
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        item = next((i for i in ("F1", "O1") if f"plan item {i}" in task), None)
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if item is None:
+            return act("finish", summary="all done")
+        if step == 0:
+            checks[item] = "HOW THIS TASK IS CHECKED" in task
+        low = item.lower()
+        return [act("write_file", path=f"{low}.py", content="x = 1\ny = 2\nz = x + y\n"),
+                act("write_file", path=f"tests/test_{low}.py", content="def test_ok():\n    assert 1 + 1 == 2\n"),
+                act("save_artifact", kind="dev_plan", mode="append", content=json.dumps(
+                    [{"id": item, "status": "done", "files": [f"{low}.py"], "tests": [f"tests/test_{low}.py"]}])),
+                act("finish", summary=f"{item} built")][min(step, 3)]
+
+    P.evidence_gate = lambda w, **kw: dict(PASS_EVIDENCE)
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"],
+             custom={"label": "Py", "verify": [[PYN, "-m", "pytest", "-q", "-p", "no:cacheprovider"]]})
+    drive(f, limit=120)
+    assert checks == {"F1": True, "O1": True}, checks
+    tasks = [t for t in f.orchestrator.tasks(project_id=pid) if "plan item F1" in (t["instructions"] or "")]
+    assert tasks[0]["status"] == "succeeded"             # passed although tests/test_o1.py still failed then
+    assert status(f, p)["development"] == "succeeded"    # the whole suite passed at the end
