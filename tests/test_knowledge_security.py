@@ -168,3 +168,13 @@ def test_index_benchmark_small(tmp_path, kdb):
     s = k.index(1, repo)
     assert s["indexed"] == 300 and time.monotonic() - t0 < 10
     assert k.find_symbol(1, "Screen299")
+
+
+def test_redaction_keeps_code_readable():
+    # Found in the Bus Trip acceptance test: agents saw their own login code as ***REDACTED***.
+    code = ('class LoginRequest(BaseModel):\n    password: str\n'
+            'token = authorization.split(" ")[1]\n'
+            'if not user or user["password"] != req.password:\n    raise HTTPException(401)\n')
+    assert redact_text(code) == code
+    out = redact_text('USERS = {"admin": {"password": "adminpass"}}\npassword: hunter2x\nDB_PASSWORD=abc\n')
+    assert "adminpass" not in out and "hunter2x" not in out and "=abc" not in out
