@@ -40,11 +40,25 @@ def test_json_append_merges_items_by_id(tmp_path):
 def test_restart_note_reaches_a_non_development_stage():
     from aai.pipeline.engine import TEMPLATES, PipelineEngine
     d = next(s for s in TEMPLATES["enterprise_application"] if s["key"] == "requirements")
-    p = {"context": {"request": "Bus trips", "fix_notes": [{"stage": "requirements", "detail": "po: only one section"}]}}
+    p = {"template": "enterprise_application",
+         "context": {"request": "Bus trips", "fix_notes": [{"stage": "requirements", "detail": "po: only one section"}]}}
     eng = PipelineEngine.__new__(PipelineEngine)
     eng._design_brief = lambda p: ""
     text = eng._fmt(p, d)
     assert "REVIEWER FEEDBACK" in text and "only one section" in text
+
+
+def test_development_gets_only_notes_from_itself_and_later_stages():
+    # Found in the Bus Trip acceptance test: development was handed the notes meant for test design and UI/UX.
+    from aai.pipeline.engine import TEMPLATES, PipelineEngine
+    d = next(s for s in TEMPLATES["enterprise_application"] if s["key"] == "development")
+    p = {"template": "enterprise_application", "context": {"request": "Bus trips", "fix_notes": [
+        {"stage": "ui_ux", "detail": "po: save one mock-up per action"},
+        {"stage": "security_scan", "detail": "hard-coded secret in settings.py"}]}}
+    eng = PipelineEngine.__new__(PipelineEngine)
+    eng._design_brief = lambda p: ""
+    text = eng._fmt(p, d)
+    assert "hard-coded secret" in text and "mock-up per action" not in text
 
 
 def test_append_refuses_reused_story_ids(tmp_path):

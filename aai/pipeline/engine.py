@@ -444,7 +444,11 @@ class PipelineEngine:
         if changes:
             change_text = "\n\nAPPROVED CHANGE REQUESTS (implement all, see docs/aai/change_requests/):\n" + "\n".join(
                 f"- CR-{c['id']}: {c['title']}: {c['prompt']}" for c in changes)
-        notes = ctx.get("fix_notes") or []
+        # Only notes from this stage or from later stages that sent work back: found in the Bus Trip acceptance
+        # test, development was given the reviewer notes meant for the test-design and UI/UX stages.
+        order = list(self._defs(p))
+        here = order.index(d["key"]) if d.get("key") in order else 0
+        notes = [n for n in ctx.get("fix_notes") or [] if n.get("stage") not in order or order.index(n["stage"]) >= here]
         fix_text = ""
         if notes:
             fix_text = "\n\nFAILURES TO FIX FROM LATER STAGES (most recent last):\n" + "\n".join(
