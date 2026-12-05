@@ -272,6 +272,17 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
 
 
 def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    argv = args["argv"]
+    if isinstance(argv, str):
+        try:
+            argv = json.loads(argv)
+        except ValueError:
+            pass
+    if isinstance(argv, list) and any(isinstance(a, str) and ("<<" in a or a.startswith("- ")) for a in argv):
+        # Found in the Bus Trip rebuild: the agent sent a shell heredoc (python - <<'PY' ...) several times.
+        return ToolResult(False, "run_command runs one program without a shell, so heredocs (<<), pipes and"
+                          " redirections do not work. For a Python snippet use [\"python\", \"-c\", \"<code>\"],"
+                          " or write a script file with write_file and run [\"python\", \"script.py\"].")
     # An empty cwd means the workspace (gpt-oss-20B sends "" in the Bus Trip acceptance test)
     return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd") or ".")
 

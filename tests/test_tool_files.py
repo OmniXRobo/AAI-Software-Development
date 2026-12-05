@@ -79,3 +79,10 @@ def test_plan_tests_expand_to_the_item_and_done_items(tmp_path):
     assert problem == "" and argv == ["python", "-m", "pytest", "-q", "tests/test_t2.py", "tests/test_t1.py"]
     argv, problem = expand_plan_tests(tmp_path, ["python", "-m", "pytest", "{plan_tests:9}"])
     assert "lists no test files" in problem
+
+
+def test_run_command_explains_that_there_is_no_shell(tmp_path):
+    reg = builtin_registry()
+    ctx = ToolContext(Policy(tmp_path, {"run_command"}, {"python"}, 60, 10000), task_id=1, project_id=1, services={})
+    r = reg.get("run_command").handler(ctx, {"argv": '["python", "- <<\'PY\'\\nprint(1)\\nPY"]'})
+    assert not r.ok and "without a shell" in r.output and '"-c"' in r.output
