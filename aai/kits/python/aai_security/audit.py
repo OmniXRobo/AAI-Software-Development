@@ -8,12 +8,15 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 
+from .users import check_db_path
+
 GENESIS = "0" * 64
+
 
 
 class AuditLog:
     def __init__(self, db_path: str) -> None:
-        self.db_path = db_path
+        self.db_path = check_db_path(db_path)
         self._lock = threading.Lock()
         with self._conn() as c:
             c.execute("CREATE TABLE IF NOT EXISTS aai_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,"

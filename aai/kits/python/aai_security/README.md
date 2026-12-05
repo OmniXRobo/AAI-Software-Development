@@ -3,6 +3,9 @@
 Security-reviewed building blocks. The application must use them instead of writing its own; AAI's
 verification checks that the application imports `aai_security` and tests every permission with every role.
 
+Set up once: `sec = Security("data/security.db", PERMISSIONS)` with a database **file** (`:memory:` is refused:
+every connection would get a new, empty database). In tests, point it at a temporary file.
+
 | Need | Use |
 |---|---|
 | Password storage | `hash_password` / `verify_password` (scrypt, random salt, constant-time) |

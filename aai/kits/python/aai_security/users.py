@@ -12,9 +12,19 @@ from .policy import User
 _DUMMY = hash_password("not-a-real-password")
 
 
+def check_db_path(db_path: str) -> str:
+    """The kit keeps users, sessions and audit in one SQLite file. ':memory:' would give every connection a new, empty
+    database (no tables, no users), so it is refused with a clear message instead of failing later."""
+    if not db_path or str(db_path).strip() == ":memory:" or str(db_path).startswith("file::memory:"):
+        raise ValueError("aai_security needs a database file path, such as 'data/security.db'. ':memory:' creates a"
+                         " new empty database for every connection, so users and sessions would vanish. In tests,"
+                         " use a temporary file (pytest's tmp_path).")
+    return str(db_path)
+
+
 class UserStore:
     def __init__(self, db_path: str) -> None:
-        self.db_path = db_path
+        self.db_path = check_db_path(db_path)
         self._lock = threading.Lock()
         with self._conn() as c:
             c.execute("CREATE TABLE IF NOT EXISTS aai_users (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL,"

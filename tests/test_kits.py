@@ -128,3 +128,12 @@ def test_changed_kit_is_detected(tmp_path):
     f = tmp_path / "aai_security" / "fastapi_integration.py"
     f.write_text(f.read_text().replace('"access_token"', '"token"'))
     assert kits.changed_files(tmp_path, "python") == ["aai_security/fastapi_integration.py"]
+
+
+def test_kit_refuses_an_in_memory_database(monkeypatch):
+    """Found in the Bus Trip rebuild: Security(db_path=':memory:') gave every connection an empty database, and the
+    agent's tests failed with 'no such table: aai_users' far from the cause."""
+    monkeypatch.syspath_prepend(str(KIT / "python"))
+    from aai_security import Security
+    with pytest.raises(ValueError, match="database file path"):
+        Security(":memory:", {})

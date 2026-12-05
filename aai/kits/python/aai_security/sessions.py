@@ -11,15 +11,17 @@ import threading
 import time
 
 from .policy import User
+from .users import check_db_path
 
 
 def _h(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+
 class SessionStore:
     def __init__(self, db_path: str, *, minutes: int = 30) -> None:
-        self.db_path = db_path
+        self.db_path = check_db_path(db_path)
         self.seconds = minutes * 60
         self._lock = threading.Lock()
         with self._conn() as c:
