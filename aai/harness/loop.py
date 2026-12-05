@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
@@ -315,6 +316,17 @@ class AgentRunner:
                 if problem:
                     results.append({"argv": argv, "ok": False, "exit_code": None, "output": problem})
                     continue
+                r = run_argv(ctx.policy, argv)
+                out = redact_text(r.output)
+                ok, why = r.ok, ""
+                if ok and (not re.search(r"\b\d+ passed", out) or re.search(r"\b\d+ (skipped|xfailed|deselected)", out)):
+                    # Found in the Bus Trip rebuild: the item's only test was marked skip, and "1 skipped" exits 0.
+                    ok, why = False, ("\nNot accepted: the item's tests must really run and pass; skipped, expected-"
+                                      "failure or deselected tests do not count. Remove the skip markers and make"
+                                      " the tests pass.")
+                results.append({"argv": argv, "ok": ok, "exit_code": r.data.get("exit_code"),
+                                "output": (out + why)[-6000:]})
+                continue
             r = run_argv(ctx.policy, argv)
             results.append({"argv": argv, "ok": r.ok, "exit_code": r.data.get("exit_code"),
                             "output": redact_text(r.output)[-6000:]})

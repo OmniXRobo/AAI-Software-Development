@@ -1,4 +1,5 @@
 """write_file and delete_file edge cases found in the Bus Trip acceptance test."""
+from pathlib import Path
 from aai.harness.policy import Policy
 from aai.harness.tools import ToolContext, builtin_registry
 
@@ -86,3 +87,21 @@ def test_run_command_explains_that_there_is_no_shell(tmp_path):
     ctx = ToolContext(Policy(tmp_path, {"run_command"}, {"python"}, 60, 10000), task_id=1, project_id=1, services={})
     r = reg.get("run_command").handler(ctx, {"argv": '["python", "- <<\'PY\'\\nprint(1)\\nPY"]'})
     assert not r.ok and "without a shell" in r.output and '"-c"' in r.output
+
+
+def test_item_check_does_not_accept_only_skipped_tests(tmp_path):
+    import json
+    import sys
+    from aai.harness.loop import AgentRunner
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_a.py").write_text("import pytest\n\n@pytest.mark.skip\ndef test_x():\n    assert False\n")
+    (tmp_path / "docs/aai/dev_plan.json").write_text(json.dumps([{"id": "1", "status": "doing",
+                                                                   "tests": ["tests/test_a.py"]}]))
+    py = Path(sys.executable).name
+    ctx = ToolContext(Policy(tmp_path, set(), {py}, 60, 10000), task_id=1, project_id=1, services={})
+    cmd = [[py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "{plan_tests:1}"]]
+    res = AgentRunner._verify(None, ctx, cmd)
+    assert not res[0]["ok"] and "skipped" in res[0]["output"] and "do not count" in res[0]["output"]
+    (tmp_path / "tests/test_a.py").write_text("def test_x():\n    assert True\n")
+    assert AgentRunner._verify(None, ctx, cmd)[0]["ok"]
