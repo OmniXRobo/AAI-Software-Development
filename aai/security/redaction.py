@@ -19,7 +19,17 @@ _PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), REDACTED),
     (re.compile(r"(?i)(authorization\s*[:=]\s*)(basic|bearer)\s+[A-Za-z0-9+/=._-]+"), lambda m: m.group(1) + REDACTED),
     (re.compile(r"(?i)\b(basic|bearer)\s+[A-Za-z0-9+/=._-]{12,}"), lambda m: m.group(1) + " " + REDACTED),
-    (re.compile(r"(?i)((?:pat|token|password|passwd|pwd|secret|api[_-]?key)\s*[\"']?\s*[:=]\s*[\"']?)([^\s\"',;}]+)"),
+    # key = "literal" / key: 'literal' / "key": "literal": the quoted value
+    (re.compile(r"(?i)((?:pat|token|password|passwd|pwd|secret|api[_-]?key)[\"']?\s*[:=]\s*)([\"'])([^\"'\n]+)\2"),
+     lambda m: m.group(1) + m.group(2) + REDACTED + m.group(2)),
+    # key=value with no spaces (properties, .env, URLs): the value
+    (re.compile(r"(?i)((?:pat|token|password|passwd|pwd|secret|api[_-]?key)=)([^\s\"',;&}]+)"),
+     lambda m: m.group(1) + REDACTED),
+    # key: value / key = value unquoted (YAML, prose): only a value that looks like a secret, so that code such
+    # as "password: str" or "token = header.split()" stays readable. Found in the Bus Trip acceptance test: the
+    # agents saw their own login code as ***REDACTED*** and could neither review nor edit it.
+    (re.compile(r"(?i)((?:pat|token|password|passwd|pwd|secret|api[_-]?key)\s*[:=]\s*)"
+                r"(?=[^\s\"',;}()]*[0-9!@#$%^&*+/])(?![^\s\"',;}()]*[.(])([^\s\"',;}()]{6,})(?=[\s,;}]|$)"),
      lambda m: m.group(1) + REDACTED),
     (re.compile(r"(?i)(\w+://[^:/\s]+:)([^@\s]+)(@)"), lambda m: m.group(1) + REDACTED + m.group(3)),
     (re.compile(r"\b(ghp|gho|github_pat|glpat|xox[abp])[_-][A-Za-z0-9_]{16,}\b"), REDACTED),

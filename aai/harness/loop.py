@@ -27,6 +27,7 @@ class Hooks(Protocol):
     def emit(self, kind: str, data: dict[str, Any]) -> None: ...
     def checkpoint(self, step: int, state: dict[str, Any]) -> None: ...
     def control(self) -> str | None: ...  # "cancel" | "pause" | None
+    # Optional: def finish_check(self) -> str | None -- why a finish is not yet true (e.g. the document is unsaved)
 
 
 class NullHooks:
@@ -54,6 +55,9 @@ class AgentSpec:
     max_repeat_actions: int = 3
     max_consecutive_errors: int = 4
     max_verify_failures: int = 3
+    # One reply is one action. Capping it keeps a runaway reply (e.g. a whole document in one call on a slow CPU
+    # model) from running into the request timeout; the agent is told to write large content in parts.
+    max_reply_tokens: int = 3000
     read_only: bool = False
     version: str = "1.0"
     required_capabilities: list[str] = field(default_factory=lambda: ["chat"])
@@ -145,28 +149,50 @@ class AgentRunner:
             state["step"] += 1
             messages = [system] + self._compress([ChatMessage(**m) for m in state["messages"]], budget)
             req = ChatRequest(messages, tools=self.registry.specs(agent.tools) if native else [],
-                              json_mode=not native)
+                              json_mode=not native, max_tokens=agent.max_reply_tokens or None)
             try:
                 resp = self.gateway.chat(agent.model_purpose, req, required=agent.required_capabilities)
             except LLMError as e:
                 hooks.emit("llm_error", {"error": str(e)})
+                state["step"] -= 1  # this step did not happen; it is repeated when the task resumes
                 hooks.checkpoint(state["step"], state)
-                return RunResult("failed", "Model unavailable", state["step"], error=str(e), state=state)
+                # The model being down is not the agent's failure: keep the progress and wait for the model.
+                return RunResult("paused", "Model unavailable", state["step"], error=f"model_unavailable: {e}",
+                                 state=state)
             model_used = resp.model_id
             call, parse_error = self._parse(resp, native)
+            if call is not None and "_unparsed" in call.arguments:
+                # Found in the Bus Trip acceptance test: a native tool call whose arguments were cut off at the
+                # reply limit reached the tool as "_unparsed", and the agent was told only "missing 'content'".
+                parse_error = f"the arguments of your {call.name} call are not valid JSON"
+                call = None
             state["messages"].append({"role": "assistant", "content": resp.content or json.dumps(
                 {"tool": call.name, "args": call.arguments} if call else {})})
             if call is None:
                 state["consecutive_errors"] += 1
                 hooks.emit("invalid_reply", {"error": parse_error, "reply": redact_text(resp.content[:2000])})
+                cut = bool(agent.max_reply_tokens) and resp.completion_tokens >= agent.max_reply_tokens
+                hint = (f" Your reply was cut off at the limit of {agent.max_reply_tokens} tokens: write less per"
+                        " action, e.g. save a large document in several save_artifact calls with mode 'append'."
+                        if cut else "")
+                if native and parse_error.startswith("the arguments"):
+                    again = " Call the tool again with complete, valid JSON arguments."
+                elif native:
+                    # gpt-oss-20B answered "I'm sorry, but I can't complete this task" in plain text: steer it to a
+                    # small next step instead of only asking for a tool call.
+                    again = (" Reply with a tool call. Do not give up: if the task looks too large, do only the next"
+                             " small step now (read one file, write one file, or run the tests).")
+                else:
+                    again = " Reply with exactly one JSON object as specified."
                 state["messages"].append({"role": "user", "content": f"Your reply was not a valid action ({parse_error})."
-                                          " Reply with exactly one JSON object as specified."})
+                                          + again + hint})
                 if state["consecutive_errors"] >= agent.max_consecutive_errors:
                     return self._fail(hooks, state, "Model repeatedly produced invalid actions.", model_used)
                 continue
 
             hooks.emit("action", {"step": state["step"], "tool": call.name, "args": _short_args(call.arguments),
-                                  "model": resp.model_id, "tokens": resp.prompt_tokens + resp.completion_tokens})
+                                  "model": resp.model_id, "served_model": resp.served_model,
+                                  "tokens": resp.prompt_tokens + resp.completion_tokens})
 
             # Loop detection
             key = _action_key(call)
@@ -183,6 +209,25 @@ class AgentRunner:
                 hooks.emit("strategy_change", {"tool": call.name})
                 continue
 
+            if call.name == "finish" and not state.get("tools_used") and not state.get("early_finish_warned"):
+                # Found in the Bus Trip acceptance test: gpt-oss-20B finished at step 1 saying the documents were
+                # missing, without looking. A finish before any tool use gets one reminder to check first.
+                state["early_finish_warned"] = True
+                state["messages"].append({"role": "user", "content": "You have not used any tool yet, so you have no"
+                                          " evidence for that. The files named in the task exist in the workspace:"
+                                          " list and read them, do the task, then call finish."})
+                hooks.emit("early_finish_refused", {"step": state["step"]})
+                continue
+            unmet = getattr(hooks, "finish_check", lambda: None)()
+            if call.name == "finish" and unmet and state.get("finish_checks", 0) < 2:
+                # Found in the Bus Trip acceptance test: the UI/UX agent finished saying the design document was
+                # saved when it was not. The stage failed only afterwards; now the agent hears it while it can act.
+                state["finish_checks"] = state.get("finish_checks", 0) + 1
+                state["messages"].append({"role": "user", "content": "NOT DONE: " + unmet + " Do that now with"
+                                          " save_artifact, check the result, then call finish."})
+                hooks.emit("finish_refused", {"step": state["step"], "reason": unmet})
+                hooks.checkpoint(state["step"], state)
+                continue
             if call.name == "finish":
                 summary = str(call.arguments.get("summary", ""))
                 results = self._verify(ctx, verify_cmds)
@@ -202,6 +247,7 @@ class AgentRunner:
                 hooks.checkpoint(state["step"], state)
                 continue
 
+            state["tools_used"] = state.get("tools_used", 0) + 1
             result = self.registry.execute(ctx, call.name, call.arguments)
             output = redact_text(result.output)
             hooks.emit("observation", {"step": state["step"], "tool": call.name, "ok": result.ok,

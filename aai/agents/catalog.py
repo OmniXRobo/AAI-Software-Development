@@ -47,6 +47,13 @@ PROFILES: dict[str, dict[str, Any]] = {
     "tester": {"tools": DEV | QUALITY, "read_only": False,
                "instructions": "Write and run automated tests. Report real results only; never mark a test passed "
                                "unless it executed and passed. Do not weaken assertions to make tests pass."},
+    "recovery": {"tools": DEV, "read_only": False,
+                 "instructions": "You are the Senior Technical Recovery Agent. You are called when other agents failed"
+                                 " repeatedly at the same work. Start from the facts of their attempts in the task,"
+                                 " find the root cause, choose a different strategy, split the work into small"
+                                 " verified steps and run the tests after each step. Never bypass security checks,"
+                                 " reviews or approvals, never delete or weaken tests, and never report work as done"
+                                 " that was not verified by running it. If you cannot finish, name the exact blocker."},
     "operator": {"tools": READ, "read_only": True,
                  "instructions": "Report the current state using real data only."},
 }
@@ -75,6 +82,7 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
     ("data_synchronization", "Data Synchronization Agent", "development", "developer", []),
     ("autonomous_coding", "Autonomous Coding Agent", "development", "developer", []),
     ("code_review", "Code Review Agent", "review", "reviewer", []),
+    ("technical_recovery", "Senior Technical Recovery Agent", "development", "recovery", []),
     ("build_compilation", "Build and Compilation Agent", "build", "developer", []),
     ("debugging_self_healing", "Debugging and Self-Healing Agent", "build", "developer", []),
     ("test_case_generation", "Test Case Generation Agent", "testing", "tester", []),
@@ -223,4 +231,5 @@ class AgentCatalog:
                          max_steps=int(a.get("max_steps", h.get("max_steps", 40))),
                          max_repeat_actions=int(h.get("max_repeat_actions", 3)),
                          max_consecutive_errors=int(h.get("max_consecutive_errors", 4)),
+                         max_reply_tokens=int(h.get("max_reply_tokens", 3000)),
                          read_only=bool(a.get("read_only", False)), version=str(a.get("version", "1.0")))

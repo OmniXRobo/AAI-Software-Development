@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import difflib
 import fnmatch
+import json
+import re
 import os
 import subprocess
 import time
@@ -117,8 +119,15 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 # --- built-in tool handlers ----------------------------------------------------
 
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-    root = ctx.policy.resolve(args.get("path", "."))
-    pattern = args.get("pattern", "*")
+    root = ctx.policy.resolve(str(args.get("path") or "."))  # "" from a model means the workspace root
+    pattern = str(args.get("pattern") or "*")
+    # Models also send regular expressions or bare suffixes ("\\.py", ".*\\.py$", ".py", "py"): found in the Bus
+    # Trip acceptance test, a reviewer got "(no files)" for "\\.py" and failed the build for "missing code".
+    plain = pattern.replace("\\.", ".").lstrip("^").rstrip("$").replace(".*", "*")
+    bare = "" if any(ch in plain for ch in "*?[") else plain  # a name or suffix: "Makefile", ".py", "py"
+    pattern = plain
+    # Models often send path globs ("**/*", "**/*.java", "src/*.ts"); match those against the relative path too.
+    name_pattern = pattern.split("/")[-1] if pattern.startswith("**/") else pattern
     if not root.is_dir():
         return ToolResult(False, f"Not a directory: {args.get('path', '.')}")
     out = []
@@ -126,11 +135,17 @@ def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"})
         for f in sorted(filenames):
             rel = Path(dirpath, f).relative_to(ctx.policy.workspace).as_posix()
-            if fnmatch.fnmatch(f, pattern):
+            if (bare and (f == bare or f.endswith(bare if bare.startswith(".") else "." + bare))) or \
+                    fnmatch.fnmatch(f, name_pattern) or fnmatch.fnmatch(rel, pattern) or \
+                    fnmatch.fnmatch(Path(dirpath, f).relative_to(root).as_posix(), pattern):
                 out.append(rel)
             if len(out) >= 500:
                 return ToolResult(True, "\n".join(out) + "\n... (truncated at 500 files)", {"count": len(out)})
-    return ToolResult(True, "\n".join(out) or "(no files)", {"count": len(out)})
+    if not out:
+        total = sum(len(fs) for _, _, fs in os.walk(root))
+        return ToolResult(True, f"(no files match '{pattern}'; the folder holds {total} files: call list_files with"
+                                f" pattern '*' to see them)", {"count": 0})
+    return ToolResult(True, "\n".join(out), {"count": len(out)})
 
 
 def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -156,14 +171,31 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).", {"diff": diff})
 
 
+_NUMBERED = re.compile(r"^ *\d+\| ")
+
+
+def _unnumber(text: str) -> str:
+    """Strip read_file's line-number prefixes when every non-empty line has one."""
+    lines = text.split("\n")
+    if not all(_NUMBERED.match(ln) for ln in lines if ln.strip()):
+        return text
+    return "\n".join(_NUMBERED.sub("", ln, count=1) for ln in lines)
+
+
 def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"], for_write=True)
     if not p.is_file():
         return ToolResult(False, f"File not found: {args['path']}")
     text = p.read_text(encoding="utf-8")
     count = text.count(args["old_text"])
+    if count == 0 and _NUMBERED.match(args["old_text"] or ""):
+        # Found in the Bus Trip acceptance test: the agent copied read_file's "    1| " line numbers into its edit.
+        args = {**args, "old_text": _unnumber(args["old_text"]), "new_text": _unnumber(args.get("new_text", ""))}
+        count = text.count(args["old_text"])
     if count == 0:
-        return ToolResult(False, "old_text not found; read the file again and copy the exact text.")
+        return ToolResult(False, "old_text not found; read the file again and copy the exact text (old_text is"
+                          " usually the part you want to replace, not the new code). For a short or broken file,"
+                          " rewrite it whole with write_file.")
     if count > 1:
         return ToolResult(False, f"old_text occurs {count} times; include more surrounding lines to make it unique.")
     new = text.replace(args["old_text"], args["new_text"], 1)
@@ -197,7 +229,8 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
 
 
 def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-    return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd", "."))
+    # An empty cwd means the workspace (gpt-oss-20B sends "" in the Bus Trip acceptance test)
+    return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd") or ".")
 
 
 def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -251,10 +284,21 @@ def _record_decision(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(True, f"Decision #{did} recorded.", {"decision_id": did})
 
 
+ARTIFACT_KINDS = {"requirements", "user_stories", "test_cases", "ui_ux_design", "dev_plan", "test_report",
+                  "review_report", "user_manual", "support_runbook"}
+
+
 def _propose_business_rule(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     knowledge = ctx.services.get("knowledge")
     if knowledge is None or ctx.project_id is None:
         return ToolResult(False, "Knowledge store not available.")
+    details = args.get("details", {})
+    size = len(json.dumps(details, ensure_ascii=False)) if not isinstance(details, str) else len(details)
+    key = str(args.get("rule_key", ""))
+    if size > 3000 or key in ARTIFACT_KINDS or re.search(r"stor(y|ies)|epics?|test_?cases?", key, re.I):
+        # Small models used this tool to store whole documents (user stories); point them to the right tool.
+        return ToolResult(False, "Not saved: a business rule is ONE rule (a short description and its parameters)."
+                          " Documents such as user stories, test cases or requirements are saved with save_artifact.")
     rid = knowledge.upsert_rule(ctx.project_id, args["rule_key"], args["name"], args["description"],
                                 body=args.get("details", {}), source=args.get("source", ""),
                                 created_by=f"agent:task{ctx.task_id}")

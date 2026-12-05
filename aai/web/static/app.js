@@ -659,6 +659,24 @@
           screens.manual.pdf[lg] ? [" · ", h("a", { href: `/api/pipelines/${id}/help/${lg}/USER_MANUAL.pdf`, target: "_blank", rel: "noopener", testid: `manual-pdf-${lg}` }, "PDF")] : null,
           screens.manual.video[lg] ? [" · ", h("a", { href: `/api/pipelines/${id}/help/${lg}/${screens.manual.video[lg]}`, target: "_blank", rel: "noopener", testid: `manual-video-${lg}` }, t("manual_video"))]
             : [" · ", h("span", { class: "muted" }, t("manual_no_video"))]))) : null) : null;
+    const ver = await api("GET", `/api/pipelines/${id}/verification`);
+    const verCard = ver.available ? h("div", { class: "card", testid: "pipeline-verification" },
+      h("h3", {}, t("verification_title")),
+      h("p", {}, pill(ver.verdict === "PASS" ? "succeeded" : "failed"), " ",
+        h("b", { testid: "coverage" }, `${t("story_coverage")}: ${ver.coverage.implemented}/${ver.coverage.stories} (${ver.coverage.percent} %)`),
+        h("span", { class: "muted" }, ` · ${t("partial")} ${ver.coverage.partial} · ${t("not_implemented")} ${ver.coverage.not_implemented}`
+          + ` · ${t("false_claims")} ${ver.platform.false_claims} · ${t("recoveries")} ${ver.platform.recoveries} · ${ver.started || ""}`)),
+      h("p", { class: "muted" }, t("verification_note")),
+      ver.findings.length ? h("details", { open: ver.verdict !== "PASS" }, h("summary", {}, `${t("findings")} (${ver.findings.length})`),
+        h("ul", { testid: "verification-findings" }, ver.findings.slice(0, 60).map((f) => h("li", {}, h("b", {}, `[${f.check}] `), f.message)))) : null,
+      h("details", {}, h("summary", {}, t("traceability")),
+        table(["story", "title", "done_items", "code", "tests", "result", "status"],
+          ver.traceability.map((r) => ({ ...r, done_items: r.done_items.join(", "), code: r.code.join(", "), tests: r.tests.join(", ") })), null, "traceability-table")),
+      ver.access.length ? h("details", {}, h("summary", {}, t("permissions_tested")),
+        table(["id", "endpoint", "roles", "checks", "ok"], ver.access.map((a) => ({ id: a.id, endpoint: `${a.method} ${a.path}`, roles: a.roles.join(", "),
+          checks: a.checks.map((c) => `${c.who} ${c.status}${c.ok ? "" : " \u2717"}`).join(", "), ok: a.ok ? "pass" : "FAIL" })), null, "access-table")) : null,
+      ver.screenshots.length ? h("div", { class: "shots" }, ver.screenshots.map((x) => h("a", { href: `/api/pipelines/${id}/evidence-shots/${x.file}`, target: "_blank", rel: "noopener", title: x.page },
+        h("img", { src: `/api/pipelines/${id}/evidence-shots/${x.file}`, alt: x.page, class: "shot" })))) : null) : null;
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
     return h("div", { testid: "pipeline-view" },
@@ -667,6 +685,7 @@
         h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
+      verCard,
       screensCard,
       h("div", { class: "card", testid: "change-requests" }, h("h3", {}, t("change_requests")),
         table(["id", "title", "status", "message", "created_by"], p.change_requests, null, "cr-table"),
