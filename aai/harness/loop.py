@@ -160,6 +160,11 @@ class AgentRunner:
                                  state=state)
             model_used = resp.model_id
             call, parse_error = self._parse(resp, native)
+            if call is not None and "_unparsed" in call.arguments:
+                # Found in the Bus Trip acceptance test: a native tool call whose arguments were cut off at the
+                # reply limit reached the tool as "_unparsed", and the agent was told only "missing 'content'".
+                parse_error = f"the arguments of your {call.name} call are not valid JSON"
+                call = None
             state["messages"].append({"role": "assistant", "content": resp.content or json.dumps(
                 {"tool": call.name, "args": call.arguments} if call else {})})
             if call is None:
@@ -169,8 +174,10 @@ class AgentRunner:
                 hint = (f" Your reply was cut off at the limit of {agent.max_reply_tokens} tokens: write less per"
                         " action, e.g. save a large document in several save_artifact calls with mode 'append'."
                         if cut else "")
+                again = (" Call the tool again with complete, valid JSON arguments." if native else
+                         " Reply with exactly one JSON object as specified.")
                 state["messages"].append({"role": "user", "content": f"Your reply was not a valid action ({parse_error})."
-                                          " Reply with exactly one JSON object as specified." + hint})
+                                          + again + hint})
                 if state["consecutive_errors"] >= agent.max_consecutive_errors:
                     return self._fail(hooks, state, "Model repeatedly produced invalid actions.", model_used)
                 continue

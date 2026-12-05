@@ -252,3 +252,38 @@ def test_finish_before_any_tool_use_gets_one_reminder(factory, fake_server):
     tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
     o.run_until_idle()
     assert any(e["kind"] == "early_finish_refused" for e in o.events(tid))
+
+
+def test_cut_off_native_tool_arguments_are_not_run(home, fake_server):
+    # Found in the Bus Trip acceptance test: a native tool call cut off at the reply limit reached save_artifact as
+    # "_unparsed" and the agent only heard "missing 'content'". It must be told its arguments were not valid JSON.
+    from aai.app import Factory
+    from aai.llm.gateway import Gateway
+    from conftest import llm_config, make_settings
+    settings = make_settings(home)
+    settings.data["llm"] = llm_config(models=[{"id": "m1", "endpoint": "ep1", "model": "fake", "context_window": 32768,
+                                               "capabilities": ["chat", "code", "json"], "native_tools": True}])
+    gw = Gateway(settings.data["llm"], None, transports={"ep1": fake_server.transport()})
+    f = Factory(settings, gateway=gw, password_iterations=1000)
+    gw.db = f.db
+    try:
+        calls = iter([
+            {"tool_calls": [{"id": "c1", "type": "function", "function": {
+                "name": "write_file", "arguments": "{\"path\": \"a.html\", \"content\": \"<html><body"}}]},
+            {"tool_calls": [{"id": "c2", "type": "function", "function": {
+                "name": "finish", "arguments": "{\"summary\": \"done\"}"}}]},
+        ])
+        fake_server.replies = lambda body: next(calls)
+        o = f.orchestrator
+        pid = o.create_project(name="Cut", created_by="admin", automation_mode="fully_automatic")
+        tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+        o.run_until_idle()
+        ev = o.events(tid)
+        assert any(e["kind"] == "invalid_reply" and "not valid JSON" in e["data"]["error"] for e in ev)
+        assert not any(e["kind"] == "observation" and e["data"].get("tool") == "write_file" for e in ev)
+        sent = [m["content"] for r in fake_server.requests for m in r["body"].get("messages", [])
+                if m["role"] == "user" and m.get("content")]
+        assert any("complete, valid JSON arguments" in c for c in sent)
+    finally:
+        f.orchestrator.stop_workers()
+        f.db.close()
