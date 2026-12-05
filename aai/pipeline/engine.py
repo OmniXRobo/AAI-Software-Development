@@ -656,8 +656,8 @@ class PipelineEngine:
             problem = self._plan_problem(p)
             if problem:
                 return problem
-            notes = p["context"].get("fix_notes") or []
-            if notes and notes[-1].get("stage") not in (d["key"], None) and not self._wrote_code(task_id):
+            notes = [n for n in p["context"].get("fix_notes") or [] if n.get("stage") not in (d["key"], None)]
+            if notes and not self._wrote_code(task_id):
                 return (f"you have not changed any code in this task, but the {notes[-1]['stage']} stage sent the"
                         " work back with findings to fix. Fix them in the code with write_file or edit_file.")
             return None
@@ -703,8 +703,8 @@ class PipelineEngine:
                          f" [{{\"id\": \"{focus['id']}\", \"title\": ..., \"status\": \"done\"}}] (this updates that"
                          f" item), and call finish.")
             elif self._plan_items(p):
-                notes = p["context"].get("fix_notes") or []
-                if notes and notes[-1].get("stage") not in (d["key"], None):
+                notes = [n for n in p["context"].get("fix_notes") or [] if n.get("stage") not in (d["key"], None)]
+                if notes:
                     text += (f"\n\nTHIS TASK: every plan item is marked done, but the {notes[-1]['stage']} stage"
                              " sent the work back. Fix its findings (listed above) in the code, one finding per"
                              " step, add or update tests for them, make the whole test suite pass, then call finish."
