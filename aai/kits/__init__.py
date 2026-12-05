@@ -45,3 +45,20 @@ def install(workspace: Path, tech_id: str) -> str | None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__"))
     return rel
+
+
+def changed_files(workspace: Path, tech_id: str) -> list[str]:
+    """Kit files in the workspace that differ from the reviewed originals (the kit is read-only for agents)."""
+    if tech_id not in KITS:
+        return []
+    src, rel, _ = KITS[tech_id]
+    dest = workspace / rel
+    if not dest.exists():
+        return []
+    out = []
+    for f in sorted(src.rglob("*")):
+        if f.is_file() and "__pycache__" not in f.parts:
+            g = dest / f.relative_to(src)
+            if not g.is_file() or g.read_bytes() != f.read_bytes():
+                out.append(f"{rel}/{f.relative_to(src).as_posix()}")
+    return out

@@ -110,3 +110,21 @@ def test_install_copies_once(tmp_path):
     kits.install(tmp_path, "python")
     assert (tmp_path / "aai_security" / "policy.py").read_text() == "# changed by the app team\n"
     assert kits.install(tmp_path, "java") is None and "Spring Security" in kits.describe("java")
+
+
+def test_agents_cannot_change_the_kit(tmp_path):
+    from aai.harness.policy import Policy, PolicyError
+    kits.install(tmp_path, "python")
+    pol = Policy(workspace=tmp_path, allowed_tools={"write_file"})
+    with pytest.raises(PolicyError, match="read-only"):
+        pol.resolve("aai_security/policy.py", for_write=True)
+    assert pol.resolve("aai_security/policy.py").exists()      # reading is fine
+    pol.resolve("app/security.py", for_write=True)              # the app's own files are writable
+
+
+def test_changed_kit_is_detected(tmp_path):
+    kits.install(tmp_path, "python")
+    assert kits.changed_files(tmp_path, "python") == []
+    f = tmp_path / "aai_security" / "fastapi_integration.py"
+    f.write_text(f.read_text().replace('"access_token"', '"token"'))
+    assert kits.changed_files(tmp_path, "python") == ["aai_security/fastapi_integration.py"]

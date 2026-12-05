@@ -646,6 +646,12 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
         used = any(marker in p.read_text(encoding="utf-8", errors="replace") for p in _source_files(ws)
                    if not TEST_FILE.match(p.name) and not p.relative_to(ws).as_posix().startswith(("aai_security/", "lib/AaiSecurity")))
         ev["security_kit"] = {"marker": marker, "used": used}
+        from .. import kits as kits_mod
+        changed = kits_mod.changed_files(ws, "python" if language == "python" else language)
+        ev["security_kit"]["changed"] = changed
+        if changed:
+            findings.append(_finding("kit", "changed", "The reviewed security kit was changed: "
+                                     + ", ".join(changed[:5]) + ". Restore it and adapt the application instead."))
         if not used:
             findings.append(_finding("kit", marker, f"The application does not use the security foundation kit"
                                      f" ({marker}): sign-in, passwords, sessions, roles and audit must come from it."))
