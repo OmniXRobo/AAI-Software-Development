@@ -51,11 +51,13 @@ Stated plainly so nobody relies on something that has not been proven.
     AAI does not ship IIS/Tomcat-specific deployers.
 21. Stage titles and messages from the server are English only for now.
 22. While a deployment or load test is running (minutes), other pipeline actions wait for it to finish.
-23. Voice input needs a CTranslate2 Whisper model folder (e.g. faster-whisper-small, or faster-whisper-large-v3
-    for better Arabic) copied into `home\models\whisper\`; it cannot be downloaded offline. Speech recognition
-    accuracy was not verified here (no model available). The microphone works on `http://127.0.0.1` and on
-    HTTPS; browsers block it on plain HTTP from another computer. Recording uses ScriptProcessorNode, which
-    Chrome/Edge mark deprecated but still support.
+23. Voice input needs a speech model copied onto the PC: a faster-whisper (CTranslate2) folder in
+    `home\models\whisper\` or a sherpa-onnx Whisper folder in `home\models\sherpa-whisper\` (or an offline voice
+    package). Models cannot be downloaded offline. English recognition was measured with real recordings and
+    sherpa-onnx Whisper (see VOICE_MODEL_BENCHMARKS.md); faster-whisper models could not be fetched in the build
+    environment and were not measured. The microphone works on `http://127.0.0.1` and on HTTPS; browsers block it
+    on plain HTTP from another computer. Recording uses ScriptProcessorNode, which Chrome/Edge mark deprecated but
+    still support.
 24. The help widget's channel token is visible to anyone who can open the delivered page. It identifies the
     channel; it is not authentication. Origin checks and the rate limit reduce abuse, and answers come only from
     the public documentation set. Users must be able to reach the AAI server (team server mode with HTTPS);
@@ -71,10 +73,11 @@ Stated plainly so nobody relies on something that has not been proven.
     verified only against the TFS REST test double. Stand-up minutes PDF uses the installed Edge (verified with
     Chromium here). Meeting turns are generated from execution history; a project with no recorded activity has
     nothing to report.
-28. Spoken replies: Piper voices are not bundled (copy voice files into `home/models/piper`); verified only with a
-    generated test-tone voice. The public Piper voices include an Arabic male voice but no Arabic female voice;
-    use the Windows Arabic voice or a custom voice. Piper (piper-tts) is GPL-3.0 licensed: needs legal review
-    before AAI is distributed outside the organisation. Microphone/speaker selection inside the page is not built.
+28. Spoken replies: Piper voices are not bundled (copy voice files into `home/models/piper` or import a voice
+    package). Real voices were measured here (en_US-ryan, en_US-lessac, en_US-amy, ar_JO-kareem) but not rated by
+    human listeners. The public Piper voices include an Arabic male voice but **no Arabic female voice**; use the
+    Windows Arabic voice (unverified) or a custom voice. Piper (piper-tts) is GPL-3.0 licensed and some voices are
+    non-commercial (en_US-ryan: CC BY-NC-SA 4.0): legal review before AAI is distributed outside the organisation.
 29. Development Workspace: verified in Chromium with a scripted model; not yet on Windows 11 or with a real local
     model. Chat instructions were verified with the rule planner (no model); the local-model planner's quality is
     unknown. There is no step debugger, no graphical dependency graph and no live terminal streaming. Files over
@@ -138,3 +141,26 @@ Stated plainly so nobody relies on something that has not been proven.
     without it the "Publish the user manual" stage stops and says which voice to copy (set
     `pipeline.manual_video.required` to `false` to publish without videos). Verified with synthetic test voices;
     the sound of the real English and Arabic voices has to be checked on the target PC.
+
+## Voice orchestrator (added 2026-12-05)
+
+51. **No physical microphone, speakers, Windows 11, Edge or GPU were available.** Browser voice checks used
+    Chromium on Linux with a fake microphone playing recorded or synthetic WAV files. Every voice acceptance test
+    and all six demonstrations that need real hardware are listed as open in VOICE_TEST_RESULTS.md.
+52. **Arabic recognition accuracy on real speakers (MSA, Gulf, mixed with English terms) is unmeasured**: no
+    Arabic recordings with reference text were available. Only synthetic Arabic speech was recognised.
+53. Benchmarks ran on a 4-core cloud container, not the target PC or GPU server. Run `aai voice-benchmark` there.
+    80 concurrent voice conversations have not been demonstrated; one CPU cannot serve that many.
+54. Recognition is per utterance (the browser detects the end of the turn, then the whole turn is recognised), not
+    word-by-word streaming; dictation is recognised in ~20 s pieces. Speech output is streamed sentence by sentence.
+    Transport is HTTP with long-polling, not WebSocket/WebRTC.
+55. Measured end-to-end latency used a stand-in LLM that answers instantly; with a real local LLM its time to the
+    first sentence adds to the 0.5–1.4 s measured.
+56. Voice application operations need business functions registered for the project and a local LLM to choose
+    the function and fill its parameters; the Bus Trip "create a trip" example was not run with real APIs.
+57. In stand-ups, "skip" and "mute" an individual agent by voice are not separate commands; Stop speaking stops the
+    current speaker and the manager can ask the next agent by name.
+58. The public chatbot widget of generated applications has no voice; generated applications can use the AAI voice
+    API with an AAI account. Distributed speech workers (several servers) are not built; one AAI process hosts the
+    models.
+59. Speaking style (emotion, tone) is not supported by Piper voices.

@@ -26,6 +26,7 @@ dependencies = [
   "ibm_db==3.4.0; sys_platform == 'win32'",
   "tzdata==2026.6",
   "piper-tts==1.8.0",
+  "sherpa-onnx==2.0.3",
 ]
 
 [project.scripts]

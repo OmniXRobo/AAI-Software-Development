@@ -1,44 +1,63 @@
 # Voice Architecture (offline speech in and out)
 
-Status: 2026-12-03. Windows 11 is the target. Nothing in the voice path uses the internet.
+Status: 2026-12-05. Windows 11 with Edge or Chrome is the target. Nothing in the voice path uses the internet.
 
-## Speech to text (voice commands and questions)
+AAI has **one** voice service, the Universal Voice Orchestrator (`aai/voice/orchestrator.py`). Every agent, page
+and generated-application chatbot uses it. There is no per-agent speech engine and no per-agent model copy. The
+design is described in [UNIVERSAL_VOICE_ORCHESTRATOR.md](UNIVERSAL_VOICE_ORCHESTRATOR.md); this page is the overview.
 
-| Part | How |
-|---|---|
-| Recording | The browser records the selected microphone (Web Audio API) and converts it to a 16 kHz mono WAV in the page. Recording starts and stops only when the person presses the button (push to talk). A microphone is never opened by a schedule or by an agent |
-| Transport | The WAV is posted to `POST /api/voice/transcribe` with the CSRF token. `Permissions-Policy: microphone=(self)` |
-| Engine | `faster-whisper` 1.2.1 (CTranslate2, CPU int8 by default, GPU if configured). The model folder (`home/models/whisper/<model>`, containing `model.bin`, `config.json` and `tokenizer.json`) is copied onto the PC. The Hugging Face hub is forced offline |
-| Languages | English, Arabic, auto-detect |
-| Privacy | Audio is not stored. Only the text goes back into an editable box, and the audit log records the length and language, not the text |
-| Where | Delivery Pipeline request, change requests, support chat, stand-up questions |
+```
+Microphone (browser: echo cancellation, noise suppression, AGC; level-based speech detection for barge-in)
+  -> 16 kHz mono WAV over HTTPS/localhost (CSRF, same-origin cookie)
+  -> Voice Activity Detection (Silero VAD ONNX, energy fallback) ......... aai/voice/vad.py
+  -> Speech-to-text engine hub (shared models, priority queue, fallback) .. aai/voice/engines.py
+       faster-whisper (CTranslate2)  ->  sherpa-onnx Whisper (ONNX)
+  -> Terminology review (enterprise dictionary; values flagged, never changed) aai/voice/terminology.py
+  -> Conversation manager (sessions, memory, routing, confirmations) ..... aai/voice/orchestrator.py
+       -> Management AI Command Center (project records)
+       -> Master Orchestrator (create / pause / resume / cancel tasks; run tests)
+       -> Application Operations registry (functions with approval)
+       -> AI Stand-Up Meetings (questions to named agents)
+       -> Workspace chat (development agents)
+       -> Universal Local LLM Gateway (route "voice", streamed)
+  -> Agent execution events (task_events) -> progress sentences ........ aai/voice/progress.py
+  -> Text-to-speech, sentence by sentence (Piper, agent identity voice) .. aai/voice/speech.py via the hub
+  -> Speaker (browser queue, chosen output device; clips dropped after an interruption)
+```
 
-## Text to speech (agent replies)
+## The two voice modes
 
-| Part | How |
-|---|---|
-| Engine | Piper 1.8.0 (ONNX on onnxruntime, CPU). espeak-ng phoneme data and the Arabic diacritizer (tashkeel) model are inside the wheel, so Arabic text is vocalised offline |
-| Voices | `<voice>.onnx` and `<voice>.onnx.json` files in `home/models/piper/`. Language comes from the voice file. Gender comes from the `tts.voices` setting or a list of known Piper voice names |
-| Choosing a voice | 1. The agent's `voice_id` in the Agent Identity Manager, if it is installed for that language. 2. A voice of the agent's gender for that language. 3. Any voice for that language. 4. Otherwise an error saying no offline voice exists for the language |
-| Speed | The identity's `speaking_rate` (0.5–2.0) becomes Piper's `length_scale` |
-| API | `GET /api/voice/tts` (status and voices), `POST /api/voice/speak` (`text` up to 1,500 characters, `language`, `agent_id` or `voice_id`), which returns `audio/wav`. Nothing is stored. CSP allows `media-src 'self' blob:` for playback |
-| Browser | Replies are queued and played one at a time, so speakers do not talk over each other. Volume and the output device follow Windows. Stopping the page stops playback |
-| Fallback | Without Piper voices for a language, the page uses Windows voices that report `localService` (offline), through the browser speech engine. Examples: David/Zira for English, Naayf/Hoda for Arabic when the Arabic speech pack is installed. The page shows which voice will be used, or says that none is installed |
+| Mode | Button | What happens |
+|---|---|---|
+| Voice dictation | 🎤 microphone (`data-testid="voice-button"`) | Records until the user presses **Stop**. Shows a recording dot, live waveform, duration, Stop and Cancel. The audio is cut into pieces of about 20 s at natural pauses and each piece is transcribed while the user keeps talking, with the previous text as context. Text is inserted at the cursor, stays editable and is never submitted unless `voice.auto_submit_dictation` is on. Uncertain technical words and every number are listed for review. Pieces are stored on the server, so text survives a closed tab or lost connection (Voice Command Center → Recover) |
+| Real-time conversation | 〰 sound wave (`data-testid="voice-conversation-button"`) | Opens the conversation panel. Hands-free (automatic end-of-turn detection with configurable silence and patience) or push-to-talk. The AI answers by voice, sentence by sentence while the language model is still writing. The user can interrupt by speaking (barge-in) or with **Stop speaking**. Typed and spoken turns share one conversation. States shown: Listening, Understanding, Thinking, Executing, Searching, Waiting, Speaking, Completed, Error |
 
-## Verification
+Both buttons are added by one reusable component, `AAI.voiceInput(textarea, options)` in
+`aai/web/static/voice.js`. It is used beside the prompt boxes of the Delivery Pipeline request, change requests,
+design feedback, project description, new task instructions, the Requirements, Reverse Engineering,
+Modernization, Master Data, Architecture and UI/UX stage pages, defects, the Development Workspace agent chat,
+the Management AI Command Center, AI Stand-Up Meetings and Production Support, and on the Voice Command Center
+page.
 
-- `tests/test_voice.py` (4 tests): the speech-to-text path.
-- `tests/test_speech.py` (2 tests): the real Piper engine with a generated test-tone ONNX voice.
-  - It covers espeak-ng phonemes for English and Arabic, the diacritizer, onnxruntime, WAV output, voice and
-    gender selection, settings overrides and the API choosing a voice from the agent's identity.
-  - The sound is a tone, not speech, because real voices cannot be downloaded in this environment.
-- Browser check: the meeting room with "Read replies aloud" played 8 replies in order, choosing a male or female
-  voice by agent identity (Sarah: female voice; Adam and Alex: male voice).
+## Engines (selected after measurement, see VOICE_ENGINE_COMPARISON.md)
 
-## Not verified
+| Part | Engine | Notes |
+|---|---|---|
+| Speech to text | faster-whisper 1.2.1 (CTranslate2) first, sherpa-onnx 2.0.3 Whisper ONNX second | Same Whisper model family, two runtimes. The hub tries them in `voice.stt_engines` order and falls back on failure. One loaded model per engine, shared by every session |
+| Voice activity | Silero VAD v5 ONNX (`models/vad/silero_vad.onnx`), energy detector fallback | Removes silent pieces before recognition; in the browser a level detector handles barge-in and end of turn |
+| Text to speech | Piper 1.8.0 | Voices from the Agent Identity Manager; Windows offline voices as a last resort in the browser |
+| Language model | Existing Universal Local LLM Gateway, route `voice` (falls back to `default`) | Streamed. No separate LLM stack |
 
-- Speech quality of real Whisper models and real Piper voices.
-- Windows 11 audio devices and the Windows speech voices.
-- Arabic female voice: the public Piper voice set has an Arabic male voice (`ar_JO-kareem`). For a female Arabic
-  voice, use the Windows "Hoda" voice (Arabic speech pack) or a custom Piper voice.
-- Microphone and speaker selection inside the page is not built; Windows default devices are used.
+## Data
+
+Migration 17 adds `voice_sessions`, `voice_segments` (transcript), `voice_watches` (tasks the voice session is
+following) and `voice_terms` (terminology). Audio is not stored unless `voice.store_audio` is on; transcripts
+are deleted after `voice.transcript_retention_days` (30 by default).
+
+## Related documents
+
+[UNIVERSAL_VOICE_ORCHESTRATOR.md](UNIVERSAL_VOICE_ORCHESTRATOR.md) ·
+[VOICE_ENGINE_COMPARISON.md](VOICE_ENGINE_COMPARISON.md) · [VOICE_MODEL_BENCHMARKS.md](VOICE_MODEL_BENCHMARKS.md) ·
+[ARABIC_VOICE_BENCHMARKS.md](ARABIC_VOICE_BENCHMARKS.md) · [VOICE_PERFORMANCE_REPORT.md](VOICE_PERFORMANCE_REPORT.md) ·
+[VOICE_SECURITY_REPORT.md](VOICE_SECURITY_REPORT.md) · [VOICE_TEST_RESULTS.md](VOICE_TEST_RESULTS.md) ·
+[VOICE_CONFIGURATION_GUIDE.md](VOICE_CONFIGURATION_GUIDE.md) · [VOICE_TROUBLESHOOTING.md](VOICE_TROUBLESHOOTING.md)

@@ -191,7 +191,7 @@
     });
     msg.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); });
     const chat = h("div", { class: "card ws-chat", testid: "ws-chat" }, h("h3", {}, t("ws_chat")), h("div", { class: "row" }, convSel),
-      chatLog, chatOk ? [h("div", { class: "row" }, h("span", {}, t("ws_to")), target), voiceInput(msg), msg,
+      chatLog, chatOk ? [h("div", { class: "row" }, h("span", {}, t("ws_to")), target), voiceInput(msg, { project_id: pid, get: () => (S.conv ? { bind_type: "workspace_chat", bind_id: S.conv.id, agent_id: target.value !== "all" ? target.value : null } : { agent_id: target.value !== "all" ? target.value : null }) }), msg,
         h("button", { class: "btn primary", testid: "ws-send", onclick: send }, t("ws_send")),
         h("details", {}, h("summary", { testid: "ws-new-conv" }, t("ws_new_conv")), h("label", {}, h("span", {}, t("ws_participants")), partSel),
           h("button", { class: "btn small", testid: "ws-conv-create", onclick: () => guarded(async () => {

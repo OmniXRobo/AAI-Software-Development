@@ -201,7 +201,7 @@
       if (can("task.create")) {
         const ag = h("select", {}, agents.filter((a) => d.agents.includes(a.id)).map((a) => h("option", { value: a.id, disabled: !a.available }, a.name)));
         const title = h("input", {}); const ins = h("textarea", { rows: 3 });
-        kids.push(h("div", { class: "card" }, h("h3", {}, t("st_start")), h("div", { class: "grid-2" }, field(t("agent"), ag), field(t("title"), title)), field(t("instructions"), ins),
+        kids.push(h("div", { class: "card" }, h("h3", {}, t("st_start")), h("div", { class: "grid-2" }, field(t("agent"), ag), field(t("title"), title)), field(t("instructions"), ins), window.AAI.voiceInput(ins, { project_id: pid }),
           h("button", { class: "btn primary", onclick: () => guarded(async () => {
             const task = await api("POST", "/api/tasks", { project_id: pid, title: title.value, agent_id: ag.value, instructions: ins.value, verify_commands: [] });
             location.hash = `#/workflow/${task.id}`;

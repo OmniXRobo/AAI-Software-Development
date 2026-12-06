@@ -211,7 +211,8 @@
           h("div", { dir: "auto" }, x.text),
           x.evidence.length ? h("div", { class: "muted small" }, x.evidence.join(" · ")) : null)));
       log.scrollTop = log.scrollHeight;
-      if (speakBox.checked) {
+      if (A.voice && A.voice.meetingActive(mid)) A.voice.meetingSpeak(mid, spoken);  // voice meeting: each agent's own server voice
+      else if (speakBox.checked) {
         for (const x of mv.turns.filter((y) => y.id > spoken && y.speaker_type === "agent" && y.language === lang)) speak(x.text, lang, ids[x.speaker_id]);
       }
       spoken = mv.turns.length ? mv.turns[mv.turns.length - 1].id : spoken;
@@ -248,7 +249,7 @@
     const pane = [];
     const paneBox = h("div");
     if (run) pane.push(h("div", { class: "card", testid: "su-ask" }, h("h3", {}, t("su_question")), h("div", { class: "row" }, h("span", {}, t("su_ask_target")), target),
-      voiceInput(q), q, h("button", { class: "btn primary", testid: "su-ask-send", onclick: () => guarded(async () => {
+      voiceInput(q, { bind_type: "meeting", bind_id: mid, project_id: m.project_id, mode: "meeting", get: () => ({ after_turn: spoken }) }), q, h("button", { class: "btn primary", testid: "su-ask-send", onclick: () => guarded(async () => {
         if (!q.value.trim()) return;
         m = await api("POST", `/api/meetings/${mid}/ask`, { question: q.value, target: target.value }); q.value = ""; draw(m); }) }, t("su_ask"))),
     h("div", { class: "card", testid: "su-instruct" }, h("h3", {}, t("su_instruct")), h("label", {}, h("span", {}, t("su_action")), action), fields,

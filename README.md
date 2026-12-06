@@ -31,6 +31,11 @@ and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md); requirement by requi
 - **Web dashboard** — English/Arabic, RTL/LTR, light/dark, live Agent Workflow with execution evidence
   (diffs, real command output), approvals, projects, rules, data matrix, agents, LLM manager, technology/prerequisites,
   GPU, users, roles, audit, settings, health, backup. Modules not yet built are labelled *planned*.
+- **Offline voice** — one Universal Voice Orchestrator shared by every agent: 🎤 dictation (long, incremental,
+  editable, recoverable) and 〰 real-time conversation (turn detection, barge-in, sentence-by-sentence speech,
+  spoken progress from real task events, confirmed and permission-checked voice commands) in English and Arabic,
+  with faster-whisper / sherpa-onnx Whisper, Piper and Silero VAD. Open acceptance tests are listed in
+  [docs/VOICE_TEST_RESULTS.md](docs/VOICE_TEST_RESULTS.md).
 - **Installer** — builder for `AAI_Software_Factory_V1.0_Master_Installer.zip` with pinned wheels, optional bundled
   portable Python, SHA-256 manifest, SBOM; per-user Windows install (no admin), desktop shortcut, service scripts.
 
@@ -62,4 +67,6 @@ See [docs/](docs/): analysis and recommendations, architecture, implementation p
 assessment and reuse matrix, security report, installation guide ([Windows quick start](docs/WINDOWS_INSTALL_QUICKSTART.md)), known limitations, the [end-to-end delivery flow analysis](docs/END_TO_END_FLOW_ANALYSIS.md), the
 [management, quality and platform modules](docs/MANAGEMENT_QUALITY_PLATFORM.md), the
 [transport demonstration](docs/TRANSPORT_DEMO.md), the [Windows 11 acceptance test](docs/WINDOWS_ACCEPTANCE_TEST.md),
-the [delivery flow](docs/DELIVERY_FLOW.md) and [enterprise server mode](docs/ENTERPRISE_SERVER_MODE.md).
+the [delivery flow](docs/DELIVERY_FLOW.md), [enterprise server mode](docs/ENTERPRISE_SERVER_MODE.md) and the
+offline voice system ([architecture](docs/VOICE_ARCHITECTURE.md), [Universal Voice Orchestrator](docs/UNIVERSAL_VOICE_ORCHESTRATOR.md),
+[test results](docs/VOICE_TEST_RESULTS.md), [voice traceability](docs/REQUIREMENTS_TRACEABILITY_MATRIX.md)).

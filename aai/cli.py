@@ -18,7 +18,6 @@ import getpass
 import json
 import re
 import os
-import shutil
 import signal
 import socket
 import subprocess
@@ -256,8 +255,37 @@ def cmd_status(args) -> int:
 
 def cmd_prereq(args) -> int:
     from .prereq.detector import detect_all
+    from .voice.components import components
     settings = load_settings(args.home)
-    print(json.dumps(detect_all(settings.data["llm"]["endpoints"]), indent=2))
+    out = detect_all(settings.data["llm"]["endpoints"])
+    out["voice"] = components(settings.home, settings.data.get("voice", {}), settings.data.get("tts", {}))
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def cmd_voice_benchmark(args) -> int:
+    """Measure speech recognition / synthesis on this PC (see aai/voice/benchmark.py)."""
+    from .voice import benchmark
+    return benchmark.main(["--home", str(args.home), *args.rest])
+
+
+def cmd_voice_components(args) -> int:
+    from .voice.components import components
+    settings = load_settings(args.home)
+    print(json.dumps(components(settings.home, settings.data.get("voice", {}), settings.data.get("tts", {}),
+                                checksums=args.checksums), indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_voice_import(args) -> int:
+    from .voice.components import PackageError, import_package
+    settings = load_settings(args.home)
+    try:
+        res = import_package(Path(args.file), settings.home)
+    except PackageError as e:
+        print(f"Error: {e}")
+        return 1
+    print(json.dumps(res, indent=2))
     return 0
 
 
@@ -422,6 +450,16 @@ def main(argv: list[str] | None = None) -> int:
     de.add_argument("--technology", default="Java 17")
     de.add_argument("--start", action="store_true", help="also start the delivery pipeline (needs the local model)")
     de.set_defaults(fn=cmd_demo)
+    vb = sub.add_parser("voice-benchmark", help="benchmark offline speech engines and voices on this PC"
+                                               " (options: --audio-dir DIR --out DIR --concurrency 1,2,4 --models a,b)")
+    vb.add_argument("rest", nargs=argparse.REMAINDER)
+    vb.set_defaults(fn=cmd_voice_benchmark)
+    vc = sub.add_parser("voice-components", help="list offline voice engines, models, voices and licences")
+    vc.add_argument("--checksums", action="store_true", help="also compute SHA-256 of every model file")
+    vc.set_defaults(fn=cmd_voice_components)
+    vi = sub.add_parser("voice-import", help="install a verified offline voice resource package (.zip)")
+    vi.add_argument("file")
+    vi.set_defaults(fn=cmd_voice_import)
     se = sub.add_parser("secret-set", help="store the LDAP service account password or SSO client secret")
     se.add_argument("name", choices=ALLOWED_SECRETS)
     se.set_defaults(fn=cmd_secret)

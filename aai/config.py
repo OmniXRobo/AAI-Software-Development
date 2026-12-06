@@ -83,8 +83,19 @@ DEFAULTS: dict[str, Any] = {
     # Production support assistant: model route (falls back to "default") and public widget rate limit.
     "support": {"model_route": "support", "public_requests_per_minute": 10},
     # Offline voice input: a CTranslate2 Whisper model folder copied into models_dir (nothing is downloaded).
+    # The same section configures the Universal Voice Orchestrator (dictation, conversation, meetings): engines in
+    # fallback order, shared inference slots, turn detection, spoken progress updates and retention.
     "voice": {"enabled": True, "models_dir": "models/whisper", "model": None, "language": "auto",
-              "device": "cpu", "compute_type": "int8", "cpu_threads": 0, "beam_size": 5},
+              "device": "cpu", "compute_type": "int8", "cpu_threads": 0, "beam_size": 5,
+              "stt_engines": ["faster_whisper", "sherpa_whisper"], "sherpa_models_dir": "models/sherpa-whisper",
+              "sherpa_model": None, "stt_concurrency": 1, "tts_concurrency": 2,
+              "vad": "auto", "vad_model": "models/vad/silero_vad.onnx", "vad_threshold": 0.5,
+              "max_sessions": 20, "max_sessions_per_user": 3, "dictation_chunk_seconds": 20,
+              "max_dictation_minutes": 60, "auto_submit_dictation": False,
+              "turn": {"silence_ms": 1100, "min_speech_ms": 350, "max_turn_seconds": 120, "patience": 0.3},
+              "progress_updates": "milestones", "progress_min_interval_seconds": 15,
+              "transcript_retention_days": 30, "store_audio": False, "llm_route": "voice", "memory_turns": 12,
+              "echo_similarity": 0.75, "warm_up": True},
     # Offline spoken replies: Piper voice files (<voice>.onnx + .onnx.json) copied into models_dir. "voices" maps a
     # voice id to "male"/"female" when the name is not a well-known Piper voice.
     "tts": {"enabled": True, "models_dir": "models/piper", "voices": {}},
