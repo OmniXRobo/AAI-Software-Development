@@ -12,7 +12,7 @@ every connection would get a new, empty database). In tests, point it at a tempo
 | Accounts | `sec.users.create(username, password, role=..., group_id=...)` |
 | Sign-in / sign-out | `app.include_router(sec.auth_router())` → `POST /auth/login` (JSON or form), `POST /auth/logout` |
 | Sessions | random opaque tokens, stored hashed, 30-minute sliding expiry, revoked at logout (`Authorization: Bearer` or HttpOnly cookie) |
-| Role permissions (backend) | `Depends(sec.require("trip.approve"))` → 401 without sign-in, 403 without permission |
+| Role permissions (backend) | `user=Depends(sec.require("trip.approve"))`, `user=sec.require(...)` or `include_router(r, dependencies=[sec.require(...)])` → 401 without sign-in, 403 without permission |
 | Current user | `Depends(sec.current_user())` |
 | Record-level | `sec.policy.check_owner(user, record_owner, "trip.view_all")` |
 | Group-based | `sec.policy.check_group(user, record_group, "trip.view_all")` |

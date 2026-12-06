@@ -5,9 +5,10 @@ as a dependency, before the request body is used, so a missing permission is nev
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, params
 
 from .policy import AccessDenied, User
 
@@ -21,13 +22,26 @@ def _token(request: Request) -> str | None:
     return request.cookies.get(COOKIE)
 
 
+class _Dependency(params.Depends):
+    """A dependency that works in every usual form: ``Depends(sec.require("x"))``, ``user=sec.require("x")`` and
+    ``dependencies=[sec.require("x")]``. Found in the Bus Trip rebuild: an agent wrote the third form with a plain
+    function, and every request failed."""
+
+    def __init__(self, fn: Any) -> None:
+        super().__init__(dependency=fn)
+        object.__setattr__(self, "__signature__", inspect.signature(fn, eval_str=True))
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self.dependency(*args, **kwargs)
+
+
 def current_user_dependency(sec: Any):
     def dep(request: Request) -> User:
         user = sec.sessions.get(_token(request))
         if user is None:
             raise HTTPException(status_code=401, detail="Sign in first")
         return user
-    return dep
+    return _Dependency(dep)
 
 
 def require_dependency(sec: Any, permission: str):
@@ -40,7 +54,7 @@ def require_dependency(sec: Any, permission: str):
             sec.audit.log(user.username, "access.denied", permission)
             raise HTTPException(status_code=403, detail=str(e)) from e
         return user
-    return dep
+    return _Dependency(dep)
 
 
 def auth_router(sec: Any, prefix: str = "/auth") -> APIRouter:

@@ -137,3 +137,35 @@ def test_kit_refuses_an_in_memory_database(monkeypatch):
     from aai_security import Security
     with pytest.raises(ValueError, match="database file path"):
         Security(":memory:", {})
+
+
+def test_permission_dependency_works_in_every_usual_form(sec):
+    """Found in the Bus Trip rebuild: dependencies=[sec.require(...)] crashed every request with the plain function."""
+    from fastapi import APIRouter, Depends, FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(sec.auth_router())
+
+    @app.get("/f1")
+    def f1(u=Depends(sec.require("trip.approve"))):
+        return {"u": u.username}
+
+    @app.get("/f2")
+    def f2(u=sec.require("trip.approve")):
+        return {"u": u.username}
+
+    r = APIRouter()
+
+    @r.get("/f3")
+    def f3():
+        return {"ok": True}
+
+    app.include_router(r, dependencies=[sec.require("trip.approve")])
+    c = TestClient(app)
+    assert [c.get(p).status_code for p in ("/f1", "/f2", "/f3")] == [401, 401, 401]
+    for user, pw, want in (("alice", "alice-pass-1", 403), ("bob", "bob-pass-12", 200)):
+        tok = c.post("/auth/login", json={"username": user, "password": pw}).json()["access_token"]
+        c.cookies.clear()
+        h = {"Authorization": f"Bearer {tok}"}
+        assert [c.get(p, headers=h).status_code for p in ("/f1", "/f2", "/f3")] == [want] * 3
+    assert not app.openapi()["paths"]["/f1"]["get"].get("parameters")
