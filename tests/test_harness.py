@@ -183,3 +183,22 @@ def test_secrets_redacted_from_observations(tmp_path):
     runner(server).run(agent(), {"id": 1, "title": "x"}, ctx(tmp_path), hooks)
     sent = server.requests[1]["body"]["messages"][-1]["content"]
     assert "SuperSecret123" not in sent and "pw12345" not in sent
+
+
+def test_reading_in_circles_gets_a_nudge_to_act(tmp_path):
+    """Found in the Bus Trip rebuild: the agent read the same few files in turn for 30+ minutes, changing nothing."""
+    for n in range(3):
+        (tmp_path / f"f{n}.py").write_text("x = 1\n")
+    counter = iter(range(1000))
+    seen = []
+
+    def reply(body):
+        seen.append(body["messages"][-1]["content"])
+        return act("read_file", path=f"f{next(counter) % 3}.py")
+
+    hooks = NullHooks()
+    result = runner(FakeModelServer(reply)).run(agent(max_steps=8, max_repeat_actions=10), {"id": 1, "title": "x"},
+                                                ctx(tmp_path), hooks)
+    assert result.status == "failed"
+    assert any(k == "read_streak_nudge" for k, _ in hooks.events)
+    assert any("without changing anything" in m for m in seen)

@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest==9.1.1
+# test_speech builds a tiny voice with onnx; without it the whole pipeline test module is skipped
+onnx==1.23.2

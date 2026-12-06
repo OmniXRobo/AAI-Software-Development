@@ -26,6 +26,10 @@ from test_speech import tone_voice
 from test_integrations import TFS_CFG, FakeTfs
 
 PY = sys.executable
+PASS_EVIDENCE = {"verdict": "PASS", "findings": [], "coverage": {"stories": 2, "implemented": 2, "partial": 0,
+                                                                 "not_implemented": 0, "percent": 100.0},
+                 "comparison": {"resolved": [], "remaining": [], "new": []}, "seconds": 0.1,
+                 "browser": {"engine": "test", "pages": []}}
 PYN = Path(sys.executable).name  # verification commands give executables by name
 
 STORIES = [
@@ -88,6 +92,9 @@ def env(factory, server):
     fake = FakeTfs()
     factory.pipelines.tfs_transport = httpx.MockTransport(fake.handler)
     factory.pipelines.health_attempts = 1
+    # These tests cover the lifecycle; the evidence gate itself is tested against real applications in
+    # test_evidence.py, and its pipeline wiring in test_development_verification_reopens_false_claims.
+    factory.pipelines.evidence_gate = lambda ws, **kw: dict(PASS_EVIDENCE)
     factory.pipelines.pdf = lambda html: b"%PDF-1.4 " + html.encode()[:200]
     factory.speech.models_dir.mkdir(parents=True, exist_ok=True)
     tone_voice(factory.speech.models_dir, "en_US-lessac-medium", "en-us")  # test voice; Arabic is added by a test
@@ -107,7 +114,7 @@ class Model:
     """Scripted model: picks the script by the task title, the step by the number of earlier replies."""
 
     def __init__(self):
-        self.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n")]
+        self.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    allowed = bool(clearance_ok)\n    return allowed\n")]
         self.fixed_files = None  # used once later stages sent failures back
         self.system_verdict = ["PASS"]
         self.review = "VERDICT: PASS\nNo blocking issues found in trip.py."
@@ -120,7 +127,7 @@ class Model:
         dev += [act("write_file", path=p, content=c) for p, c in files]
         dev += [act("write_file", path="check.py", content="import trip\nassert trip.can_assign(True)\nprint('ok')\n"),
                 act("save_artifact", kind="dev_plan", content=json.dumps([
-                    {"id": "D1", "title": "Trip rules", "status": "done"}, {"id": "D2", "title": "Trip screen", "status": "done"}])),
+                    {"id": "D1", "title": "Trip rules", "status": "done", "files": ["trip.py"]}, {"id": "D2", "title": "Trip screen", "status": "done", "files": ["trip.py"]}])),
                 act("finish", summary="implemented trip rules")]
         runs = self.seen.count("Automated functional")
         verdict = self.system_verdict[min(max(runs - 1, 0), len(self.system_verdict) - 1)]
@@ -352,7 +359,7 @@ def test_security_findings_and_failed_tests_go_back_to_development(factory, fake
     users, fake, pid = env
     f, P = factory, factory.pipelines
     model = Model()
-    model.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n"),
+    model.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    allowed = bool(clearance_ok)\n    return allowed\n"),
                        ("settings.py", 'password = "Sup3rSecretValue1"\n')]
     model.system_verdict = ["FAIL", "PASS"]
     fake_server.replies = model
@@ -360,7 +367,7 @@ def test_security_findings_and_failed_tests_go_back_to_development(factory, fake
     to_design_and_tests(f, users, p)
     approve(f, p, "approve_tests", users["qa_lead"])
     approve(f, p, "approve_design", users["product_owner"])
-    model.fixed_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n"),
+    model.fixed_files = [("trip.py", "def can_assign(clearance_ok):\n    allowed = bool(clearance_ok)\n    return allowed\n"),
                          ("settings.py", "import os\npassword = os.environ.get('APP_PASSWORD', '')\n")]
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "check.py"]]})
     drive(f)
@@ -474,3 +481,309 @@ def test_pipeline_screens_api_previews_and_design_upload(factory, fake_server, e
         assert r.json()["feedback"]["files"] == ["upload-1-1.png"]
         login(c, "tester", "Manual!Qa2026xx")
         assert c.post(f"/api/pipelines/{p}/design-feedback", json={"text": "no"}).status_code in (400, 403)
+
+
+def test_finish_without_saving_the_document_is_refused_while_the_agent_can_act(factory, fake_server):
+    # Found in the Bus Trip acceptance test: the UI/UX agent finished saying the design document was saved when it
+    # was not; the stage failed only after the agent had stopped. Now the finish is refused and the agent is told.
+    factory.users.create("admin", "Adm1n!Passw0rd", roles=["administrator"])
+    pid = factory.orchestrator.create_project(name="Claim", created_by="admin", automation_mode="fully_automatic")
+    replies = iter([act("list_files", path="."), act("finish", summary="requirements saved"),
+                    act("save_artifact", kind="requirements", content="# Fleet transport\n\nTrip planning, drivers,"
+                        " buses, medical clearance and maintenance rules."),
+                    act("finish", summary="requirements saved")])
+    fake_server.replies = lambda body: next(replies)
+    p = factory.pipelines.start(project_id=pid, request="Transport app", created_by="admin")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "succeeded", st
+    ev = factory.orchestrator.events(st["task_id"])
+    assert any(e["kind"] == "finish_refused" and "docs/aai" in e["data"]["reason"] for e in ev)
+
+
+def test_rerun_that_saves_nothing_fails_on_the_agents_claim(factory, fake_server):
+    # Found in the Bus Trip acceptance test: a rerun answered "Appended US-001 to US-014" without saving, and passed.
+    po = factory.users.create("po", "Pr0duct!Owner26", roles=["product_owner"])
+    factory.users.create("admin", "Adm1n!Passw0rd", roles=["administrator"])
+    pid = factory.orchestrator.create_project(name="Rerun", created_by="admin", automation_mode="fully_automatic")
+    fake_server.replies = Model()
+    P = factory.pipelines
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    drive(factory)
+    assert stage(factory, p, "approve_requirements")["status"] == "waiting"
+    fake_server.replies = lambda body: (act("list_files", path=".") if not any(m["role"] == "assistant" for m in
+                                        body.get("messages", [])) else act("finish", summary="Updated the document"))
+    P.retry(p, "requirements", user=po, note="Add the offline map rules")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "failed" and "without changing" in st["message"], st
+    ev = factory.orchestrator.events(st["task_id"])
+    assert sum(e["kind"] == "finish_refused" for e in ev) == 2
+
+
+def test_development_works_through_the_plan_one_item_per_task(factory, fake_server, env):
+    # Found in the Bus Trip acceptance test: a CPU-hosted 20B model refused the whole application in one task.
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    to_design_and_tests(f, users, p)
+    approve(f, p, "approve_tests", users["qa_lead"])
+    approve(f, p, "approve_design", users["product_owner"])
+    ws = f.orchestrator.workspace(pid)
+    plan = [{"id": "D1", "title": "Trip rules", "status": "todo"}, {"id": "D2", "title": "Trip screen", "status": "todo"}]
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps(plan))
+
+    def dev(body):  # one item per task: build it, mark it done, finish
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        item = "D1" if "plan item D1" in task else "D2" if "plan item D2" in task else None
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if item is None:
+            return act("finish", summary="all done")
+        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\ny = 2\nz = x + y\n"),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": item, "title": item, "status": "done", "files": [f"{item.lower()}.py"]}])),
+                act("finish", summary=f"{item} built")][min(step, 2)]
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f)
+    dev_tasks = [t for t in f.orchestrator.tasks(project_id=pid) if t["agent_id"] == "autonomous_coding"]
+    titles = sorted(t["title"] for t in dev_tasks)
+    assert any("D1 Trip rules" in t for t in titles) and any("D2 Trip screen" in t for t in titles), titles
+    assert status(f, p)["development"] == "succeeded"
+    assert (ws / "d1.py").exists() and (ws / "d2.py").exists()
+
+
+def _to_development(f, users, model, fake_server, p, plan):
+    to_design_and_tests(f, users, p)
+    approve(f, p, "approve_tests", users["qa_lead"])
+    approve(f, p, "approve_design", users["product_owner"])
+    ws = f.orchestrator.workspace(f.pipelines.get(p)["project_id"])
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps(plan))
+    return ws
+
+
+def test_development_verification_reopens_false_claims(factory, fake_server, env):
+    """The platform's verification stage, not the agent's 'done', decides; a false claim is reopened and rebuilt."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [
+        {"id": "D1", "title": "Trip rules", "status": "todo"}, {"id": "D2", "title": "Trip screen", "status": "todo"}])
+    built = []
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        item = "D1" if "plan item D1" in task else "D2" if "plan item D2" in task else None
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if item is None:
+            return act("finish", summary="all done")
+        if step == 0:
+            built.append(item)
+            assert "This item lists no stories" in task  # the context pack reaches the agent
+            assert item == "D1" or "CODE THAT EXISTS" in task
+        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\ny = 2\nz = x + y\n"),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": item, "status": "done", "files": [f"{item.lower()}.py"]}])),
+                act("finish", summary=f"{item} built")][min(step, 2)]
+
+    runs = []
+
+    def gate(w, **kw):
+        runs.append(kw.get("previous"))
+        if len(runs) == 1:  # first verification: D2's claim cannot be verified
+            return {**PASS_EVIDENCE, "verdict": "FAIL", "findings": [
+                {"check": "claim", "key": "claim:D2:d2.py", "severity": "blocker", "item_id": "D2",
+                 "message": "Plan item D2 is marked done and names d2.py, but that file holds no real code."}],
+                    "coverage": {**PASS_EVIDENCE["coverage"], "implemented": 1, "percent": 50.0}}
+        return dict(PASS_EVIDENCE)
+
+    P.evidence_gate = gate
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f)
+    pl = P.get(p)
+    assert built == ["D1", "D2", "D2"], built            # D2 was reopened and built again
+    assert pl["context"]["false_claims"] == 1
+    assert runs[1] is not None and runs[1]["verdict"] == "FAIL"  # the second run compares with the first
+    assert status(f, p)["verify_app"] == "succeeded" and status(f, p)["code_review"] == "succeeded"
+    item = next(i for i in json.loads((ws / "docs/aai/dev_plan.json").read_text()) if i["id"] == "D2")
+    assert item["status"] == "done" and "AAI could not verify" in item["reopened"]
+
+
+def test_recovery_agent_then_named_blocker_and_independent_items_continue(factory, fake_server, env):
+    """Two failed tasks on an item bring in the recovery agent with the facts of the attempts; if it fails too the
+    item is blocked with its reason, items depending on it wait, unrelated items are still built."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    _to_development(f, users, model, fake_server, p, [
+        {"id": "F1", "title": "Foundation", "status": "todo"},
+        {"id": "W1", "title": "Workflow", "status": "todo", "depends_on": ["F1"]},
+        {"id": "R1", "title": "Reports", "status": "todo"}])
+    seen = []
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        item = next((i for i in ("F1", "W1", "R1") if f"plan item {i}" in task), None)
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if step == 0:
+            seen.append((item, "RECOVERY TASK" in task))
+        if item == "F1":  # never manages it: an edit that keeps failing
+            return [act("edit_file", path="missing.py", old_text="a", new_text="b"),
+                    act("finish", summary="F1 done")][min(step, 1)]
+        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\ny = 2\nz = x + y\n"),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": item, "status": "done", "files": [f"{item.lower()}.py"]}])),
+                act("finish", summary=f"{item} built")][min(step, 2)]
+
+    P.evidence_gate = lambda ws, **kw: dict(PASS_EVIDENCE)
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f, limit=120)
+    f1 = [r for i, r in seen if i == "F1"]
+    assert f1 == [False, False, True], seen              # two normal attempts, then the recovery agent
+    assert ("R1", False) in seen and not any(i == "W1" for i, _ in seen)  # unrelated item built, dependent waits
+    rec = [t for t in f.orchestrator.tasks(project_id=pid) if t["agent_id"] == "technical_recovery"]
+    assert len(rec) == 1 and "edit_file" in rec[0]["instructions"]  # it got the facts of the failed attempts
+    st = stage(f, p, "development")
+    assert st["status"] == "failed" and "F1 Foundation" in st["message"] and "Blockers" in st["message"]
+    plan = {i["id"]: i for i in json.loads((f.orchestrator.workspace(pid) / "docs/aai/dev_plan.json").read_text())}
+    assert plan["F1"]["status"] == "blocked" and plan["W1"]["status"] == "todo" and plan["R1"]["status"] == "done"
+
+
+def test_done_claim_from_a_failed_task_is_reopened(factory, fake_server, env):
+    """Found in the Bus Trip rebuild: the agent marked its item done, then its task failed verification. That claim
+    must not stand: the item is reopened and built again (here the recovery agent repairs the build)."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    _to_development(f, users, model, fake_server, p, [{"id": "F1", "title": "Foundation", "status": "todo"}])
+    seen = []
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        recovery = "RECOVERY TASK" in task
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if step == 0:
+            seen.append(recovery)
+        acts = [act("write_file", path="f1.py", content="x = 1\ny = 2\nz = x + y\n"),
+                act("delete_file", path="broken.flag") if recovery else act("write_file", path="broken.flag",
+                                                                                 content="x"),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": "F1", "status": "done", "files": ["f1.py"]}])),
+                act("finish", summary="F1 built")]
+        return acts[min(step, 3)]
+
+    P.evidence_gate = lambda ws, **kw: dict(PASS_EVIDENCE)
+    fake_server.replies = dev
+    check = "import os, sys; sys.exit(1 if os.path.exists('broken.flag') else 0)"
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", check]]})
+    drive(f, limit=120)
+    # the failed "done" did not end the item: normal attempts (each task retries once), then the recovery agent
+    assert seen[-1] is True and seen.count(True) == 1 and seen.count(False) >= 2, seen
+    plan = {i["id"]: i for i in json.loads((f.orchestrator.workspace(pid) / "docs/aai/dev_plan.json").read_text())}
+    assert plan["F1"]["status"] == "done" and "Marked done by task" in plan["F1"]["reopened"]
+    assert status(f, p)["development"] == "succeeded"
+
+
+def test_item_task_is_verified_by_its_tests_and_done_items_tests(factory, fake_server, env):
+    """Found in the Bus Trip rebuild: with the whole suite as each item's check, old failing tests of items not rebuilt
+    yet made every item task fail. An item task is checked with its own tests plus the done items' tests."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [
+        {"id": "F1", "title": "Foundation", "status": "todo"}, {"id": "O1", "title": "Old module", "status": "todo"}])
+    (ws / "tests").mkdir(exist_ok=True)
+    (ws / "tests/test_o1.py").write_text("def test_old():\n    assert False\n")   # stale test of a later item
+    checks = {}
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        item = next((i for i in ("F1", "O1") if f"plan item {i}" in task), None)
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if item is None:
+            return act("finish", summary="all done")
+        if step == 0:
+            checks[item] = "HOW THIS TASK IS CHECKED" in task
+        low = item.lower()
+        return [act("write_file", path=f"{low}.py", content="x = 1\ny = 2\nz = x + y\n"),
+                act("write_file", path=f"tests/test_{low}.py", content="def test_ok():\n    assert 1 + 1 == 2\n"),
+                act("save_artifact", kind="dev_plan", mode="append", content=json.dumps(
+                    [{"id": item, "status": "done", "files": [f"{low}.py"], "tests": [f"tests/test_{low}.py"]}])),
+                act("finish", summary=f"{item} built")][min(step, 3)]
+
+    P.evidence_gate = lambda w, **kw: dict(PASS_EVIDENCE)
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"],
+             custom={"label": "Py", "verify": [[PYN, "-m", "pytest", "-q", "-p", "no:cacheprovider"]]})
+    drive(f, limit=120)
+    assert checks == {"F1": True, "O1": True}, checks
+    tasks = [t for t in f.orchestrator.tasks(project_id=pid) if "plan item F1" in (t["instructions"] or "")]
+    assert tasks[0]["status"] == "succeeded"             # passed although tests/test_o1.py still failed then
+    assert status(f, p)["development"] == "succeeded"    # the whole suite passed at the end
+
+
+def test_item_with_a_stub_handler_is_reopened_although_its_tests_passed(factory, fake_server, env):
+    """Found in the Bus Trip rebuild: module 5 passed its own tests with a POST handler returning a fixed trip."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "F1", "title": "Trips", "status": "todo"}])
+    stub = ("from fastapi import APIRouter\nrouter = APIRouter()\n\n@router.post('/trip')\n"
+            "def create_trip(p: dict):\n    return {'id': 1, 'status': 'draft'}\n")
+    real = ("from fastapi import APIRouter, Depends\nfrom app.db import get_db\nrouter = APIRouter()\n\n"
+            "@router.post('/trip')\ndef create_trip(p: dict, db=Depends(get_db)):\n    return {'id': db.add(p)}\n")
+    attempts = []
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        if "plan item F1" not in task:
+            return act("finish", summary="all done")
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if step == 0:
+            attempts.append(task)
+        code = stub if len(attempts) == 1 else real
+        return [act("write_file", path="trips.py", content=code),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": "F1", "status": "done", "files": ["trips.py"]}])),
+                act("finish", summary="F1 built")][min(step, 2)]
+
+    P.evidence_gate = lambda w, **kw: dict(PASS_EVIDENCE)
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f, limit=120)
+    assert len(attempts) == 2, len(attempts)
+    item = json.loads((ws / "docs/aai/dev_plan.json").read_text())[0]
+    assert item["status"] == "done" and "stub" in item["reopened"]
+    assert P.get(p)["context"]["false_claims"] >= 1
