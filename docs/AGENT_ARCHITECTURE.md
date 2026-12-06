@@ -98,6 +98,9 @@ decided by evidence AAI collects itself, without a model:
    `verify_app` runs it again. A "done" set by a task that then failed verification is reopened. Agent tools also
    refuse a rewrite that drops most of an existing file (unless `replace_whole_file`), refuse edits that change
    nothing, and offer `delete_file` (never on the read-only kit).
+   After an item's own tests pass, its claim is still checked: the files exist, hold real code, and no write
+   handler (POST/PUT/PATCH/DELETE) only returns fixed values while storing and calling nothing (a stub); a
+   stub reopens the item and counts as a false claim. `verify_app` reports stubs anywhere in the application.
 8. **Dashboard**: the pipeline page shows story coverage, findings, traceability, permissions tested and
    screenshots from `GET /api/pipelines/{id}/verification`.
 

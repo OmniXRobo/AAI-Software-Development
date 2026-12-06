@@ -113,6 +113,64 @@ class _Links(HTMLParser):
 
 
 # ---------------------------------------------------------------------------------------------- static checks
+WRITE_DECORATORS = {"post", "put", "patch", "delete"}
+
+
+def _constant(node: Any) -> bool:
+    import ast
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, (ast.Dict,)):
+        return all(k is None or _constant(k) for k in node.keys) and all(_constant(v) for v in node.values)
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return all(_constant(e) for e in node.elts)
+    return False
+
+
+def stub_endpoints(ws: Path) -> list[dict[str, Any]]:
+    """Python write endpoints that only return fixed values and call nothing (no database, no service).
+
+    Found in the Bus Trip rebuild: module 5 passed its own tests with POST /trip/create returning
+    {"id": 1, "status": "draft"} and storing nothing."""
+    import ast
+    out = []
+    for path in _source_files(ws):
+        rel = path.relative_to(ws).as_posix()
+        if path.suffix != ".py" or TEST_FILE.match(path.name) or rel.startswith(("aai_security/", "tests/")):
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            verbs = [d.func.attr for d in fn.decorator_list if isinstance(d, ast.Call)
+                     and isinstance(d.func, ast.Attribute) and d.func.attr in WRITE_DECORATORS]
+            if not verbs:
+                continue
+            body = [n for stmt in fn.body for n in ast.walk(stmt)]  # not the decorators
+            returns = [n for n in body if isinstance(n, ast.Return) and n.value is not None]
+            # Calls on the request data itself (payload.get(...)) and builtins do not count as work; calls on
+            # injected dependencies (db=Depends(...)) or to any other function do.
+            args = fn.args.args + fn.args.kwonlyargs
+            defaults = [None] * (len(fn.args.args) - len(fn.args.defaults)) + list(fn.args.defaults) + list(
+                fn.args.kw_defaults)
+            payload = {a.arg for a, d in zip(args, defaults) if not (isinstance(d, ast.Call) and isinstance(
+                d.func, ast.Name) and d.func.id == "Depends")}
+            harmless = {"HTTPException", "dict", "len", "str", "int", "float", "bool", "list", "isinstance"}
+            calls = [n for n in body if isinstance(n, ast.Call)
+                     and not (isinstance(n.func, ast.Name) and n.func.id in harmless)
+                     and not (isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
+                              and n.func.value.id in payload)]
+            writes = [n for n in body if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete))
+                      and any(isinstance(t, (ast.Subscript, ast.Attribute))
+                              for t in (n.targets if isinstance(n, (ast.Assign, ast.Delete)) else [n.target]))]
+            if returns and all(_constant(r.value) for r in returns) and not calls and not writes:
+                out.append({"file": rel, "function": fn.name, "method": verbs[0].upper(), "line": fn.lineno})
+    return out
+
+
 def check_claims(ws: Path, plan: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Every plan item marked done must name its files, and they must exist and hold real code."""
     findings, rows = [], []
@@ -138,6 +196,12 @@ def check_claims(ws: Path, plan: list[dict[str, Any]]) -> tuple[list[dict[str, A
                                          " but that file " + ("does not exist" if not p.is_file() else
                                                               "holds no real code (empty or a stub)") + ".",
                                          item_id=iid))
+        stubs = [st for st in stub_endpoints(ws) if st["file"] in files]
+        for st in stubs:
+            row["ok"] = False
+            findings.append(_finding("claim", f"{iid}:stub:{st['file']}:{st['function']}", f"Plan item {iid} is"
+                                     f" marked done, but its {st['method']} handler {st['function']} in {st['file']}"
+                                     " only returns fixed values and stores nothing (a stub).", item_id=iid))
         rows.append(row)
     return findings, rows
 
@@ -655,6 +719,14 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
         if not used:
             findings.append(_finding("kit", marker, f"The application does not use the security foundation kit"
                                      f" ({marker}): sign-in, passwords, sessions, roles and audit must come from it."))
+
+    if language == "python":
+        stubs = stub_endpoints(ws)
+        ev["stub_endpoints"] = stubs
+        for st in stubs:
+            findings.append(_finding("stub", f"{st['file']}:{st['function']}", f"{st['method']} handler"
+                                     f" {st['function']} in {st['file']} (line {st['line']}) only returns fixed values"
+                                     " and calls nothing: it stores and checks nothing. Implement it for real."))
 
     trace_findings, trace_rows = traceability(ws, stories if isinstance(stories, list) else [],
                                               cases if isinstance(cases, list) else [], plan, claim_rows,

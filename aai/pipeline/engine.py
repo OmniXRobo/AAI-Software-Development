@@ -885,6 +885,17 @@ class PipelineEngine:
             # Work through the plan one item per task: found in the Bus Trip acceptance test, a CPU-hosted 20B
             # model refused ("I can't complete this task") when handed the whole application in one task.
             ev = stage.get("evidence") or {}
+            focus0 = ev.get("focus")
+            done_item = next((i for i in self._plan_items(p) if focus0 and str(i.get("id")) == focus0["id"]), None)
+            if done_item is not None and done_item.get("status") == "done" and task["status"] == "succeeded":
+                # Its own tests passed; the claim is still checked (files exist, real code, no stub handlers).
+                from ..quality.evidence import check_claims
+                bad, _ = check_claims(self._workspace(p), [done_item])
+                if bad:
+                    self._set_item(p, focus0["id"], status="todo", reopened="Its tests passed, but AAI could not"
+                                   " accept the claim: " + "; ".join(f["message"] for f in bad)[:400])
+                    p["context"]["false_claims"] = p["context"].get("false_claims", 0) + 1
+                    self._save_ctx(p["id"], p["context"])
             open_items = [i for i in self._plan_items(p) if i.get("status") != "done"]
             finished = task["status"] == "succeeded" and not open_items and self._plan_problem(p) is None
             focus = ev.get("focus")

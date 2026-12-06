@@ -114,7 +114,7 @@ class Model:
     """Scripted model: picks the script by the task title, the step by the number of earlier replies."""
 
     def __init__(self):
-        self.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n")]
+        self.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    allowed = bool(clearance_ok)\n    return allowed\n")]
         self.fixed_files = None  # used once later stages sent failures back
         self.system_verdict = ["PASS"]
         self.review = "VERDICT: PASS\nNo blocking issues found in trip.py."
@@ -359,7 +359,7 @@ def test_security_findings_and_failed_tests_go_back_to_development(factory, fake
     users, fake, pid = env
     f, P = factory, factory.pipelines
     model = Model()
-    model.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n"),
+    model.dev_files = [("trip.py", "def can_assign(clearance_ok):\n    allowed = bool(clearance_ok)\n    return allowed\n"),
                        ("settings.py", 'password = "Sup3rSecretValue1"\n')]
     model.system_verdict = ["FAIL", "PASS"]
     fake_server.replies = model
@@ -367,7 +367,7 @@ def test_security_findings_and_failed_tests_go_back_to_development(factory, fake
     to_design_and_tests(f, users, p)
     approve(f, p, "approve_tests", users["qa_lead"])
     approve(f, p, "approve_design", users["product_owner"])
-    model.fixed_files = [("trip.py", "def can_assign(clearance_ok):\n    return clearance_ok\n"),
+    model.fixed_files = [("trip.py", "def can_assign(clearance_ok):\n    allowed = bool(clearance_ok)\n    return allowed\n"),
                          ("settings.py", "import os\npassword = os.environ.get('APP_PASSWORD', '')\n")]
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "check.py"]]})
     drive(f)
@@ -544,9 +544,9 @@ def test_development_works_through_the_plan_one_item_per_task(factory, fake_serv
         step = sum(1 for m in msgs if m["role"] == "assistant")
         if item is None:
             return act("finish", summary="all done")
-        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\n"),
+        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\ny = 2\nz = x + y\n"),
                 act("save_artifact", kind="dev_plan", mode="append",
-                    content=json.dumps([{"id": item, "title": item, "status": "done", "files": ["app.py"]}])),
+                    content=json.dumps([{"id": item, "title": item, "status": "done", "files": [f"{item.lower()}.py"]}])),
                 act("finish", summary=f"{item} built")][min(step, 2)]
     fake_server.replies = dev
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
@@ -646,7 +646,7 @@ def test_recovery_agent_then_named_blocker_and_independent_items_continue(factor
         if item == "F1":  # never manages it: an edit that keeps failing
             return [act("edit_file", path="missing.py", old_text="a", new_text="b"),
                     act("finish", summary="F1 done")][min(step, 1)]
-        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\n"),
+        return [act("write_file", path=f"{item.lower()}.py", content="x = 1\ny = 2\nz = x + y\n"),
                 act("save_artifact", kind="dev_plan", mode="append",
                     content=json.dumps([{"id": item, "status": "done", "files": [f"{item.lower()}.py"]}])),
                 act("finish", summary=f"{item} built")][min(step, 2)]
@@ -747,3 +747,43 @@ def test_item_task_is_verified_by_its_tests_and_done_items_tests(factory, fake_s
     tasks = [t for t in f.orchestrator.tasks(project_id=pid) if "plan item F1" in (t["instructions"] or "")]
     assert tasks[0]["status"] == "succeeded"             # passed although tests/test_o1.py still failed then
     assert status(f, p)["development"] == "succeeded"    # the whole suite passed at the end
+
+
+def test_item_with_a_stub_handler_is_reopened_although_its_tests_passed(factory, fake_server, env):
+    """Found in the Bus Trip rebuild: module 5 passed its own tests with a POST handler returning a fixed trip."""
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "F1", "title": "Trips", "status": "todo"}])
+    stub = ("from fastapi import APIRouter\nrouter = APIRouter()\n\n@router.post('/trip')\n"
+            "def create_trip(p: dict):\n    return {'id': 1, 'status': 'draft'}\n")
+    real = ("from fastapi import APIRouter, Depends\nfrom app.db import get_db\nrouter = APIRouter()\n\n"
+            "@router.post('/trip')\ndef create_trip(p: dict, db=Depends(get_db)):\n    return {'id': db.add(p)}\n")
+    attempts = []
+
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        if "plan item F1" not in task:
+            return act("finish", summary="all done")
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if step == 0:
+            attempts.append(task)
+        code = stub if len(attempts) == 1 else real
+        return [act("write_file", path="trips.py", content=code),
+                act("save_artifact", kind="dev_plan", mode="append",
+                    content=json.dumps([{"id": "F1", "status": "done", "files": ["trips.py"]}])),
+                act("finish", summary="F1 built")][min(step, 2)]
+
+    P.evidence_gate = lambda w, **kw: dict(PASS_EVIDENCE)
+    fake_server.replies = dev
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f, limit=120)
+    assert len(attempts) == 2, len(attempts)
+    item = json.loads((ws / "docs/aai/dev_plan.json").read_text())[0]
+    assert item["status"] == "done" and "stub" in item["reopened"]
+    assert P.get(p)["context"]["false_claims"] >= 1

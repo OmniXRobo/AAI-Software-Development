@@ -42,6 +42,7 @@ def create(body: dict, user=Depends(sec.require("trip.create"))):
 
 @app.post("/trips/{tid}/approve")
 def approve(tid: int, user=Depends(sec.require("trip.approve"))):
+    TRIPS[tid]["status"] = "approved"
     return {"ok": True}
 '''
 
@@ -138,3 +139,18 @@ def test_browser_opens_pages_when_playwright_is_available(tmp_path):
     root = next(r for r in ev["browser"]["pages"] if r["path"] == "/")
     assert root["errors"] and ev["verdict"] == "FAIL"  # the JavaScript error is caught in the real browser
     assert Path(root["screenshot"]).exists()
+
+
+def test_stub_write_handlers_are_found_and_make_a_claim_fail(tmp_path):
+    from aai.quality.evidence import check_claims, stub_endpoints
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app/trips.py").write_text(
+        "from fastapi import APIRouter, Depends, HTTPException\nfrom app.db import get_db\nrouter = APIRouter()\n\n"
+        "@router.post('/trip')\nasync def create_trip(p: dict):\n    if p.get('a') == p.get('b'):\n"
+        "        raise HTTPException(status_code=400, detail='same')\n    return {'id': 1, 'status': 'draft'}\n\n"
+        "@router.post('/real')\ndef create_real(p: dict, db=Depends(get_db)):\n    row = db.insert(p)\n    return {'id': row.id}\n\n"
+        "@router.get('/trip')\ndef list_trips():\n    return []\n")
+    stubs = stub_endpoints(tmp_path)
+    assert [(s["function"], s["method"]) for s in stubs] == [("create_trip", "POST")]
+    findings, rows = check_claims(tmp_path, [{"id": "5", "status": "done", "files": ["app/trips.py"]}])
+    assert not rows[0]["ok"] and any("stub" in f["message"] for f in findings)
