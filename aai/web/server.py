@@ -1507,6 +1507,49 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                            "video": {lg: next((n for n in ("manual.mp4", "manual.webm")
                                                if (ws / f"help/{lg}/{n}").is_file()), None) for lg in ("en", "ar")}}}
 
+    @app.get("/api/pipelines/{pid}/verification")
+    def pipeline_verification(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """The platform's own evidence (no model output): requirement coverage, traceability, pages, permissions."""
+        from ..quality import evidence as ev_mod
+        p = pipeline_for(ctx, pid)
+        ws = _pipeline_ws(ctx, pid)
+        fp = ws / ev_mod.EVIDENCE_JSON
+        ev: dict[str, Any] = {}
+        if fp.is_file():
+            try:
+                ev = json.loads(fp.read_text(encoding="utf-8"))
+            except ValueError:
+                ev = {}
+        pc = p.get("context") or {}
+        if isinstance(pc, str):
+            pc = json.loads(pc or "{}")
+        shots = []
+        for r in (ev.get("browser") or {}).get("pages") or []:
+            name = Path(str(r.get("screenshot") or "")).name
+            if name and (ws / ev_mod.EVIDENCE_DIR / "screenshots" / name).is_file():
+                shots.append({"page": r.get("path"), "file": name})
+        return {"available": bool(ev), "verdict": ev.get("verdict"), "started": ev.get("started"),
+                "coverage": ev.get("coverage"), "traceability": ev.get("traceability", []),
+                "findings": ev.get("findings", [])[:200], "logins": [
+                    {k: v for k, v in lg.items() if k != "password"} for lg in ev.get("logins", [])],
+                "access": ev.get("access", []), "screens": ev.get("screens", {}),
+                "browser": {"engine": (ev.get("browser") or {}).get("engine"),
+                            "pages": [{k: r.get(k) for k in ("path", "status", "title", "help_ids", "errors", "console")}
+                                      for r in (ev.get("browser") or {}).get("pages") or []]},
+                "screenshots": shots, "comparison": ev.get("comparison", {}),
+                "platform": {"false_claims": pc.get("false_claims", 0), "recoveries": pc.get("recoveries", 0),
+                             "fix_cycles": pc.get("fix_cycles", 0)}}
+
+    @app.get("/api/pipelines/{pid}/evidence-shots/{name}")
+    def pipeline_evidence_shot(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
+        from ..quality import evidence as ev_mod
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}\.png", name) or ".." in name:
+            raise HTTPException(404, "Unknown screenshot")
+        fp = _pipeline_ws(ctx, pid) / ev_mod.EVIDENCE_DIR / "screenshots" / name
+        if not fp.is_file():
+            raise HTTPException(404, "Unknown screenshot")
+        return Response(fp.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
     PREVIEW_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
                    "form-action 'none'; base-uri 'none'; sandbox")
 

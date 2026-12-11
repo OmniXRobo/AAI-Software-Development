@@ -178,7 +178,8 @@ class PatchTests(unittest.TestCase):
         engine.get=Mock(return_value=p);orch.task.return_value={"status":"failed"}
         engine._restart(1,"test_design",actor="manager",reason="retry")
         updates=[c.args[1] for c in db.execute.call_args_list if "UPDATE pipeline_stages" in c.args[0]]
-        self.assertEqual(updates,[(1,),(2,)])
+        # Stages 1 and 2 are reset (one statement since the PR 9 merge); the parallel UI/UX track (3) keeps its work.
+        self.assertEqual([list(u) for u in updates],[[1,2]])
 
     def test_missing_criteria_rejected(self):
         with self.assertRaises(ValueError):

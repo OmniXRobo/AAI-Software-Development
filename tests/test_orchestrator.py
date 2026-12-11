@@ -118,11 +118,18 @@ def test_retry_bounded(factory, fake_server):
     o = factory.orchestrator
     pid = o.create_project(name="Retry", created_by="admin", automation_mode="fully_automatic")
     fake_server.replies = lambda body: act("finish", summary="claimed")
-    tid = o.create_task(project_id=pid, title="never passes", agent_id="autonomous_coding", created_by="admin",
+    tid = o.create_task(project_id=pid, title="never passes", agent_id="backend_development", created_by="admin",
                         verify_commands=[[PY, "-c", "raise SystemExit(2)"]], max_attempts=2)
     o.run_until_idle()
     t = o.task(tid)
     assert t["status"] == "failed" and t["attempts"] == 2
+    # V1.0.25: a long coding run is not restarted from scratch automatically; Retry resumes it from its checkpoint
+    # (and a pipeline moves the plan item to a fresh task, then to the recovery agent).
+    tid = o.create_task(project_id=pid, title="never passes", agent_id="autonomous_coding", created_by="admin",
+                        verify_commands=[[PY, "-c", "raise SystemExit(2)"]], max_attempts=2)
+    o.run_until_idle()
+    t = o.task(tid)
+    assert t["status"] == "failed" and t["attempts"] == 1
 
 
 def test_recovery_after_crash(factory):
@@ -194,3 +201,96 @@ def test_source_folder_copied_not_modified(factory, tmp_path, fake_server):
     o.run_until_idle()
     assert (src / "Main.java").read_text() == "class Main {}"
     assert "int x" in (o.workspace(pid) / "Main.java").read_text()
+
+
+def test_restart_does_not_use_up_a_retry(factory):
+    o = factory.orchestrator
+    pid = o.create_project(name="Restart", created_by="admin", automation_mode="fully_automatic")
+    tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+    o.claim("w1")
+    assert o.task(tid)["attempts"] == 1
+    o.recover()
+    o.claim("w1")  # resumed after the restart: still the first attempt
+    assert o.task(tid)["attempts"] == 1
+
+
+def test_model_outage_pauses_and_resumes_without_using_an_attempt(factory, fake_server):
+    o = factory.orchestrator
+    pid = o.create_project(name="Outage", created_by="admin", automation_mode="fully_automatic")
+    fake_server.fail_times = 50  # the local model server is down
+    tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin", max_attempts=1)
+    o.run_until_idle()
+    t = o.task(tid)
+    assert t["status"] == "paused" and t["attempts"] == 0 and t["error"].startswith("model_unavailable")
+    assert any(e["kind"] == "model_unavailable" for e in o.events(tid))
+    fake_server.fail_times = 0  # the model is back
+    o.model_retry_seconds = 0
+    fake_server.replies = lambda body: act("finish", summary="done")
+    o.run_until_idle()
+    assert o.task(tid)["status"] == "succeeded"
+
+
+def test_agent_replies_are_capped(factory, fake_server):
+    o = factory.orchestrator
+    pid = o.create_project(name="Cap", created_by="admin", automation_mode="fully_automatic")
+    fake_server.replies = lambda body: act("finish", summary="ok")
+    o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+    o.run_until_idle()
+    chat = [r for r in fake_server.requests if r["path"].endswith("/chat/completions") or r["path"] == "/api/chat"]
+    assert chat and all((r["body"].get("max_tokens") or r["body"].get("options", {}).get("num_predict")) == 3000
+                        for r in chat)
+
+
+def test_usage_records_the_model_that_really_answered(factory):
+    from aai.llm.types import ChatMessage, ChatRequest, ChatResponse
+    gw = factory.gateway
+    adapter = next(iter(gw._adapters.values()))
+    adapter.chat = lambda model, req: ChatResponse(content="{}", raw={"model": "other-model"})
+    resp = gw.chat("default", ChatRequest([ChatMessage("user", "hi")]))
+    assert resp.served_model == "other-model"
+    row = factory.db.one("SELECT ok, error FROM llm_usage ORDER BY id DESC LIMIT 1")
+    assert row["ok"] == 1 and "served by 'other-model'" in row["error"]
+
+
+def test_finish_before_any_tool_use_gets_one_reminder(factory, fake_server):
+    o = factory.orchestrator
+    pid = o.create_project(name="Early", created_by="admin", automation_mode="fully_automatic")
+    fake_server.replies = lambda body: act("finish", summary="files missing, cannot proceed")
+    tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+    o.run_until_idle()
+    assert any(e["kind"] == "early_finish_refused" for e in o.events(tid))
+
+
+def test_cut_off_native_tool_arguments_are_not_run(home, fake_server):
+    # Found in the Bus Trip acceptance test: a native tool call cut off at the reply limit reached save_artifact as
+    # "_unparsed" and the agent only heard "missing 'content'". It must be told its arguments were not valid JSON.
+    from aai.app import Factory
+    from aai.llm.gateway import Gateway
+    from conftest import llm_config, make_settings
+    settings = make_settings(home)
+    settings.data["llm"] = llm_config(models=[{"id": "m1", "endpoint": "ep1", "model": "fake", "context_window": 32768,
+                                               "capabilities": ["chat", "code", "json"], "native_tools": True}])
+    gw = Gateway(settings.data["llm"], None, transports={"ep1": fake_server.transport()})
+    f = Factory(settings, gateway=gw, password_iterations=1000)
+    gw.db = f.db
+    try:
+        calls = iter([
+            {"tool_calls": [{"id": "c1", "type": "function", "function": {
+                "name": "write_file", "arguments": "{\"path\": \"a.html\", \"content\": \"<html><body"}}]},
+            {"tool_calls": [{"id": "c2", "type": "function", "function": {
+                "name": "finish", "arguments": "{\"summary\": \"done\"}"}}]},
+        ])
+        fake_server.replies = lambda body: next(calls)
+        o = f.orchestrator
+        pid = o.create_project(name="Cut", created_by="admin", automation_mode="fully_automatic")
+        tid = o.create_task(project_id=pid, title="x", agent_id="autonomous_coding", created_by="admin")
+        o.run_until_idle()
+        ev = o.events(tid)
+        assert any(e["kind"] == "invalid_reply" and "not valid JSON" in e["data"]["error"] for e in ev)
+        assert not any(e["kind"] == "observation" and e["data"].get("tool") == "write_file" for e in ev)
+        sent = [m["content"] for r in fake_server.requests for m in r["body"].get("messages", [])
+                if m["role"] == "user" and m.get("content")]
+        assert any("complete, valid JSON arguments" in c for c in sent)
+    finally:
+        f.orchestrator.stop_workers()
+        f.db.close()

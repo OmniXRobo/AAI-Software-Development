@@ -39,6 +39,7 @@ include = ["aai*"]
 
 [tool.setuptools.package-data]
 "aai.web" = ["static/*", "static/**/*"]
+"aai.kits" = ["python/aai_security/*", "php/*.php", "php/AaiSecurity/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

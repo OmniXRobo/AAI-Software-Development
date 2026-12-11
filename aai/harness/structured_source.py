@@ -178,7 +178,7 @@ def run_structured_source(runner,agent,task,ctx,hooks,state,window):
         return runner._fail(hooks,state,msg,model_used)
     def plan_status(active=None):
         return work["prior_done"]+[
-            {"id":i["id"],"title":i["title"],"status":"done" if all(rel in work["receipts"] for rel in i["files"]) else
+            {"id":i["id"],"title":i["title"],"files":list(i["files"]),"status":"done" if all(rel in work["receipts"] for rel in i["files"]) else
              "doing" if active==i["id"] or any(rel in work["receipts"] for rel in i["files"]) else "todo"} for i in work["items"]]
     def progress():
         hooks.emit("structured_source_progress",{"processed":len(work["receipts"]),

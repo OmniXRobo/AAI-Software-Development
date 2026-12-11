@@ -159,11 +159,16 @@ class Gateway:
                     try:
                         resp = adapter.chat(model, req)
                         resp.model_id, resp.endpoint_id = mid, model["endpoint"]
+                        resp.served_model = str((resp.raw or {}).get("model") or "")
                         if not resp.prompt_tokens:
                             resp.prompt_tokens = sum(estimate_tokens(m.content) for m in req.messages)
                         if not resp.completion_tokens:
                             resp.completion_tokens = estimate_tokens(resp.content)
-                        self._usage(mid, model["endpoint"], purpose, resp, None)
+                        note = None
+                        if resp.served_model and resp.served_model != model["model"]:
+                            # Recorded so that LLM verification shows the model that really answered.
+                            note = f"served by '{resp.served_model}', configured '{model['model']}'"
+                        self._usage(mid, model["endpoint"], purpose, resp, note)
                         return resp
                     except LLMError as e:
                         self._usage(mid, model["endpoint"], purpose, None, str(e),
