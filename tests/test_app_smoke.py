@@ -13,7 +13,8 @@ class AppSmoke(unittest.TestCase):
             with TestClient(create_app(f, start_workers=False)) as c:
                 health = c.get('/api/health')
                 self.assertEqual(health.status_code, 200)
-                self.assertEqual(health.json()['version'], '1.0.25')
+                from aai import __version__
+                self.assertEqual(health.json()['version'], __version__)  # UI and API report the package version
                 for url in ('/', '/static/llm.js', '/static/development_progress.js'):
                     self.assertEqual(c.get(url).status_code, 200)
 if __name__ == '__main__':

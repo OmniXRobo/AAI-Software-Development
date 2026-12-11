@@ -217,7 +217,16 @@ class PatchManager:
                     shutil.copy2(p, target)
         restored = None
         if man.get("has_migrations"):
-            restored = restore(Path(info["data"]))
+            # The data file is replaced underneath an open SQLite connection otherwise, and the next write reports
+            # "database disk image is malformed" (found testing the V1.0.26 patch rollback).
+            reopen = getattr(self.db, "reopen", None)
+            if reopen:
+                self.db.close()
+            try:
+                restored = restore(Path(info["data"]))
+            finally:
+                if reopen:
+                    reopen()
         self.db.execute("UPDATE patches SET status='rolled_back', rolled_back_at=? WHERE id=?", (now_iso(), patch_id))
         self.audit.record(actor=actor, action="patch.rollback", target=f"patch:{int(row['version']):03d}",
                           details={"data_restored": bool(restored)})

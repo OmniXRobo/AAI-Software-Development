@@ -1,4 +1,4 @@
-"""Build AAI_Software_Development_V1.0.25_Installer.zip on an internet-connected build machine.
+"""Build AAI_Software_Development_V<version>_Installer.zip on an internet-connected build machine.
 
     python installer/build_installer.py [--target win_amd64|manylinux2014_x86_64] [--python-version 3.12]
                                         [--runtime-nupkg path/to/python.3.12.x.nupkg | --no-runtime]
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from aai import __version__  # noqa: E402
 
-PACKAGE_NAME = "AAI_Software_Development_V1.0.25_Installer"
+PACKAGE_NAME = f"AAI_Software_Development_V{__version__}_Installer"
 INSTALL_DIR = "AAI_Software_Factory"
 
 
