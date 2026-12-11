@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aai-software-factory"
-version = "1.0.25"
+version = "1.0.26"
 description = "AAI Software Development - offline, multi-agent enterprise software factory"
 requires-python = ">=3.11"
 license = { text = "Proprietary" }

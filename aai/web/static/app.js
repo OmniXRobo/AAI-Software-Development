@@ -154,7 +154,7 @@
       const perf = d.llm_performance;
       const cols = ["model_id", "purpose", "calls", "ok_calls", "failed_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"];
       const performance = perf ? h("div", { class: "card", testid: "performance-v102" },
-        h("h3", {}, "AAI V" + perf.version + " — performance since activation"),
+        h("h3", {}, "Model performance since usage tracking began (V" + perf.version + ")"),
         h("p", {}, "Activation: " + (perf.started_at || "not recorded") + " (UTC). Latency averages successful calls only."),
         table(cols, perf.current), h("h3", {}, "Historical / other-version usage (untagged)"),
         table(cols, perf.historical), h("h3", {}, "Inference queues"),
