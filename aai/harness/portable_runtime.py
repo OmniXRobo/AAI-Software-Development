@@ -13,20 +13,24 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zipfile
 
-# Canonical layouts in AAI's development_tools folder. ZIPs can have one top-level folder.
+# Canonical layouts in AAI's development_tools folder. Archives can have one top-level folder. Each command lists
+# where the official Windows ZIP and the official Linux tar.gz put it (Node and Git differ between the two).
 LAYOUT = {
-    "jdk": {"java": "bin/java", "javac": "bin/javac"},
-    "maven": {"mvn": "bin/mvn"},
-    "node": {"node": "node", "npm": "npm", "npx": "npx"},
-    "dotnet": {"dotnet": "dotnet"},
-    "php": {"php": "php"},
-    "composer": {"composer": "composer"},
-    "gradle": {"gradle": "bin/gradle"},
-    "git": {"git": "cmd/git"},
+    "jdk": {"java": ("bin/java",), "javac": ("bin/javac",)},
+    "maven": {"mvn": ("bin/mvn",)},
+    "node": {"node": ("node", "bin/node"), "npm": ("npm", "bin/npm"), "npx": ("npx", "bin/npx")},
+    "dotnet": {"dotnet": ("dotnet",)},
+    "php": {"php": ("php",)},
+    "composer": {"composer": ("composer",)},
+    "gradle": {"gradle": ("bin/gradle",)},
+    "git": {"git": ("cmd/git", "bin/git")},
 }
+# Offline dependency caches that a transfer bundle can bring (see runtime_bundle.py): folder under caches/.
+CACHES = {"maven": "maven-repository", "npm": "npm-cache", "nuget": "nuget-packages", "gradle": "gradle-home"}
 GROUP = {exe: group for group, commands in LAYOUT.items() for exe in commands}
 PROBE = {"java": ["-version"], "javac": ["-version"], "mvn": ["-version"],
          "node": ["--version"], "npm": ["--version"], "dotnet": ["--version"],
@@ -36,18 +40,24 @@ MINIMUM = {"java": 17, "javac": 17, "mvn": 3, "node": 18, "npm": 8, "dotnet": 8,
            "php": 8, "composer": 2}
 # These are baseline checks, not complete framework compatibility checks.
 def root() -> Path:
+    """INSTALL\\development_tools for an installed AAI (sys.prefix is INSTALL\\runtime\\venv); AAI_TOOLS_DIR overrides
+    it, for example to keep the tools on a larger user-owned drive. Either way a user folder: no administrator."""
+    override = os.environ.get("AAI_TOOLS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
     return Path(sys.prefix).resolve().parent.parent / "development_tools"
 
 def name_of(command: str) -> str:
     return re.sub(r"\.(exe|cmd|bat)$", "", command.lower())
 
-def _candidate(base: Path, stem: str) -> Path | None:
+def _candidate(base: Path, stems) -> Path | None:
     suffixes = (".exe", ".cmd", ".bat") if os.name == "nt" else ("",)
-    for suffix in suffixes:
-        p = base / (stem + suffix)
-        if p.is_file() and (os.name == "nt" or os.access(p, os.X_OK)):
-            if p.resolve().is_relative_to(base.resolve()):
-                return p.resolve()
+    for stem in ((stems,) if isinstance(stems, str) else stems):
+        for suffix in suffixes:
+            p = base / (stem + suffix)
+            if p.is_file() and (os.name == "nt" or os.access(p, os.X_OK)):
+                if p.resolve().is_relative_to(base.resolve()):
+                    return p.resolve()
     return None
 
 def portable_paths(folder: Path | None = None) -> dict[str, Path]:
@@ -60,7 +70,7 @@ def portable_paths(folder: Path | None = None) -> dict[str, Path]:
         dirs = [base, *sorted((p for p in base.iterdir() if p.is_dir() and not p.is_symlink()), key=str)]
         # Only a complete single distribution supplies that group's tools.
         for d in dirs:
-            paths = {exe: _candidate(d, stem) for exe, stem in commands.items()}
+            paths = {exe: _candidate(d, stems) for exe, stems in commands.items()}
             if group == "node" and paths["node"] and paths["npm"]:
                 pass
             elif group == "composer" and not paths["composer"]:
@@ -73,7 +83,10 @@ def portable_paths(folder: Path | None = None) -> dict[str, Path]:
     return found
 
 def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[str, str], dict[str, Path]]:
+    """The child-process environment: portable tools first on PATH, for this process tree only. Nothing global
+    (no registry, no setx, no system PATH) is changed, which is why no administrator right is needed."""
     env = dict(base)
+    folder = (folder or root()).resolve()
     paths = portable_paths(folder)
     dirs = list(dict.fromkeys(str(p.parent) for p in paths.values()))
     key = next((k for k in env if k.upper() == "PATH"), "PATH")
@@ -89,6 +102,15 @@ def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[
     env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
     env["DOTNET_NOLOGO"] = "1"
     env["COMPOSER_DISABLE_NETWORK"] = "1"
+    caches = folder / "caches"
+    if (caches / CACHES["maven"]).is_dir():
+        env["AAI_MAVEN_REPO"] = str(caches / CACHES["maven"])  # passed to mvn as -Dmaven.repo.local by resolve_command
+    if (caches / CACHES["npm"]).is_dir():
+        env["npm_config_cache"] = str(caches / CACHES["npm"])
+    if (caches / CACHES["nuget"]).is_dir():
+        env["NUGET_PACKAGES"] = str(caches / CACHES["nuget"])
+    if (caches / CACHES["gradle"]).is_dir():
+        env["GRADLE_USER_HOME"] = str(caches / CACHES["gradle"])
     return env, paths
 
 def resolve_command(argv: list[str], env: dict[str, str], paths: dict[str, Path]) -> list[str]:
@@ -111,7 +133,11 @@ def resolve_command(argv: list[str], env: dict[str, str], paths: dict[str, Path]
         return [str(php), str(p), *argv[1:]]
     if p.suffix.lower() in (".cmd", ".bat") and any(re.search(r'[&|<>^%!\r\n"]', a) for a in argv[1:]):
         raise ValueError("Unsafe batch-file argument; use ordinary arguments without shell metacharacters.")
-    return [str(p), *argv[1:]]
+    extra = []
+    if exe == "mvn" and env.get("AAI_MAVEN_REPO") and not any(a.startswith("-Dmaven.repo.local") for a in argv[1:]):
+        # An argument, not MAVEN_OPTS: mvn.cmd splits MAVEN_OPTS on spaces, and user folders often contain spaces.
+        extra = ["-Dmaven.repo.local=" + env["AAI_MAVEN_REPO"]]
+    return [str(p), *extra, *argv[1:]]
 
 def probe(exe: str, base: dict[str, str] | None = None, folder: Path | None = None) -> dict:
     result = {"tool": exe, "path": None, "status": "missing", "version": None, "detail": ""}
@@ -175,51 +201,121 @@ def _sha(path: Path) -> str:
             h.update(chunk)
     return h.hexdigest()
 
-def import_zip(group: str, archive: Path, expected: str, folder: Path | None = None) -> Path:
+_RESERVED = re.compile(r"(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)")
+MAX_MEMBERS, MAX_BYTES = 100000, 8 * 1024**3
+
+
+def _safe_parts(name: str) -> tuple[str, ...]:
+    parts = PurePosixPath(name).parts
+    if (not parts or name.startswith("/") or "\\" in name or any(
+            part in (".", "..") or ":" in part or part.rstrip(" .") != part or _RESERVED.match(part)
+            for part in parts)):
+        raise ValueError("Unsafe archive member: " + name)
+    return parts
+
+
+def _extract_zip(archive: Path, stage: Path) -> None:
+    seen = set()
+    with zipfile.ZipFile(archive) as z:
+        files = z.infolist()
+        if len(files) > MAX_MEMBERS or sum(i.file_size for i in files) > MAX_BYTES:
+            raise ValueError("Archive exceeds extraction limits")
+        for i in files:
+            parts = _safe_parts(i.filename)
+            if stat.S_ISLNK(i.external_attr >> 16):
+                raise ValueError("Unsafe ZIP member: " + i.filename)
+            norm = "/".join(parts).casefold()
+            if norm in seen:
+                raise ValueError("Duplicate ZIP member: " + i.filename)
+            seen.add(norm)
+            p = stage.joinpath(*parts)
+            if not p.resolve().is_relative_to(stage):
+                raise ValueError("ZIP member outside staging")
+            if i.is_dir():
+                p.mkdir(parents=True, exist_ok=True)
+            else:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(i) as src, p.open("xb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
+                if os.name != "nt":
+                    p.chmod((i.external_attr >> 16) & 0o777 or 0o644)
+
+
+def _extract_tar(archive: Path, stage: Path) -> None:
+    """Official Linux tarballs (JDK, Node, Maven) for the on-premises GPU server. Symbolic links are kept only when
+    they are relative and stay inside the tool folder (Node's bin/npm points into lib/); no hard links or devices."""
+    seen, total = set(), 0
+    links: list[tuple[Path, str]] = []
+    with tarfile.open(archive, "r:*") as t:
+        for n, m in enumerate(t):
+            if n >= MAX_MEMBERS:
+                raise ValueError("Archive exceeds extraction limits")
+            parts = _safe_parts(m.name.rstrip("/"))
+            norm = "/".join(parts).casefold()
+            if norm in seen and not m.isdir():  # tar may list a folder twice (Maven's does); a file never
+                raise ValueError("Duplicate archive member: " + m.name)
+            seen.add(norm)
+            p = stage.joinpath(*parts)
+            if not p.resolve().is_relative_to(stage):
+                raise ValueError("Archive member outside staging")
+            if m.isdir():
+                p.mkdir(parents=True, exist_ok=True)
+            elif m.isfile():
+                total += m.size
+                if total > MAX_BYTES:
+                    raise ValueError("Archive exceeds extraction limits")
+                p.parent.mkdir(parents=True, exist_ok=True)
+                src = t.extractfile(m)
+                with src, p.open("xb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
+                p.chmod(m.mode & 0o755 or 0o644)
+            elif m.issym():
+                if m.linkname.startswith("/") or "\\" in m.linkname:
+                    raise ValueError("Unsafe symbolic link: " + m.name)
+                target = (p.parent / m.linkname).resolve()
+                if not target.is_relative_to(stage):
+                    raise ValueError("Symbolic link outside the tool folder: " + m.name)
+                links.append((p, m.linkname))
+            else:
+                raise ValueError("Unsupported archive member (hard link or device): " + m.name)
+    for p, linkname in links:  # after the files, so every target exists
+        p.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(linkname, p)
+
+
+def import_archive(group: str, archive: Path, expected: str, folder: Path | None = None) -> Path:
+    """Unpack an IT-approved tool archive (.zip, .tar.gz, .tgz, .tar.xz) into development_tools/<group> after its
+    SHA-256 matches. A plain file copy into a user folder: no installer, no administrator, no registry, no download."""
     if group not in LAYOUT:
         raise ValueError("Unknown tool group")
+    archive = Path(archive)
     if not re.fullmatch("[a-fA-F0-9]{64}", expected) or _sha(archive) != expected.lower():
         raise ValueError("Archive SHA-256 mismatch; use checksum supplied by IT.")
+    name = archive.name.lower()
+    if name.endswith(".zip"):
+        extract = _extract_zip
+    elif name.endswith((".tar.gz", ".tgz", ".tar.xz", ".txz")):
+        extract = _extract_tar
+    else:
+        raise ValueError("Unsupported archive type; use the official .zip (Windows) or .tar.gz/.tar.xz (Linux)")
     folder = (folder or root()).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / group
     if target.exists():
         raise ValueError("Tool group already exists; retain or move it manually before replacing.")
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
-        stage = Path(tmp) / group
+        stage = (Path(tmp) / group).resolve()
         stage.mkdir()
-        seen = set()
-        with zipfile.ZipFile(archive) as z:
-            files = z.infolist()
-            if len(files) > 100000 or sum(i.file_size for i in files) > 8 * 1024**3:
-                raise ValueError("Archive exceeds extraction limits")
-            for i in files:
-                name = i.filename
-                parts = PurePosixPath(name).parts
-                if (not parts or name.startswith("/") or "\\" in name or any(
-                        part in (".", "..") or ":" in part or part.rstrip(" .") != part or
-                        re.match(r"(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", part)
-                        for part in parts) or stat.S_ISLNK(i.external_attr >> 16)):
-                    raise ValueError("Unsafe ZIP member: " + name)
-                norm = "/".join(parts).casefold()
-                if norm in seen:
-                    raise ValueError("Duplicate ZIP member: " + name)
-                seen.add(norm)
-                p = stage.joinpath(*parts)
-                if not p.resolve().is_relative_to(stage):
-                    raise ValueError("ZIP member outside staging")
-                if i.is_dir():
-                    p.mkdir(parents=True, exist_ok=True)
-                else:
-                    p.parent.mkdir(parents=True, exist_ok=True)
-                    with z.open(i) as src, p.open("xb") as dst:
-                        shutil.copyfileobj(src, dst, 1024 * 1024)
-                    if os.name != "nt":
-                        p.chmod((i.external_attr >> 16) & 0o777 or 0o644)
+        extract(archive, stage)
         if not any(k in portable_paths(Path(tmp)) for k in LAYOUT[group]):
-            raise ValueError("Expected tool executable not found in ZIP; check platform and layout.")
+            raise ValueError("Expected tool executable not found in the archive; check platform and layout.")
         stage.rename(target)
     return target
+
+
+def import_zip(group: str, archive: Path, expected: str, folder: Path | None = None) -> Path:
+    return import_archive(group, archive, expected, folder)  # V1.0.22 name, kept for existing callers
+
 
 def handoff(workspace: Path, file_list: Path, verify_json: Path, destination: Path):
     """Create a local, explicitly selected source handoff. Never submit or execute remotely."""

@@ -232,7 +232,8 @@ class AgentRunner:
                                            "mode": "source-only" if source_mode else "local"})
             if missing:
                 return self._fail(hooks, state, "Missing or incompatible build prerequisites: " + ", ".join(missing) +
-                                  ". Import IT-approved portable tools using RUNTIME_MANAGER.cmd, then Retry. "
+                                  ". No administrator needed: unpack approved portable tools with RUNTIME_MANAGER.cmd install-bundle <folder> "
+                                  "(docs/PORTABLE_RUNTIME_NO_ADMIN.md), then Retry. "
                                   "Or explicitly select source-only for this task; verification remains blocked.", "")
             if source_mode:
                 from .structured_source import run_structured_source

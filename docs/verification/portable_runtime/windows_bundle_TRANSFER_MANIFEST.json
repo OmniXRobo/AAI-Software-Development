@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "product": "AAI Software Development portable runtime bundle",
+  "created": "2026-12-11T10:08:38Z",
+  "target_os": "windows",
+  "staging_os": "Linux 6.18.44-fc-v1523",
+  "entries": [
+    {
+      "tool": "jdk",
+      "group": "jdk",
+      "name": "Eclipse Temurin JDK 17 (LTS)",
+      "version": "17.0.21+9",
+      "os": "windows",
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21%2B9/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21_9.zip",
+      "file": "OpenJDK17U-jdk_x64_windows_hotspot_17.0.21_9.zip",
+      "licence": "GPL-2.0-with-classpath-exception",
+      "home": "https://adoptium.net/",
+      "checksum_kind": "file",
+      "checksum_algorithm": "sha256",
+      "checksum_url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21%2B9/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21_9.zip.sha256.txt",
+      "path": "archives/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21_9.zip",
+      "size": 191117380,
+      "sha256": "98518ecf554465057ee5509462631deeee374bc368c12a411d225cd29381f84b",
+      "published_checksum": "98518ecf554465057ee5509462631deeee374bc368c12a411d225cd29381f84b",
+      "kind": "tool"
+    },
+    {
+      "tool": "maven",
+      "group": "maven",
+      "name": "Apache Maven",
+      "version": "3.9.11",
+      "os": "windows",
+      "url": "https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.zip",
+      "file": "apache-maven-3.9.11-bin.zip",
+      "licence": "Apache-2.0",
+      "home": "https://maven.apache.org/",
+      "checksum_kind": "file",
+      "checksum_algorithm": "sha512",
+      "checksum_url": "https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.zip.sha512",
+      "path": "archives/apache-maven-3.9.11-bin.zip",
+      "size": 9278421,
+      "sha256": "0d7125e8c91097b36edb990ea5934e6c68b4440eef4ea96510a0f6815e7eeadb",
+      "published_checksum": "03e2d65d4483a3396980629f260e25cac0d8b6f7f2791e4dc20bc83f9514db8d0f05b0479e699a5f34679250c49c8e52e961262ded468a20de0be254d8207076",
+      "kind": "tool"
+    },
+    {
+      "tool": "node",
+      "group": "node",
+      "name": "Node.js LTS (with npm)",
+      "version": "22.24.0",
+      "os": "windows",
+      "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip",
+      "file": "node-v22.24.0-win-x64.zip",
+      "licence": "MIT",
+      "home": "https://nodejs.org/",
+      "checksum_kind": "shasums",
+      "checksum_algorithm": "sha256",
+      "checksum_url": "https://nodejs.org/dist/v22.24.0/SHASUMS256.txt",
+      "path": "archives/node-v22.24.0-win-x64.zip",
+      "size": 35732120,
+      "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366",
+      "published_checksum": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366",
+      "kind": "tool"
+    },
+    {
+      "kind": "cache",
+      "cache": "maven",
+      "path": "archives/maven-repository.zip",
+      "seeded_from": "springseed",
+      "goals": [
+        "-B",
+        "verify"
+      ],
+      "os_independent": true,
+      "size": 90849525,
+      "sha256": "0de86ee31757fee8b559ab7ac0a9d16899281ac19793751f33a2ed505fbbfa4c"
+    }
+  ],
+  "note": "Every file was checked against its publisher's checksum on the staging PC. The intranet PC re-checks each SHA-256 before unpacking. No credentials are included."
+}

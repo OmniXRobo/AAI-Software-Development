@@ -1,0 +1,110 @@
+== before: what the PC has
+[
+ {
+  "tool": "java",
+  "status": "installed",
+  "version": "21.0.13.1",
+  "path": "/usr/lib/jvm/java-21-openjdk-amd64/bin/java"
+ },
+ {
+  "tool": "javac",
+  "status": "installed",
+  "version": "21.0.13.1",
+  "path": "/usr/lib/jvm/java-21-openjdk-amd64/bin/javac"
+ },
+ {
+  "tool": "mvn",
+  "status": "missing",
+  "version": null,
+  "path": null
+ },
+ {
+  "tool": "gradle",
+  "status": "missing",
+  "version": null,
+  "path": null
+ },
+ {
+  "tool": "node",
+  "status": "installed",
+  "version": "22.23.5",
+  "path": "/opt/node22/bin/node"
+ },
+ {
+  "tool": "npm",
+  "status": "installed",
+  "version": "10.9.9",
+  "path": "/opt/node22/lib/node_modules/npm/bin/npm-cli.js"
+ },
+ {
+  "tool": "dotnet",
+  "status": "missing",
+  "version": null,
+  "path": null
+ }
+]
+== import JDK archive with IT checksum: /tmp/e2e/intranet_tools/jdk
+== verify-bundle: 3 files match
+Apache Maven 3.9.11: unpacked into /tmp/e2e/intranet_tools/maven
+Node.js LTS (with npm) 22.24.0: unpacked into /tmp/e2e/intranet_tools/node
+maven offline cache: unpacked into /tmp/e2e/intranet_tools/caches/maven-repository
+== after
+[
+ {
+  "tool": "java",
+  "status": "installed",
+  "version": "21.0.13.1",
+  "path": "/tmp/e2e/intranet_tools/jdk/jdk-21/bin/java"
+ },
+ {
+  "tool": "javac",
+  "status": "installed",
+  "version": "21.0.13.1",
+  "path": "/tmp/e2e/intranet_tools/jdk/jdk-21/bin/javac"
+ },
+ {
+  "tool": "mvn",
+  "status": "installed",
+  "version": "3.9.11",
+  "path": "/tmp/e2e/intranet_tools/maven/apache-maven-3.9.11/bin/mvn"
+ },
+ {
+  "tool": "gradle",
+  "status": "missing",
+  "version": null,
+  "path": null
+ },
+ {
+  "tool": "node",
+  "status": "installed",
+  "version": "22.24.0",
+  "path": "/tmp/e2e/intranet_tools/node/node-v22.24.0-linux-x64/bin/node"
+ },
+ {
+  "tool": "npm",
+  "status": "installed",
+  "version": "10.9.9",
+  "path": "/tmp/e2e/intranet_tools/node/node-v22.24.0-linux-x64/lib/node_modules/npm/bin/npm-cli.js"
+ },
+ {
+  "tool": "dotnet",
+  "status": "missing",
+  "version": null,
+  "path": null
+ }
+]
+== AAI run_argv ['mvn', '-v']: ok=True exit=0 ms=168
+exit code 0
+Maven home: /tmp/e2e/intranet_tools/maven/apache-maven-3.9.11
+Java version: 21.0.13.1, vendor: Ubuntu, runtime: /tmp/e2e/intranet_tools/jdk/jdk-21
+== AAI run_argv ['mvn', '-o', '-B', 'test']: ok=True exit=0 ms=1937
+exit code 0
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.039 s -- in demo.FareTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+== AAI run_argv ['node', '-e', "console.log('node ok ' + process.version)"]: ok=True exit=0 ms=20
+exit code 0
+node ok v22.24.0
+== AAI run_argv ['npm', '--version']: ok=True exit=0 ms=65
+exit code 0
+10.9.9
