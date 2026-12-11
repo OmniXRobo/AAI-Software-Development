@@ -61,6 +61,10 @@ class Policy:
             raise PolicyError(f"Path '{path}' is outside the workspace.") from None
         if for_write and any(part in PROTECTED_PARTS for part in rel.parts):
             raise PolicyError(f"Writing into '{rel.parts[0]}' is not allowed.")
+        if for_write and (rel.parts[:1] == ("aai_security",) or rel.parts[:2] == ("lib", "AaiSecurity")):
+            # Found when the Bus Trip run resumed: the coding agent started editing the reviewed security kit.
+            raise PolicyError("The security foundation kit is reviewed code and read-only: use it from your own"
+                              " files (import it; see its README.md), do not change it.")
         return full
 
     # --- commands ------------------------------------------------------------

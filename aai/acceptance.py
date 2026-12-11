@@ -145,11 +145,11 @@ def check_shortcut(ctx: Ctx) -> dict[str, Any]:
     if sys.platform != "win32":
         return _r("not_available", "Windows only")
     desk = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
-    cands = [desk / "AAI Software Factory.lnk", Path(os.environ.get("OneDrive", "")) / "Desktop" / "AAI Software Factory.lnk"]
+    cands = [desk / "AAI Software Development.lnk", Path(os.environ.get("OneDrive", "")) / "Desktop" / "AAI Software Development.lnk"]
     found = [str(p) for p in cands if p.exists()]
     if not found:
-        return _r("failed", "Desktop shortcut 'AAI Software Factory' not found", looked_in=[str(c) for c in cands])
-    ans = ctx.confirm("Double-click the 'AAI Software Factory' desktop shortcut. Does AAI open in the browser?")
+        return _r("failed", "Desktop shortcut 'AAI Software Development' not found", looked_in=[str(c) for c in cands])
+    ans = ctx.confirm("Double-click the 'AAI Software Development' desktop shortcut. Does AAI open in the browser?")
     return _r("passed" if ans == "skipped" else ans, "Shortcut present" + ("" if ans == "skipped" else
                                                                            f"; tester: {ans}"), shortcut=found[0])
 

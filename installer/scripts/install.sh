@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AAI Software Factory 1.0 - offline install for Linux servers (enterprise server mode). No root needed.
+# AAI Software Development 1.0 - offline install for Linux servers (enterprise server mode). No root needed.
 set -euo pipefail
 PKG="$(cd "$(dirname "$0")" && pwd)"
 DEST="${1:-$HOME/AAI_Software_Factory}"
@@ -7,6 +7,10 @@ DEST="${1:-$HOME/AAI_Software_Factory}"
 WANT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("python","3.12"))' "$PKG/MANIFEST.json" 2>/dev/null || echo 3.12)"
 if [ -z "${PYTHON:-}" ] && command -v "python$WANT" >/dev/null 2>&1; then PY="python$WANT"; else PY="${PYTHON:-python3}"; fi
 "$PY" -c "import sys; v='%d.%d' % sys.version_info[:2]; sys.exit(0 if v == '$WANT' else 'This package needs Python $WANT (found ' + v + '). Install python$WANT or set PYTHON=/path/to/python$WANT')"
+if grep -q '"target": "win_amd64"' "$PKG/MANIFEST.json"; then
+  echo "This installer contains Windows-only wheels. Obtain a Linux-specific offline package before installing." >&2
+  exit 1
+fi
 cd "$PKG" && python3 - <<'PYEOF'
 import hashlib, json, pathlib, sys
 m = json.load(open("MANIFEST.json"))

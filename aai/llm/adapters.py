@@ -20,7 +20,7 @@ from typing import Any, Iterator
 
 import httpx
 
-from .types import ChatMessage, ChatRequest, ChatResponse, LLMError, ToolCall
+from .types import ChatMessage, ChatRequest, ChatResponse, LLMError, ToolCall, estimate_tokens
 
 
 class Adapter:
@@ -30,7 +30,7 @@ class Adapter:
         self.endpoint = endpoint
         self.base_url = endpoint["base_url"].rstrip("/")
         self.timeout = float(endpoint.get("timeout_seconds", 600))
-        self._client = httpx.Client(base_url=self.base_url, timeout=self.timeout, trust_env=False,
+        self._client = httpx.Client(base_url=self.base_url, timeout=httpx.Timeout(self.timeout, connect=min(10.0, self.timeout), pool=min(10.0, self.timeout)), trust_env=False,
                                     transport=transport, headers=self._headers())
 
     def _headers(self) -> dict[str, str]:
@@ -41,7 +41,7 @@ class Adapter:
         try:
             r = self._client.post(path, json=body)
         except httpx.TimeoutException as e:
-            raise LLMError(f"Timeout calling {self.base_url}{path}") from e
+            raise LLMError(f"Timeout calling {self.base_url}{path}", retryable=False) from e
         except httpx.HTTPError as e:
             raise LLMError(f"Cannot reach {self.base_url}{path}: {e}") from e
         if r.status_code >= 500 or r.status_code == 429:
@@ -179,16 +179,31 @@ class OllamaAdapter(Adapter):
             if m.tool_calls and native:
                 d["tool_calls"] = [{"function": {"name": c.name, "arguments": c.arguments}} for c in m.tool_calls]
             msgs.append(d)
-        options: dict[str, Any] = {"temperature": req.temperature, "num_ctx": int(model.get("context_window", 8192))}
+        # Avoid allocating a 32K KV cache for a short agent action. Retain the
+        # configured maximum and enough space for the actual prompt and answer.
+        ceiling = max(1024, int(model.get("context_window", 8192)))
+        prompt_size = sum(estimate_tokens(m.content) + 12 for m in req.messages)
+        if native:
+            prompt_size += estimate_tokens(json.dumps([t.openai() for t in req.tools]))
+        wanted = prompt_size + (req.max_tokens or 4096) + 512
+        context = min(ceiling, next((n for n in (8192, 16384, 32768, 65536, 131072) if n >= wanted), ceiling))
+        # Ollama reloads the model whenever num_ctx changes, which costs far more than a larger KV cache on a
+        # CPU PC. So the window only grows for a model (to the next size an actual prompt needed), never shrinks.
+        sticky = getattr(self, "_num_ctx", None)
+        if sticky is None:
+            sticky = self._num_ctx = {}
+        context = max(context, sticky.get(model["model"], 0))
+        sticky[model["model"]] = context
+        options: dict[str, Any] = {"temperature": req.temperature, "num_ctx": context}
         if req.max_tokens:
             options["num_predict"] = req.max_tokens
-        body: dict[str, Any] = {"model": model["model"], "messages": msgs, "stream": False, "options": options}
+        body: dict[str, Any] = {"model": model["model"], "messages": msgs, "stream": True, "options": options, "keep_alive": "10m"}
         if native:
             body["tools"] = [t.openai() for t in req.tools]
         if req.json_mode and not native:
             body["format"] = "json"
         t0 = time.monotonic()
-        data = self._post("/api/chat", body)
+        data = self._chat_stream(body)
         msg = data.get("message") or {}
         calls = [ToolCall(c["function"]["name"], _parse_args(c["function"].get("arguments")))
                  for c in (msg.get("tool_calls") or [])]
@@ -196,6 +211,47 @@ class OllamaAdapter(Adapter):
                             prompt_tokens=int(data.get("prompt_eval_count") or 0),
                             completion_tokens=int(data.get("eval_count") or 0),
                             latency_ms=int((time.monotonic() - t0) * 1000), raw=data)
+
+    def _chat_stream(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Ollama NDJSON: timeout is an idle timeout, not the whole generation.
+        Preserve tools and usage; never accept a disconnected partial answer.
+        """
+        chunks: list[str] = []
+        calls: list[dict[str, Any]] = []
+        final: dict[str, Any] | None = None
+        deadline = time.monotonic() + max(900.0, self.timeout * 2)
+        try:
+            with self._client.stream("POST", "/api/chat", json=body) as r:
+                if r.status_code >= 400:
+                    raise LLMError(f"{self.base_url}/api/chat returned HTTP {r.status_code}: "
+                                   f"{r.read()[:300]!r}", retryable=r.status_code >= 500 or r.status_code == 429)
+                for line in r.iter_lines():
+                    if time.monotonic() > deadline:
+                        raise LLMError("Ollama generation exceeded its time budget", retryable=False)
+                    if not line.strip():
+                        continue
+                    chunk = json.loads(line)
+                    if chunk.get("error"):
+                        raise LLMError(str(chunk["error"]), retryable=False)
+                    msg = chunk.get("message") or {}
+                    if msg.get("content"):
+                        chunks.append(msg["content"])
+                    for call in msg.get("tool_calls") or []:
+                        if call not in calls:
+                            calls.append(call)
+                    if chunk.get("done") is True:
+                        final = chunk
+                        break
+        except httpx.TimeoutException as e:
+            raise LLMError(f"Ollama stalled at {self.base_url}/api/chat (no response data within "
+                           f"{self.timeout:g}s); check model load, GPU/RAM and server logs", retryable=False) from e
+        except (httpx.HTTPError, ValueError) as e:
+            raise LLMError(f"Ollama streaming response interrupted: {e}", retryable=False) from e
+        if final is None:
+            raise LLMError("Ollama stream ended before completion", retryable=False)
+        final = dict(final)
+        final["message"] = {"content": "".join(chunks), "tool_calls": calls}
+        return final
 
     def stream_chat(self, model: dict[str, Any], req: ChatRequest) -> Iterator[str]:
         body = {"model": model["model"], "stream": True,

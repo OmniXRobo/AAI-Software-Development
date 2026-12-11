@@ -1,6 +1,6 @@
 # Delivery flow: from a spoken requirement to production support
 
-This is the flow the product owner described on 2026-12-04, and how AAI Software Factory implements it. Each step
+This is the flow the product owner described on 2026-12-04, and how AAI Software Development implements it. Each step
 says what the user does, what AAI does, and how far it is verified. The traceability rows are in
 [TRACEABILITY_MATRIX.md](TRACEABILITY_MATRIX.md), Part C.
 

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import shutil
+from datetime import datetime, timezone
 import socket
 import threading
 import time
@@ -24,6 +25,7 @@ from typing import Any
 from ..agents.catalog import AgentCatalog
 from ..approvals.engine import ApprovalEngine, artifact_hash
 from ..harness.loop import AgentRunner
+from ..harness.build_recovery import reset_for_retry
 from ..harness.policy import Policy
 from ..harness.tools import ToolContext, ToolRegistry
 from ..knowledge.engine import KnowledgeEngine
@@ -52,6 +54,13 @@ class _TaskHooks:
                              "excluded.updated_at", (self.task_id, step, dumps(state), now_iso()))
         self.orch.db.execute("UPDATE tasks SET heartbeat_at=? WHERE id=?", (now_iso(), self.task_id))
 
+    def finish_check(self) -> str | None:
+        for check in self.orch.finish_checks:
+            reason = check(self.task_id)
+            if reason:
+                return reason
+        return None
+
     def control(self) -> str | None:
         if self.orch.kill_switch():
             return "pause"
@@ -65,6 +74,8 @@ class Orchestrator:
                  harness_cfg: dict[str, Any], approvals_cfg: dict[str, Any]) -> None:
         self.db = db
         self.gateway = gateway
+        # Callables (task_id) -> reason or None, asked when an agent calls finish (the pipeline registers one).
+        self.finish_checks: list[Any] = []
         self.registry = registry
         self.catalog = catalog
         self.knowledge = knowledge
@@ -77,6 +88,8 @@ class Orchestrator:
         self.services: dict[str, Any] = {}  # extra services for tools (connections, audit, ...)
         self._claim_lock = threading.Lock()
         self._stop = threading.Event()
+        self._work_ready = threading.Event()
+        self.lifecycle_listeners: list[Any] = []
         self._threads: list[threading.Thread] = []
         self.worker_prefix = socket.gethostname()
 
@@ -219,6 +232,14 @@ class Orchestrator:
     def add_event(self, task_id: int, kind: str, data: dict[str, Any]) -> None:
         self.db.execute("INSERT INTO task_events (task_id, ts, kind, data) VALUES (?,?,?,?)",
                         (task_id, now_iso(), kind, dumps(data)))
+        if kind in {"created", "succeeded", "failed", "cancelled", "blocked", "retry", "resume", "pause",
+                    "approved", "recovered", "retry_scheduled"}:
+            self._work_ready.set()
+            for listener in list(self.lifecycle_listeners):
+                try:
+                    listener()
+                except Exception:
+                    pass  # reconciliation polling remains available
 
     def control(self, task_id: int, action: str, actor: str) -> str:
         t = self.task(task_id)
@@ -233,8 +254,26 @@ class Orchestrator:
         if not new:
             raise OrchestratorError(f"Cannot {action} a task that is {t['status']}.")
         if action == "retry":
-            self.db.execute("UPDATE tasks SET status='queued', attempts=0, error=NULL WHERE id=?", (task_id,))
-            self.db.execute("DELETE FROM checkpoints WHERE task_id=?", (task_id,))
+            resume_model = t["status"] == "failed" and (t.get("result") or {}).get("summary") in ("Model unavailable", "QA design incomplete")
+            if t["agent_id"] == "ui_ux_design" and t["status"] == "failed":
+                resume_model = True
+                cp = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (task_id,))
+                if cp:
+                    state = loads(cp["state"])
+                    if isinstance(state, dict) and "messages" in state:
+                        state.update(action_counts={}, strategy_warnings=0, consecutive_errors=0, verify_failures=0,
+                                     retry_origin_step=state.get("step",0))
+                        _TaskHooks(self, task_id).checkpoint(state["step"], state)
+            if t["agent_id"] == "autonomous_coding" and t["status"] in ("failed", "blocked", "cancelled"):
+                cp = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (task_id,))
+                if cp:
+                    state = loads(cp["state"])
+                    if isinstance(state, dict) and "messages" in state:
+                        _TaskHooks(self, task_id).checkpoint(state["step"], reset_for_retry(state))
+                        resume_model = True
+            self.db.execute("UPDATE tasks SET status='queued', attempts=0, error=NULL, result=NULL, finished_at=NULL WHERE id=?", (task_id,))
+            if not resume_model:
+                self.db.execute("DELETE FROM checkpoints WHERE task_id=?", (task_id,))
         else:
             self.db.execute("UPDATE tasks SET status=? WHERE id=?", (new, task_id))
         self.add_event(task_id, action, {"by": actor})
@@ -258,7 +297,10 @@ class Orchestrator:
                              "'pause_requested')")
         for r in rows:
             new = {"running": "queued", "cancel_requested": "cancelled", "pause_requested": "paused"}[r["status"]]
-            self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (new, r["id"]))
+            # A restart is not a failed attempt: the claim that resumes the task adds one again, so take it back
+            # (otherwise every service restart uses up one of the task's retries).
+            self.db.execute("UPDATE tasks SET status=?, worker=NULL, attempts=MAX(attempts-1, 0) WHERE id=?",
+                            (new, r["id"]))
             self.add_event(r["id"], "recovered", {"previous": r["status"], "now": new})
         if rows:
             self.audit.record(actor="system", actor_type="system", action="orchestrator.recover",
@@ -280,6 +322,25 @@ class Orchestrator:
                 self.db.execute("UPDATE tasks SET status='rejected', finished_at=? WHERE id=?", (now_iso(), t["id"]))
                 self.add_event(t["id"], "rejected", {"approval_id": a["id"]})
 
+    model_retry_seconds = 120
+
+    def resume_after_model_outage(self) -> int:
+        """Re-queue tasks paused because the local model was unreachable, after a short wait. If the model is
+        still down they pause again; the checkpoint is kept, so no work is lost and no attempt is used."""
+        n = 0
+        for t in self.db.query("SELECT id FROM tasks WHERE status='paused' AND error LIKE 'model_unavailable%'"):
+            last = self.db.one("SELECT ts FROM task_events WHERE task_id=? AND kind='model_unavailable'"
+                               " ORDER BY id DESC LIMIT 1", (t["id"],))
+            if last is None:
+                continue
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(last["ts"])).total_seconds()
+            if age >= self.model_retry_seconds:
+                self.db.execute("UPDATE tasks SET status='queued', error=NULL WHERE id=? AND status='paused'",
+                                (t["id"],))
+                self.add_event(t["id"], "model_retry", {"after_seconds": int(age)})
+                n += 1
+        return n
+
     def _block_dependents(self) -> None:
         for t in self.db.query("SELECT id, depends_on FROM tasks WHERE status='queued'"):
             deps = loads(t["depends_on"], [])
@@ -299,10 +360,29 @@ class Orchestrator:
         with self._claim_lock:
             self.sync_approvals()
             self._block_dependents()
+            self.resume_after_model_outage()
             busy_writers = {r["project_id"] for r in self.db.query(
                 "SELECT t.project_id, t.agent_id FROM tasks t WHERE t.status IN ('running','cancel_requested',"
                 "'pause_requested')") if not self.catalog.agents.get(r["agent_id"], {}).get("read_only")}
             for t in self.db.query("SELECT * FROM tasks WHERE status='queued' ORDER BY priority ASC, id ASC"):
+                # Old superseded design tasks may remain queued after a previous
+                # pipeline-wide retry. Block only exact duplicates with a currently
+                # linked replacement; retain every record and never cancel running work.
+                if t["agent_id"] in ("ui_ux_design", "test_case_generation") and t["created_by"].startswith("pipeline:"):
+                    duplicate = self.db.one(
+                        "SELECT other.id FROM pipeline_stages ps JOIN tasks other ON ps.task_id=other.id"
+                        " WHERE other.project_id=? AND other.created_by=? AND other.title=? AND other.agent_id=?"
+                        " AND other.instructions=? AND other.verify_commands=? AND other.id<>?"
+                        " AND other.status IN ('queued','running','paused','waiting_approval','succeeded')"
+                        " AND NOT EXISTS (SELECT 1 FROM pipeline_stages own WHERE own.task_id=?)"
+                        " ORDER BY other.id DESC LIMIT 1",
+                        (t["project_id"], t["created_by"], t["title"], t["agent_id"], t["instructions"],
+                         t["verify_commands"], t["id"], t["id"]))
+                    if duplicate:
+                        self.db.execute("UPDATE tasks SET status='blocked', error=? WHERE id=? AND status='queued'",
+                                        (f"Duplicate of linked pipeline task #{duplicate['id']}", t["id"]))
+                        self.add_event(t["id"], "blocked", {"duplicate_of": duplicate["id"]})
+                        continue
                 deps = loads(t["depends_on"], [])
                 if deps:
                     done = self.db.one(f"SELECT COUNT(*) AS n FROM tasks WHERE id IN ({','.join('?' * len(deps))})"
@@ -313,7 +393,7 @@ class Orchestrator:
                 if writer and t["project_id"] in busy_writers:
                     continue
                 self.db.execute("UPDATE tasks SET status='running', worker=?, started_at=COALESCE(started_at, ?),"
-                                " heartbeat_at=?, attempts=attempts+1 WHERE id=? AND status='queued'",
+                                " heartbeat_at=?, attempts=MIN(attempts+1,max_attempts) WHERE id=? AND status='queued'",
                                 (worker, now_iso(), now_iso(), t["id"]))
                 return self.task(t["id"])
         return None
@@ -354,13 +434,19 @@ class Orchestrator:
             result = self.runner.run(agent, run_task, ctx, hooks, resume_state=resume)
         except Exception as e:
             hooks.emit("crash", {"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]})
-            return self._finish(task, "failed", error=f"Harness error: {e}")
+            return self._finish(task, "failed", error=f"Harness error: {e}", retry=agent.id not in ("autonomous_coding", "ui_ux_design"))
         finally:
             for cleanup in ctx.services.get("cleanups", []):  # e.g. close the task's browser
                 try:
                     cleanup()
                 except Exception:
                     traceback.print_exc()
+        if result.status == "paused" and result.error.startswith("model_unavailable"):
+            # Paused until the local model answers again (see resume_after_model_outage); not a used attempt.
+            self.db.execute("UPDATE tasks SET status='paused', worker=NULL, error=?, attempts=MAX(attempts-1, 0)"
+                            " WHERE id=?", (result.error[:2000], tid))
+            hooks.emit("model_unavailable", {"step": result.steps, "error": result.error[:1000]})
+            return "paused"
         if result.status in ("paused", "cancelled"):
             self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (result.status, tid))
             hooks.emit(result.status, {"step": result.steps})
@@ -370,7 +456,8 @@ class Orchestrator:
         self.db.execute("UPDATE tasks SET model_used=? WHERE id=?", (result.model_used, tid))
         if result.status == "succeeded":
             return self._finish(task, "succeeded", result=payload)
-        return self._finish(task, "failed", result=payload, error=result.error)
+        return self._finish(task, "failed", result=payload, error=result.error,
+                            retry=agent.id not in ("autonomous_coding", "ui_ux_design") and result.summary not in ("Model unavailable", "QA design incomplete"))
 
     def _finish(self, task: dict[str, Any], status: str, *, result: dict[str, Any] | None = None,
                 error: str | None = None, retry: bool = True) -> str:
@@ -415,7 +502,8 @@ class Orchestrator:
             try:
                 task = self.claim(name)
                 if task is None:
-                    self._stop.wait(poll)
+                    self._work_ready.wait(poll)
+                    self._work_ready.clear()
                     continue
                 self.execute(task)
             except Exception:  # keep the worker alive; the error is in the task events
@@ -424,6 +512,7 @@ class Orchestrator:
 
     def stop_workers(self, timeout: float = 5.0) -> None:
         self._stop.set()
+        self._work_ready.set()
         for th in self._threads:
             th.join(timeout)
         self._threads.clear()

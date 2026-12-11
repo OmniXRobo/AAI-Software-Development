@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import json
 import re
+import hashlib
+import os
+import tempfile
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -26,14 +30,94 @@ ARTIFACTS: dict[str, str] = {
     "impact_analysis": "docs/aai/change_requests/IMPACT_ANALYSIS.md",
     "mockup": "docs/aai/mockups/{name}.html",
     "dev_plan": "docs/aai/dev_plan.json",
+    "run_config": "docs/aai/run.json",
+    "access_matrix": "docs/aai/access_matrix.json",
     "user_manual": "docs/aai/USER_MANUAL.md",
     "user_manual_ar": "docs/aai/USER_MANUAL.ar.md",
 }
 MOCKUP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,59}$")
-PLAN_STATUSES = {"todo", "doing", "done"}
+PLAN_STATUSES = {"todo", "doing", "done", "blocked"}
+HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 MAX_MOCKUP = 300_000
 TEST_TYPES = {"functional", "ui", "api", "integration", "performance", "security", "regression"}
 
+
+
+PLACEHOLDER = re.compile(r"\[\d+ chars; read the saved file if needed\]|\.\.\.\[older content compressed\]\.\.\.", re.I)
+
+def placeholder(content):
+    return bool(PLACEHOLDER.search(content))
+
+class ScreenParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids, self.tests, self.problems = set(), set(), []
+        self.viewport = False
+        self.lang = False
+    def handle_starttag(self, tag, pairs):
+        a = dict(pairs)
+        if tag == "html":
+            self.lang = bool(a.get("lang"))
+        if tag == "meta" and a.get("name") == "viewport":
+            self.viewport = True
+        for key, seen in (("id", self.ids), ("data-testid", self.tests)):
+            val = a.get(key)
+            if val:
+                if val in seen:
+                    self.problems.append(f"Duplicate {key}: {val}")
+                seen.add(val)
+        if tag in ("input", "select", "textarea", "button", "a") and a.get("type") != "hidden":
+            if not a.get("data-testid"):
+                self.problems.append(f"{tag} missing data-testid")
+        if tag == "img" and "alt" not in a:
+            self.problems.append("Image missing alt")
+
+def quality_checks(html):
+    parser = ScreenParser()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:
+        return ["HTML parse failed"]
+    return parser.problems + ([] if parser.viewport else ["Missing responsive viewport meta"]) + ([] if parser.lang else ["Missing html lang"])
+
+def design_paths(workspace, task_id=0, draft=False):
+    return workspace / "docs/aai" / ("design_drafts/" + str(task_id) if draft else "")
+
+def design_problems(folder):
+    document = folder / "UI_UX_DESIGN.md"
+    if not document.is_file():
+        return ["Missing UI_UX_DESIGN.md"]
+    content = document.read_text(encoding="utf-8")
+    problems = validate("ui_ux_design", content)
+    screens = sorted((folder / "mockups").glob("*.html"))
+    if not screens:
+        problems.append("No mock-ups saved")
+    for screen in screens:
+        html = screen.read_text(encoding="utf-8")
+        problems.extend(f"{screen.stem}: {problem}" for problem in validate_mockup(html) + quality_checks(html))
+        if screen.stem not in content:
+            problems.append(f"Design document missing screen ID {screen.stem}")
+    workspace_docs = folder.parent.parent if folder.parent.name == "design_drafts" else folder
+    story_file = workspace_docs / "user_stories.json"
+    if story_file.is_file():
+        try:
+            for story in json.loads(story_file.read_text(encoding="utf-8")):
+                if str(story["id"]) not in content:
+                    problems.append(f"Design traceability missing story {story['id']}")
+        except (ValueError, KeyError, TypeError):
+            problems.append("Cannot validate story traceability: invalid user stories")
+    return problems[:30]
+
+def atomic_text(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        f.write(content)
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 def artifact_path(kind: str, **fmt: Any) -> str:
     if kind not in ARTIFACTS:
@@ -66,6 +150,8 @@ def validate_mockup(html: str) -> list[str]:
 
 def validate(kind: str, content: str) -> list[str]:
     """Return a list of problems (empty when valid)."""
+    if placeholder(content):
+        return ["Context placeholder is not an artifact. Supply full original content."]
     if kind == "mockup":
         return validate_mockup(content)
     if kind in ("user_manual", "user_manual_ar"):
@@ -84,8 +170,12 @@ def validate(kind: str, content: str) -> list[str]:
                 problems.append(f"Image '{ref}': use screenshots from docs/aai/screenshots, e.g."
                                 " ![Trip screen](screenshots/trip-create.png)")
         return problems
+    if kind == "ui_ux_design" and len(content.strip()) < 200:
+        return ["Design document must include complete screen specifications (at least 200 characters)."]
     if not ARTIFACTS[kind].endswith(".json"):
         return [] if len(content.strip()) >= 40 else ["The document is empty or too short."]
+    if kind == "run_config":
+        return validate_run_config(content)
     try:
         data = json.loads(content)
     except json.JSONDecodeError as e:
@@ -109,6 +199,22 @@ def validate(kind: str, content: str) -> list[str]:
                 problems.append(f"{where}: 'title' is required")
             if item.get("status") not in PLAN_STATUSES:
                 problems.append(f"{where}: 'status' must be one of {sorted(PLAN_STATUSES)}")
+            for f in ("files", "stories", "tests", "depends_on"):
+                if f in item and not (isinstance(item[f], list) and all(_str(x) for x in item[f])):
+                    problems.append(f"{where}: '{f}' must be a list of strings")
+            if item.get("status") == "done" and not item.get("files"):
+                # Evidence, not a claim: found in the Bus Trip acceptance test, all 12 items were marked done
+                # while most stories had no code at all.
+                problems.append(f"{where} ({item.get('id')}): an item marked done must list the files that"
+                                " implement it in 'files' (and its tests in 'tests'); AAI checks that they exist")
+        elif kind == "access_matrix":
+            if str(item.get("method", "")).upper() not in HTTP_METHODS:
+                problems.append(f"{where}: 'method' must be one of {sorted(HTTP_METHODS)}")
+            if not _str(item.get("path")) or not str(item["path"]).startswith("/"):
+                problems.append(f"{where}: 'path' must start with / (path parameters as {{id}})")
+            roles = item.get("roles")
+            if not isinstance(roles, list) or not roles or not all(_str(r) for r in roles):
+                problems.append(f"{where}: 'roles' must list the roles allowed to call it (['*'] for public)")
         elif kind == "user_stories":
             for f in ("title", "as_a", "i_want", "so_that", "epic", "feature"):
                 if not _str(item.get(f)):
@@ -133,6 +239,37 @@ def validate(kind: str, content: str) -> list[str]:
     return problems
 
 
+def validate_run_config(content: str) -> list[str]:
+    """docs/aai/run.json tells AAI how to start the application and sign in, so it can verify it itself."""
+    try:
+        cfg = json.loads(content)
+    except json.JSONDecodeError as e:
+        return [f"Not valid JSON: {e}"]
+    if not isinstance(cfg, dict):
+        return ["Expected a JSON object {start, health, pages, login, users}"]
+    problems = []
+    start = cfg.get("start")
+    if not isinstance(start, list) or not start or not all(isinstance(x, str) for x in start):
+        problems.append("'start' must be the command as a list of strings, with {port} where the port goes, e.g."
+                        " [\"python\", \"-m\", \"uvicorn\", \"app.main:app\", \"--port\", \"{port}\"]")
+    elif not any("{port}" in x for x in start) and "PORT" not in json.dumps(cfg.get("env") or {}):
+        problems.append("'start' must contain {port} (or the application must read the PORT variable: say so in"
+                        " 'env': {\"PORT\": \"{port}\"})")
+    if "pages" in cfg and not (isinstance(cfg["pages"], list) and all(isinstance(x, str) and x.startswith("/")
+                                                                        for x in cfg["pages"])):
+        problems.append("'pages' must list page paths starting with /")
+    lg = cfg.get("login")
+    if not isinstance(lg, dict) or not _str(lg.get("path")):
+        problems.append("'login' must be an object {path, form (true for an HTML form post), username_field,"
+                        " password_field, token_field}")
+    users = cfg.get("users")
+    if not isinstance(users, list) or not users or not all(
+            isinstance(u, dict) and _str(u.get("role")) and _str(u.get("username")) and _str(u.get("password"))
+            for u in users):
+        problems.append("'users' must list one TEST account per role: {role, username, password} (test data only)")
+    return problems
+
+
 def cross_check(test_cases: list[dict[str, Any]], stories: list[dict[str, Any]]) -> list[str]:
     """Every story needs at least one test case and every test case must reference a known story."""
     story_ids = {s["id"] for s in stories}
@@ -141,6 +278,21 @@ def cross_check(test_cases: list[dict[str, Any]], stories: list[dict[str, Any]])
                 if t["story_id"] not in story_ids]
     problems += [f"story {sid} has no test case" for sid in sorted(story_ids - covered)]
     return problems
+
+
+def _trim_closers(content: str) -> str:
+    """Small models often close a long JSON array with one bracket too many ('...}]}'). If the text is a
+    complete JSON value followed only by closing brackets, keep the value; anything else is left as it is."""
+    try:
+        json.loads(content)
+        return content
+    except json.JSONDecodeError:
+        pass
+    try:
+        value, end = json.JSONDecoder().raw_decode(content.strip())
+    except json.JSONDecodeError:
+        return content
+    return json.dumps(value, ensure_ascii=False) if re.fullmatch(r"[\s\]\}]*", content.strip()[end:]) else content
 
 
 def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -158,28 +310,109 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     content = args["content"]
     if not isinstance(content, str):
         content = json.dumps(content, indent=2, ensure_ascii=False)
+    if kind in ("ui_ux_design", "mockup") and ctx.services.get("design_draft"):
+        rel = rel.replace("docs/aai/", f"docs/aai/design_drafts/{int(ctx.task_id)}/", 1)
+    if ARTIFACTS[kind].endswith(".json"):
+        content = _trim_closers(content)
+    mode = str(args.get("mode") or "replace").strip().lower()
+    if mode not in ("replace", "append"):
+        return ToolResult(False, "'mode' must be 'replace' (default: the content becomes the whole file) or 'append'")
+    path: Path = ctx.policy.resolve(rel, for_write=True)
+    previous = path.read_text(encoding="utf-8") if path.exists() else ""
+    if mode == "append" and kind == "run_config":
+        mode = "replace"  # one object: always the whole file
+    if mode == "append" and previous.strip():
+        # Large documents can be written section by section (small local models cannot emit them in one reply).
+        if ARTIFACTS[kind].endswith(".json"):
+            try:
+                old, new = json.loads(previous), json.loads(content)
+            except json.JSONDecodeError as e:
+                return ToolResult(False, f"{kind} not saved. Not valid JSON: {e}")
+            if not isinstance(new, list):
+                new = [new]
+            if not isinstance(old, list):
+                old = []
+            ids = {str(i.get("id")) for i in new if isinstance(i, dict)}
+            existing = {str(i.get("id")) for i in old if isinstance(i, dict)}
+            clash = sorted(ids & existing)
+            if clash and kind != "dev_plan":
+                # Only the plan is updated item by item; elsewhere a reused id would silently drop earlier work.
+                return ToolResult(False, f"{kind} not saved: ids already used in the file: {', '.join(clash[:20])}."
+                                  " Give new items new ids, or use mode 'replace' with the complete list.")
+            if kind == "dev_plan":
+                # An update of one item keeps the fields it does not repeat (files, stories, depends_on ...).
+                prev = {str(i.get("id")): i for i in old if isinstance(i, dict)}
+                new = [{**prev.get(str(i.get("id")), {}), **i} if isinstance(i, dict) else i for i in new]
+            content = json.dumps([i for i in old if not (isinstance(i, dict) and str(i.get("id")) in ids)] + new,
+                                 ensure_ascii=False)
+        else:
+            content = previous.rstrip() + "\n\n" + content.strip() + "\n"
+    if mode == "replace" and previous.strip() and ARTIFACTS[kind].endswith(".json"):
+        # The plan too: in the Bus Trip acceptance test a replace cut the 12-item plan to one item marked done.
+        # A replace that drops earlier items is almost always a mistake by the agent (it meant to add items).
+        try:
+            old_ids = {str(i.get("id")) for i in json.loads(previous) if isinstance(i, dict)}
+            new_ids = {str(i.get("id")) for i in json.loads(content) if isinstance(i, dict)}
+        except (json.JSONDecodeError, TypeError):
+            old_ids, new_ids = set(), set()
+        lost = sorted(old_ids - new_ids)
+        confirmed = {str(i) for i in (args.get("remove_ids") or [])} if isinstance(args.get("remove_ids"), list) else set()
+        if lost and not set(lost) <= confirmed:
+            # A yes/no flag was not enough: a small model set it and deleted 39 stories. Deleting needs the ids.
+            return ToolResult(False, f"{kind} not saved: replacing the file would delete {len(lost)} existing items"
+                              f" ({', '.join(lost[:15])}{'...' if len(lost) > 15 else ''}). To add items use mode"
+                              " 'append' with new ids. To really delete items, list every id to delete in remove_ids.")
     problems = validate(kind, content)
+    if kind == "mockup" and ctx.services.get("design_quality"):
+        problems += quality_checks(content)
+    note = ""
     if not problems and kind == "test_cases":
         stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
         if stories_file.exists():
             problems = cross_check(json.loads(content), json.loads(stories_file.read_text(encoding="utf-8")))
+            # Test cases are written in parts, so coverage of every story is checked when the stage finishes
+            # (pipeline engine); here only references to unknown stories are refused.
+            uncovered = [x for x in problems if x.endswith("has no test case")]
+            problems = [x for x in problems if x not in uncovered]
+            if not problems and uncovered:
+                note = (f" Stories still without a test case ({len(uncovered)}): "
+                        + ", ".join(x.split()[1] for x in uncovered[:15]) + ".")
     if problems:
         return ToolResult(False, f"{kind} not saved. Fix these problems and call save_artifact again:\n- "
                           + "\n- ".join(problems[:20]))
     if ARTIFACTS[kind].endswith(".json"):
         content = json.dumps(json.loads(content), indent=2, ensure_ascii=False)
-    path: Path = ctx.policy.resolve(rel, for_write=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-    return ToolResult(True, f"Saved {kind} to {rel}", {"path": rel, "kind": kind})
+    if kind in ("mockup", "ui_ux_design") and path.is_file() and previous != content:
+        digest = hashlib.sha256(previous.encode()).hexdigest()
+        group = str(ctx.task_id) if ctx.services.get("design_draft") else "current"
+        revision = ctx.policy.resolve(f"docs/aai/design_history/{group}/{kind}/{name or 'design'}/{digest}.txt", for_write=True)
+        if not revision.exists():
+            atomic_text(revision, previous)
+    atomic_text(path, content)
+    if ARTIFACTS[kind].endswith(".json"):
+        size = f"{len(json.loads(content))} items"
+    else:
+        size = f"{len(content.splitlines())} lines, sections: " + "; ".join(
+            h.lstrip("# ").strip()[:40] for h in re.findall(r"^#{1,2} .+$", content, re.M)[:30])
+    how = ("appended; the file now has " if mode == "append" and previous.strip() else
+           ("REPLACED the previous content; the file now has " if previous.strip() else "the file has "))
+    return ToolResult(True, f"Saved {kind} to {rel} ({how}{size}). To add more, call save_artifact again with"
+                      " mode 'append'." + note, {"path": rel, "kind": kind})
 
 
 def register(reg: ToolRegistry) -> None:
     reg.register(Tool("save_artifact", "Save a delivery artifact (requirements, user_stories, test_cases, ui_ux_design,"
-                      " mockup (with name), dev_plan, review_report, test_report, user_manual, user_manual_ar"
+                      " mockup (with name), dev_plan, run_config (how AAI starts and signs in to the application), access_matrix"
+                      " (who may call each endpoint), review_report, test_report, user_manual, user_manual_ar"
                       " (Arabic manual), support_runbook,"
-                      " impact_analysis). Artifacts are validated; fix any reported problems and save again.",
+                      " impact_analysis). Artifacts are validated; fix any reported problems and save again. mode 'replace'"
+                      " (default) writes the whole file; mode 'append' adds a section to a Markdown document, or adds"
+                      " items (replacing items with the same id) to a JSON array, so large documents can be written"
+                      " in several calls.",
                       _obj({"kind": {"type": "string"}, "content": {"description": "text, or a JSON array for JSON artifacts"},
-                            "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"}},
+                            "name": {"type": "string", "description": "mockup only: screen id, e.g. trip-create"},
+                            "mode": {"type": "string", "enum": ["replace", "append"]},
+                            "remove_ids": {"type": "array", "items": {"type": "string"},
+                                           "description": "JSON artifacts, mode replace: every existing id to delete"}},
                            ["kind", "content"]),
                       "control", _save))

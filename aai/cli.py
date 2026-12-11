@@ -43,8 +43,9 @@ def _pid_file(settings) -> Path:
 
 def _healthy(url: str) -> bool:
     try:
-        return httpx.get(url + "api/health", timeout=2, trust_env=False).status_code == 200
-    except httpx.HTTPError:
+        r = httpx.get(url + "api/health", timeout=2, trust_env=False)
+        return r.status_code == 200 and r.json().get("ok") is True and r.json().get("product") == PRODUCT_NAME
+    except (httpx.HTTPError, ValueError, AttributeError):
         return False
 
 
@@ -76,8 +77,6 @@ def ensure_port(settings) -> int:
     if _port_free(host, port) or _healthy(_url(settings)):
         return port
     who = _who_answers(_url(settings))
-    if "AAI Software Factory" in who:
-        return port  # AAI itself, still starting or busy
     for cand in range(port + 1, port + 40):
         if _port_free(host, cand):
             settings.update({"server": {"port": cand}})
@@ -258,8 +257,26 @@ def cmd_prereq(args) -> int:
     from .voice.components import components
     settings = load_settings(args.home)
     out = detect_all(settings.data["llm"]["endpoints"])
-    out["voice"] = components(settings.home, settings.data.get("voice", {}), settings.data.get("tts", {}))
-    print(json.dumps(out, indent=2))
+    try:
+        out["voice"] = components(settings.home, settings.data.get("voice", {}), settings.data.get("tts", {}))
+    except Exception as exc:
+        out["voice"] = [{"name": "Voice inventory", "kind": "diagnostics", "status": "probe_failed",
+                         "detail": f"{type(exc).__name__}: {exc}"}]
+    report = json.dumps(out, indent=2, ensure_ascii=True)
+    if args.output:
+        import tempfile
+        target = Path(args.output)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                         prefix=".prereq-", delete=False) as tmp:
+            tmp.write(report + "\n")
+            temp = Path(tmp.name)
+        try:
+            temp.replace(target)
+        finally:
+            temp.unlink(missing_ok=True)
+    else:
+        print(report)
     return 0
 
 
@@ -423,7 +440,9 @@ def main(argv: list[str] | None = None) -> int:
     la.set_defaults(fn=cmd_launch)
     sub.add_parser("stop").set_defaults(fn=cmd_stop)
     sub.add_parser("status").set_defaults(fn=cmd_status)
-    sub.add_parser("prereq").set_defaults(fn=cmd_prereq)
+    pr = sub.add_parser("prereq")
+    pr.add_argument("--output", type=Path, help="write a UTF-8 JSON report atomically")
+    pr.set_defaults(fn=cmd_prereq)
     ix = sub.add_parser("index")
     ix.add_argument("project_id", type=int)
     ix.set_defaults(fn=cmd_index)

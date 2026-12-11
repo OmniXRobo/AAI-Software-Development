@@ -9,7 +9,7 @@ check is only reported as `passed` when the utility executed it on that PC and i
 | Item | Where it comes from |
 |---|---|
 | A Windows 11 PC (64-bit, 16 GB RAM or more; an NVIDIA GPU helps) | your development PC |
-| `AAI_Software_Factory_V1.0_Master_Installer.zip` and its `.sha256` file | the release share |
+| `AAI_Software_Development_V1.0_Master_Installer.zip` and its `.sha256` file | the release share |
 | A local model server and a GGUF model (llama.cpp `llama-server`, or Ollama with an imported model) | your approved software share; see [LOCAL_LLM_MANAGER.md](LOCAL_LLM_MANAGER.md) |
 | Speech models (optional, for the voice checks): a faster-whisper model folder (for example `small` or `medium`, multilingual) and Piper voices for English and Arabic, one male and one female each | your approved model share; see [VOICE_ARCHITECTURE.md](VOICE_ARCHITECTURE.md) |
 | Microsoft Edge (present on Windows 11) and, optionally, Google Chrome | already installed |
@@ -18,8 +18,8 @@ check is only reported as `passed` when the utility executed it on that PC and i
 
 1. **Verify the package.** In PowerShell, in the folder with the zip:
    ```powershell
-   (Get-FileHash .\AAI_Software_Factory_V1.0_Master_Installer.zip -Algorithm SHA256).Hash.ToLower()
-   Get-Content .\AAI_Software_Factory_V1.0_Master_Installer.zip.sha256
+   (Get-FileHash .\AAI_Software_Development_V1.0_Master_Installer.zip -Algorithm SHA256).Hash.ToLower()
+   Get-Content .\AAI_Software_Development_V1.0_Master_Installer.zip.sha256
    ```
    The two values must match.
 2. **Disconnect from the internet.** Turn on airplane mode, or unplug the network cable and turn off Wi-Fi.
@@ -53,7 +53,7 @@ check is only reported as `passed` when the utility executed it on that PC and i
 | `normal_user` | checks the process is not elevated and AAI runs from the user profile | both true |
 | `offline` | tries to reach 1.1.1.1, 8.8.8.8, pypi.org and huggingface.co | none is reachable |
 | `integrity` | re-hashes the installed files against `MANIFEST.json` | all match |
-| `shortcut` | finds `AAI Software Factory.lnk` on the desktop, then asks you to double-click it | present, and you confirm it opens AAI |
+| `shortcut` | finds `AAI Software Development.lnk` on the desktop, then asks you to double-click it | present, and you confirm it opens AAI |
 | `service` | `aai stop`, `aai launch --no-browser`, waits for `/api/health`, `aai stop`, then starts it again for the next checks | starts and stops cleanly |
 | `edge`, `chrome` | opens AAI in each browser and asks you to sign in, switch to Arabic and dark theme | you confirm |
 | `model_startup` | asks each configured model endpoint for its model list | an endpoint serves all its registered models |

@@ -1,4 +1,4 @@
-# Architecture — AAI Software Factory V1.0
+# Architecture — AAI Software Development V1.0
 
 Target architecture: [RECOMMENDED_ARCHITECTURE.md](RECOMMENDED_ARCHITECTURE.md) (product owner, 14 sections).
 This document describes what is **built** and maps each target layer to its implementation.

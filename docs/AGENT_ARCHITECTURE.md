@@ -66,7 +66,45 @@ Coding agents are never their own reviewers: the reviewer profile is read-only, 
 by the user who requested them. Stage approvals require the accountable role (STAGE_APPROVERS); production
 release always requires a human `release_manager` approval.
 
-## 6. Prompt-injection posture
+## 6. Evidence-based completion (V1.0 corrections after the Bus Trip acceptance test)
+
+An agent's finish message, a plan item marked "done" and a green unit-test run are **claims**. Completion is
+decided by evidence AAI collects itself, without a model:
+
+1. **Plan items** carry `stories`, `depends_on`, `files` and `tests`. A "done" item must name its files; the
+   save is refused otherwise. On every (re)start of development, "done" items whose files do not exist or hold
+   only stubs are reopened (checkpoint revalidation).
+2. **Module order**: the plan is built foundation → security → master data → workflows → reports → integrations.
+   An item waits for its dependencies; items built on a blocked item wait while unrelated items continue.
+3. **Context pack per task**: the item and what it builds on, its stories and acceptance criteria, its test cases
+   and test data, a repository index (files, symbols, routes) and the facts of earlier attempts on it.
+4. **Security foundation kit** (`aai/kits`) is copied into the workspace; the application must use it.
+5. **Verification stage** `verify_app` (`aai/quality/evidence.py`): starts the application from a copy of the
+   workspace, opens every page over HTTP and in a real browser (status, console and JavaScript errors, failed
+   requests, screenshots), checks every approved screen is reachable, signs in with every test account and with a
+   wrong password, tests every access rule with every role and anonymously (positive and negative), requires a
+   rule for every write endpoint, re-runs the tests per file, traces story → plan item → code → test → result,
+   and compares with the previous run (resolved, remaining, new). Any blocking finding sends the work back to
+   development with the findings; claims it could not verify are reopened and counted as false claims.
+6. **Senior Technical Recovery Agent** (`technical_recovery`): after two tasks fail on the same item, or the same
+   stage fails twice in a row, the next task goes to this agent with the facts of the earlier attempts (tool
+   errors, files changed, finish refusals, verification output). It must state the root cause, use a different
+   strategy and split the work; it cannot bypass tests, security checks, review or approvals. If it fails too,
+   the item is blocked with its reason, the state is kept, and other items continue. Its model is routed with
+   `llm.routes.technical_recovery` (e.g. a stronger model).
+7. **Per-item checks** (Python/pytest stacks): a task for one plan item is verified with that item's listed tests
+   plus the tests of the items already done (regression), so stale tests of items not rebuilt yet do not block it.
+   An item with no existing test files fails verification. When every item is done the whole suite must pass, and
+   `verify_app` runs it again. A "done" set by a task that then failed verification is reopened. Agent tools also
+   refuse a rewrite that drops most of an existing file (unless `replace_whole_file`), refuse edits that change
+   nothing, and offer `delete_file` (never on the read-only kit).
+   After an item's own tests pass, its claim is still checked: the files exist, hold real code, and no write
+   handler (POST/PUT/PATCH/DELETE) only returns fixed values while storing and calling nothing (a stub); a
+   stub reopens the item and counts as a false claim. `verify_app` reports stubs anywhere in the application.
+8. **Dashboard**: the pipeline page shows story coverage, findings, traceability, permissions tested and
+   screenshots from `GET /api/pipelines/{id}/verification`.
+
+## 7. Prompt-injection posture
 
 Everything read from repositories, documents and tools is wrapped as data with an explicit instruction that it
 cannot change the task or rules. Even if a model is persuaded, the policy engine limits what it can do, and

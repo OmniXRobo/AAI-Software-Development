@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import difflib
 import fnmatch
+import json
+import re
 import os
 import subprocess
 import time
@@ -117,24 +119,46 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 # --- built-in tool handlers ----------------------------------------------------
 
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-    root = ctx.policy.resolve(args.get("path", "."))
-    pattern = args.get("pattern", "*")
+    root = ctx.policy.resolve(str(args.get("path") or "."))  # "" from a model means the workspace root
+    pattern = str(args.get("pattern") or "*")
+    from .source_generation import excluded
+    source_only = ctx.services.get("source_only_generation", False)
+    if source_only and excluded(root.relative_to(ctx.policy.workspace).as_posix()):
+        return ToolResult(False, "Source-only: historical generated output is deferred; inspect source paths.")
+    # Models also send regular expressions or bare suffixes ("\\.py", ".*\\.py$", ".py", "py"): found in the Bus
+    # Trip acceptance test, a reviewer got "(no files)" for "\\.py" and failed the build for "missing code".
+    plain = pattern.replace("\\.", ".").lstrip("^").rstrip("$").replace(".*", "*")
+    bare = "" if any(ch in plain for ch in "*?[") else plain  # a name or suffix: "Makefile", ".py", "py"
+    pattern = plain
+    # Models often send path globs ("**/*", "**/*.java", "src/*.ts"); match those against the relative path too.
+    name_pattern = pattern.split("/")[-1] if pattern.startswith("**/") else pattern
     if not root.is_dir():
         return ToolResult(False, f"Not a directory: {args.get('path', '.')}")
     out = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"})
+        dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}
+                             and (not source_only or not excluded(Path(dirpath,d).relative_to(ctx.policy.workspace).as_posix())))
         for f in sorted(filenames):
             rel = Path(dirpath, f).relative_to(ctx.policy.workspace).as_posix()
-            if fnmatch.fnmatch(f, pattern):
+            if (bare and (f == bare or f.endswith(bare if bare.startswith(".") else "." + bare))) or \
+                    fnmatch.fnmatch(f, name_pattern) or fnmatch.fnmatch(rel, pattern) or \
+                    fnmatch.fnmatch(Path(dirpath, f).relative_to(root).as_posix(), pattern):
                 out.append(rel)
             if len(out) >= 500:
                 return ToolResult(True, "\n".join(out) + "\n... (truncated at 500 files)", {"count": len(out)})
-    return ToolResult(True, "\n".join(out) or "(no files)", {"count": len(out)})
+    if not out:
+        total = sum(len(fs) for _, _, fs in os.walk(root))
+        return ToolResult(True, f"(no files match '{pattern}'; the folder holds {total} files: call list_files with"
+                                f" pattern '*' to see them)", {"count": 0})
+    return ToolResult(True, "\n".join(out), {"count": len(out)})
 
 
 def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"])
+    if ctx.services.get("source_only_generation"):
+        from .source_generation import excluded
+        if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
+            return ToolResult(False, "Source-only: this path is historical generated output, not source. Do not inspect it until real build verification.")
     if not p.is_file():
         return ToolResult(False, f"File not found: {args['path']}")
     if p.stat().st_size > 2_000_000:
@@ -148,25 +172,103 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    from ..pipeline.artifacts import placeholder
+    if placeholder(args["content"]):
+        return ToolResult(False, "Refusing context placeholder as file content; read the actual file.")
     p = ctx.policy.resolve(args["path"], for_write=True)
+    if ctx.services.get("source_only_generation"):
+        from .source_generation import excluded
+        if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
+            return ToolResult(False, "Source-only: generated output is deferred. Write implementation or test source, not build artifacts.")
+    if p.is_dir():
+        return ToolResult(False, f"{args['path']} is a folder, not a file: write a file inside it, such as"
+                          f" {args['path'].rstrip('/')}/__init__.py.")
+    blocker = _file_in_the_way(ctx.policy.workspace, p)
+    if blocker:
+        # Found in the Bus Trip acceptance test: the agent wrote a file called 'media' and then could not create
+        # the folder 'media/', getting a raw FileExistsError four times in a row.
+        return ToolResult(False, f"'{blocker}' is a file, so it cannot be used as a folder. Delete it with"
+                          f" delete_file first, or use another folder name.")
     before = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+    old_lines, new_lines = len(before.splitlines()), len(args["content"].splitlines())
+    if old_lines >= 30 and new_lines < old_lines * 0.4 and not args.get("replace_whole_file"):
+        # Found in the Bus Trip rebuild: to add one schema class, the agent overwrote app/db.py (the whole database
+        # layer) with six lines. A rewrite that drops most of a file must be deliberate.
+        return ToolResult(False, f"Refused: {args['path']} has {old_lines} lines and this content has {new_lines},"
+                          " so most of the file would be lost. To add or change part of it use edit_file; to put"
+                          " new code elsewhere write a new file. If you really mean to replace the whole file, call"
+                          " write_file again with replace_whole_file: true.")
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(args["content"], encoding="utf-8")
+    if ctx.services.get("source_only_generation"):
+        from ..pipeline.artifacts import atomic_text
+        atomic_text(p, args["content"])
+    else:
+        p.write_text(args["content"], encoding="utf-8")
     diff = _diff(args["path"], before, args["content"])
     return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).", {"diff": diff})
 
 
+def _file_in_the_way(root: Path, p: Path) -> str:
+    """The workspace-relative path of a parent of p that exists as a file, or ''."""
+    root = Path(root).resolve()
+    for parent in reversed(p.parents):
+        if parent == root or root not in parent.parents:
+            continue
+        if parent.is_file():
+            return parent.relative_to(root).as_posix()
+    return ""
+
+
+def _delete_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    p = ctx.policy.resolve(args["path"], for_write=True)
+    if p.is_dir():
+        return ToolResult(False, f"{args['path']} is a folder; delete_file removes single files only.")
+    if not p.is_file():
+        return ToolResult(False, f"File not found: {args['path']}")
+    before = p.read_text(encoding="utf-8", errors="replace")
+    p.unlink()
+    return ToolResult(True, f"Deleted {args['path']}.", {"diff": _diff(args["path"], before, "")})
+
+
+_NUMBERED = re.compile(r"^ *\d+\| ")
+
+
+def _unnumber(text: str) -> str:
+    """Strip read_file's line-number prefixes when every non-empty line has one."""
+    lines = text.split("\n")
+    if not all(_NUMBERED.match(ln) for ln in lines if ln.strip()):
+        return text
+    return "\n".join(_NUMBERED.sub("", ln, count=1) for ln in lines)
+
+
 def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"], for_write=True)
+    if ctx.services.get("source_only_generation"):
+        from .source_generation import excluded
+        if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
+            return ToolResult(False, "Source-only: generated output is deferred. Write implementation or test source, not build artifacts.")
     if not p.is_file():
         return ToolResult(False, f"File not found: {args['path']}")
     text = p.read_text(encoding="utf-8")
+    if args["old_text"] == args["new_text"]:
+        # Found in the Bus Trip rebuild: an edit with identical old and new text "succeeded" and looked like progress.
+        return ToolResult(False, "old_text and new_text are identical, so nothing would change. Decide what the code"
+                          " should become and put that in new_text.")
     count = text.count(args["old_text"])
+    if count == 0 and _NUMBERED.match(args["old_text"] or ""):
+        # Found in the Bus Trip acceptance test: the agent copied read_file's "    1| " line numbers into its edit.
+        args = {**args, "old_text": _unnumber(args["old_text"]), "new_text": _unnumber(args.get("new_text", ""))}
+        count = text.count(args["old_text"])
     if count == 0:
-        return ToolResult(False, "old_text not found; read the file again and copy the exact text.")
+        return ToolResult(False, "old_text not found; read the file again and copy the exact text (old_text is"
+                          " usually the part you want to replace, not the new code). For a short or broken file,"
+                          " rewrite it whole with write_file.")
     if count > 1:
         return ToolResult(False, f"old_text occurs {count} times; include more surrounding lines to make it unique.")
     new = text.replace(args["old_text"], args["new_text"], 1)
+    from ..pipeline.artifacts import placeholder
+    if placeholder(new):
+        return ToolResult(False, "Refusing context placeholder as file content.")
     p.write_text(new, encoding="utf-8")
     return ToolResult(True, f"Edited {args['path']}.", {"diff": _diff(args["path"], text, new)})
 
@@ -180,13 +282,21 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
     workdir = policy.resolve(cwd)
     t0 = time.monotonic()
     try:
-        proc = subprocess.run(argv, cwd=workdir, env=policy.command_env(), capture_output=True, text=True,
+        from .portable_runtime import environment, resolve_command, name_of
+        env, portable = environment(policy.command_env())
+        resolved = resolve_command(argv, env, portable)
+        if name_of(argv[0]) == "composer" and len(resolved) > len(argv):
+            policy.check_command(["php", *resolved[1:]])
+        proc = subprocess.run(resolved, cwd=workdir, env=env, capture_output=True, text=True,
                               timeout=min(int(timeout or policy.command_timeout), policy.command_timeout),
                               shell=False, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
-    except FileNotFoundError:
-        return ToolResult(False, f"Executable not found: {argv[0]}", {"exit_code": None})
-    except subprocess.TimeoutExpired:
-        return ToolResult(False, f"Command timed out after {timeout or policy.command_timeout}s", {"exit_code": None})
+    except (FileNotFoundError, PermissionError, ValueError, OSError) as exc:
+        return ToolResult(False, f"Command unavailable: {argv[0]}: {exc}", {"exit_code": None})
+    except subprocess.TimeoutExpired as e:
+        def decode(x):
+            return x.decode("utf-8", errors="replace") if isinstance(x, bytes) else (x or "")
+        partial = decode(e.stdout) + "\n" + decode(e.stderr)
+        return ToolResult(False, f"Command timed out after {min(int(timeout or policy.command_timeout), policy.command_timeout)}s\n" + partial[-policy.max_output_chars:], {"exit_code": None, "duration_ms": int((time.monotonic()-t0)*1000)})
     out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
     limit = policy.max_output_chars
     if len(out) > limit:
@@ -197,12 +307,29 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
 
 
 def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-    return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd", "."))
+    argv = args["argv"]
+    if isinstance(argv, str):
+        try:
+            argv = json.loads(argv)
+        except ValueError:
+            pass
+    if isinstance(argv, list) and any(isinstance(a, str) and ("<<" in a or a.startswith("- ")) for a in argv):
+        # Found in the Bus Trip rebuild: the agent sent a shell heredoc (python - <<'PY' ...) several times.
+        return ToolResult(False, "run_command runs one program without a shell, so heredocs (<<), pipes and"
+                          " redirections do not work. For a Python snippet use [\"python\", \"-c\", \"<code>\"],"
+                          " or write a script file with write_file and run [\"python\", \"script.py\"].")
+    if ctx.services.get("offline_build"):
+        from .build_recovery import maven_argv
+        argv = maven_argv(argv)
+    # An empty cwd means the workspace (gpt-oss-20B sends "" in the Bus Trip acceptance test)
+    return run_argv(ctx.policy, argv, args.get("timeout_seconds"), args.get("cwd") or ".")
 
 
 def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    from .source_generation import excluded
+    source_only = ctx.services.get("source_only_generation", False)
     knowledge = ctx.services.get("knowledge")
-    if knowledge is not None and ctx.project_id is not None:
+    if not source_only and knowledge is not None and ctx.project_id is not None:
         hits = knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))
         if hits:
             return ToolResult(True, "\n".join(f"{h['path']}: {h['snippet']}" for h in hits), {"hits": len(hits)})
@@ -210,7 +337,8 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     needle = args["query"].lower()
     hits = []
     for dirpath, dirnames, filenames in os.walk(ctx.policy.workspace):
-        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}]
+        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}
+                        and (not source_only or not excluded(Path(dirpath,d).relative_to(ctx.policy.workspace).as_posix()))]
         for f in filenames:
             p = Path(dirpath, f)
             try:
@@ -251,10 +379,21 @@ def _record_decision(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(True, f"Decision #{did} recorded.", {"decision_id": did})
 
 
+ARTIFACT_KINDS = {"requirements", "user_stories", "test_cases", "ui_ux_design", "dev_plan", "test_report",
+                  "review_report", "user_manual", "support_runbook"}
+
+
 def _propose_business_rule(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     knowledge = ctx.services.get("knowledge")
     if knowledge is None or ctx.project_id is None:
         return ToolResult(False, "Knowledge store not available.")
+    details = args.get("details", {})
+    size = len(json.dumps(details, ensure_ascii=False)) if not isinstance(details, str) else len(details)
+    key = str(args.get("rule_key", ""))
+    if size > 3000 or key in ARTIFACT_KINDS or re.search(r"stor(y|ies)|epics?|test_?cases?", key, re.I):
+        # Small models used this tool to store whole documents (user stories); point them to the right tool.
+        return ToolResult(False, "Not saved: a business rule is ONE rule (a short description and its parameters)."
+                          " Documents such as user stories, test cases or requirements are saved with save_artifact.")
     rid = knowledge.upsert_rule(ctx.project_id, args["rule_key"], args["name"], args["description"],
                                 body=args.get("details", {}), source=args.get("source", ""),
                                 created_by=f"agent:task{ctx.task_id}")
@@ -274,10 +413,13 @@ def builtin_registry() -> ToolRegistry:
     reg.register(Tool("read_file", "Read a text file with line numbers (optionally a line range).",
                       _obj({"path": s, "start_line": i, "end_line": i}, ["path"]), "read", _read_file))
     reg.register(Tool("write_file", "Create or overwrite a text file with the full content.",
-                      _obj({"path": s, "content": s}, ["path", "content"]), "write", _write_file))
+                      _obj({"path": s, "content": s, "replace_whole_file": {"type": "boolean"}}, ["path", "content"]),
+                      "write", _write_file))
     reg.register(Tool("edit_file", "Replace one exact, unique occurrence of old_text with new_text in a file.",
                       _obj({"path": s, "old_text": s, "new_text": s}, ["path", "old_text", "new_text"]), "write",
                       _edit_file))
+    reg.register(Tool("delete_file", "Delete one file in the workspace (not a folder).",
+                      _obj({"path": s}, ["path"]), "write", _delete_file))
     reg.register(Tool("search_code", "Search the project's code index (or workspace text) for a query.",
                       _obj({"query": s, "limit": i}, ["query"]), "read", _search_code))
     reg.register(Tool("run_command", "Run an allowed build/test tool as an argv list (no shell). Returns exit code"

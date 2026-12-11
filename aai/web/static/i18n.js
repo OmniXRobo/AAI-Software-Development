@@ -2,7 +2,7 @@
    before release (listed in KNOWN_LIMITATIONS.md). */
 window.I18N = {
   en: {
-    product: "AAI Software Factory", tagline: "Offline enterprise autonomous software factory",
+    product: "AAI Software Development", tagline: "Offline enterprise autonomous software factory",
     username: "User name", password: "Password", signin: "Sign in", signout: "Sign out",
     setup_hint: "No administrator exists yet. Create one on the server with: aai create-admin",
     agents_paused: "Agents paused", g_overview: "Overview", g_delivery: "Delivery", g_quality: "Quality",
@@ -76,6 +76,10 @@ Object.assign(window.I18N.en, {
   design_change_intro: "Not happy with the design? Type or speak the changes, or upload your own mock-up images. The UI/UX agent redesigns and you review again.",
   upload_mockups: "Your mock-ups (PNG, JPEG, WebP, GIF; up to 5)", ask_redesign: "Ask for a redesign", approve_design: "Review and approve the design",
   design_feedback_sent: "Sent: the UI/UX agent is redesigning", progress_and_screens: "Progress, screens and manual",
+  verification_title: "Platform verification and requirement coverage", story_coverage: "Stories implemented and tested",
+  partial: "partial", not_implemented: "not implemented", false_claims: "false completion claims", recoveries: "recovery tasks",
+  verification_note: "Checked by AAI itself (application started, pages opened in a browser, permissions tested with every role); not reported by an agent.",
+  findings: "Findings", traceability: "Traceability: story → plan item → code → tests → result", permissions_tested: "Permissions tested (positive and negative)",
   screen_preview: "Screen preview", open_help: "Open the user manual (F1 help)",
 });
 Object.assign(window.I18N.ar, {
@@ -85,6 +89,10 @@ Object.assign(window.I18N.ar, {
   design_change_intro: "إن لم يعجبك التصميم، اكتب التغييرات أو قلها بصوتك، أو ارفع صور نماذجك. يعيد وكيل تصميم الواجهات التصميم ثم تراجعه من جديد.",
   upload_mockups: "نماذجك (PNG أو JPEG أو WebP أو GIF، حتى 5)", ask_redesign: "طلب إعادة التصميم", approve_design: "مراجعة التصميم واعتماده",
   design_feedback_sent: "تم الإرسال: وكيل التصميم يعيد التصميم", progress_and_screens: "التقدم والشاشات والدليل",
+  verification_title: "تحقق المنصة وتغطية المتطلبات", story_coverage: "القصص المنفذة والمختبرة",
+  partial: "جزئي", not_implemented: "غير منفذ", false_claims: "ادعاءات إنجاز غير صحيحة", recoveries: "مهام الاستعادة",
+  verification_note: "تحققت منه المنصة نفسها (تشغيل التطبيق، فتح الصفحات في المتصفح، اختبار الصلاحيات لكل دور)؛ وليس تقريرا من وكيل.",
+  findings: "الملاحظات", traceability: "التتبع: القصة ← بند الخطة ← الشيفرة ← الاختبارات ← النتيجة", permissions_tested: "الصلاحيات المختبرة (إيجابيا وسلبيا)",
   screen_preview: "معاينة الشاشة", open_help: "فتح دليل المستخدم (مساعدة F1)",
 });
 Object.assign(window.I18N.en, {

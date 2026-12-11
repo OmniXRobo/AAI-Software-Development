@@ -54,6 +54,7 @@ class ChatResponse:
     endpoint_id: str = ""
     latency_ms: int = 0
     raw: dict[str, Any] = field(default_factory=dict)
+    served_model: str = ""  # the model name the engine says answered (may differ from the configured one)
 
 
 class LLMError(Exception):

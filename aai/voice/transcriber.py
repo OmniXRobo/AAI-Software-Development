@@ -111,7 +111,7 @@ class VoiceService:
         if self._model is not None and self._model_name == name:
             return self._model
         os.environ["HF_HUB_OFFLINE"] = "1"  # never reach the internet, even by accident
-        from faster_whisper import WhisperModel
+        from .whisper_worker import IsolatedWhisperModel as WhisperModel
         self._model = WhisperModel(str(self.models_dir / name), device=self.cfg.get("device", "cpu"),
                                    compute_type=self.cfg.get("compute_type", "int8"),
                                    cpu_threads=int(self.cfg.get("cpu_threads", 0)), local_files_only=True)

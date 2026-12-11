@@ -38,6 +38,18 @@ class Gateway:
         self._queue_lock = threading.Lock()
         self._inflight: dict[str, int] = {}
         self._waiting: dict[str, int] = {}
+        self._baseline_id = 0
+        self._baseline_ts = None
+        if db is not None:
+            db.execute("CREATE TABLE IF NOT EXISTS llm_usage_patch_versions (usage_id BIGINT PRIMARY KEY,"
+                       " patch_version TEXT NOT NULL)")
+            marker = db.one("SELECT value, updated_at FROM system_state WHERE key=?", ("llm_usage_v1.0.8",))
+            if marker is None:
+                last = db.one("SELECT COALESCE(MAX(id),0) AS n FROM llm_usage")
+                db.execute("INSERT INTO system_state(key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO NOTHING",
+                           ("llm_usage_v1.0.8", str(last["n"]), now_iso()))
+                marker = db.one("SELECT value, updated_at FROM system_state WHERE key=?", ("llm_usage_v1.0.8",))
+            self._baseline_id, self._baseline_ts = int(marker["value"]), marker["updated_at"]
         self.reload(llm_config)
 
     # --- configuration ---------------------------------------------------
@@ -51,8 +63,11 @@ class Gateway:
             allowed = set(llm_config.get("allowed_hosts", []))
             self._adapters: dict[str, Adapter] = {}
             self._slots: dict[str, threading.BoundedSemaphore] = {}
+            self._capacity: dict[str, int] = {}
             for eid, ep in self.endpoints.items():
-                self._slots[eid] = threading.BoundedSemaphore(max(1, int(ep.get("max_concurrency", 1))))
+                cap = self._effective_capacity(ep)
+                self._capacity[eid] = cap
+                self._slots[eid] = threading.BoundedSemaphore(cap)
                 if eid in self._injected:
                     self._adapters[eid] = self._injected[eid]
                     continue
@@ -68,6 +83,29 @@ class Gateway:
                 if key:
                     ep["_api_key"] = key
                 self._adapters[eid] = cls(ep, transport=self._transports.get(eid))
+
+    @staticmethod
+    def _effective_capacity(ep: dict[str, Any]) -> int:
+        """Never exceed administrator ceiling. Conserve local RAM/CPU on smaller PCs."""
+        import os
+        from .procinfo import memory, gpu_memory
+        cap = max(1, int(ep.get("max_concurrency", 1)))
+        host = urlparse(ep["base_url"]).hostname
+        if host not in ("localhost", "127.0.0.1", "::1") or cap == 1:
+            return cap
+        try:
+            ram = memory()
+            total, used = ram.get("total_mb"), ram.get("used_mb")
+            if (os.cpu_count() or 1) < 4 or (total is not None and total <= 20480) or (
+                    total is not None and used is not None and total-used < 4096):
+                return 1
+            gpu = gpu_memory()
+            vr, vu = gpu.get("total_mb"), gpu.get("used_mb")
+            if vr is not None and vu is not None and vr-vu < 4096:
+                return 1
+        except Exception:
+            return 1
+        return cap
 
     def blocked_endpoints(self) -> list[str]:
         return [eid for eid in self.endpoints if eid not in self._adapters]
@@ -90,12 +128,12 @@ class Gateway:
 
     # --- calls -------------------------------------------------------------
     def chat(self, purpose: str, req: ChatRequest, *, required: list[str] | None = None,
-             slot_timeout: float = 3600.0, models: list[str] | None = None,
+             slot_timeout: float = 900.0, models: list[str] | None = None,
              retries: int | None = None) -> ChatResponse:
         """``models`` overrides the route (benchmarks call one model directly); ``retries`` overrides the setting."""
         errors: list[str] = []
-        chain = models or self.chain(purpose)
-        max_retries = self.retries if retries is None else retries
+        chain = list(dict.fromkeys(models or self.chain(purpose)))
+        max_retries = self.retries if retries is None else retries  # the administrator's setting is honoured
         if not chain:
             raise LLMError(f"No model route configured for '{purpose}'", retryable=False)
         for mid in chain:
@@ -117,17 +155,24 @@ class Gateway:
                 continue
             try:
                 for attempt in range(max_retries + 1):
+                    started = time.monotonic()
                     try:
                         resp = adapter.chat(model, req)
                         resp.model_id, resp.endpoint_id = mid, model["endpoint"]
+                        resp.served_model = str((resp.raw or {}).get("model") or "")
                         if not resp.prompt_tokens:
                             resp.prompt_tokens = sum(estimate_tokens(m.content) for m in req.messages)
                         if not resp.completion_tokens:
                             resp.completion_tokens = estimate_tokens(resp.content)
-                        self._usage(mid, model["endpoint"], purpose, resp, None)
+                        note = None
+                        if resp.served_model and resp.served_model != model["model"]:
+                            # Recorded so that LLM verification shows the model that really answered.
+                            note = f"served by '{resp.served_model}', configured '{model['model']}'"
+                        self._usage(mid, model["endpoint"], purpose, resp, note)
                         return resp
                     except LLMError as e:
-                        self._usage(mid, model["endpoint"], purpose, None, str(e))
+                        self._usage(mid, model["endpoint"], purpose, None, str(e),
+                                    failure_ms=int((time.monotonic()-started)*1000))
                         errors.append(f"{mid} attempt {attempt + 1}: {e}")
                         if not e.retryable:
                             break
@@ -167,7 +212,8 @@ class Gateway:
     def queue_status(self) -> dict[str, dict[str, int]]:
         with self._queue_lock:
             return {eid: {"in_flight": self._inflight.get(eid, 0), "waiting": self._waiting.get(eid, 0),
-                          "max_concurrency": int(ep.get("max_concurrency", 1))}
+                          "max_concurrency": self._capacity.get(eid, 1),
+                          "configured_max_concurrency": int(ep.get("max_concurrency", 1))}
                     for eid, ep in self.endpoints.items()}
 
     def embed(self, texts: list[str], purpose: str = "embeddings") -> tuple[str, list[list[float]]]:
@@ -205,19 +251,35 @@ class Gateway:
             out.append(item)
         return out
 
-    def _usage(self, mid: str, eid: str, purpose: str, resp: ChatResponse | None, error: str | None) -> None:
+    def _usage(self, mid: str, eid: str, purpose: str, resp: ChatResponse | None, error: str | None, *, failure_ms: int = 0) -> None:
         if self.db is None:
             return
-        self.db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens,"
+        cur = self.db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens,"
                         " latency_ms, ok, error) VALUES (?,?,?,?,?,?,?,?,?)",
                         (now_iso(), mid, eid, purpose, resp.prompt_tokens if resp else 0,
-                         resp.completion_tokens if resp else 0, resp.latency_ms if resp else 0,
+                         resp.completion_tokens if resp else 0, resp.latency_ms if resp else failure_ms,
                          int(resp is not None), error))
+        if cur.lastrowid is not None:
+            self.db.execute("INSERT INTO llm_usage_patch_versions(usage_id,patch_version) VALUES (?,?)"
+                            " ON CONFLICT(usage_id) DO NOTHING", (cur.lastrowid, "1.0.8"))
 
-    def usage_summary(self) -> list[dict[str, Any]]:
+    def usage_summary(self, period: str = "all") -> list[dict[str, Any]]:
         if self.db is None:
             return []
+        where, params = ("", ())
+        if period == "current":
+            where, params = (" WHERE id IN (SELECT usage_id FROM llm_usage_patch_versions WHERE patch_version=?)",
+                             ("1.0.8",))
+        elif period == "historical":
+            where, params = (" WHERE id NOT IN (SELECT usage_id FROM llm_usage_patch_versions WHERE patch_version=?)",
+                             ("1.0.8",))
         return self.db.query("SELECT model_id, purpose, COUNT(*) AS calls, SUM(ok) AS ok_calls,"
+                             " COUNT(*)-SUM(ok) AS failed_calls,"
                              " SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,"
-                             " CAST(AVG(latency_ms) AS INTEGER) AS avg_latency_ms"
-                             " FROM llm_usage GROUP BY model_id, purpose ORDER BY calls DESC")
+                             " CAST(AVG(CASE WHEN ok=1 THEN latency_ms END) AS INTEGER) AS avg_latency_ms"
+                             " FROM llm_usage" + where + " GROUP BY model_id, purpose ORDER BY calls DESC", params)
+
+    def performance_window(self) -> dict[str, Any]:
+        return {"version": "1.0.8", "started_at": self._baseline_ts,
+                "current": self.usage_summary("current"), "historical": self.usage_summary("historical"),
+                "queues": self.queue_status()}

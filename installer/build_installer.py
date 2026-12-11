@@ -1,4 +1,4 @@
-"""Build AAI_Software_Factory_V1.0_Master_Installer.zip on an internet-connected build machine.
+"""Build AAI_Software_Development_V1.0.25_Installer.zip on an internet-connected build machine.
 
     python installer/build_installer.py [--target win_amd64|manylinux2014_x86_64] [--python-version 3.12]
                                         [--runtime-nupkg path/to/python.3.12.x.nupkg | --no-runtime]
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from aai import __version__  # noqa: E402
 
-PACKAGE_NAME = "AAI_Software_Factory_V1.0_Master_Installer"
+PACKAGE_NAME = "AAI_Software_Development_V1.0.25_Installer"
 INSTALL_DIR = "AAI_Software_Factory"
 
 
@@ -225,13 +225,13 @@ def main() -> int:
     # 5. SBOM + manifest
     components = [wheel_metadata(w) | {"file": w.name, "sha256": sha256(w)} for w in sorted((stage / "wheels").glob("*.whl"))]
     sbom = {"bomFormat": "CycloneDX-like", "specVersion": "1.5-subset",
-            "metadata": {"component": {"name": "AAI Software Factory", "version": __version__},
+            "metadata": {"component": {"name": "AAI Software Development", "version": __version__},
                          "timestamp": datetime.now(timezone.utc).isoformat(), "target": args.target,
                          "python": args.python_version, "runtime": runtime_note},
             "components": components}
     (stage / "SBOM.json").write_text(json.dumps(sbom, indent=2), encoding="utf-8")
     files = {p.relative_to(stage).as_posix(): sha256(p) for p in sorted(stage.rglob("*")) if p.is_file()}
-    manifest = {"product": "AAI Software Factory", "version": __version__, "package": f"{PACKAGE_NAME}.zip",
+    manifest = {"product": "AAI Software Development", "version": __version__, "package": f"{PACKAGE_NAME}.zip",
                 "built": datetime.now(timezone.utc).isoformat(), "target": args.target, "python": args.python_version,
                 "files": files}
     (stage / "MANIFEST.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

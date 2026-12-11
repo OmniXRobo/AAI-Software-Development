@@ -78,17 +78,29 @@ def _rel(home: Path, v: str | None, d: str) -> Path:
 
 
 def gpu_info() -> dict[str, Any]:
+    """Native GPU imports can terminate Python on Windows. Probe each in a bounded child."""
+    import subprocess
+    import sys
+
     out: dict[str, Any] = {"cuda_devices_ctranslate2": None, "onnxruntime_providers": []}
-    try:
-        import ctranslate2
-        out["cuda_devices_ctranslate2"] = int(ctranslate2.get_cuda_device_count())
-    except Exception as e:  # not installed or no driver
-        out["cuda_error"] = str(e)[:200]
-    try:
-        import onnxruntime as ort
-        out["onnxruntime_providers"] = list(ort.get_available_providers())
-    except Exception as e:
-        out["onnxruntime_error"] = str(e)[:200]
+    checks = (
+        ("cuda_devices_ctranslate2", "cuda_error",
+         "import json, ctranslate2; print(json.dumps(int(ctranslate2.get_cuda_device_count())))"),
+        ("onnxruntime_providers", "onnxruntime_error",
+         "import json, onnxruntime; print(json.dumps(list(onnxruntime.get_available_providers())))"),
+    )
+    for key, error_key, code in checks:
+        try:
+            proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL,
+                                  creationflags=0x08000000 if os.name == "nt" else 0)
+            if proc.returncode:
+                out[error_key] = (f"Probe exited {proc.returncode} (0x{proc.returncode & 0xffffffff:08X}): "
+                                  + (proc.stderr.strip() or "no error output")[-400:])
+                continue
+            out[key] = json.loads(proc.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            out[error_key] = f"{type(exc).__name__}: {exc}"[:400]
     return out
 
 

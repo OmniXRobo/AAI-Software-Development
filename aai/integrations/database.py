@@ -190,7 +190,7 @@ class DbSession:
             self.conn = pg8000.dbapi.connect(user=cfg["username"], password=secret, host=cfg["host"], port=cfg["port"],
                                              database=cfg["database"], timeout=t + 5,
                                              ssl_context=ssl.create_default_context() if cfg.get("tls") else None,
-                                             application_name="AAI Software Factory")
+                                             application_name="AAI Software Development")
             cur = self.conn.cursor()
             cur.execute(f"SET statement_timeout = {t * 1000}")
             if not write:
@@ -211,7 +211,7 @@ class DbSession:
             import pytds
             self.conn = pytds.connect(server=cfg["host"], port=cfg["port"], database=cfg["database"],
                                       user=cfg["username"], password=secret or "", timeout=t, login_timeout=min(t, 30),
-                                      autocommit=False, appname="AAI Software Factory")
+                                      autocommit=False, appname="AAI Software Development")
         elif e == "oracle":
             import oracledb
             dsn = oracledb.makedsn(cfg["host"], cfg["port"], service_name=cfg["service_name"])

@@ -7,3 +7,12 @@ build/
 *.egg-info/
 .venv/
 venv/
+runtime/
+home/
+development_tools/
+.env
+*.db
+*.sqlite*
+*.log
+models/
+wheels/

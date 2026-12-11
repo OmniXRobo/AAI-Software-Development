@@ -6,6 +6,7 @@ the projects the signed-in user is assigned to (administrators see all).
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -531,6 +532,115 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
     def graph_impact(pid: int, item: str, depth: int = 3, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
         check_project(ctx, pid)
         return f.graph.impact(pid, item, max(1, min(depth, 5)))
+
+    # Read-only studio: existing approved files are never altered by browsing or export.
+    @app.get("/api/projects/{pid}/design-studio")
+    def design_studio(pid: int, ctx: Any = Depends(need("project.read"))):
+        import re
+        from ..pipeline.artifacts import MOCKUP_NAME, placeholder, quality_checks
+        check_project(ctx, pid)
+        ws = f.orchestrator.workspace(pid).resolve()
+        base = ws / "docs/aai"
+        groups = [("current", base)]
+        drafts = base / "design_drafts"
+        if drafts.is_dir():
+            groups += [(d.name, d) for d in sorted(drafts.iterdir()) if d.is_dir() and d.name.isdigit()]
+        screens = []
+        documents = []
+        for group, folder in groups:
+            document = folder / "UI_UX_DESIGN.md"
+            if document.is_file() and document.resolve().is_relative_to(ws) and document.stat().st_size <= 400000:
+                note = document.read_text(encoding="utf-8", errors="replace")
+                documents.append({"group": group, "valid": bool(note.strip()) and not placeholder(note)})
+
+            for fp in sorted((folder / "mockups").glob("*.html"))[:200]:
+                if not fp.resolve().is_relative_to(ws) or not MOCKUP_NAME.fullmatch(fp.stem):
+                    continue
+                html = fp.read_text(encoding="utf-8", errors="replace")
+                versions = []
+                hist = base / "design_history" / group / "mockup" / fp.stem
+                if hist.is_dir():
+                    versions = [v.stem for v in sorted(hist.glob("*.txt")) if len(v.stem) == 64 and v.resolve().is_relative_to(ws)]
+                checks = list(quality_checks(html))
+                if 'id="aai-v111"' not in html and re.search(r"(?:max-width|width)\s*:\s*(?:[12][0-9]{2}|3[0-9]{2}|4[0-7][0-9])px", html, re.I):
+                    checks.append("Review narrow fixed-width layout")
+                if not re.search(r"<meta\b[^>]*name=[\"']viewport", html, re.I):
+                    checks.append("Missing responsive viewport")
+                if re.search(r"statistic|analytic|dashboard|report", fp.stem, re.I) and not re.search(r"<table\b|<svg\b|<canvas\b|data-chart", html, re.I):
+                    checks.append("Analytics screen has no visible results table or chart; review requirements")
+                if not re.search(r"<nav\b|aai-shell|<aside\b", html, re.I):
+                    checks.append("No application shell or navigation detected")
+                screens.append({"name": fp.stem, "group": group, "quality": checks, "versions": versions})
+        doc = base / "UI_UX_DESIGN.md"
+        warning = not doc.is_file() or not doc.resolve().is_relative_to(ws) or placeholder(doc.read_text(encoding="utf-8", errors="replace"))
+        progress = []
+        active_design = False
+        for task in f.db.query("SELECT id,status FROM tasks WHERE project_id=? AND agent_id='ui_ux_design' ORDER BY id DESC LIMIT 20", (pid,)):
+            active_design = active_design or task["status"] in ("queued", "running", "paused", "waiting_approval")
+            event = f.db.one("SELECT data FROM task_events WHERE task_id=? AND kind='design_progress' ORDER BY id DESC LIMIT 1", (task["id"],))
+            if event:
+                record = {"task_id":task["id"], "status":task["status"], **json.loads(event["data"])}
+                for kind in ("design_mode", "design_screen_started", "design_model_result"):
+                    latest = f.db.one("SELECT data FROM task_events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1", (task["id"], kind))
+                    if latest:
+                        record[kind] = json.loads(latest["data"])
+                progress.append(record)
+        return {"screens": screens, "document_warning": warning, "progress": progress, "documents": documents, "active_design": active_design}
+
+    @app.get("/api/projects/{pid}/design-document/{group}")
+    def studio_document(pid: int, group: str, ctx: Any = Depends(need("project.read"))):
+        import re
+        from fastapi import HTTPException
+        check_project(ctx, pid)
+        if group != "current" and not re.fullmatch(r"[0-9]{1,15}", group):
+            raise HTTPException(404, "Unknown design")
+        ws = f.orchestrator.workspace(pid).resolve()
+        base = ws / "docs/aai"
+        folder = base if group == "current" else base / "design_drafts" / group
+        fp = folder / "UI_UX_DESIGN.md"
+        if not fp.is_file() or not fp.resolve().is_relative_to(ws) or fp.stat().st_size > 400000:
+            raise HTTPException(404, "Design document unavailable")
+        return {"group": group, "content": fp.read_text(encoding="utf-8", errors="replace")}
+
+    @app.get("/api/projects/{pid}/design-studio/{group}/{name}")
+    def studio_screen(pid: int, group: str, name: str, format: str = "preview", revision: str = "",
+                      width: int = 1280, language: str = "en", ctx: Any = Depends(need("project.read"))):
+        import re
+        from fastapi import HTTPException
+        from ..pipeline.artifacts import MOCKUP_NAME
+        check_project(ctx, pid)
+        if not MOCKUP_NAME.fullmatch(name) or (group != "current" and not re.fullmatch(r"[0-9]{1,15}", group)):
+            raise HTTPException(404, "Unknown screen")
+        ws = f.orchestrator.workspace(pid).resolve()
+        base = ws / "docs/aai"
+        folder = base if group == "current" else base / "design_drafts" / group
+        fp = folder / "mockups" / (name + ".html")
+        if revision:
+            if not re.fullmatch(r"[a-f0-9]{64}", revision):
+                raise HTTPException(404, "Unknown revision")
+            fp = base / "design_history" / group / "mockup" / name / (revision + ".txt")
+        if not fp.is_file() or not fp.resolve().is_relative_to(ws) or fp.stat().st_size > 300000:
+            raise HTTPException(404, "Unknown screen")
+        data = fp.read_bytes()
+        headers = {"X-AAI-Preview": "1", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; sandbox",
+                   "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        if format == "png":
+            from ..reports.pdf import html_to_pngs
+            try:
+                png = html_to_pngs([data.decode("utf-8")], width=max(320, min(width, 1600)), height=900)[0]
+            except Exception:
+                raise HTTPException(503, "PNG requires the existing local Playwright and Edge/Chrome renderer.") from None
+            return Response(png, media_type="image/png", headers={"Content-Disposition": f'attachment; filename="{name}.png"'})
+        if format == "interactive":
+            # Only this server-owned script may execute. Generated HTML stays untrusted.
+            import secrets
+            nonce = secrets.token_urlsafe(24)
+            script = "(() => {\nconst send=(type,value)=>parent.postMessage({aaiPreview: true,type,value},'*');\nconst toggle=document.querySelector('.aai-language input');\nfunction language(ar){document.documentElement.lang=ar?'ar':'en';document.documentElement.dir=ar?'rtl':'ltr';if(toggle)toggle.checked=ar;document.querySelectorAll('option').forEach(o=>{if(!o.dataset.aaiOriginal)o.dataset.aaiOriginal=o.textContent;const parts=o.dataset.aaiOriginal.split(' / ');if(parts.length===2){if(!o.hasAttribute('value'))o.value=o.dataset.aaiOriginal;o.textContent=parts[ar?1:0];}});}\nlanguage(INITIAL_AR);\nif(toggle)toggle.addEventListener('change',()=>{language(toggle.checked);send('language',toggle.checked?'ar':'en');});\ndocument.addEventListener('click',e=>{const a=e.target.closest('a');if(a){e.preventDefault();const name=a.getAttribute('href');if(a.closest('.aai-rail')&&/^[a-zA-Z0-9_-]+$/.test(name||''))send('navigate',name);}});\ndocument.addEventListener('submit',e=>{e.preventDefault();const n=document.querySelector('.aai-demo-feedback');if(n)n.textContent=document.documentElement.lang==='ar'?'معاينة فقط — لم يتم حفظ البيانات':'Preview only — no data saved';});\nconst search=document.querySelector('[data-aai-filter]');const status=document.querySelector('[data-aai17-status]');function filterRows(){const q=(search?search.value:'').toLowerCase();document.querySelectorAll('.aai-demo-table tbody tr').forEach(row=>{row.hidden=!(row.textContent.toLowerCase().includes(q)&&(!status||!status.value||row.dataset.aai17State===status.value));});}if(search)search.addEventListener('input',filterRows);if(status)status.addEventListener('change',filterRows);\ndocument.querySelectorAll('[data-aai16-review]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-aai16-record]').forEach(r=>r.hidden=r.dataset.aai16Record!==b.dataset.aai16Review);}));\n})();".replace("INITIAL_AR", "true" if language == "ar" else "false")
+            data = data + ('<script nonce="'+nonce+'">'+script+'</script>').encode("utf-8")
+            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; script-src 'nonce-"+nonce+"'; sandbox allow-scripts"
+        if format == "html":
+            headers["Content-Disposition"] = f'attachment; filename="{name}.html"'
+        return Response(data, media_type="text/html; charset=utf-8", headers=headers)
 
     # --- delivery stage documents (requirements, reverse engineering, ...) ------------------------
     @app.get("/api/projects/{pid}/stage/{page}")

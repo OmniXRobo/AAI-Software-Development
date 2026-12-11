@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aai-software-factory"
-version = "1.0.0.dev0"
-description = "AAI Software Factory - offline, multi-agent enterprise software factory"
+version = "1.0.25"
+description = "AAI Software Development - offline, multi-agent enterprise software factory"
 requires-python = ">=3.11"
 license = { text = "Proprietary" }
 dependencies = [
@@ -27,6 +27,8 @@ dependencies = [
   "tzdata==2026.6",
   "piper-tts==1.8.0",
   "sherpa-onnx==2.0.3",
+  "openpyxl==3.1.5",
+  "ldap3==2.9.1",
 ]
 
 [project.scripts]
@@ -36,7 +38,8 @@ aai = "aai.cli:main"
 include = ["aai*"]
 
 [tool.setuptools.package-data]
-"aai.web" = ["static/*"]
+"aai.web" = ["static/*", "static/**/*"]
+"aai.kits" = ["python/aai_security/*", "php/*.php", "php/AaiSecurity/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
