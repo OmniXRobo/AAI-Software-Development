@@ -1,4 +1,4 @@
-# AAI Software Development 1.0 - offline installer for Windows (no administrator rights required).
+# AAI Software Development - offline installer for Windows (no administrator rights required).
 # Run through INSTALL_AAI.cmd. Every step reports a clear status; nothing is downloaded.
 param(
     [string]$InstallDir = (Join-Path $env:USERPROFILE "AAI_Software_Factory"),
@@ -64,8 +64,10 @@ function RunNative {
     }
     return [int]$code
 }
+$Version = "1.0"
+try { $Version = (Get-Content (Join-Path $Package "MANIFEST.json") -Raw | ConvertFrom-Json).version } catch { }
 try {
-Write-Host "AAI Software Development 1.0 - Installation (recovery build 2)" -ForegroundColor White
+Write-Host ("AAI Software Development " + $Version + " - Installation") -ForegroundColor White
 
 Step 1 "Checking the operating system"
 $os = [Environment]::OSVersion.Version
@@ -118,8 +120,34 @@ Step 6 "Copying application files to $InstallDir"
 $existingPidFile = Join-Path $InstallDir "home\data\aai.pid"
 if (Test-Path -LiteralPath $existingPidFile) {
     $oldPid = (Get-Content -LiteralPath $existingPidFile -Raw).Trim()
-    if ($oldPid -match '^\d+$' -and (Get-Process -Id ([int]$oldPid) -ErrorAction SilentlyContinue)) {
-        Fail "An existing AAI process may be running (PID $oldPid). Close AAI using STOP_AAI.cmd, then retry. No files have been replaced."
+    $proc = $null
+    if ($oldPid -match '^\d+$') { $proc = Get-Process -Id ([int]$oldPid) -ErrorAction SilentlyContinue }
+    $procPath = if ($proc) { $proc.Path } else { $null }
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $installRoot = [IO.Path]::GetFullPath($InstallDir).TrimEnd($sep) + $sep
+    if ($proc -and $procPath -and $procPath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        # It really is this installation's AAI (its own Python): stop it for the upgrade. Running tasks resume
+        # from their checkpoints at the next start. The process belongs to this user, so no administrator is needed.
+        Warn "AAI is running (PID $oldPid). Stopping it for the upgrade; running tasks resume from their checkpoints."
+        $oldVpy = Join-Path $InstallDir "runtime\venv\Scripts\python.exe"
+        if (Test-Path -LiteralPath $oldVpy) {
+            RunNative -Exe $oldVpy -Arguments @("-m","aai","--home",(Join-Path $InstallDir "home"),"stop") | Out-Null
+        }
+        if (-not $proc.WaitForExit(30000)) {
+            Stop-Process -Id ([int]$oldPid) -Force -ErrorAction SilentlyContinue
+            if (-not $proc.WaitForExit(10000)) {
+                Fail "AAI (PID $oldPid) did not stop. Close it with STOP_AAI.cmd or Task Manager, then retry. No files have been replaced."
+            }
+        }
+        Remove-Item -LiteralPath $existingPidFile -Force -ErrorAction SilentlyContinue
+        Ok "Previous AAI stopped"
+    } elseif ($proc) {
+        # Windows reuses process ids: after a crash, a forced stop or a restart, the old pid file can name an
+        # unrelated program. That program is left alone; only the stale file is removed.
+        Warn "Process $oldPid is not AAI ($(if ($procPath) { $procPath } else { 'another program' })). Removing the stale pid file and continuing."
+        Remove-Item -LiteralPath $existingPidFile -Force -ErrorAction SilentlyContinue
+    } else {
+        Remove-Item -LiteralPath $existingPidFile -Force -ErrorAction SilentlyContinue
     }
 }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null

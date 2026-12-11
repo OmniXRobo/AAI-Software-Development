@@ -4,7 +4,7 @@ The first release after the V1.0.25 consolidation. It is delivered two ways; use
 
 | File | Use it when |
 |---|---|
-| `AAI_Software_Factory_Patch_001.zip` + `.sha256` | You already run V1.0.25 and want to keep everything as it is. Updates 43 application files only. |
+| `AAI_Software_Factory_Patch_001.zip` + `.sha256` | You already run V1.0.25 and want to keep everything as it is. Updates 44 application files only. |
 | `AAI_Software_Development_V1.0.26_Installer.zip` + `.sha256` | A fresh PC, or a full reinstall/upgrade. Offline, no administrator rights, own Python 3.12.10 included. |
 
 ## What changed since V1.0.25
@@ -49,16 +49,16 @@ TFS records) is kept, and an old Python environment is moved aside, not deleted.
 
 Tested here (Linux build environment):
 
-* Full suite: 321 passed, 7 skipped, plus the UI script and render checks.
+* Full suite: 324 passed, 7 skipped, plus the UI script and render checks.
 * **Patch**: on a simulated V1.0.25 installation with an existing project and task, the patch:
   * uploaded with the checksum and was verified;
-  * applied (43 files, data backup taken);
+  * applied (44 files, data backup taken);
   * started with version 1.0.26 in the API and the UI page loading, the project and task kept, and the new
     migration present;
   * rolled back to 1.0.25 with the data restored and the database integrity check "ok";
   * applied again.
 * **Installer**:
-  * every one of its 1,488 files matches `MANIFEST.json`;
+  * every one of its 1,489 files matches `MANIFEST.json`;
   * the application wheel is 1.0.26;
   * all 32 pinned dependencies have Windows wheels;
   * an offline install plan for Windows/Python 3.12 resolves 66 packages from the included wheels alone;
@@ -67,3 +67,15 @@ Tested here (Linux build environment):
 
 Not tested: running `INSTALL_AAI.cmd` on Windows (fresh and upgrade over V1.0.25), the patch on the real
 intranet PC, the Linux server installer, live local-model generation, Angular builds and live TFS.
+
+## Rebuilt 11 December 2026 (evening), after the first Windows install
+
+The first installer stopped at step 6 with "An existing AAI process may be running (PID ...)". The cause was an
+old pid file. `aai stop` ends the server process outright, so the server never deleted that file, and Windows later
+gave the same process id to another program. The rebuilt installer works like this:
+
+* If the id belongs to this AAI (its own Python), it stops AAI and continues.
+* If the id belongs to any other program, it leaves that program alone, removes the old file and continues.
+
+`aai stop` / `STOP_AAI.cmd` now makes the same check before ending anything, and it removes the file afterwards.
+The patch and installer above were rebuilt with this fix. They have new checksums.
