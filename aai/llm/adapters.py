@@ -186,8 +186,15 @@ class OllamaAdapter(Adapter):
         if native:
             prompt_size += estimate_tokens(json.dumps([t.openai() for t in req.tools]))
         wanted = prompt_size + (req.max_tokens or 4096) + 512
-        context = next((n for n in (8192, 16384, 32768, 65536, 131072) if n >= wanted), ceiling)
-        options: dict[str, Any] = {"temperature": req.temperature, "num_ctx": min(ceiling, context)}
+        context = min(ceiling, next((n for n in (8192, 16384, 32768, 65536, 131072) if n >= wanted), ceiling))
+        # Ollama reloads the model whenever num_ctx changes, which costs far more than a larger KV cache on a
+        # CPU PC. So the window only grows for a model (to the next size an actual prompt needed), never shrinks.
+        sticky = getattr(self, "_num_ctx", None)
+        if sticky is None:
+            sticky = self._num_ctx = {}
+        context = max(context, sticky.get(model["model"], 0))
+        sticky[model["model"]] = context
+        options: dict[str, Any] = {"temperature": req.temperature, "num_ctx": context}
         if req.max_tokens:
             options["num_predict"] = req.max_tokens
         body: dict[str, Any] = {"model": model["model"], "messages": msgs, "stream": True, "options": options, "keep_alive": "10m"}

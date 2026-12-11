@@ -866,6 +866,14 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL
     );
     """,
+    # V1.0.25 merge: the per-release LLM usage window. V1.0.8-V1.0.25 created this table from the gateway's
+    # constructor, which missed databases attached later; IF NOT EXISTS keeps installations that already have it.
+    """
+    CREATE TABLE IF NOT EXISTS llm_usage_patch_versions (
+        usage_id BIGINT PRIMARY KEY,
+        patch_version TEXT NOT NULL
+    );
+    """,
 ]
 
 

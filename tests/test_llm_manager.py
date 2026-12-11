@@ -140,7 +140,13 @@ def test_managed_process_lifecycle(factory, fake_engine):
     assert "llm.process.start" in actions and "llm.process.stop" in actions
 
 
-def test_monitoring_speed_context_and_queue(factory):
+def test_monitoring_speed_context_and_queue(factory, monkeypatch):
+    from aai.llm import procinfo
+    # A large PC keeps the configured concurrency; V1.0.2 lowers it to 1 on small PCs (tested separately).
+    monkeypatch.setattr(procinfo, "memory", lambda: {"total_mb": 65536, "used_mb": 8192})
+    monkeypatch.setattr(procinfo, "gpu_memory", lambda: {"total_mb": None, "used_mb": None})
+    monkeypatch.setattr("os.cpu_count", lambda: 8)
+    factory.gateway.reload(factory.gateway.config)
     db = factory.db
     for lat, out_tok, prompt in ((1000, 50, 8000), (2000, 50, 16000)):
         db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens,"
@@ -149,7 +155,11 @@ def test_monitoring_speed_context_and_queue(factory):
     stats = {s["model_id"]: s for s in factory.llm.model_stats()}["m1"]
     assert stats["tokens_per_s"] == pytest.approx(33.3, abs=0.1)
     assert stats["max_context_pct"] == pytest.approx(48.8, abs=0.1)
-    assert factory.gateway.queue_status()["ep1"] == {"in_flight": 0, "waiting": 0, "max_concurrency": 2}
+    assert factory.gateway.queue_status()["ep1"] == {"in_flight": 0, "waiting": 0, "max_concurrency": 2,
+                                                     "configured_max_concurrency": 2}
+    monkeypatch.setattr(procinfo, "memory", lambda: {"total_mb": 16384, "used_mb": 8192})
+    factory.gateway.reload(factory.gateway.config)
+    assert factory.gateway.queue_status()["ep1"]["max_concurrency"] == 1  # 16 GB PC: one local call at a time
 
 
 def good_answer(body: dict) -> str:

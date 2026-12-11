@@ -134,7 +134,7 @@ def test_user_management_and_forced_password_change(client):
 
 def test_static_ui_served_and_testids_unique(client):
     r = client.get("/")
-    assert r.status_code == 200 and "AAI Software Factory" in r.text
+    assert r.status_code == 200 and "AAI Software Development" in r.text
     import re
     ids = re.findall(r'data-testid="([^"]+)"', r.text)
     assert len(ids) == len(set(ids))

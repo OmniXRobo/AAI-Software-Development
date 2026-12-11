@@ -25,7 +25,14 @@ def test_ollama_adapter_wire_format():
     r = gw.chat("default", req())
     assert r.content == "from ollama" and r.completion_tokens == 15
     assert server.requests[0]["path"] == "/api/chat"
-    assert server.requests[0]["body"]["options"]["num_ctx"] == 32768
+    # A short prompt gets the smallest window that fits, capped by the configured 32768 ...
+    assert server.requests[0]["body"]["options"]["num_ctx"] == 8192
+    big = ChatRequest([ChatMessage("user", "x " * 30000)])
+    gw.chat("default", big)
+    assert server.requests[1]["body"]["options"]["num_ctx"] == 32768
+    # ... and it never shrinks again, because Ollama reloads the model whenever num_ctx changes.
+    gw.chat("default", req())
+    assert server.requests[2]["body"]["options"]["num_ctx"] == 32768
 
 
 def test_retry_then_success():

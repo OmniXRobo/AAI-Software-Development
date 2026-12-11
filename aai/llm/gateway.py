@@ -133,7 +133,7 @@ class Gateway:
         """``models`` overrides the route (benchmarks call one model directly); ``retries`` overrides the setting."""
         errors: list[str] = []
         chain = list(dict.fromkeys(models or self.chain(purpose)))
-        max_retries = min(1, self.retries if retries is None else retries)
+        max_retries = self.retries if retries is None else retries  # the administrator's setting is honoured
         if not chain:
             raise LLMError(f"No model route configured for '{purpose}'", retryable=False)
         for mid in chain:

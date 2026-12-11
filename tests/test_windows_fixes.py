@@ -96,12 +96,12 @@ def test_standup_wording_and_follow_up_questions(monkeypatch):
     eng = MeetingEngine.__new__(MeetingEngine)
     facts = {"completed": [], "current": [], "problems": [], "fixed": [], "waiting": [], "next": [], "tests": [],
              "tests_passed": 0, "tests_failed": 0, "files_changed": []}
-    meeting = {"summary": {"facts": {"a": facts}}, "project_id": 1}
+    meeting = {"summary": {"facts": {"a": facts}}, "project_id": 1, "id": 1}
     monkeypatch.setattr(render, "agent_sections", lambda f, lang: [("problems", "canned problems", ["task:1"])])
-    monkeypatch.setattr(eng, "_llm_answer", lambda a, q, f, lang: ("model answer", True), raising=False)
+    monkeypatch.setattr(eng, "_llm_answer", lambda a, q, f, lang, **kw: ("model answer", True), raising=False)
     assert eng._answer(meeting, "a", "Why did the test fail?", "en") == ("model answer", ["task:1"])
     assert eng._answer(meeting, "a", "Any problems?", "en")[0] == "canned problems"
-    monkeypatch.setattr(eng, "_llm_answer", lambda a, q, f, lang: ("no model", False), raising=False)
+    monkeypatch.setattr(eng, "_llm_answer", lambda a, q, f, lang, **kw: ("no model", False), raising=False)
     assert eng._answer(meeting, "a", "Why did the test fail?", "en")[0] == "canned problems"
 
 
