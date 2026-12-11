@@ -223,23 +223,86 @@ def cmd_launch(args) -> int:
     return 0
 
 
+def _process_command(pid: int) -> str | None:
+    """The executable path (Windows) or command line (Linux) of a running process; None when it is not running.
+    '' when it runs but cannot be read (another user's process)."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        handle = k32.OpenProcess(0x1000 | 0x00100000, False, pid)  # QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+        if not handle:
+            return None if ctypes.get_last_error() == 87 else ""  # 87: no such process
+        try:
+            code = wintypes.DWORD()
+            if k32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:  # 259: STILL_ACTIVE
+                return None
+            buf = ctypes.create_unicode_buffer(32768)
+            size = wintypes.DWORD(len(buf))
+            ok = k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size))
+            return buf.value if ok else ""
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0] == "Z":
+            return None  # exited, only not yet collected by its parent
+        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+    except FileNotFoundError:
+        return None
+    except OSError:
+        try:
+            os.kill(pid, 0)
+            return ""
+        except OSError:
+            return None
+
+
+def _is_aai_process(pid: int) -> bool | None:
+    """True: this installation's AAI. False: some other program (Windows reuses process ids, so an id left in a
+    stale pid file can belong to anything). None: not running."""
+    cmd = _process_command(pid)
+    if cmd is None:
+        return None
+    if os.name == "nt":
+        # The venv's python.exe is a launcher: the server process itself is the base interpreter (sys.base_prefix).
+        return bool(cmd) and any(Path(cmd).resolve().is_relative_to(Path(p).resolve())
+                                 for p in {sys.prefix, sys.base_prefix})
+    return " -m aai " in f" {cmd} " and "serve" in cmd
+
+
 def cmd_stop(args) -> int:
     settings = load_settings(args.home)
     pid_file = _pid_file(settings)
     if not pid_file.exists():
         print("AAI is not running (no pid file).")
         return 0
-    pid = int(pid_file.read_text())
     try:
-        os.kill(pid, signal.SIGTERM)
+        pid = int(pid_file.read_text().strip())
+    except ValueError:
+        pid_file.unlink(missing_ok=True)
+        print("Removed an unreadable pid file; AAI was not running from it.")
+        return 0
+    mine = _is_aai_process(pid)
+    if not mine:
+        # Never end another program: a pid file left by a crash or a forced stop can name a reused process id.
+        pid_file.unlink(missing_ok=True)
+        print(f"AAI is not running (stale pid file removed; process {pid} "
+              f"{'does not exist' if mine is None else 'is another program and was left alone'}).")
+        return 0
+    try:
+        os.kill(pid, signal.SIGTERM)  # on Windows this ends the process (TerminateProcess)
     except OSError as e:
         print(f"Could not stop process {pid}: {e}")
-        pid_file.unlink(missing_ok=True)
         return 1
-    for _ in range(40):
-        if not _healthy(_url(settings)):
+    for _ in range(120):
+        if _process_command(pid) is None:
             break
         time.sleep(0.25)
+    else:
+        print(f"Process {pid} did not exit within 30 seconds.")
+        return 1
+    pid_file.unlink(missing_ok=True)  # a terminated process cannot remove it itself
     print("AAI stopped. Running tasks resume from their checkpoints at next start.")
     return 0
 
