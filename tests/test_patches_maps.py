@@ -55,6 +55,25 @@ def test_patch_verify_apply_and_rollback(factory, tmp_path):
     assert [h["status"] for h in pm.history()] == ["rolled_back"]
 
 
+def test_rollback_with_migrations_restores_data_under_an_open_database(factory, tmp_path):
+    """Found testing the V1.0.26 patch: the data restore replaced aai.db under the open SQLite connection and the
+    next write failed with 'database disk image is malformed'."""
+    from aai.backup import create_backup, restore_backup
+    f = factory
+    if getattr(f.db, "dialect", "") != "sqlite":
+        pytest.skip("file restore is the SQLite path")
+    pm = PatchManager(f.db, home=f.settings.home, audit=f.audit, root=_install(tmp_path), current_version="1.0.0")
+    zp, sha = _release(tmp_path, has_migrations=True)
+    res = pm.upload(zp, sha, "admin")
+    pm.apply(res["id"], "admin", backup=lambda: create_backup(f))
+    f.db.execute("INSERT INTO system_state(key,value,updated_at) VALUES ('after_patch','1','now')")
+    out = pm.rollback(res["id"], "admin", restore=lambda p: restore_backup(p, f.settings.home))
+    assert out["data_restored"]
+    assert f.db.one("SELECT value FROM system_state WHERE key='after_patch'") is None  # data is the pre-patch backup
+    assert [h["status"] for h in pm.history()] == ["rolled_back"]
+    assert f.db.one("PRAGMA integrity_check")["integrity_check"] == "ok"
+
+
 def test_patch_rejects_unsafe_or_tampered_content(factory, tmp_path):
     f = factory
     pm = PatchManager(f.db, home=f.settings.home, audit=f.audit, root=_install(tmp_path), current_version="1.0.0")
