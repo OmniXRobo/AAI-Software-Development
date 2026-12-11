@@ -85,7 +85,7 @@ def _run(cmd: list[str]) -> tuple[bool, str, str]:
     try:
         p = subprocess.run([exe] + cmd[1:], capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, errors="replace")
-        return True, exe, (p.stdout or "") + (p.stderr or "")
+        return p.returncode == 0, exe, (p.stdout or "") + (p.stderr or "")
     except (OSError, subprocess.TimeoutExpired):
         return False, exe, ""
 
@@ -160,6 +160,18 @@ def detect_browser(p: Prereq) -> dict[str, Any]:
 def detect_one(p: Prereq) -> dict[str, Any]:
     if p.category == "browser":
         return detect_browser(p)
+    from ..harness.portable_runtime import PROBE, probe
+    commands = {"java": ["java", "javac"], "maven": ["mvn"], "node": ["node"],
+                "npm": ["npm"], "dotnet": ["dotnet"], "php": ["php"], "composer": ["composer"],
+                "gradle": ["gradle"], "git": ["git"], "msbuild": ["msbuild"]}
+    if p.id in commands:
+        reports = [probe(c) for c in commands[p.id]]
+        r = next((r for r in reports if r["status"] != "installed"), reports[0])
+        return {"id": p.id, "name": p.name, "category": p.category, "status": r["status"],
+                "version": r["version"], "path": r["path"], "detail": r["detail"],
+                "reason": "" if r["status"] == "installed" else p.reason,
+                "resolution": "Use RUNTIME_MANAGER.cmd to import approved portable tools or use the approved system installation.",
+                "mandatory_for": p.mandatory_for}
     for cmd in p.commands:
         found, path, out = _run(cmd)
         if found:
@@ -172,14 +184,27 @@ def detect_one(p: Prereq) -> dict[str, Any]:
 
 
 def detect_all(llm_endpoints: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    items = [vc_runtime_status()] + [detect_one(p) for p in CATALOG]
+    items = []
+    try:
+        items.append(vc_runtime_status())
+    except Exception as exc:
+        items.append({"id": "vcruntime", "name": "Microsoft Visual C++ runtime", "category": "core",
+                      "status": "probe_failed", "version": None, "path": None,
+                      "reason": f"{type(exc).__name__}: {exc}", "resolution": "Check runtime manually."})
+    for p in CATALOG:
+        try:
+            items.append(detect_one(p))
+        except Exception as exc:
+            items.append({"id": p.id, "name": p.name, "category": p.category, "status": "probe_failed",
+                          "version": None, "path": None, "reason": f"{type(exc).__name__}: {exc}",
+                          "resolution": p.resolution, "mandatory_for": p.mandatory_for})
     endpoints = []
     for ep in llm_endpoints or []:
         url = ep["base_url"].rstrip("/") + ("/api/tags" if ep.get("kind") == "ollama" else "/v1/models")
         try:
             r = httpx.get(url, timeout=3, trust_env=False)
-            endpoints.append({"id": ep["id"], "url": ep["base_url"], "reachable": r.status_code < 500})
-        except httpx.HTTPError as e:
+            endpoints.append({"id": ep["id"], "url": ep["base_url"], "reachable": 200 <= r.status_code < 300})
+        except (httpx.HTTPError, ValueError) as e:
             endpoints.append({"id": ep["id"], "url": ep["base_url"], "reachable": False, "error": type(e).__name__})
     return {
         "system": {"os": platform.system(), "release": platform.release(), "machine": platform.machine(),

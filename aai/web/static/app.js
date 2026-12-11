@@ -1,4 +1,4 @@
-/* AAI Software Factory dashboard. Plain JavaScript, no external libraries or CDN (offline).
+/* AAI Software Development dashboard. Plain JavaScript, no external libraries or CDN (offline).
    All DOM is built with createElement/textContent, never innerHTML with data (XSS-safe).
    Every interactive element has a stable data-testid for Playwright. */
 (() => {
@@ -110,7 +110,13 @@
     const fn = PAGES[key] || plannedPage;
     guarded(() => fn(page, arg, key));
   }
-  function every(ms, fn) { S.timers.push(setInterval(() => guarded(fn), ms)); }
+  function every(ms, fn) {
+    let running = false;
+    S.timers.push(setInterval(async () => {
+      if (running) return;
+      running = true; try { await guarded(fn); } finally { running = false; }
+    }, ms));
+  }
 
   function plannedPage(page, _arg, key) {
     page.append(h("div", { class: "card", testid: `planned-${key}` }, h("h3", {}, t("planned_title")),
@@ -119,9 +125,18 @@
 
   // ---------------- dashboard ----------------
   PAGES.dashboard = async (page) => {
+    let dp = null, dpId = null, lastDashboard = "";
     const render = async () => {
       const d = await api("GET", "/api/dashboard");
       $("kill-indicator").classList.toggle("hidden", !d.kill_switch);
+      const candidate = can("project.read") && (d.recent_tasks || []).filter(x => x.agent_id === "autonomous_coding")
+        .sort((a,b) => Number(["running","paused","queued"].includes(b.status))-Number(["running","paused","queued"].includes(a.status)) || b.id-a.id)[0];
+      if (candidate && candidate.id !== dpId) {
+        dpId = candidate.id; dp = window.AAI.developmentProgress.panel("/api/tasks/"+dpId+"/development-progress");
+      } else if (!candidate) { dp = null; dpId = null; }
+      const signature = JSON.stringify(d);
+      if (signature === lastDashboard) { if (dp) await dp.update(); return; }
+      lastDashboard = signature;
       const st = d.tasks_by_status || {};
       const stats = [
         ["total_projects", d.projects_total], ["active_projects", d.projects_active], ["running_agents", d.agents_running],
@@ -136,7 +151,17 @@
       const usage = h("div", { class: "card" }, h("h3", {}, t("llm_usage")),
         d.llm_usage.length ? table(["model_id", "purpose", "calls", "ok_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"], d.llm_usage)
           : h("p", { class: "empty" }, t("no_data")));
-      page.replaceChildren(grid, h("div", { class: "two" }, recent, usage));
+      const perf = d.llm_performance;
+      const cols = ["model_id", "purpose", "calls", "ok_calls", "failed_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"];
+      const performance = perf ? h("div", { class: "card", testid: "performance-v102" },
+        h("h3", {}, "AAI V" + perf.version + " — performance since activation"),
+        h("p", {}, "Activation: " + (perf.started_at || "not recorded") + " (UTC). Latency averages successful calls only."),
+        table(cols, perf.current), h("h3", {}, "Historical / other-version usage (untagged)"),
+        table(cols, perf.historical), h("h3", {}, "Inference queues"),
+        table(["endpoint", "in_flight", "waiting", "max_concurrency", "configured_max_concurrency"],
+              Object.entries(perf.queues || {}).map(([endpoint, q]) => ({endpoint, ...q})))) : null;
+      page.replaceChildren(grid, ...(dp ? [dp.el] : []), h("div", { class: "two" }, recent, usage), ...(performance ? [performance] : []));
+      if (dp) await dp.update();
     };
     await render();
     every(5000, render);
@@ -234,7 +259,7 @@
   const LANES = ["queued", "waiting_approval", "running", "paused", "succeeded", "failed", "blocked", "cancelled", "rejected"];
   PAGES.workflow = async (page, arg) => {
     let selected = arg ? Number(arg) : null;
-    let lastEvent = 0;
+    let lastEvent = 0, lastLaneSignature = "", lastTaskSignature = "", progress = null;
     const lanesEl = h("div", { class: "lanes", testid: "workflow-lanes" });
     const detail = h("div", { class: "card", testid: "task-detail" }, h("p", { class: "empty" }, t("no_data")));
     const timeline = h("ul", { class: "timeline", testid: "task-timeline" });
@@ -242,6 +267,9 @@
 
     const renderLanes = async () => {
       const tasks = await api("GET", "/api/tasks");
+      const sig = JSON.stringify(tasks.map(x=>[x.id,x.status,x.title,x.error]));
+      if(sig===lastLaneSignature)return;
+      lastLaneSignature=sig;
       lanesEl.replaceChildren(...LANES.map((lane) => {
         const items = tasks.filter((x) => x.status === lane || (lane === "running" && /requested$/.test(x.status)));
         return h("div", { class: "lane", testid: `lane-${lane}` }, h("h3", {}, `${lane} (${items.length})`),
@@ -254,6 +282,12 @@
     const renderDetail = async () => {
       if (!selected) return;
       const task = await api("GET", `/api/tasks/${selected}`);
+      if (task.agent_id === "autonomous_coding" && !progress)
+        progress = window.AAI.developmentProgress.panel("/api/tasks/"+selected+"/development-progress");
+      const taskSig=JSON.stringify([task.status,task.attempts,task.model_used,task.checkpoint,task.result,task.error,task.instructions]);
+      if(taskSig!==lastTaskSignature){
+      lastTaskSignature=taskSig;
+      const instructionsOpen=!!detail.querySelector("[data-testid=task-instructions][open]");
       const actions = [];
       const ctl = (a) => h("button", { class: "btn small", testid: `task-${a}-button`, onclick: () => guarded(async () => { await api("POST", `/api/tasks/${selected}/control`, { action: a }); await renderDetail(); }) }, t(a));
       if (can("task.control")) {
@@ -268,19 +302,23 @@
         h("div", { class: "row" }, h("h3", {}, `#${task.id} ${task.title}`), pill(task.status), ...actions),
         h("p", { class: "muted" }, `${task.agent_id} · ${task.stage} · attempts ${task.attempts}/${task.max_attempts} · model ${task.model_used || "-"}` +
           (task.checkpoint ? ` · checkpoint step ${task.checkpoint.step}` : "")),
-        task.instructions ? h("pre", {}, task.instructions) : null,
+        progress ? progress.el : null,
+        task.instructions ? h("details", {testid:"task-instructions",open:instructionsOpen}, h("summary", {}, t("instructions")), h("pre", {}, task.instructions)) : null,
         task.result ? h("p", {}, h("strong", {}, "Summary: "), task.result.summary || "", task.result.verified === false ? h("span", { class: "pill danger" }, " not verified") : null) : null,
         task.error ? h("p", { class: "error" }, task.error) : null,
         ...verification,
-        h("h3", {}, t("events")), timeline].filter(Boolean));
+        h("h3", {}, t("events"), " · " + (S.lang === "ar" ? "الأحدث أولاً" : "Newest first")), timeline].filter(Boolean));
+      }
+      if(progress)await progress.update();
       const events = await api("GET", `/api/tasks/${selected}/events?after=${lastEvent}`);
       for (const ev of events) {
         lastEvent = ev.id;
-        timeline.append(eventItem(ev));
+        timeline.prepend(eventItem(ev));
       }
     };
     await renderLanes(); await renderDetail();
-    every(2000, async () => { await renderLanes(); await renderDetail(); });
+    every(4000, renderLanes);
+    every(3000, renderDetail);
   };
 
   function eventItem(ev) {
@@ -929,6 +967,7 @@
   async function enter(me) {
     S.user = me.user; S.csrf = me.csrf; S.perms = new Set(me.permissions);
     $("user-name").textContent = me.user.display_name;
+    api("GET", "/api/health").then(d => { $("user-name").textContent = me.user.display_name + " · AAI V" + d.version; }).catch(() => {});
     $("login-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     if (me.user.must_change_password) return changePassword();

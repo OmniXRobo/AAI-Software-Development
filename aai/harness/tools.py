@@ -119,11 +119,16 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     root = ctx.policy.resolve(args.get("path", "."))
     pattern = args.get("pattern", "*")
+    from .source_generation import excluded
+    source_only = ctx.services.get("source_only_generation", False)
+    if source_only and excluded(root.relative_to(ctx.policy.workspace).as_posix()):
+        return ToolResult(False, "Source-only: historical generated output is deferred; inspect source paths.")
     if not root.is_dir():
         return ToolResult(False, f"Not a directory: {args.get('path', '.')}")
     out = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"})
+        dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}
+                             and (not source_only or not excluded(Path(dirpath,d).relative_to(ctx.policy.workspace).as_posix())))
         for f in sorted(filenames):
             rel = Path(dirpath, f).relative_to(ctx.policy.workspace).as_posix()
             if fnmatch.fnmatch(f, pattern):
@@ -135,6 +140,10 @@ def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"])
+    if ctx.services.get("source_only_generation"):
+        from .source_generation import excluded
+        if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
+            return ToolResult(False, "Source-only: this path is historical generated output, not source. Do not inspect it until real build verification.")
     if not p.is_file():
         return ToolResult(False, f"File not found: {args['path']}")
     if p.stat().st_size > 2_000_000:
@@ -148,16 +157,31 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    from ..pipeline.artifacts import placeholder
+    if placeholder(args["content"]):
+        return ToolResult(False, "Refusing context placeholder as file content; read the actual file.")
     p = ctx.policy.resolve(args["path"], for_write=True)
+    if ctx.services.get("source_only_generation"):
+        from .source_generation import excluded
+        if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
+            return ToolResult(False, "Source-only: generated output is deferred. Write implementation or test source, not build artifacts.")
     before = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(args["content"], encoding="utf-8")
+    if ctx.services.get("source_only_generation"):
+        from ..pipeline.artifacts import atomic_text
+        atomic_text(p, args["content"])
+    else:
+        p.write_text(args["content"], encoding="utf-8")
     diff = _diff(args["path"], before, args["content"])
     return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).", {"diff": diff})
 
 
 def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"], for_write=True)
+    if ctx.services.get("source_only_generation"):
+        from .source_generation import excluded
+        if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
+            return ToolResult(False, "Source-only: generated output is deferred. Write implementation or test source, not build artifacts.")
     if not p.is_file():
         return ToolResult(False, f"File not found: {args['path']}")
     text = p.read_text(encoding="utf-8")
@@ -167,6 +191,9 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if count > 1:
         return ToolResult(False, f"old_text occurs {count} times; include more surrounding lines to make it unique.")
     new = text.replace(args["old_text"], args["new_text"], 1)
+    from ..pipeline.artifacts import placeholder
+    if placeholder(new):
+        return ToolResult(False, "Refusing context placeholder as file content.")
     p.write_text(new, encoding="utf-8")
     return ToolResult(True, f"Edited {args['path']}.", {"diff": _diff(args["path"], text, new)})
 
@@ -180,13 +207,21 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
     workdir = policy.resolve(cwd)
     t0 = time.monotonic()
     try:
-        proc = subprocess.run(argv, cwd=workdir, env=policy.command_env(), capture_output=True, text=True,
+        from .portable_runtime import environment, resolve_command, name_of
+        env, portable = environment(policy.command_env())
+        resolved = resolve_command(argv, env, portable)
+        if name_of(argv[0]) == "composer" and len(resolved) > len(argv):
+            policy.check_command(["php", *resolved[1:]])
+        proc = subprocess.run(resolved, cwd=workdir, env=env, capture_output=True, text=True,
                               timeout=min(int(timeout or policy.command_timeout), policy.command_timeout),
                               shell=False, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
-    except FileNotFoundError:
-        return ToolResult(False, f"Executable not found: {argv[0]}", {"exit_code": None})
-    except subprocess.TimeoutExpired:
-        return ToolResult(False, f"Command timed out after {timeout or policy.command_timeout}s", {"exit_code": None})
+    except (FileNotFoundError, PermissionError, ValueError, OSError) as exc:
+        return ToolResult(False, f"Command unavailable: {argv[0]}: {exc}", {"exit_code": None})
+    except subprocess.TimeoutExpired as e:
+        def decode(x):
+            return x.decode("utf-8", errors="replace") if isinstance(x, bytes) else (x or "")
+        partial = decode(e.stdout) + "\n" + decode(e.stderr)
+        return ToolResult(False, f"Command timed out after {min(int(timeout or policy.command_timeout), policy.command_timeout)}s\n" + partial[-policy.max_output_chars:], {"exit_code": None, "duration_ms": int((time.monotonic()-t0)*1000)})
     out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
     limit = policy.max_output_chars
     if len(out) > limit:
@@ -197,12 +232,16 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
 
 
 def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
-    return run_argv(ctx.policy, args["argv"], args.get("timeout_seconds"), args.get("cwd", "."))
+    from .build_recovery import maven_argv
+    argv = maven_argv(args["argv"]) if ctx.services.get("offline_build") else args["argv"]
+    return run_argv(ctx.policy, argv, args.get("timeout_seconds"), args.get("cwd", "."))
 
 
 def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    from .source_generation import excluded
+    source_only = ctx.services.get("source_only_generation", False)
     knowledge = ctx.services.get("knowledge")
-    if knowledge is not None and ctx.project_id is not None:
+    if not source_only and knowledge is not None and ctx.project_id is not None:
         hits = knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))
         if hits:
             return ToolResult(True, "\n".join(f"{h['path']}: {h['snippet']}" for h in hits), {"hits": len(hits)})
@@ -210,7 +249,8 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     needle = args["query"].lower()
     hits = []
     for dirpath, dirnames, filenames in os.walk(ctx.policy.workspace):
-        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}]
+        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}
+                        and (not source_only or not excluded(Path(dirpath,d).relative_to(ctx.policy.workspace).as_posix()))]
         for f in filenames:
             p = Path(dirpath, f)
             try:

@@ -191,6 +191,103 @@
   });
 
   // ---------------- delivery stage pages ----------------
+  async function designStudio(pid) {
+    const data = await api("GET", `/api/projects/${pid}/design-studio`);
+    const frame = h("iframe", { sandbox: "allow-scripts", title: "Design preview", style: "width:100%;height:650px;background:white;border:1px solid #64748b" });
+    const compare = h("iframe", { sandbox: "", title: "Comparison", style: "width:100%;height:650px;background:white;border:1px solid #64748b" });
+    const compareBox = h("div", { class: "hidden", style: "flex:1;min-width:0" }, compare);
+    const main = h("div", { style: "flex:1 1 100%;min-width:0;width:100%;overflow:auto" }, frame);
+    const status = h("p", { class: "muted" });
+    const revision = h("select", {});
+    const other = h("select", {}, ...data.screens.map((s,i)=>h("option",{value:String(i)},s.group+" / "+s.name)));
+    let selected = null, width = 1280, zoom = 1, language = "en";
+    const resizePreview = () => { frame.style.width=width+"px"; frame.style.maxWidth="100%"; frame.style.height="900px"; frame.style.zoom=String(zoom); };
+    resizePreview();
+    const url = (screen, rev = "") => `/api/projects/${pid}/design-studio/${screen.group}/${encodeURIComponent(screen.name)}?revision=${encodeURIComponent(rev)}`;
+    const show = (screen) => {
+      selected = screen; frame.src = url(screen) + "&format=interactive&language=" + language; frame.scrollIntoView({block:"nearest",behavior:"smooth"});
+      status.textContent = screen.group === "current" ? "Current workspace • " : "Draft task #" + screen.group + " • ";
+      status.textContent += screen.quality.length ? screen.quality.join(" · ") : "Structural checks passed; visual and workflow review required";
+      revision.replaceChildren(h("option", { value: "" }, "Current"), ...screen.versions.map(v => h("option", { value: v }, v.slice(0,12))));
+      compareBox.classList.add("hidden");
+    };
+    const onPreviewMessage = (event) => {
+      if (!frame.isConnected) { window.removeEventListener("message", onPreviewMessage); return; }
+      if (event.source !== frame.contentWindow || event.origin !== "null" || !event.data || event.data.aaiPreview !== true || !selected) return;
+      if (event.data.type === "language" && ["en","ar"].includes(event.data.value)) language = event.data.value;
+      if (event.data.type === "navigate") {
+        const next = data.screens.find(s => s.group === selected.group && s.name === event.data.value);
+        if (next) show(next); else toast("Screen not available in this draft", true);
+      }
+    };
+    window.addEventListener("message", onPreviewMessage);
+    const open = (format) => { if (selected) window.open(url(selected, revision.value) + "&format=" + format + "&width=" + width, "_blank", "noopener"); };
+    const widgets = h("div", { class: "row" }, ...[["Desktop",1280],["Tablet",768],["Mobile",390]].map(([label,w]) =>
+      h("button", { class:"btn", onclick: () => { width=w; resizePreview(); } }, label)),
+      h("button", { class:"btn", onclick: () => { if (frame.requestFullscreen) frame.requestFullscreen().catch(()=>open("preview")); else open("preview"); } }, "Full screen"),
+      h("button", { class:"btn", onclick:()=>open("html") }, "Download HTML"),
+      h("button", { class:"btn", onclick:()=>open("png") }, "Download PNG"),
+      revision, h("button", { class:"btn", onclick:()=>{if(selected){compare.src=url(selected,revision.value);compareBox.classList.remove("hidden");}} }, "Compare revision"),
+      other, h("button", { class:"btn", onclick:()=>{if(data.screens[Number(other.value)]){compare.src=url(data.screens[Number(other.value)]);compareBox.classList.remove("hidden");}} }, "Compare screen"),
+      h("button", { class:"btn", onclick:()=>{zoom=.75;resizePreview();} }, "75%"),
+      h("button", { class:"btn", onclick:()=>{zoom=1;resizePreview();} }, "100%"),
+      h("button", {class:"btn",onclick:()=>{if(selected){const original=data.screens.find(s=>s.name===selected.name&&s.group==="current");if(original){compare.src=url(original);compareBox.classList.remove("hidden");}}}}, "Compare original"),
+      h("button", { class:"btn", onclick:()=>{compareBox.classList.add("hidden");compare.src="about:blank";} }, "Close comparison"));
+    const filter = h("input", { placeholder:"Search screen IDs" });
+    const groups = [...new Set(data.screens.map(s=>s.group))];
+    const latest = groups.filter(g=>g!=="current").sort((a,b)=>Number(b)-Number(a))[0] || "current";
+    const group = h("select", {}, ...groups.map(g=>h("option",{value:g},g==="current"?"Original workspace":"Draft #"+g)));
+    group.value=latest;
+    const documentBox=h("pre",{style:"white-space:pre-wrap;max-height:450px;overflow:auto"});
+    const docStatus=h("p",{class:"muted"});
+    const loadDoc=()=>guarded(async()=>{
+      const result=await api("GET",`/api/projects/${pid}/design-document/${group.value}`);
+      documentBox.textContent=result.content;
+    });
+    const docPanel=h("details",{class:"card"},h("summary",{},"Design documentation and review"),
+      docStatus,h("button",{class:"btn",onclick:loadDoc},"Read selected document"),documentBox,
+      h("p",{class:"notice"},"Drafts are not approved. Review traceability, business rules and selectors before requesting the existing approval/change process. No automatic promotion."));
+    const syncDoc=()=>{documentBox.textContent="";const d=(data.documents||[]).find(d=>d.group===group.value);docStatus.textContent=d?.valid?"Document available for review": "Document missing or incomplete";};
+    const create=h("button",{class:"btn primary",onclick:()=>guarded(async()=>{
+      if(!confirm("Create a separate V1.0.15 redesign draft? Existing approved files remain unchanged."))return;
+      create.disabled=true;
+      try {const task=await api("POST","/api/tasks",{project_id:pid,agent_id:"ui_ux_design",title:"Enterprise UI/UX redesign V1.0.15",instructions:"Compose complete requirement-specific application screens using an enterprise design system, not a restyled form. For analytics use KPI summaries, charts and result tables only when supported by requirements, with clearly labeled sample data. For approvals use queue, detail and decision layout. For records use searchable tables and detail views. Use consistent navigation and stable selectors. Use requirement-specific layouts, tables for lists, clear section hierarchy, responsive forms and accessible navigation where supported by existing requirements. Do not invent data or actions. Preserve approved workflows, labels, language and selectors. Save separate draft and traceability document for human review."});toast("Draft task #"+task.id+" queued");location.reload();}catch(e){create.disabled=false;throw e;}
+    })},"Create enterprise redesign draft");
+    const active=data.active_design;
+    create.disabled=active;
+
+    const gallery = h("div", { style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;width:100%" });
+    const observers=[];
+    const render = () => {
+      observers.splice(0).forEach(o=>o.disconnect());
+      gallery.replaceChildren(...data.screens.filter(s=>s.group===group.value && s.name.includes(filter.value.toLowerCase())).map(s=>{
+        const thumb = h("iframe", { sandbox:"", loading:"lazy", title:s.name, src:url(s), style:"position:absolute;inset:0;width:1280px;height:900px;transform-origin:top left;pointer-events:none;border:0" });
+        const viewport=h("div",{style:"position:relative;width:100%;aspect-ratio:1280/900;overflow:hidden;background:white"},thumb);
+        const fit=()=>{if(viewport.clientWidth)thumb.style.transform=`scale(${viewport.clientWidth/1280})`;};
+        const observer=new ResizeObserver(fit);observer.observe(viewport);observers.push(observer);requestAnimationFrame(fit);
+        return h("button", { class:"btn", style:"display:block;min-width:0;width:100%;text-align:start;overflow:hidden;padding:8px", onclick:()=>show(s) },
+          viewport,
+          h("div",{},s.name),h("small",{},s.group==="current"?"Current workspace":"Draft #"+s.group));
+      }));
+    };
+    const progressBox=h("div");
+    const selectGroup=()=>{render();syncDoc();renderProgress();const first=data.screens.find(s=>s.group===group.value);if(first)show(first);};
+    filter.addEventListener("input",render);group.addEventListener("change",selectGroup);
+    const renderProgress=()=>progressBox.replaceChildren(...(data.progress || []).filter(p=>String(p.task_id)===group.value || ["queued","running","paused","waiting_approval"].includes(p.status)).map(p=>h("div",{class:"card"},h("strong",{},"Draft #"+p.task_id+" • "+p.status+" • "+p.completed+"/"+p.total+" screens ("+p.percentage+"%)"),
+        h("progress",{max:p.total,value:p.completed,style:"width:100%"}),
+        p.design_mode?h("p",{class:"muted"},"Mode: "+p.design_mode.mode):null,
+        p.design_screen_started && p.completed<p.total?h("p",{class:"muted"},"Last screen started: "+p.design_screen_started.screen):null,
+        p.design_model_result && p.design_mode?.mode==="full-llm"?h("p",{class:"muted"},"Last model call: "+(p.design_model_result.tokens_per_second_including_latency??"unavailable")+" tokens/s including latency"):null,
+        h("p",{class:"muted"},p.remaining_seconds_estimate===null?"ETA available after first screen":("Estimated remaining: "+Math.ceil(p.remaining_seconds_estimate/60)+" min (based on completed screens)")))));
+    selectGroup();
+    return h("div",{class:"card"},h("h3",{},"Enterprise UI/UX Design Studio"),
+      h("p",{class:"muted"},data.screens.length+" screens • Existing designs and draft versions • No files changed by browsing"),
+      data.document_warning?h("p",{class:"notice"},"Design document missing or contains a compressed placeholder. Existing mock-ups are preserved. Generate a separate draft to repair; do not overwrite an approved design during development."):null,
+      progressBox,
+      h("button",{class:"btn",onclick:()=>location.reload()},"Refresh progress"),
+      h("div",{class:"row"},group,filter,can("task.create")?create:null),
+      widgets,status,h("div",{style:"display:flex;gap:10px;flex-wrap:wrap"},main,compareBox),gallery,docPanel);
+  }
   function stagePage(key) {
     return (page) => projectPicker(page, async (pid, body) => {
       const [d, { agents }] = await Promise.all([api("GET", `/api/projects/${pid}/stage/${key}`), api("GET", "/api/agents")]);
@@ -207,6 +304,7 @@
             location.hash = `#/workflow/${task.id}`;
           }) }, t("create"))));
       }
+      if (key === "uiux") kids.unshift(await designStudio(pid));
       body.replaceChildren(...kids);
     });
   }

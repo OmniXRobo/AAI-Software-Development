@@ -35,13 +35,13 @@ Act as a complete enterprise software engineering organization consisting of:
 
 Your responsibility is to analyze, design, develop, test, secure and deliver our own proprietary enterprise AI software development platform called:
 
-**AAI Software Factory**
+**AAI Software Development**
 
 Initial release:
 
 **Version 1.0**
 
-AAI Software Factory must operate as a complete autonomous AI-powered software development organization.
+AAI Software Development must operate as a complete autonomous AI-powered software development organization.
 
 Its autonomous software engineering capabilities should target the working experience of:
 
@@ -125,7 +125,7 @@ Only then should numbered patches be created.
 
 Final initial installation package:
 
-AAI_Software_Factory_V1.0_Master_Installer.zip
+AAI_Software_Development_V1.0_Master_Installer.zip
 
 The objective is to complete the initial development in one continuous implementation effort.
 
@@ -139,7 +139,7 @@ Do not falsely claim completion of functionality that has not been implemented o
 
 We previously developed SkyGuard QA Enterprise from the ground up.
 
-We want to follow a similar approach for AAI Software Factory.
+We want to follow a similar approach for AAI Software Development.
 
 Develop our own:
 
@@ -224,7 +224,7 @@ Do not blindly reuse insecure or unstable code.
 
 Improve existing components where necessary.
 
-AAI Software Factory must be a separate standalone application.
+AAI Software Development must be a separate standalone application.
 
 The original SkyGuard QA Enterprise application must remain unchanged and functional.
 
@@ -3735,7 +3735,7 @@ Use suitable design principles and reusable components from SkyGuard QA.
 
 Brand the application:
 
-**AAI Software Factory**
+**AAI Software Development**
 
 Create a professional enterprise dashboard.
 
@@ -4014,7 +4014,7 @@ Use session heartbeats, task state and service policies.
 
 # 88. DESKTOP SHORTCUT AND WEB-BASED LAUNCHER
 
-Create a professional desktop shortcut for AAI Software Factory.
+Create a professional desktop shortcut for AAI Software Development.
 
 When clicked:
 
@@ -4025,7 +4025,7 @@ When clicked:
 - Verify application health.
 - Open Edge or Chrome according to settings.
 
-Use the AAI Software Factory product icon.
+Use the AAI Software Development product icon.
 
 Create a lightweight launcher where appropriate.
 
@@ -4214,7 +4214,7 @@ Create a complete standalone offline installer.
 
 Product:
 
-AAI Software Factory
+AAI Software Development
 
 Version:
 
@@ -4222,7 +4222,7 @@ Version:
 
 Package:
 
-AAI_Software_Factory_V1.0_Master_Installer.zip
+AAI_Software_Development_V1.0_Master_Installer.zip
 
 Installation directory:
 
@@ -4625,7 +4625,7 @@ Provide:
 
 Final package:
 
-AAI_Software_Factory_V1.0_Master_Installer.zip
+AAI_Software_Development_V1.0_Master_Installer.zip
 
 ---
 
@@ -4749,7 +4749,7 @@ Our objective is to create our own proprietary enterprise autonomous AI software
 
 Product name:
 
-**AAI Software Factory**
+**AAI Software Development**
 
 Initial release:
 

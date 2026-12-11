@@ -86,6 +86,8 @@
     const write = can("project.write"), chatOk = can("task.create");
     const S = { file: null, ed: null, conv: null, cp: null, task: null };
     const busy = h("div", { class: "notice hidden", testid: "ws-busy" });
+    const progress = window.AAI.developmentProgress.panel("/api/projects/"+pid+"/development-progress");
+    let treeSignature = "", activeTab = "", logTask = null, lastLogId = 0, logBox = null;
     const tree = h("div", { class: "ws-tree", testid: "ws-tree" });
     const results = h("div", { class: "ws-results", testid: "ws-results" });
     const q = h("input", { placeholder: t("ws_search"), testid: "ws-q" });
@@ -98,8 +100,14 @@
       const d = await api("GET", `/api/projects/${pid}/ws/tree`);
       busy.classList.toggle("hidden", !d.busy_task);
       busy.textContent = d.busy_task ? `${t("ws_busy")} #${d.busy_task}` : "";
+      // Hide only internal design cache entries, not approved mocks or source.
+      const files = d.files.filter(f=>!f.path.startsWith("docs/aai/.design_cache_v20/"));
+      const signature = JSON.stringify(files.map(f=>[f.path,f.size]));
+      if (signature === treeSignature) return d;
+      treeSignature=signature;
+      const scroll=tree.scrollTop;
       let lastDir = null;
-      tree.replaceChildren(...d.files.flatMap((f) => {
+      tree.replaceChildren(...files.flatMap((f) => {
         const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
         const out = [];
         if (dir !== lastDir) { out.push(h("div", { class: "ws-dir" }, dir || "/")); lastDir = dir; }
@@ -107,6 +115,7 @@
           onclick: () => guarded(() => openFile(f.path)) }, f.path.slice(dir ? dir.length + 1 : 0)));
         return out;
       }));
+      tree.scrollTop=scroll;
       return d;
     }
     async function openFile(path, line) {
@@ -264,11 +273,21 @@
     }
     async function logsTab() {
       if (!S.task) { panel.replaceChildren(h("p", { class: "empty" }, t("no_data"))); return; }
-      const ev = await api("GET", `/api/tasks/${S.task}/events`);
-      panel.replaceChildren(h("h4", {}, `#${S.task}`), h("div", { class: "ws-log", testid: "ws-log" }, ev.map((e) => h("div", { class: `ws-ev k-${e.kind}` },
-        h("span", { class: "muted small" }, `${fmt(e.ts)} `), h("b", {}, e.kind), " ",
-        h("code", {}, (e.kind === "verification" ? (e.data.results || []).map((r) => `$ ${(r.argv || []).join(" ")} → ${r.ok ? "ok" : "FAILED"}\n${(r.output || "").slice(0, 2000)}`).join("\n") :
-          e.kind === "observation" ? `${e.data.tool}: ${(e.data.output || "").slice(0, 1500)}` : JSON.stringify(e.data).slice(0, 1500)))))));
+      if(logTask!==S.task || !logBox || !logBox.isConnected){
+        logTask=S.task;lastLogId=0;
+        logBox=h("div",{class:"ws-log",testid:"ws-log"});
+        panel.replaceChildren(h("h4",{}, "#"+S.task+" · "+(document.documentElement.lang==="ar"?"الأحدث أولاً":"Newest first")),logBox);
+      }
+      const box=logBox, task=S.task;
+      const ev=await api("GET","/api/tasks/"+task+"/events?after="+lastLogId);
+      if(box!==logBox || task!==S.task || activeTab!=="logs")return;
+      for(const e of ev){
+        if(e.id<=lastLogId)continue;
+        lastLogId=e.id;
+        box.prepend(h("div",{class:"ws-ev k-"+e.kind},
+          h("span",{class:"muted small"},fmt(e.ts)+" "),h("b",{},e.kind)," ",
+          h("code",{},e.kind==="observation" ? e.data.tool+": "+(e.data.output||"").slice(0,1500) : JSON.stringify(e.data).slice(0,1500))));
+      }
     }
     async function contextTab() {
       const [p, tr] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/projects/${pid}/ws/tree`)]);
@@ -280,18 +299,24 @@
     }
     const TABS = { changes: ["ws_changes", changesTab], terminal: ["ws_terminal", terminalTab], tasks: ["ws_tasks", tasksTab], logs: ["ws_logs", logsTab], context: ["ws_context", contextTab] };
     function show(key) {
+      activeTab=key;
       tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("primary", b.dataset.k === key));
       guarded(TABS[key][1]);
     }
     tabs.append(...Object.entries(TABS).map(([k, [label]]) => { const b = h("button", { class: "btn small", testid: `ws-tab-${k}`, onclick: () => show(k) }, t(label)); b.dataset.k = k; return b; }));
 
-    body.replaceChildren(busy, h("div", { class: "ws-grid" },
+    body.replaceChildren(busy, progress.el, h("div", { class: "ws-grid" },
       h("div", { class: "card ws-left" }, h("h3", {}, t("ws_files")), h("div", { class: "row" }, q, mode), results, tree),
       h("div", { class: "card ws-center" }, edHead, h("div", { class: "ws-center-grid" }, edBox, side)),
       chat), h("div", { class: "card" }, tabs, panel));
-    await loadTree();
+    await Promise.all([loadTree(),progress.update()]);
     await loadConvs();
     show("changes");
-    every(10000, async () => { await loadTree(); });
+    every(5000, async () => {
+      if (!progress.el.isConnected) return;
+      await progress.update();
+      if(activeTab==="logs")await logsTab();
+    });
+    every(15000, async () => { if(progress.el.isConnected)await loadTree(); });
   });
 })();

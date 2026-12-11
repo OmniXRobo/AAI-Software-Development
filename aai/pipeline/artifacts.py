@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import json
 import re
+import hashlib
+import os
+import tempfile
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +38,83 @@ PLAN_STATUSES = {"todo", "doing", "done"}
 MAX_MOCKUP = 300_000
 TEST_TYPES = {"functional", "ui", "api", "integration", "performance", "security", "regression"}
 
+
+
+PLACEHOLDER = re.compile(r"\[\d+ chars; read the saved file if needed\]|\.\.\.\[older content compressed\]\.\.\.", re.I)
+
+def placeholder(content):
+    return bool(PLACEHOLDER.search(content))
+
+class ScreenParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids, self.tests, self.problems = set(), set(), []
+        self.viewport = False
+        self.lang = False
+    def handle_starttag(self, tag, pairs):
+        a = dict(pairs)
+        if tag == "html":
+            self.lang = bool(a.get("lang"))
+        if tag == "meta" and a.get("name") == "viewport":
+            self.viewport = True
+        for key, seen in (("id", self.ids), ("data-testid", self.tests)):
+            val = a.get(key)
+            if val:
+                if val in seen:
+                    self.problems.append(f"Duplicate {key}: {val}")
+                seen.add(val)
+        if tag in ("input", "select", "textarea", "button", "a") and a.get("type") != "hidden":
+            if not a.get("data-testid"):
+                self.problems.append(f"{tag} missing data-testid")
+        if tag == "img" and "alt" not in a:
+            self.problems.append("Image missing alt")
+
+def quality_checks(html):
+    parser = ScreenParser()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:
+        return ["HTML parse failed"]
+    return parser.problems + ([] if parser.viewport else ["Missing responsive viewport meta"]) + ([] if parser.lang else ["Missing html lang"])
+
+def design_paths(workspace, task_id=0, draft=False):
+    return workspace / "docs/aai" / ("design_drafts/" + str(task_id) if draft else "")
+
+def design_problems(folder):
+    document = folder / "UI_UX_DESIGN.md"
+    if not document.is_file():
+        return ["Missing UI_UX_DESIGN.md"]
+    content = document.read_text(encoding="utf-8")
+    problems = validate("ui_ux_design", content)
+    screens = sorted((folder / "mockups").glob("*.html"))
+    if not screens:
+        problems.append("No mock-ups saved")
+    for screen in screens:
+        html = screen.read_text(encoding="utf-8")
+        problems.extend(f"{screen.stem}: {problem}" for problem in validate_mockup(html) + quality_checks(html))
+        if screen.stem not in content:
+            problems.append(f"Design document missing screen ID {screen.stem}")
+    workspace_docs = folder.parent.parent if folder.parent.name == "design_drafts" else folder
+    story_file = workspace_docs / "user_stories.json"
+    if story_file.is_file():
+        try:
+            for story in json.loads(story_file.read_text(encoding="utf-8")):
+                if str(story["id"]) not in content:
+                    problems.append(f"Design traceability missing story {story['id']}")
+        except (ValueError, KeyError, TypeError):
+            problems.append("Cannot validate story traceability: invalid user stories")
+    return problems[:30]
+
+def atomic_text(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        f.write(content)
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 def artifact_path(kind: str, **fmt: Any) -> str:
     if kind not in ARTIFACTS:
@@ -66,6 +147,8 @@ def validate_mockup(html: str) -> list[str]:
 
 def validate(kind: str, content: str) -> list[str]:
     """Return a list of problems (empty when valid)."""
+    if placeholder(content):
+        return ["Context placeholder is not an artifact. Supply full original content."]
     if kind == "mockup":
         return validate_mockup(content)
     if kind in ("user_manual", "user_manual_ar"):
@@ -84,6 +167,8 @@ def validate(kind: str, content: str) -> list[str]:
                 problems.append(f"Image '{ref}': use screenshots from docs/aai/screenshots, e.g."
                                 " ![Trip screen](screenshots/trip-create.png)")
         return problems
+    if kind == "ui_ux_design" and len(content.strip()) < 200:
+        return ["Design document must include complete screen specifications (at least 200 characters)."]
     if not ARTIFACTS[kind].endswith(".json"):
         return [] if len(content.strip()) >= 40 else ["The document is empty or too short."]
     try:
@@ -158,7 +243,11 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     content = args["content"]
     if not isinstance(content, str):
         content = json.dumps(content, indent=2, ensure_ascii=False)
+    if kind in ("ui_ux_design", "mockup") and ctx.services.get("design_draft"):
+        rel = rel.replace("docs/aai/", f"docs/aai/design_drafts/{int(ctx.task_id)}/", 1)
     problems = validate(kind, content)
+    if kind == "mockup" and ctx.services.get("design_quality"):
+        problems += quality_checks(content)
     if not problems and kind == "test_cases":
         stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
         if stories_file.exists():
@@ -169,8 +258,14 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if ARTIFACTS[kind].endswith(".json"):
         content = json.dumps(json.loads(content), indent=2, ensure_ascii=False)
     path: Path = ctx.policy.resolve(rel, for_write=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    if kind in ("mockup", "ui_ux_design") and path.is_file() and path.read_text(encoding="utf-8") != content:
+        old = path.read_text(encoding="utf-8")
+        digest = hashlib.sha256(old.encode()).hexdigest()
+        group = str(ctx.task_id) if ctx.services.get("design_draft") else "current"
+        revision = ctx.policy.resolve(f"docs/aai/design_history/{group}/{kind}/{name or 'design'}/{digest}.txt", for_write=True)
+        if not revision.exists():
+            atomic_text(revision, old)
+    atomic_text(path, content)
     return ToolResult(True, f"Saved {kind} to {rel}", {"path": rel, "kind": kind})
 
 

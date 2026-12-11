@@ -40,6 +40,6 @@ uses the same statuses:
 | V-21 | 35 real acceptance tests | Partial | — | VOICE_TEST_RESULTS.md: 20 passed (real audio or logic, as labelled), 9 partial, 6 open | Open tests on target |
 | V-22 | Six real demonstrations | Awaiting external | — | Preparation listed in VOICE_TEST_RESULTS.md | **Not performed** |
 | V-23 | Documentation set | Verified | 14 documents | this commit | — |
-| V-24 | Delivered in the Master Installer, no numbered patch | Verified | `AAI_Software_Factory_V1.0_Master_Installer.zip` rebuilt | `.sha256` beside it | — |
+| V-24 | Delivered in the Master Installer, no numbered patch | Verified | `AAI_Software_Development_V1.0_Master_Installer.zip` rebuilt | `.sha256` beside it | — |
 | V-25 | Non-negotiables | Verified | design rules above | tests; no fabricated results (all open items listed) | — |
 | V-26 | Final objective | Partial | both modes working end to end | browser checks | target-hardware acceptance |

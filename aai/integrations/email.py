@@ -59,7 +59,7 @@ def validate_smtp(cfg: dict[str, Any]) -> dict[str, Any]:
     domains = [str(d).strip().lower().lstrip("@") for d in cfg.get("allowed_domains") or [] if str(d).strip()]
     base = cfg.get("public_base_url") or None
     return {"host": host, "port": port, "security": security, "username": str(cfg.get("username", "")).strip(),
-            "from_address": sender, "from_name": str(cfg.get("from_name", "AAI Software Factory"))[:80],
+            "from_address": sender, "from_name": str(cfg.get("from_name", "AAI Software Development"))[:80],
             "allowed_domains": domains or [_domain(sender)],
             "public_base_url": _http_url(base, "public_base_url") if base else None,
             "send_notifications": bool(cfg.get("send_notifications", True)),
@@ -163,7 +163,7 @@ class Mailer:
         msg["Subject"] = subject
         msg["Message-ID"] = make_msgid(domain=_domain(cfg["from_address"]))
         msg["Auto-Submitted"] = "auto-generated"
-        msg.set_content(text + "\n\n-- \nSent by AAI Software Factory. Do not reply to this message.\n")
+        msg.set_content(text + "\n\n-- \nSent by AAI Software Development. Do not reply to this message.\n")
         if sum(len(a[1]) for a in attachments) > 15 * 1024 * 1024:
             raise EmailError("Attachments are larger than 15 MB.")
         for name, content, mime in attachments:
@@ -251,12 +251,12 @@ class Mailer:
         if not to:
             raise EmailError(f"No active approver for stage '{approval['stage']}' has an e-mail address.")
         link = self.link(conn["config"], f"#/approvals/{approval['id']}")
-        body = (f"{'Reminder: ' if reminder else ''}an approval is waiting for you in AAI Software Factory.\n\n"
+        body = (f"{'Reminder: ' if reminder else ''}an approval is waiting for you in AAI Software Development.\n\n"
                 f"Approval #{approval['id']}: {approval['title']}\nStage: {approval['stage']}\n"
                 f"Requested by: {approval['requested_by']} on {approval['requested_at'][:16].replace('T', ' ')} UTC\n"
                 f"Artifact: {approval['artifact_ref']}\n\n"
                 + (f"Review and decide here (sign-in required): {link}\n" if link else
-                   "Open AAI Software Factory, page Approvals, to review and decide.\n")
+                   "Open AAI Software Development, page Approvals, to review and decide.\n")
                 + "\nThis e-mail cannot approve anything by itself; the decision is made in AAI with your own"
                   " account.")
         return self.send(to, f"[AAI] {'Reminder: ' if reminder else ''}approval needed: {approval['title']}", body,

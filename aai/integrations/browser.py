@@ -281,7 +281,7 @@ def _screenshot(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 def export_script(steps: list[dict[str, Any]], conn: dict[str, Any]) -> str:
     env_name = "AAI_" + re.sub(r"[^A-Z0-9]", "_", conn["name"].upper()) + "_PASSWORD"
-    out = ['"""Playwright script recorded by AAI Software Factory from a real agent session.',
+    out = ['"""Playwright script recorded by AAI Software Development from a real agent session.',
            f'Connection: {conn["name"]} ({conn["config"]["base_url"]}).',
            f"Set the password in the environment variable {env_name}; it is never stored in this file.",
            '"""', "import os", "", "from playwright.sync_api import sync_playwright", "", "",

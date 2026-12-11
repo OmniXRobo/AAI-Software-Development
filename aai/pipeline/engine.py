@@ -312,6 +312,9 @@ class PipelineEngine:
         self.design_defaults: dict[str, Any] = {}  # settings "design": organisation, colours, fonts
         self._lock = threading.RLock()
         self._stop = threading.Event()
+        self._wake = threading.Event()
+        if hasattr(orchestrator, "lifecycle_listeners"):
+            orchestrator.lifecycle_listeners.append(self._wake.set)
         self._thread: threading.Thread | None = None
 
     # ------------------------------------------------------------------ creation / reads
@@ -432,6 +435,12 @@ class PipelineEngine:
                 raise PipelineError(f"Artifact {ARTIFACTS[n]} does not exist")
             parts.append(f.read_text(encoding="utf-8"))
             refs.append(ARTIFACTS[n])
+            if n == "test_cases":
+                for extra in ("docs/aai/TEST_PLAN.md", "docs/aai/test_data.json"):
+                    ef = ws / extra
+                    if ef.is_file():
+                        parts.append(ef.read_text(encoding="utf-8"))
+                        refs.append(extra)
         return hashlib.sha256("\n\x00\n".join(parts).encode()).hexdigest(), ", ".join(refs)
 
     def _fmt(self, p: dict[str, Any], d: dict[str, Any]) -> str:
@@ -489,9 +498,26 @@ class PipelineEngine:
 
     # ------------------------------------------------------------------ main loop
     def advance_all(self) -> None:
-        for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','waiting')"):
+        for r in self.db.query("SELECT DISTINCT p.id FROM pipelines p WHERE p.status IN ('running','waiting')"
+                               " OR (p.status='needs_attention' AND EXISTS (SELECT 1 FROM pipeline_stages s"
+                               " JOIN tasks t ON s.task_id=t.id WHERE s.pipeline_id=p.id AND s.key IN ('test_design','ui_ux','development')"
+                               " AND s.status IN ('failed','running') AND (t.status IN ('running','queued')"
+                               " OR ((s.status='running' OR s.key='development') AND t.status='succeeded'))))"):
             try:
-                self.advance(r["id"])
+                with self._lock:
+                    p = self.get(r["id"])
+                    if p["status"] == "needs_attention":
+                        resumed = False
+                        for design in p["stages"]:
+                            if (design["key"] in ("test_design", "ui_ux", "development") and design["task_id"]
+                                    and design["status"] in ("failed", "running")):
+                                status = self.orch.task(design["task_id"])["status"]
+                                if status in ("running", "queued") or (status == "succeeded" and (design["status"] == "running" or design["key"] == "development")):
+                                    self._set_stage(design["id"], "running", message="Resuming existing task")
+                                    resumed = True
+                        if resumed:
+                            self._save_ctx(p["id"], p["context"], "running")
+                    self.advance(r["id"])
             except Exception:
                 traceback.print_exc()
         self.advance_change_requests()
@@ -539,12 +565,13 @@ class PipelineEngine:
         heads: dict[str, dict[str, Any]] = {}
         for s in open_:
             heads.setdefault(defs[s["key"]].get("track", ""), s)
-        if any(h["status"] in ("failed", "blocked") for h in heads.values()):
-            self._save_ctx(p["id"], p["context"], "needs_attention")
-            return "needs_attention"
+        # A failed QA track must not prevent a running UI track from being
+        # collected and approved; advance only healthy heads.
         progressed = False
         for h in heads.values():
-            if getattr(self, f"_run_{h['type']}")(p, h, defs[h["key"]]):
+            if h["status"] in ("failed", "blocked"):
+                continue
+            if getattr(self, f"_run_{h['type']}")(self.get(p["id"]), h, defs[h["key"]]):
                 progressed = True
         if progressed:
             return None
@@ -552,7 +579,8 @@ class PipelineEngine:
         now = [s for s in p2["stages"] if s["id"] in {h["id"] for h in heads.values()}]
         if p2["status"] in ("running", "waiting"):
             if any(s["status"] in ("failed", "blocked") for s in now):
-                new = "needs_attention"
+                new = ("running" if any(s["status"] in ("running", "pending") for s in now)
+                       else "needs_attention")
             elif all(s["status"] == "waiting" for s in now):
                 new = "waiting"
             else:
@@ -580,10 +608,22 @@ class PipelineEngine:
             (folder / "THEME.json").write_text(json.dumps(self._design_theme(p), indent=2, ensure_ascii=False),
                                                encoding="utf-8")
         if stage["status"] == "pending":
-            tid = self.orch.create_task(project_id=p["project_id"], title=f"[Pipeline #{p['id']}] {d['title']}",
-                                        agent_id=d["agent"], instructions=self._fmt(p, d),
-                                        verify_commands=self._verify(p, d), created_by=f"pipeline:{p['id']}",
-                                        requires_approval=False, max_attempts=2)
+            title = f"[Pipeline #{p['id']}] {d['title']}"
+            instructions = self._fmt(p, d)
+            commands = self._verify(p, d)
+            active = self.db.query("SELECT id, instructions, verify_commands FROM tasks WHERE project_id=?"
+                                   " AND created_by=? AND title=? AND agent_id=? AND status IN"
+                                   " ('queued','running','paused','waiting_approval','pause_requested','cancel_requested')"
+                                   " ORDER BY id DESC", (p["project_id"], f"pipeline:{p['id']}", title, d["agent"]))
+            matching = next((t for t in active if t["instructions"] == instructions and
+                             loads(t["verify_commands"], []) == commands), None)
+            if active and not matching:
+                self._set_stage(stage["id"], "failed", message="An older task with changed inputs is still active. "
+                                "Finish or cancel that task before retrying this stage.")
+                return False
+            tid = matching["id"] if matching else self.orch.create_task(
+                project_id=p["project_id"], title=title, agent_id=d["agent"], instructions=instructions,
+                verify_commands=commands, created_by=f"pipeline:{p['id']}", requires_approval=False, max_attempts=2)
             self._set_stage(stage["id"], "running", task_id=tid, attempts=stage["attempts"] + 1,
                             message=f"Task #{tid} queued for {d['agent']}")
             self._save_ctx(p["id"], p["context"], "running")
@@ -609,6 +649,9 @@ class PipelineEngine:
                 return False
             content = f.read_text(encoding="utf-8")
             problems = validate(d["artifact"], content)
+            if d["artifact"] == "ui_ux_design":
+                from .artifacts import design_problems
+                problems = design_problems(self._workspace(p) / "docs/aai")
             if problems:
                 self._set_stage(stage["id"], "failed", evidence=evidence, message="Invalid artifact: " + "; ".join(problems[:5]))
                 return False
@@ -742,14 +785,15 @@ class PipelineEngine:
             self._save_ctx(p["id"], ctx)
             self._set_stage(stage["id"], "failed", message=f"TFS sync stopped after {created} new items: {e}. Retry"
                                                            " continues where it stopped.",
-                            evidence={"created": created, "mapping": mapping})
+                            evidence={"created": created, "mapping": mapping, "test_management": client.diagnostics})
             return False
         finally:
             client.close()
         self.audit.record(actor="pipeline", actor_type="system", action=f"tfs.sync_{d['what']}",
                           project_id=p["project_id"], target=f"pipeline:{p['id']}", details={"created": created})
         self._set_stage(stage["id"], "succeeded", evidence={"connection": conn["name"], "created": created,
-                                                             "mapping": mapping},
+                                                             "mapping": mapping, "test_management": client.diagnostics,
+                                                             **({"verified_case_ids": sorted({i for ids in ctx["tfs"].get("test_plan_membership", {}).values() for i in ids})} if d["what"] == "test_plan" else {})},
                         message=f"{len(mapping)} {d['what'].replace('_', ' ')} in TFS ({created} created now)")
         return True
 
@@ -849,32 +893,52 @@ class PipelineEngine:
 
     def _tfs_test_plan(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, cfg: dict[str, Any],
                        mapping: dict[str, Any]) -> int:
-        """Test plan -> static suite per feature -> requirement-based suite per story (lists its Tested By cases)."""
+        """Reconcile the server with persisted work-item IDs, never create test cases here."""
         ws = self._workspace(p)
         stories = json.loads((ws / ARTIFACTS["user_stories"]).read_text(encoding="utf-8"))
-        story_ids: dict[str, int] = ctx["tfs"].get("user_stories", {})
-        if not story_ids:
-            raise tfs_mod.TfsError("The user stories are not in TFS yet (stage 'tfs_stories').")
-        created = 0
-        if "plan" not in mapping:
-            project = self.orch.project(p["project_id"])
-            plan = client.create_test_plan(f"{project['name']}: pipeline {p['id']}", area_path=cfg.get("area_path"),
-                                           iteration_path=cfg.get("iteration_path"))
-            mapping["plan"], mapping["root_suite"] = plan["id"], plan["root_suite"]
-            created += 1
-            self._save_ctx(p["id"], ctx)
+        cases = json.loads((ws / ARTIFACTS["test_cases"]).read_text(encoding="utf-8"))
+        story_ids = ctx["tfs"].get("user_stories", {})
+        case_ids = ctx["tfs"].get("test_cases", {})
+        if not stories or not cases or any(not story_ids.get(it["id"]) for it in stories):
+            raise tfs_mod.TfsError("Missing approved stories or TFS story mappings.")
+        by_story = {it["id"]: [] for it in stories}
+        for case in cases:
+            if case["story_id"] not in by_story or not case_ids.get(case["id"]):
+                raise tfs_mod.TfsError("Missing existing TFS case mapping or story; no plan writes attempted.")
+            by_story[case["story_id"]].append(int(case_ids[case["id"]]))
+        if any(not ids for ids in by_story.values()):
+            raise tfs_mod.TfsError("A story has no mapped test cases; no plan writes attempted.")
+        expected = {int(case_ids[c["id"]]) for c in cases}
+        if len(expected) != len(cases):
+            raise tfs_mod.TfsError("Duplicate TFS case IDs in approved artifact mapping.")
+        project = self.orch.project(p["project_id"])
+        plan, root, new = client.ensure_plan(f"{project['name']}: pipeline {p['id']}",
+                                             area_path=cfg.get("area_path"), iteration_path=cfg.get("iteration_path"),
+                                             expected_id=mapping.get("plan"))
+        if mapping.get("root_suite") and int(mapping["root_suite"]) != root:
+            raise tfs_mod.TfsError("Root suite differs from checkpoint.")
+        mapping.update(plan=plan, root_suite=root)
+        created = int(new)
+        self._save_ctx(p["id"], ctx)
+        checkpoint = ctx["tfs"].setdefault("test_plan_membership", {})
+        features = {}
         for it in stories:
             fk = "FEATURE:" + _feature_key(it)
-            if fk not in mapping:
-                mapping[fk] = client.create_suite(mapping["plan"], mapping["root_suite"],
-                                                  name=str(it.get("feature") or "General"))
-                created += 1
+            if fk not in features:
+                features[fk], new = client.ensure_suite(plan, root, str(it.get("feature") or "General"),
+                                                         expected_id=mapping.get(fk))
+                mapping[fk] = features[fk]
+                created += int(new)
                 self._save_ctx(p["id"], ctx)
             sk = "STORY:" + it["id"]
-            if sk not in mapping and story_ids.get(it["id"]):
-                mapping[sk] = client.create_suite(mapping["plan"], mapping[fk], requirement_id=story_ids[it["id"]])
-                created += 1
-                self._save_ctx(p["id"], ctx)
+            suite, new = client.ensure_suite(plan, features[fk], f"{it['id']} {it['title']}",
+                                             expected_id=mapping.get(sk), requirement_id=story_ids[it["id"]])
+            mapping[sk] = suite
+            created += int(new)
+            self._save_ctx(p["id"], ctx)
+            client.ensure_cases(plan, suite, by_story[it["id"]])
+            checkpoint[sk] = sorted(set(by_story[it["id"]]))
+            self._save_ctx(p["id"], ctx)
         return created
 
     def _run_deploy(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
@@ -1077,13 +1141,23 @@ class PipelineEngine:
         stage = next((s for s in p["stages"] if s["key"] == key), None)
         if stage is None:
             raise PipelineError(f"Unknown stage '{key}'")
+        defs = self._defs(p)
+        group = defs[key].get("group")
+        track = defs[key].get("track")
+        affected = [s for s in p["stages"] if s["seq"] >= stage["seq"] and
+                    (not group or defs[s["key"]].get("group") != group or defs[s["key"]].get("track") == track)]
+        for item in affected:
+            if item.get("task_id") and self.orch.task(item["task_id"])["status"] in (
+                    "running", "queued", "paused", "waiting_approval", "pause_requested", "cancel_requested"):
+                raise PipelineError(f"Task #{item['task_id']} is still active. Finish or cancel it before regenerating.")
         ctx = p["context"]
         ctx.setdefault("history", []).append({
             "at": now_iso(), "by": actor, "reason": reason, "from": key,
             "stages": [{"key": s["key"], "status": s["status"], "task_id": s["task_id"], "message": s["message"]}
-                       for s in p["stages"] if s["seq"] >= stage["seq"] and s["status"] != "pending"]})
-        self.db.execute("UPDATE pipeline_stages SET status='pending', task_id=NULL, approval_id=NULL, message=NULL,"
-                        " started_at=NULL, finished_at=NULL WHERE pipeline_id=? AND seq>=?", (pid, stage["seq"]))
+                       for s in affected if s["status"] != "pending"]})
+        for item in affected:
+            self.db.execute("UPDATE pipeline_stages SET status='pending', task_id=NULL, approval_id=NULL, message=NULL,"
+                            " started_at=NULL, finished_at=NULL WHERE id=?", (item["id"],))
         self.db.execute("UPDATE pipelines SET context=?, status='running', cycle=cycle+1, updated_at=? WHERE id=?",
                         (dumps(ctx), now_iso(), pid))
         self.audit.record(actor=actor, action="pipeline.restart", project_id=p["project_id"],
@@ -1098,7 +1172,23 @@ class PipelineEngine:
                 p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"{user.username}: {note}"})
                 p["context"]["fix_cycles"] = 0
                 self._save_ctx(pid, p["context"])
-            self._restart(pid, key, actor=user.username, reason=note or "manual retry")
+            p = self.get(pid)
+            stage = next((s for s in p["stages"] if s["key"] == key), None)
+            if key == "tfs_test_plan" and stage and stage["status"] in ("failed", "blocked"):
+                self._set_stage(stage["id"], "pending", message="Retrying only TFS plan/suites from checkpoint", finished_at=None)
+                self._save_ctx(pid, p["context"], "running")
+                self.audit.record(actor=user.username, action="pipeline.retry_tfs_plan", project_id=p["project_id"],
+                                  target=f"pipeline:{pid}", details={"stage": key})
+            elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
+                t = self.orch.task(stage["task_id"])
+                if t["status"] == "failed":
+                    self.orch.control(t["id"], "retry", user.username)
+                elif t["status"] not in ("queued", "running"):
+                    raise PipelineError("Task is not retryable")
+                self._set_stage(stage["id"], "running", message=f"Resuming task #{t['id']}")
+                self._save_ctx(pid, p["context"], "running")
+            else:
+                self._restart(pid, key, actor=user.username, reason=note or "manual retry")
         self.advance(pid)
 
     def skip(self, pid: int, key: str, *, user: Any, reason: str) -> None:
@@ -1235,12 +1325,14 @@ class PipelineEngine:
                     self.advance_all()
                 except Exception:
                     traceback.print_exc()
-                self._stop.wait(poll_seconds)
+                self._wake.wait(poll_seconds)
+                self._wake.clear()
 
         self._thread = threading.Thread(target=loop, name="pipelines", daemon=True)
         self._thread.start()
 
     def stop_runner(self) -> None:
         self._stop.set()
+        self._wake.set()
         if self._thread:
             self._thread.join(10)

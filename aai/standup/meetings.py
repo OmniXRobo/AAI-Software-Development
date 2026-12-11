@@ -65,6 +65,10 @@ class MeetingEngine:
         self.orch, self.pipelines, self.connections, self.gateway, self.audit = (orchestrator, pipelines, connections,
                                                                                  gateway, audit)
         self.facts = FactCollector(db, blockers)
+        from collections import OrderedDict
+        import threading
+        self._answer_cache = OrderedDict()
+        self._answer_lock = threading.RLock()
         self.tfs_transport: Any = None  # tests inject a mock transport
 
     # --- sprints --------------------------------------------------------------------------------
@@ -327,9 +331,9 @@ class MeetingEngine:
             f = self.facts.for_agent(m["project_id"], agent_id, m["period_start"], m["period_end"])
         sections = {topic: (text, ev) for topic, text, ev in render.agent_sections(f, lang)}
         intent = self._intent(question)
-        if REASONING_RX.search(question):  # follow-up questions get a real answer when a local model is available
-            text, ok = self._llm_answer(agent_id, question, f, lang)
-            if ok:
+        if REASONING_RX.search(question) and intent not in ("estimate",):
+            text, ok = self._llm_answer(agent_id, question, f, lang, scope=f"{m['project_id']}:{m['id']}")
+            if ok or not intent:
                 return text, (sections.get(intent, ("", []))[1] if intent else [])
         if intent in sections:
             return sections[intent]
@@ -342,22 +346,39 @@ class MeetingEngine:
         if intent == "files":
             return (f"{render.t(lang, 'files')}: " + (", ".join(f["files_changed"]) or "-"),
                     [f"task:{c['task_id']}" for c in f["completed"]])
-        return self._llm_answer(agent_id, question, f, lang)[0], []
+        return self._llm_answer(agent_id, question, f, lang, scope=f"{m['project_id']}:{m['id']}")[0], []
 
-    def _llm_answer(self, agent_id: str, question: str, facts: dict[str, Any], lang: str) -> tuple[str, bool]:
+    def _llm_answer(self, agent_id: str, question: str, facts: dict[str, Any], lang: str, *, scope: str = "") -> tuple[str, bool]:
         from ..llm.types import ChatMessage, ChatRequest
         sysmsg = ("You are an AI agent answering a manager's question in a stand-up meeting. Answer ONLY from the "
                   "FACTS JSON below, which is the recorded execution history. If the facts do not contain the answer, "
                   "say that it is not recorded. Never invent tasks, results, dates or estimates. Quote task ids. "
                   f"Reply in {'Arabic' if lang == 'ar' else 'English'}, in at most 4 sentences.\nFACTS:\n"
                   + json.dumps(facts, ensure_ascii=False)[:12000])
-        try:
-            resp = self.gateway.chat(SM, ChatRequest([ChatMessage("system", sysmsg), ChatMessage("user", question)],
-                                                     temperature=0.0, max_tokens=300))
-            text = (resp.content or "").strip()
-            return (text, True) if text else (render.t(lang, "no_llm"), False)
-        except Exception:
-            return render.t(lang, "no_llm"), False
+        import hashlib
+        import time
+        route = getattr(self.gateway, "config", {})
+        key = hashlib.sha256(json.dumps([scope, agent_id, lang, question.strip(), facts, route],
+                                       sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+        # Serialize only meeting reasoning; concurrent duplicate requests reuse the result.
+        with self._answer_lock:
+            cached = self._answer_cache.get(key)
+            if cached and time.monotonic() - cached[0] < 600:
+                self._answer_cache.move_to_end(key)
+                return cached[1], True
+            try:
+                resp = self.gateway.chat(SM, ChatRequest([ChatMessage("system", sysmsg), ChatMessage("user", question)],
+                                                         temperature=0.0, max_tokens=300))
+                text = (resp.content or "").strip()
+                if text:
+                    self._answer_cache[key] = (time.monotonic(), text)
+                    self._answer_cache.move_to_end(key)
+                    while len(self._answer_cache) > 128:
+                        self._answer_cache.popitem(last=False)
+                    return text, True
+            except Exception:
+                pass
+        return render.t(lang, "no_llm"), False
 
     def ask(self, mid: int, *, actor: str, question: str, target: str = "all") -> dict[str, Any]:
         m = self.get(mid)
@@ -369,8 +390,29 @@ class MeetingEngine:
             "ar" if re.search(r"[؀-ۿ]", question) else "en")
         self._turn(m, "human", actor, "question", {lang: question}, [f"target:{target}"])
         targets = [a for a in m["participants"] if a != SM] if target == "all" else [target]
-        # Answers from recorded facts are given in every meeting language; a model answer only in the question's.
-        langs = self._langs(m) if self._intent(question) else [lang]
+        # A broadcast reasoning question costs ONE call, not one call per participant/language.
+        intent = self._intent(question)
+        reasoning = bool(REASONING_RX.search(question)) and intent != "estimate"
+        if target == "all" and (reasoning or not intent):
+            facts = {}
+            for a in targets:
+                f = m["summary"]["facts"].get(a)
+                if f is None:
+                    f = self.facts.for_agent(m["project_id"], a, m["period_start"], m["period_end"])
+                facts[a] = {k: f.get(k, [])[:4] for k in ("current", "problems", "waiting", "completed", "next")}
+            # Keep the prompt bounded while retaining a valid JSON structure.
+            compact = {}
+            for a, f in facts.items():
+                candidate = {**compact, a: f}
+                if len(json.dumps(candidate, ensure_ascii=False)) > 11000:
+                    break
+                compact = candidate
+            text, _ = self._llm_answer(SM, question, {"agents": compact, "agents_omitted": len(facts)-len(compact)},
+                                       lang, scope=f"{m['project_id']}:{m['id']}")
+            self._turn(m, "agent", SM, "answer", {lang: text}, [])
+            return self.view(mid)
+        # Answers from recorded facts are given in every meeting language.
+        langs = self._langs(m) if intent and not reasoning else [lang]
         for a in targets:
             if a not in self.ids.catalog.agents:
                 raise MeetingError(f"Unknown agent '{a}'")

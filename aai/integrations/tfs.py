@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+from urllib.parse import quote
 from typing import Any
 
 import httpx
@@ -30,7 +32,10 @@ FIELDS = ["System.Id", "System.WorkItemType", "System.Title", "System.State", "S
 
 
 class TfsError(RuntimeError):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
 
 
 def _esc(text: Any) -> str:
@@ -74,6 +79,9 @@ class TfsClient:
         self.base = config["collection_url"].rstrip("/")
         self.project = config["project"]
         self.api = config.get("api_version", "5.0")
+        self.test_api = None
+        self.diagnostics = []
+        self._continuation = None
         token = base64.b64encode(f":{pat}".encode()).decode()
         verify: Any = config.get("ca_bundle") or config.get("verify_tls", True)
         self.http = httpx.Client(headers={"Authorization": f"Basic {token}", "Accept": "application/json"},
@@ -152,27 +160,160 @@ class TfsClient:
                          headers={"Content-Type": "application/json-patch+json"})
         return {"id": data["id"], "url": data.get("_links", {}).get("html", {}).get("href") or data.get("url")}
 
-    # --- test plans (Test Management REST API, TFS 2017+ / Azure DevOps Server) -------------------------
-    def create_test_plan(self, name: str, *, area_path: str | None = None,
-                         iteration_path: str | None = None) -> dict[str, Any]:
-        body: dict[str, Any] = {"name": name}
-        if area_path:
-            body["area"] = {"name": area_path}
-        if iteration_path:
-            body["iteration"] = iteration_path
-        data = self._req("POST", f"{self.base}/{self.project}/_apis/test/plans", json=body)
-        return {"id": data["id"], "root_suite": int((data.get("rootSuite") or {}).get("id") or 0)}
+    # Test management is negotiated independently of work-item APIs.
+    def _tm(self, method, family, version, path, **kw):
+        url = f"{self.base}/{quote(str(self.project), safe='')}/_apis/{family}/{path}"
+        params = dict(kw.pop("params", {}), **{"api-version": version})
+        try:
+            r = self.http.request(method, url, params=params, **kw)
+        except httpx.HTTPError as e:
+            self._diag(method, family, version, path, type(e).__name__)
+            raise TfsError("Test management transport failure; retry reconciles existing objects before writes.") from None
+        self._diag(method, family, version, path, r.status_code)
+        if not 200 <= r.status_code < 300:
+            raise TfsError(f"Test management {method} {family}/{path} API {version}: HTTP {r.status_code}. "
+                           "Check Test Plans access, PAT Test Management scope and project permissions.", r.status_code)
+        self._continuation = r.headers.get("x-ms-continuationtoken")
+        try:
+            return r.json()
+        except ValueError:
+            raise TfsError("Test management returned non-JSON; check collection routing.") from None
 
-    def create_suite(self, plan_id: int, parent_suite: int, *, name: str | None = None,
-                     requirement_id: int | None = None) -> int:
-        """A static suite (``name``) or a requirement-based suite for one story (``requirement_id``): TFS then
-        lists every test case linked to that story with "Tested By" in the suite."""
-        body: dict[str, Any] = ({"suiteType": "RequirementTestSuite", "requirementIds": [requirement_id]}
-                                if requirement_id else {"suiteType": "StaticTestSuite", "name": name})
-        data = self._req("POST", f"{self.base}/{self.project}/_apis/test/Plans/{plan_id}/suites/{parent_suite}",
-                         json=body)
-        items = data.get("value", [data]) if isinstance(data, dict) else data
-        return int(items[0]["id"])
+    def _diag(self, method, family, version, path, status):
+        entry = {"method": method, "api": family, "version": version, "route": path, "status": status}
+        self.diagnostics.append(entry)
+        logging.getLogger(__name__).info("TFS test management %s", entry)
+
+    def _list(self, family, version, path):
+        result, seen = [], set()
+        params = {}
+        for _ in range(1000):
+            data = self._tm("GET", family, version, path, params=params)
+            values = data if isinstance(data, list) else data.get("value") if isinstance(data, dict) else None
+            if not isinstance(values, list):
+                raise TfsError("Unexpected test management list response; no write attempted.")
+            result.extend(values)
+            token = self._continuation
+            if not token:
+                return result
+            if token in seen:
+                raise TfsError("Repeated pagination token; no write attempted.")
+            seen.add(token)
+            params = {"continuationToken": token}
+        raise TfsError("Test management pagination limit exceeded.")
+
+    def detect_test_api(self):
+        if self.test_api:
+            return self.test_api
+        # Prefer configured version; use read-only probes, never speculative writes.
+        versions = dict.fromkeys([str(self.api), "7.1", "7.0", "6.0", "5.1", "5.0", "5.0-preview.1", "4.1", "4.0", "3.2", "3.0"])
+        for version in versions:
+            for family in ("testplan", "test"):
+                try:
+                    self._list(family, version, "plans")
+                except TfsError as e:
+                    if e.status not in (400, 404, 405, 406, 415):
+                        raise
+                    continue
+                self.test_api = (family, version)
+                return self.test_api
+        raise TfsError("No compatible Test Plans API found. Check collection/project URL, server version and Test Plans feature.")
+
+    def _get_list(self, path):
+        return self._list(*self.detect_test_api(), path)
+
+    def _write(self, path, body=None):
+        return self._tm("POST", *self.detect_test_api(), path, **({"json": body} if body is not None else {}))
+
+    @staticmethod
+    def _unique(items, label):
+        if len(items) > 1:
+            raise TfsError(f"Ambiguous {label}: multiple matches; resolve duplicates manually before retry.")
+        return items[0] if items else None
+
+    def ensure_plan(self, name, *, area_path=None, iteration_path=None, expected_id=None):
+        family, version = self.detect_test_api()
+        found = self._unique([x for x in self._get_list("plans") if x.get("name") == name], "test plan")
+        if expected_id and (not found or int(found["id"]) != int(expected_id)):
+            raise TfsError("Checkpoint plan does not match server; refusing to create a replacement.")
+        created = not found
+        if not found:
+            body = {"name": name}
+            if area_path:
+                body.update({"areaPath": area_path} if family == "testplan" else {"area": {"name": area_path}})
+            if iteration_path:
+                body["iteration"] = iteration_path
+            found = self._write("plans", body)
+        pid = int(found["id"])
+        root = int((found.get("rootSuite") or {}).get("id") or 0)
+        if not root:
+            found = self._tm("GET", family, version, f"plans/{pid}")
+            root = int((found.get("rootSuite") or {}).get("id") or 0)
+        if not root:
+            raise TfsError("Test plan root suite unavailable; retry after server finishes provisioning.")
+        return pid, root, created
+
+    def ensure_suite(self, plan, parent, name, *, expected_id=None, requirement_id=None):
+        family, _ = self.detect_test_api()
+        path = f"Plans/{plan}/suites"
+        suites = self._get_list(path)
+        # Legacy results may include nested children; flatten without guessing parent IDs.
+        def walk(rows, inherited=None):
+            for row in rows:
+                yield row, (row.get("parentSuite") or row.get("parent") or {}).get("id") or inherited
+                yield from walk(row.get("children") or [], row.get("id"))
+        matches = {}
+        for row, par in walk(suites):
+            if str(par) != str(parent):
+                continue
+            if row.get("name") == name or (requirement_id and str(row.get("requirementId")) == str(requirement_id)):
+                matches[int(row["id"])] = row
+        found = self._unique(list(matches.values()), "test suite")
+        if expected_id and (not found or int(found["id"]) != int(expected_id)):
+            raise TfsError("Checkpoint suite does not match server; refusing to create a replacement.")
+        if found:
+            kind = str(found.get("suiteType", "")).lower()
+            if kind and kind not in ("statictestsuite", "requirementtestsuite"):
+                raise TfsError("Matching suite has an incompatible type.")
+            if kind == "requirementtestsuite" and str(found.get("requirementId")) != str(requirement_id):
+                raise TfsError("Matching requirement suite belongs to another story.")
+            return int(found["id"]), False
+        # Static story suites can explicitly contain existing case IDs on both API families.
+        body = {"name": name, "suiteType": "staticTestSuite" if family == "testplan" else "StaticTestSuite"}
+        if family == "testplan":
+            body["parentSuite"] = {"id": int(parent)}
+        else:
+            path += f"/{parent}"
+        data = self._write(path, body)
+        rows = data if isinstance(data, list) else data.get("value", [data])
+        return int(rows[0]["id"]), True
+
+    def case_members(self, plan, suite):
+        family, _ = self.detect_test_api()
+        path = f"Plans/{plan}/Suites/{suite}/" + ("TestCase" if family == "testplan" else "testcases")
+        result = set()
+        for row in self._get_list(path):
+            item = row.get("workItem") or row.get("testCase") or {}
+            ident = item.get("id") or row.get("testCaseId") or row.get("id")
+            if not ident:
+                raise TfsError("Unknown test case membership response; no write attempted.")
+            result.add(int(ident))
+        return result
+
+    def ensure_cases(self, plan, suite, ids):
+        family, _ = self.detect_test_api()
+        wanted = {int(i) for i in ids}
+        missing = sorted(wanted - self.case_members(plan, suite))
+        path = f"Plans/{plan}/Suites/{suite}/"
+        for start in range(0, len(missing), 50):
+            batch = missing[start:start+50]
+            if family == "testplan":
+                self._write(path + "TestCase", [{"workItem": {"id": i}} for i in batch])
+            else:
+                self._write(path + "testcases/" + ",".join(map(str, batch)))
+        if wanted - self.case_members(plan, suite):
+            raise TfsError("Test suite membership not yet verified; retry will reconcile using existing IDs.")
+        return len(missing)
 
     def add_comment(self, item_id: int, text: str) -> dict[str, Any]:
         # The comments endpoint is preview on Server 2019/2020; History works on every version.

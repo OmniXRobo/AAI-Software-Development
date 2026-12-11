@@ -564,6 +564,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         stats["agents_available"] = sum(a["available"] for a in agents)
         stats["llm_endpoints"] = [{"endpoint": e, "blocked": True} for e in f.gateway.blocked_endpoints()]
         stats["llm_usage"] = f.gateway.usage_summary()[:10]
+        stats["llm_performance"] = f.gateway.performance_window()
         stats["recent_tasks"] = [{k: t[k] for k in ("id", "project_id", "title", "agent_id", "status", "stage",
                                                     "created_at", "finished_at", "error")}
                                  for t in f.orchestrator.tasks(limit=15)
@@ -692,6 +693,27 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.access.check(ctx.user, "tasks", t)
         return f.orchestrator.events(tid, after)
 
+    @app.get("/api/projects/{pid}/development-progress")
+    def project_development_progress(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        row = f.db.one("SELECT id FROM tasks WHERE project_id=? AND agent_id=? ORDER BY "
+                       "CASE WHEN status IN ('running','pause_requested','cancel_requested','queued','paused') "
+                       "THEN 0 ELSE 1 END, id DESC LIMIT 1", (pid, "autonomous_coding"))
+        if not row:
+            return {"task_id": None}
+        task = f.access.check(ctx.user, "tasks", f.orchestrator.task(row["id"]))
+        from ..harness.development_progress import snapshot
+        return snapshot(f.db, f.orchestrator.workspace(pid), task)
+
+    @app.get("/api/tasks/{tid}/development-progress")
+    def development_progress(tid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        task = f.access.check(ctx.user, "tasks", f.orchestrator.task(tid))
+        check_project(ctx, task["project_id"])
+        if task["agent_id"] != "autonomous_coding":
+            raise HTTPException(400, "Not a development task")
+        from ..harness.development_progress import snapshot
+        return snapshot(f.db, f.orchestrator.workspace(task["project_id"]), task)
+
     @app.post("/api/tasks/{tid}/control")
     def control(tid: int, body: ControlIn, ctx: Ctx = Depends(need("task.control"))) -> dict[str, Any]:
         t = f.orchestrator.task(tid)
@@ -800,7 +822,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.post("/api/email/test")
     def email_test(body: EmailTestIn, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
         try:
-            return f.mailer.send([body.to], "[AAI] Test message", "This is a test message from AAI Software Factory."
+            return f.mailer.send([body.to], "[AAI] Test message", "This is a test message from AAI Software Development."
                                  f" It was sent by {ctx.user.username} from the Integration Manager.",
                                  actor=ctx.user.username, kind="test")
         except EmailError as e:
@@ -810,7 +832,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.get("/api/llm")
     def llm(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
         return {"config": f.settings.data["llm"], "health": f.gateway.health(), "usage": f.gateway.usage_summary(),
-                "blocked_endpoints": f.gateway.blocked_endpoints()}
+                "blocked_endpoints": f.gateway.blocked_endpoints(), "performance": f.gateway.performance_window()}
 
     @app.put("/api/llm")
     def update_llm(body: dict[str, Any], ctx: Ctx = Depends(need("llm.manage"))) -> dict[str, Any]:

@@ -2,7 +2,7 @@
    before release (listed in KNOWN_LIMITATIONS.md). */
 window.I18N = {
   en: {
-    product: "AAI Software Factory", tagline: "Offline enterprise autonomous software factory",
+    product: "AAI Software Development", tagline: "Offline enterprise autonomous software factory",
     username: "User name", password: "Password", signin: "Sign in", signout: "Sign out",
     setup_hint: "No administrator exists yet. Create one on the server with: aai create-admin",
     agents_paused: "Agents paused", g_overview: "Overview", g_delivery: "Delivery", g_quality: "Quality",

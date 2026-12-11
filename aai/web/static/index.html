@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AAI Software Factory</title>
+  <title>AAI Software Development</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/development_progress.css">
 </head>
 <body>
   <div id="login-view" class="login hidden">
     <form id="login-form" class="card login-card" data-testid="login-form">
       <img src="/static/icon.svg" alt="" class="login-logo">
-      <h1 data-i18n="product">AAI Software Factory</h1>
+      <h1 data-i18n="product">AAI Software Development</h1>
       <p class="muted" data-i18n="tagline">Offline enterprise autonomous software factory</p>
       <label><span data-i18n="username">User name</span>
         <input id="login-username" data-testid="login-username" autocomplete="username" required></label>
@@ -29,7 +30,7 @@
 
   <div id="app-view" class="shell hidden">
     <aside id="sidebar" class="sidebar" data-testid="sidebar">
-      <div class="brand"><img src="/static/icon.svg" alt=""><span data-i18n="product">AAI Software Factory</span></div>
+      <div class="brand"><img src="/static/icon.svg" alt=""><span data-i18n="product">AAI Software Development</span></div>
       <nav id="nav" aria-label="Main"></nav>
     </aside>
     <div class="main">
@@ -49,6 +50,7 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/development_progress.js"></script>
   <script src="/static/voice.js"></script>
   <script src="/static/standup.js"></script>
   <script src="/static/workspace.js"></script>

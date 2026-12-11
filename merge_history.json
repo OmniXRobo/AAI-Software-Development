@@ -1,0 +1,1151 @@
+[
+  {
+    "archive": "AAI_V1.0_LLM_Manager_Tab_Fix.zip",
+    "archive_sha256": "7a8dd305ea51e364517a8d727b26522d5259a4c16c84fbf2053a18055ca23500",
+    "files": [
+      {
+        "path": "web/static/llm.js",
+        "old": "d53d3487d39d995e38156c5d2a5a96290cb2f9251fd71b6c48f8a7e761f12338",
+        "new": "438ce19c3b687557fb1b2fa1a970875f3fe9812c492b45860eb20ba2203f629f",
+        "actual_prior": "d53d3487d39d995e38156c5d2a5a96290cb2f9251fd71b6c48f8a7e761f12338",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0_Whisper_Isolation_Fix.zip",
+    "archive_sha256": "9bcc2169a548b433c48574cd4ac8b32f431804adf6a262fa65213f4f6c9edd32",
+    "files": [
+      {
+        "path": "voice/transcriber.py",
+        "old": "ce1718af52d4474dcc7c40b4279f0494ae1361158b45611bcffd87a195c9a695",
+        "new": "1a035b848f0720788015347999f894e5f5b1510081da76c17cdfc77a720d6d29",
+        "actual_prior": "ce1718af52d4474dcc7c40b4279f0494ae1361158b45611bcffd87a195c9a695",
+        "state": "verified"
+      },
+      {
+        "path": "voice/engines.py",
+        "old": "a1dda034d05d7f2fc572d482b7e0a21dea62e7de7eee8a6fb06817e8bba192a3",
+        "new": "bb40a535e1f79e5c0f32e39f83295ecc5705aceb07a729266217a952eefa750e",
+        "actual_prior": "a1dda034d05d7f2fc572d482b7e0a21dea62e7de7eee8a6fb06817e8bba192a3",
+        "state": "verified"
+      },
+      {
+        "path": "voice/whisper_worker.py",
+        "old": null,
+        "new": "abfc17a28dca32b88fa744df6632c24e41053ef2418a3281a7b9af28497a816e",
+        "actual_prior": null,
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.1_Agent_Optimization_QA_Recovery_Patch(1).zip",
+    "archive_sha256": "f993cd2568c3b92f86f9a183f49f20ba1b3c32e7f332980045a8a5d5c6ec36a9",
+    "files": [
+      {
+        "path": "llm/adapters.py",
+        "old": "a8bb98431b82f153885290f1cf1c0e0d10488d73a2b9af31e13535df3ff4946a",
+        "new": "8979a0ad08fdea63b5356ade3678995639825389d454ab09cefbce258e4ae84c",
+        "actual_prior": "a8bb98431b82f153885290f1cf1c0e0d10488d73a2b9af31e13535df3ff4946a",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "50f6119e994f1dbb738c265541683f5e955821a31c882df727f44fe3596300c2",
+        "new": "598f9a1f5de7967438a35682248cb40891b841fdcd4e83106930eb089f64ffab",
+        "actual_prior": "50f6119e994f1dbb738c265541683f5e955821a31c882df727f44fe3596300c2",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "3b3bfe9594dc2f2b5e0b0e2cf6b489b258e989386cb9aaf2ea2a903249ce531a",
+        "new": "5380bddc73fa52529a6af8252ee3bd6c2abf024315ffe0437dc5569a7d96e25e",
+        "actual_prior": "3b3bfe9594dc2f2b5e0b0e2cf6b489b258e989386cb9aaf2ea2a903249ce531a",
+        "state": "verified"
+      },
+      {
+        "path": "harness/qa_batches.py",
+        "old": null,
+        "new": "767f30a6701d576d03399ac8c28d5890eabc6c2c1af8eb83a3e71a2587c1b860",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "orchestrator/engine.py",
+        "old": "ca0f8802755affe0dd2a9dfc48d159f19472a6d26b9d879f4f70b227473c5bf6",
+        "new": "c53458fdb01e959d594fc497baf4235264e613647f76e5d5512f39a4278f72b1",
+        "actual_prior": "ca0f8802755affe0dd2a9dfc48d159f19472a6d26b9d879f4f70b227473c5bf6",
+        "state": "verified"
+      },
+      {
+        "path": "pipeline/engine.py",
+        "old": "954168665f3d1834023a702790f90856f61d23c7d7ef1edb5e6e44087cfedcb8",
+        "new": "04c9675110241fa10b9339dd0b2c79ca050b4eb5283b8539a0b938f691002846",
+        "actual_prior": "954168665f3d1834023a702790f90856f61d23c7d7ef1edb5e6e44087cfedcb8",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.2_Enterprise_Agent_Performance_Optimization_Patch(1).zip",
+    "archive_sha256": "55dcc569973ae580d4c80acfb1b35426db7fb78d1a3ffae55d75e30d96c4cc65",
+    "files": [
+      {
+        "path": "pipeline/engine.py",
+        "old": "04c9675110241fa10b9339dd0b2c79ca050b4eb5283b8539a0b938f691002846",
+        "new": "26a891454b40c67dd0373dce429f8c74e9b89bfa798a6787bbb284a9b292c980",
+        "actual_prior": "04c9675110241fa10b9339dd0b2c79ca050b4eb5283b8539a0b938f691002846",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "598f9a1f5de7967438a35682248cb40891b841fdcd4e83106930eb089f64ffab",
+        "new": "f2b77d445ed9d6bca493556c462af819eeb11f61d74847b900651acc1db9f104",
+        "actual_prior": "598f9a1f5de7967438a35682248cb40891b841fdcd4e83106930eb089f64ffab",
+        "state": "verified"
+      },
+      {
+        "path": "standup/meetings.py",
+        "old": "bff6c9d9c32b27d8cb2d8f66c3a349149ae90d3523425805e684b931a74927c9",
+        "new": "afb5ee8643a9beed2917e62eaaa2b0c1e5bee80672c30940398dde1fc16ff538",
+        "actual_prior": "bff6c9d9c32b27d8cb2d8f66c3a349149ae90d3523425805e684b931a74927c9",
+        "state": "verified"
+      },
+      {
+        "path": "harness/qa_batches.py",
+        "old": "767f30a6701d576d03399ac8c28d5890eabc6c2c1af8eb83a3e71a2587c1b860",
+        "new": "be8b436746785111cab9088212e1894d2e945a44e4ea499b79bc81631a98bc63",
+        "actual_prior": "767f30a6701d576d03399ac8c28d5890eabc6c2c1af8eb83a3e71a2587c1b860",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "5380bddc73fa52529a6af8252ee3bd6c2abf024315ffe0437dc5569a7d96e25e",
+        "new": "fae66e250a4025b5edd65b8c38b97e86ef59de0b10250adde4bcdcdf71c5977c",
+        "actual_prior": "5380bddc73fa52529a6af8252ee3bd6c2abf024315ffe0437dc5569a7d96e25e",
+        "state": "verified"
+      },
+      {
+        "path": "web/server.py",
+        "old": "67124e500898ae7b72cdfd4947f0d042283867aa501f495ec6d7fc4ba04a7d6d",
+        "new": "5340b5d7166e409795590b2593c88c0336027388a7b5ae8b0bd60a9acf872e64",
+        "actual_prior": "67124e500898ae7b72cdfd4947f0d042283867aa501f495ec6d7fc4ba04a7d6d",
+        "state": "verified"
+      },
+      {
+        "path": "orchestrator/engine.py",
+        "old": "c53458fdb01e959d594fc497baf4235264e613647f76e5d5512f39a4278f72b1",
+        "new": "c16f984c23fcf31c17d32c260fc727d8fafeeb3af9403489899fef3f35e5acdb",
+        "actual_prior": "c53458fdb01e959d594fc497baf4235264e613647f76e5d5512f39a4278f72b1",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/app.js",
+        "old": "4d090b353d30da15852632912c1a1296088ba0eae44cc35bbc816ba6714396c6",
+        "new": "7950800d5097ce0c5e063d8be6ca59fddb8abdddb357381f37b26592546b1d77",
+        "actual_prior": "4d090b353d30da15852632912c1a1296088ba0eae44cc35bbc816ba6714396c6",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.3_TFS_Test_Plan_Suite_Integration_Fix_Patch(1).zip",
+    "archive_sha256": "93263f2566bb1985ff4570e0b874728f4f7e3e7e78947f56e0b95d4a64a073d9",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "b7f4c9f5ba2cb705c048db80a6ae009ea2e79aa674bf37c398bf0b7b57a97853",
+        "new": "5b81790e5bd30af3722a3542a495c2487e85e231fcc0bcd4f08c6089de0de606",
+        "actual_prior": "b7f4c9f5ba2cb705c048db80a6ae009ea2e79aa674bf37c398bf0b7b57a97853",
+        "state": "verified"
+      },
+      {
+        "path": "pipeline/engine.py",
+        "old": "26a891454b40c67dd0373dce429f8c74e9b89bfa798a6787bbb284a9b292c980",
+        "new": "4d179a7dc0f438583e9eef9d44dca33fa95e955d0843e99725a08122e32b4d88",
+        "actual_prior": "26a891454b40c67dd0373dce429f8c74e9b89bfa798a6787bbb284a9b292c980",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "f2b77d445ed9d6bca493556c462af819eeb11f61d74847b900651acc1db9f104",
+        "new": "ef6aff52e3c24cca99d13fcbab7b05ab0a807837a3548d2023857ba1fb7b2843",
+        "actual_prior": "f2b77d445ed9d6bca493556c462af819eeb11f61d74847b900651acc1db9f104",
+        "state": "verified"
+      },
+      {
+        "path": "integrations/tfs.py",
+        "old": "1e21031d999b0c83a501211ff2e6dc4e16355a86ab0a756168b8d601c9b5d514",
+        "new": "7e5b70150ee9cadcbeb51aaf977b72090055cef3a07a886dc71821284af8844a",
+        "actual_prior": "1e21031d999b0c83a501211ff2e6dc4e16355a86ab0a756168b8d601c9b5d514",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/app.js",
+        "old": "7950800d5097ce0c5e063d8be6ca59fddb8abdddb357381f37b26592546b1d77",
+        "new": "f2fefb76da9989bab70d4356e56f88b938adbcf8bc1cf18b4e7a2dbd319d5b99",
+        "actual_prior": "7950800d5097ce0c5e063d8be6ca59fddb8abdddb357381f37b26592546b1d77",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.4_Enterprise_UI_UX_Design_Studio_Patch(1).zip",
+    "archive_sha256": "8d8397d9c14e84f4916ad0268e47aff2f8ac315b97cfaa95e0fa7c6002abf6cc",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "5b81790e5bd30af3722a3542a495c2487e85e231fcc0bcd4f08c6089de0de606",
+        "new": "8e50093233a7881eb46344b21dcb0880dc51231a91cb87c3b3c67f4fa68623d4",
+        "actual_prior": "5b81790e5bd30af3722a3542a495c2487e85e231fcc0bcd4f08c6089de0de606",
+        "state": "verified"
+      },
+      {
+        "path": "pipeline/artifacts.py",
+        "old": "a65f21c02953bca8891a6e1f1d7d10672d1446d92521c471e5601962cb1d2b9b",
+        "new": "6c7e270e728a0345c29e273ed6b20f12c6984b4bd39e785da47d5269d0fdea6b",
+        "actual_prior": "a65f21c02953bca8891a6e1f1d7d10672d1446d92521c471e5601962cb1d2b9b",
+        "state": "verified"
+      },
+      {
+        "path": "pipeline/engine.py",
+        "old": "4d179a7dc0f438583e9eef9d44dca33fa95e955d0843e99725a08122e32b4d88",
+        "new": "10a5e5944ad287b89aaa4e6ae0c69a0a6c75a1e7613dee83ec96b110006aef65",
+        "actual_prior": "4d179a7dc0f438583e9eef9d44dca33fa95e955d0843e99725a08122e32b4d88",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "ef6aff52e3c24cca99d13fcbab7b05ab0a807837a3548d2023857ba1fb7b2843",
+        "new": "7218abbb1d7f5ce0a4367cb4b365a274c471fafb000fe3a150dda8ec92a9aaf1",
+        "actual_prior": "ef6aff52e3c24cca99d13fcbab7b05ab0a807837a3548d2023857ba1fb7b2843",
+        "state": "verified"
+      },
+      {
+        "path": "harness/tools.py",
+        "old": "7f105f21db2e5224969c3ff47d41ac7ed4cf5b9441d944f797dc2b45586e3119",
+        "new": "e5b2ee90520babef67ad655131daa79d4d6b3801cd3911ef6069a15781a15352",
+        "actual_prior": "7f105f21db2e5224969c3ff47d41ac7ed4cf5b9441d944f797dc2b45586e3119",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "fae66e250a4025b5edd65b8c38b97e86ef59de0b10250adde4bcdcdf71c5977c",
+        "new": "ca2a2899b787704871e6fdfda98979714e868b007dd95586691c7960eed83268",
+        "actual_prior": "fae66e250a4025b5edd65b8c38b97e86ef59de0b10250adde4bcdcdf71c5977c",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "886d48fc99c73ac83064dfe52f2f87b39dd70866472a987a558c325ec4d736ee",
+        "new": "16b3d0aae17bdc0addc248f29abff974a40253f9e439f2a24234f93adbe52bb9",
+        "actual_prior": "886d48fc99c73ac83064dfe52f2f87b39dd70866472a987a558c325ec4d736ee",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "15cf2ed4d881bf7ea1d1d550ef251f28156ae8281053df5fc56f40fea2a22b05",
+        "new": "0dc333b81afc3e836add2cd1b1b0751036f9e855f0f58ea6b5e4b9553fd36b87",
+        "actual_prior": "15cf2ed4d881bf7ea1d1d550ef251f28156ae8281053df5fc56f40fea2a22b05",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.5_Development_Agent_Build_Recovery_Patch(1).zip",
+    "archive_sha256": "00461e1a782ff0dd0e4f48626f1c50d7f16f941ef31297d3239396a420a73577",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "8e50093233a7881eb46344b21dcb0880dc51231a91cb87c3b3c67f4fa68623d4",
+        "new": "105330e7be796570a190b9b1dbd1788cab69fbf56175722371929d1eeb28edc5",
+        "actual_prior": "8e50093233a7881eb46344b21dcb0880dc51231a91cb87c3b3c67f4fa68623d4",
+        "state": "verified"
+      },
+      {
+        "path": "pipeline/engine.py",
+        "old": "10a5e5944ad287b89aaa4e6ae0c69a0a6c75a1e7613dee83ec96b110006aef65",
+        "new": "e9ce5cb6ecbfc8c52a9784f1db0411ecce96ef706652b754a793186042f4b6c1",
+        "actual_prior": "10a5e5944ad287b89aaa4e6ae0c69a0a6c75a1e7613dee83ec96b110006aef65",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "7218abbb1d7f5ce0a4367cb4b365a274c471fafb000fe3a150dda8ec92a9aaf1",
+        "new": "9bbfaabefd1d690e112ace48142043356e7db754753ead7e2ae6793ad4f12f50",
+        "actual_prior": "7218abbb1d7f5ce0a4367cb4b365a274c471fafb000fe3a150dda8ec92a9aaf1",
+        "state": "verified"
+      },
+      {
+        "path": "harness/tools.py",
+        "old": "e5b2ee90520babef67ad655131daa79d4d6b3801cd3911ef6069a15781a15352",
+        "new": "e91216d34542f79b21cc80396a7f7dfc6b48e7fc1819806cdf9fdf9562b821cf",
+        "actual_prior": "e5b2ee90520babef67ad655131daa79d4d6b3801cd3911ef6069a15781a15352",
+        "state": "verified"
+      },
+      {
+        "path": "harness/build_recovery.py",
+        "old": null,
+        "new": "fb33e678222b53fa651e95843a70ffadebde8a7b060b4ac18c672b0c21219376",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "ca2a2899b787704871e6fdfda98979714e868b007dd95586691c7960eed83268",
+        "new": "81ac43f85397889952e64da57766dc80afe318ae7e3fc4b80356b4659c81a0a0",
+        "actual_prior": "ca2a2899b787704871e6fdfda98979714e868b007dd95586691c7960eed83268",
+        "state": "verified"
+      },
+      {
+        "path": "orchestrator/engine.py",
+        "old": "c16f984c23fcf31c17d32c260fc727d8fafeeb3af9403489899fef3f35e5acdb",
+        "new": "b71c429a00ee10d398b26431ce27f323e91517ae659dcb31cf78dc5a4a507107",
+        "actual_prior": "c16f984c23fcf31c17d32c260fc727d8fafeeb3af9403489899fef3f35e5acdb",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.6_Enterprise_UI_UX_Agent_Optimization_Recovery_Patch(1).zip",
+    "archive_sha256": "d6c9c975ab9c1743a1f17a45f1087ab0ff917dc4bd5c5406ba95d34e2353d521",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "105330e7be796570a190b9b1dbd1788cab69fbf56175722371929d1eeb28edc5",
+        "new": "1fa750e8872086d588211d6c6c20c090d1138d2035ccbd2a04b3bbd4d871a2ec",
+        "actual_prior": "105330e7be796570a190b9b1dbd1788cab69fbf56175722371929d1eeb28edc5",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "9bbfaabefd1d690e112ace48142043356e7db754753ead7e2ae6793ad4f12f50",
+        "new": "8e422be8a09d9afd1520123da883c6faba4d3cf6cfa827e4f9d0980b86eb3e85",
+        "actual_prior": "9bbfaabefd1d690e112ace48142043356e7db754753ead7e2ae6793ad4f12f50",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": null,
+        "new": "8d53aa5f4403405a491c2b2b02ca919724a039834aedc3e5613c5b57e39d7dfa",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "81ac43f85397889952e64da57766dc80afe318ae7e3fc4b80356b4659c81a0a0",
+        "new": "9790ec565e6f88a45f24058ad22a40f81f4f39afebb8f38f713b90b5331f8990",
+        "actual_prior": "81ac43f85397889952e64da57766dc80afe318ae7e3fc4b80356b4659c81a0a0",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "16b3d0aae17bdc0addc248f29abff974a40253f9e439f2a24234f93adbe52bb9",
+        "new": "00f5ccb639486516a126e18f7b166813e5b6500ac83af3e25362eaa3694fa38a",
+        "actual_prior": "16b3d0aae17bdc0addc248f29abff974a40253f9e439f2a24234f93adbe52bb9",
+        "state": "verified"
+      },
+      {
+        "path": "orchestrator/engine.py",
+        "old": "b71c429a00ee10d398b26431ce27f323e91517ae659dcb31cf78dc5a4a507107",
+        "new": "108b5520800ed03e51d322b98c280fedfe3dec7336dcb218e1fa9cb0367803cd",
+        "actual_prior": "b71c429a00ee10d398b26431ce27f323e91517ae659dcb31cf78dc5a4a507107",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "0dc333b81afc3e836add2cd1b1b0751036f9e855f0f58ea6b5e4b9553fd36b87",
+        "new": "0d66a6ba6876e43d25373aa558a362a77f190b83ef374738d0b8b70b5316b51c",
+        "actual_prior": "0dc333b81afc3e836add2cd1b1b0751036f9e855f0f58ea6b5e4b9553fd36b87",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.7_Low_Memory_Performance_UI_Preview_Patch(1).zip",
+    "archive_sha256": "c0b045cef6b12b9225c67d5e1710b76b12e1ccf018d9622e643bba195f8b95dd",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "1fa750e8872086d588211d6c6c20c090d1138d2035ccbd2a04b3bbd4d871a2ec",
+        "new": "0670ae874ef15cf2ebee09b0d111e23d3a9990f3d13a8024baecbd21b494bbda",
+        "actual_prior": "1fa750e8872086d588211d6c6c20c090d1138d2035ccbd2a04b3bbd4d871a2ec",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "8e422be8a09d9afd1520123da883c6faba4d3cf6cfa827e4f9d0980b86eb3e85",
+        "new": "5c051265982eb80a905ce400e2a9b4d64e8261829b13140a3cb95324e2ee55eb",
+        "actual_prior": "8e422be8a09d9afd1520123da883c6faba4d3cf6cfa827e4f9d0980b86eb3e85",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": null,
+        "new": "702112181534cffc081cd4eb0948e6f0fa38abcceb9d68df1238afb7d1405f12",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "8d53aa5f4403405a491c2b2b02ca919724a039834aedc3e5613c5b57e39d7dfa",
+        "new": "1443bbb6954e589952f3bd5f4944d62821d082b8939ec669bcfce212d76b734b",
+        "actual_prior": "8d53aa5f4403405a491c2b2b02ca919724a039834aedc3e5613c5b57e39d7dfa",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "00f5ccb639486516a126e18f7b166813e5b6500ac83af3e25362eaa3694fa38a",
+        "new": "97e57340c20727ef8cd03e48244d1003771e058de5b45d883cbae9e26e925e99",
+        "actual_prior": "00f5ccb639486516a126e18f7b166813e5b6500ac83af3e25362eaa3694fa38a",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "0d66a6ba6876e43d25373aa558a362a77f190b83ef374738d0b8b70b5316b51c",
+        "new": "d7a1afcc847363eb1d27d598ad8678ba818962a16f45d370d0ab51212a99dd58",
+        "actual_prior": "0d66a6ba6876e43d25373aa558a362a77f190b83ef374738d0b8b70b5316b51c",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.8_Enterprise_UI_UX_Studio_Patch(2).zip",
+    "archive_sha256": "77bc507cde49bfc4dbe9b7dea94236d71e6a1c9c6d900986f7e2e7414a09a95f",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "0670ae874ef15cf2ebee09b0d111e23d3a9990f3d13a8024baecbd21b494bbda",
+        "new": "35ae60b9d174789022728ce900dc77af9c60ba12ca1a3ca7bea2ed1558880fbc",
+        "actual_prior": "0670ae874ef15cf2ebee09b0d111e23d3a9990f3d13a8024baecbd21b494bbda",
+        "state": "verified"
+      },
+      {
+        "path": "llm/gateway.py",
+        "old": "5c051265982eb80a905ce400e2a9b4d64e8261829b13140a3cb95324e2ee55eb",
+        "new": "a534326780c8e47b73f452cb3492db06f915ee3f99eb9adbcebd3dab8bcc9a88",
+        "actual_prior": "5c051265982eb80a905ce400e2a9b4d64e8261829b13140a3cb95324e2ee55eb",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "702112181534cffc081cd4eb0948e6f0fa38abcceb9d68df1238afb7d1405f12",
+        "new": "9419fd4079b06796ac3f658f7ea8da82293ab3fac8f89833575c976f60741b1a",
+        "actual_prior": "702112181534cffc081cd4eb0948e6f0fa38abcceb9d68df1238afb7d1405f12",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "97e57340c20727ef8cd03e48244d1003771e058de5b45d883cbae9e26e925e99",
+        "new": "f24edfdf6057e1772c303142b811dfecd12c4c58b2eed3337015efab4af362f1",
+        "actual_prior": "97e57340c20727ef8cd03e48244d1003771e058de5b45d883cbae9e26e925e99",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "d7a1afcc847363eb1d27d598ad8678ba818962a16f45d370d0ab51212a99dd58",
+        "new": "3b31b81019e3d37562c4485fa1b68a81af0a367ab0f586ada6e68a808a67685c",
+        "actual_prior": "d7a1afcc847363eb1d27d598ad8678ba818962a16f45d370d0ab51212a99dd58",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.9_Enterprise_UI_UX_Upgrade(1).zip",
+    "archive_sha256": "4db534b4b702f482669ec1f55e4d4963453e964e06806d12c69328364c34869e",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "35ae60b9d174789022728ce900dc77af9c60ba12ca1a3ca7bea2ed1558880fbc",
+        "new": "1d3c4fee860f9364a93a5b28476e9b797eac31fa8002e78046b3ffb7c4504855",
+        "actual_prior": "35ae60b9d174789022728ce900dc77af9c60ba12ca1a3ca7bea2ed1558880fbc",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "9419fd4079b06796ac3f658f7ea8da82293ab3fac8f89833575c976f60741b1a",
+        "new": "f9b28784ab389007028c0dd7ea93b165ca7a395d6b12d1dd605c12d9e710f2ec",
+        "actual_prior": "9419fd4079b06796ac3f658f7ea8da82293ab3fac8f89833575c976f60741b1a",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "f24edfdf6057e1772c303142b811dfecd12c4c58b2eed3337015efab4af362f1",
+        "new": "288165e1fdbf48a221345bf7b32b4aff5ab4cd4e2c5edfabce656eaa925d1baa",
+        "actual_prior": "f24edfdf6057e1772c303142b811dfecd12c4c58b2eed3337015efab4af362f1",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "3b31b81019e3d37562c4485fa1b68a81af0a367ab0f586ada6e68a808a67685c",
+        "new": "367d87b58fe3ca7d4ddbcdd527a5080b4ca4785d62041f9d05b2bc1a526b0901",
+        "actual_prior": "3b31b81019e3d37562c4485fa1b68a81af0a367ab0f586ada6e68a808a67685c",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.10_Structural_UI_Upgrade(1).zip",
+    "archive_sha256": "e2bad463a2363e344011a263d27009b247d5245207d0d4db431ef06701dc6eee",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "1d3c4fee860f9364a93a5b28476e9b797eac31fa8002e78046b3ffb7c4504855",
+        "new": "64c30abb1d53a56655155b88bcbf377735b5a6122322aee3c9eff3ddf4f89560",
+        "actual_prior": "1d3c4fee860f9364a93a5b28476e9b797eac31fa8002e78046b3ffb7c4504855",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "f9b28784ab389007028c0dd7ea93b165ca7a395d6b12d1dd605c12d9e710f2ec",
+        "new": "2f7632dc035b0c112fd390e4939ef3037b670204d812aba5f49ee1230c0eae99",
+        "actual_prior": "f9b28784ab389007028c0dd7ea93b165ca7a395d6b12d1dd605c12d9e710f2ec",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "288165e1fdbf48a221345bf7b32b4aff5ab4cd4e2c5edfabce656eaa925d1baa",
+        "new": "30c0024adc06db8119f6eb2131cfc8e1c8c45228c31b9e14d07c3c135953e5e1",
+        "actual_prior": "288165e1fdbf48a221345bf7b32b4aff5ab4cd4e2c5edfabce656eaa925d1baa",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "367d87b58fe3ca7d4ddbcdd527a5080b4ca4785d62041f9d05b2bc1a526b0901",
+        "new": "6a125a24bddd61fd513c7419c543ff9f2b321141b8f441d3166b4613aace6f8f",
+        "actual_prior": "367d87b58fe3ca7d4ddbcdd527a5080b4ca4785d62041f9d05b2bc1a526b0901",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.11_Compact_AI_Enterprise_Upgrade.zip",
+    "archive_sha256": "101c9039246344ce65ae44762f060cebf511eca32cb4584889e9b67c0c4926bf",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "64c30abb1d53a56655155b88bcbf377735b5a6122322aee3c9eff3ddf4f89560",
+        "new": "5ce9bbb8dd047b7df4dbe3454a902b7f59fa31fd7d059774ff831e46aa1ecfeb",
+        "actual_prior": "64c30abb1d53a56655155b88bcbf377735b5a6122322aee3c9eff3ddf4f89560",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "2f7632dc035b0c112fd390e4939ef3037b670204d812aba5f49ee1230c0eae99",
+        "new": "d39f90322d2a24b0125fe69eb65087be78c32640d783362ed6d8e81fa9919633",
+        "actual_prior": "2f7632dc035b0c112fd390e4939ef3037b670204d812aba5f49ee1230c0eae99",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "30c0024adc06db8119f6eb2131cfc8e1c8c45228c31b9e14d07c3c135953e5e1",
+        "new": "f0392c0c6ecbdd2afd6df0df672e5ecacaafda07230824ce2d4cdde3d25f5959",
+        "actual_prior": "30c0024adc06db8119f6eb2131cfc8e1c8c45228c31b9e14d07c3c135953e5e1",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "6a125a24bddd61fd513c7419c543ff9f2b321141b8f441d3166b4613aace6f8f",
+        "new": "e95b15f911d403d1c46933dfcdb6ef703db3f35212d58e4f079a6e9dcd149da9",
+        "actual_prior": "6a125a24bddd61fd513c7419c543ff9f2b321141b8f441d3166b4613aace6f8f",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "1443bbb6954e589952f3bd5f4944d62821d082b8939ec669bcfce212d76b734b",
+        "new": "1c5bd14adbc09d3d21d7432344712410610b93b17f4b0f237e45272110a59a25",
+        "actual_prior": "1443bbb6954e589952f3bd5f4944d62821d082b8939ec669bcfce212d76b734b",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.12_Selector_Bilingual_Patch.zip",
+    "archive_sha256": "39a5d2d163087ba267380523125ed816e63cd867dff9e2b70af12320c77fa6b3",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "5ce9bbb8dd047b7df4dbe3454a902b7f59fa31fd7d059774ff831e46aa1ecfeb",
+        "new": "10f94108a8256fc7ac242291a23f9cd9d66784c69a4932e428d52350810d3753",
+        "actual_prior": "5ce9bbb8dd047b7df4dbe3454a902b7f59fa31fd7d059774ff831e46aa1ecfeb",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "e95b15f911d403d1c46933dfcdb6ef703db3f35212d58e4f079a6e9dcd149da9",
+        "new": "e35e120c3d7c878dc0d8a8292b7ad8715c5082e7ac58647af8ed3475c8da79ba",
+        "actual_prior": "e95b15f911d403d1c46933dfcdb6ef703db3f35212d58e4f079a6e9dcd149da9",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "d39f90322d2a24b0125fe69eb65087be78c32640d783362ed6d8e81fa9919633",
+        "new": "e8a882c1bdcf82f5ad4ecbde39fc6f5d27914b3c16d6b4398635db868c797bc4",
+        "actual_prior": "d39f90322d2a24b0125fe69eb65087be78c32640d783362ed6d8e81fa9919633",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "1c5bd14adbc09d3d21d7432344712410610b93b17f4b0f237e45272110a59a25",
+        "new": "7106bba784c61bc6c7f472289f945c2af73ac7d07f7ed6920a5a7601f2420eb5",
+        "actual_prior": "1c5bd14adbc09d3d21d7432344712410610b93b17f4b0f237e45272110a59a25",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.13_Component_Layout_Upgrade.zip",
+    "archive_sha256": "5fb058ae365ceaa5650bd753d17002aab9d9eddf996d4651eb3d7d80c88e1363",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "10f94108a8256fc7ac242291a23f9cd9d66784c69a4932e428d52350810d3753",
+        "new": "915267cf0728938a0ab2d9292c1b2e81d1e18d9b8a6c6c58d4254e2333a9a9c9",
+        "actual_prior": "10f94108a8256fc7ac242291a23f9cd9d66784c69a4932e428d52350810d3753",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "e35e120c3d7c878dc0d8a8292b7ad8715c5082e7ac58647af8ed3475c8da79ba",
+        "new": "8209796c19b115f8224dace04c8dd493461864e92d8ebbd87fa5a56df43848a5",
+        "actual_prior": "e35e120c3d7c878dc0d8a8292b7ad8715c5082e7ac58647af8ed3475c8da79ba",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "e8a882c1bdcf82f5ad4ecbde39fc6f5d27914b3c16d6b4398635db868c797bc4",
+        "new": "fd6aa62f755b51f935f0b5594fe71299e89e4604e6d81de375957379d5a1ce3c",
+        "actual_prior": "e8a882c1bdcf82f5ad4ecbde39fc6f5d27914b3c16d6b4398635db868c797bc4",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "7106bba784c61bc6c7f472289f945c2af73ac7d07f7ed6920a5a7601f2420eb5",
+        "new": "8d2ab4e962c07192e4511b5931c18fbffb6e4b2adf5d9fc9daebf9336209cd62",
+        "actual_prior": "7106bba784c61bc6c7f472289f945c2af73ac7d07f7ed6920a5a7601f2420eb5",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.14_Interactive_Enterprise_Preview_Patch.zip",
+    "archive_sha256": "2dd18e8bea210ac067bbf797c00410647faf018407c64c29f40b0efe27c6fffa",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "915267cf0728938a0ab2d9292c1b2e81d1e18d9b8a6c6c58d4254e2333a9a9c9",
+        "new": "bb528dd2049fa01882c1cd787b02740d6275adebd46bb2d54b508fe50f02309d",
+        "actual_prior": "915267cf0728938a0ab2d9292c1b2e81d1e18d9b8a6c6c58d4254e2333a9a9c9",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "8d2ab4e962c07192e4511b5931c18fbffb6e4b2adf5d9fc9daebf9336209cd62",
+        "new": "a5fb99ca8ee4ac737d207eb98cac204a3eb671f0e45d47e353588e8e4bacb00e",
+        "actual_prior": "8d2ab4e962c07192e4511b5931c18fbffb6e4b2adf5d9fc9daebf9336209cd62",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "fd6aa62f755b51f935f0b5594fe71299e89e4604e6d81de375957379d5a1ce3c",
+        "new": "06d8b6ffe58682b1b5bba3633ab7b52964edc003cb32e9372d51e779dbbd080e",
+        "actual_prior": "fd6aa62f755b51f935f0b5594fe71299e89e4604e6d81de375957379d5a1ce3c",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "f0392c0c6ecbdd2afd6df0df672e5ecacaafda07230824ce2d4cdde3d25f5959",
+        "new": "87eed2d6204c04798c2b1f0fb29eb37bba7f6a36af5e0c7817a92e69fa6b1442",
+        "actual_prior": "f0392c0c6ecbdd2afd6df0df672e5ecacaafda07230824ce2d4cdde3d25f5959",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "8209796c19b115f8224dace04c8dd493461864e92d8ebbd87fa5a56df43848a5",
+        "new": "095e75cc45311923f29609eb93c3e452860321e77a5a7be423eb6d987e21ecc1",
+        "actual_prior": "8209796c19b115f8224dace04c8dd493461864e92d8ebbd87fa5a56df43848a5",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.15_Contextual_Enterprise_Upgrade.zip",
+    "archive_sha256": "6228c3b3ef73535c866e7417f9443e3820f93b8a8e9bd5b2d2e05cb097a769fb",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "bb528dd2049fa01882c1cd787b02740d6275adebd46bb2d54b508fe50f02309d",
+        "new": "cce3340da06157671e8ce159083275411bec843a1cef2b5f726645851f5c0fc9",
+        "actual_prior": "bb528dd2049fa01882c1cd787b02740d6275adebd46bb2d54b508fe50f02309d",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "a5fb99ca8ee4ac737d207eb98cac204a3eb671f0e45d47e353588e8e4bacb00e",
+        "new": "bf0b62f134ab2602d24f5372c36255948fe0a4dba088e49fde09e7f4d83c8548",
+        "actual_prior": "a5fb99ca8ee4ac737d207eb98cac204a3eb671f0e45d47e353588e8e4bacb00e",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "06d8b6ffe58682b1b5bba3633ab7b52964edc003cb32e9372d51e779dbbd080e",
+        "new": "4999659741b634f46db0b727d1c1fd1444605c761725560f2e4985e36b8b7d6a",
+        "actual_prior": "06d8b6ffe58682b1b5bba3633ab7b52964edc003cb32e9372d51e779dbbd080e",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "87eed2d6204c04798c2b1f0fb29eb37bba7f6a36af5e0c7817a92e69fa6b1442",
+        "new": "87eed2d6204c04798c2b1f0fb29eb37bba7f6a36af5e0c7817a92e69fa6b1442",
+        "actual_prior": "87eed2d6204c04798c2b1f0fb29eb37bba7f6a36af5e0c7817a92e69fa6b1442",
+        "state": "already present"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "095e75cc45311923f29609eb93c3e452860321e77a5a7be423eb6d987e21ecc1",
+        "new": "2b433e88775915280a4bd976a4d39718778c616d23ee9bc128fc20d793f4d2ba",
+        "actual_prior": "095e75cc45311923f29609eb93c3e452860321e77a5a7be423eb6d987e21ecc1",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.16_Structured_Workspace_Upgrade.zip",
+    "archive_sha256": "49218080311d6649e8df23009b59b46fef4357afe502a499cd2ad17d0f8b7cda",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "cce3340da06157671e8ce159083275411bec843a1cef2b5f726645851f5c0fc9",
+        "new": "0b0ba66eb57f8c4c303ca82360dcf607876d5b25f09ec9619c400939bc2097df",
+        "actual_prior": "cce3340da06157671e8ce159083275411bec843a1cef2b5f726645851f5c0fc9",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "bf0b62f134ab2602d24f5372c36255948fe0a4dba088e49fde09e7f4d83c8548",
+        "new": "dd188631ea4d7a7fdaa9a36b571b0467af508429c04debcf4a826426adf50dbf",
+        "actual_prior": "bf0b62f134ab2602d24f5372c36255948fe0a4dba088e49fde09e7f4d83c8548",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "4999659741b634f46db0b727d1c1fd1444605c761725560f2e4985e36b8b7d6a",
+        "new": "ad1f7c863183a7ca36eb6cd96396d1364abe3e107240da874f9ecfcea3581c0b",
+        "actual_prior": "4999659741b634f46db0b727d1c1fd1444605c761725560f2e4985e36b8b7d6a",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "87eed2d6204c04798c2b1f0fb29eb37bba7f6a36af5e0c7817a92e69fa6b1442",
+        "new": "f84838f6a32c3e19cd22eba8f1f1f3d3d2d213b20806f099fe4cf29db4b87033",
+        "actual_prior": "87eed2d6204c04798c2b1f0fb29eb37bba7f6a36af5e0c7817a92e69fa6b1442",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "2b433e88775915280a4bd976a4d39718778c616d23ee9bc128fc20d793f4d2ba",
+        "new": "2b433e88775915280a4bd976a4d39718778c616d23ee9bc128fc20d793f4d2ba",
+        "actual_prior": "2b433e88775915280a4bd976a4d39718778c616d23ee9bc128fc20d793f4d2ba",
+        "state": "already present"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.17_Premium_Enterprise_Design.zip",
+    "archive_sha256": "e4006badfdf4c82a2b797d1403de5a658524016f4a48fa88a629fc741d549485",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "0b0ba66eb57f8c4c303ca82360dcf607876d5b25f09ec9619c400939bc2097df",
+        "new": "08f26b3d42ae5a3e10e6be9706a4adc10fa2291e7ece0170682938247baa433f",
+        "actual_prior": "0b0ba66eb57f8c4c303ca82360dcf607876d5b25f09ec9619c400939bc2097df",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "dd188631ea4d7a7fdaa9a36b571b0467af508429c04debcf4a826426adf50dbf",
+        "new": "dd188631ea4d7a7fdaa9a36b571b0467af508429c04debcf4a826426adf50dbf",
+        "actual_prior": "dd188631ea4d7a7fdaa9a36b571b0467af508429c04debcf4a826426adf50dbf",
+        "state": "already present"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "ad1f7c863183a7ca36eb6cd96396d1364abe3e107240da874f9ecfcea3581c0b",
+        "new": "35415945aa6322b9ce6eb0c767daa3b1816e7e8634ba9c2e2daeb9f00486e3cd",
+        "actual_prior": "ad1f7c863183a7ca36eb6cd96396d1364abe3e107240da874f9ecfcea3581c0b",
+        "state": "verified"
+      },
+      {
+        "path": "web/routes_mgmt.py",
+        "old": "f84838f6a32c3e19cd22eba8f1f1f3d3d2d213b20806f099fe4cf29db4b87033",
+        "new": "aea5162e4d8ab516eaa4a2dd374821c5f8cd7b40d16ae5df2d86e3b09eec8fbc",
+        "actual_prior": "f84838f6a32c3e19cd22eba8f1f1f3d3d2d213b20806f099fe4cf29db4b87033",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/enterprise.js",
+        "old": "2b433e88775915280a4bd976a4d39718778c616d23ee9bc128fc20d793f4d2ba",
+        "new": "2b433e88775915280a4bd976a4d39718778c616d23ee9bc128fc20d793f4d2ba",
+        "actual_prior": "2b433e88775915280a4bd976a4d39718778c616d23ee9bc128fc20d793f4d2ba",
+        "state": "already present"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.18_Layout_Performance_Upgrade.zip",
+    "archive_sha256": "32f3f8e4caa8895d165b9197eb3f48e683c16e255d51f9210ee721fe3405cd18",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "08f26b3d42ae5a3e10e6be9706a4adc10fa2291e7ece0170682938247baa433f",
+        "new": "4383ba460c38f82f54b87031c0f5afb1bf092d452eb89d9579698a17d21e6845",
+        "actual_prior": "08f26b3d42ae5a3e10e6be9706a4adc10fa2291e7ece0170682938247baa433f",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "35415945aa6322b9ce6eb0c767daa3b1816e7e8634ba9c2e2daeb9f00486e3cd",
+        "new": "48e75212ab66e8d8ca74f6f97c0b2dcf73d1e2016539710039e04ce773bd4bb4",
+        "actual_prior": "35415945aa6322b9ce6eb0c767daa3b1816e7e8634ba9c2e2daeb9f00486e3cd",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "dd188631ea4d7a7fdaa9a36b571b0467af508429c04debcf4a826426adf50dbf",
+        "new": "12337ba6686cd9eee3379eca25bf540daaa220de93f8314b4d3737d6fd11dcae",
+        "actual_prior": "dd188631ea4d7a7fdaa9a36b571b0467af508429c04debcf4a826426adf50dbf",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "9790ec565e6f88a45f24058ad22a40f81f4f39afebb8f38f713b90b5331f8990",
+        "new": "eb084b79431d52d77339b3b9a5d59c74e4e0fe66e01b47a4eb4b451a5f904b4e",
+        "actual_prior": "9790ec565e6f88a45f24058ad22a40f81f4f39afebb8f38f713b90b5331f8990",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.19_Structured_Generation_Recovery.zip",
+    "archive_sha256": "43d28f8720415b76af7faecddd6cd350467af485535d71bdfbfe457d16e64e63",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "4383ba460c38f82f54b87031c0f5afb1bf092d452eb89d9579698a17d21e6845",
+        "new": "2045055fb38ceb20ecf67d515d56c42d0029f27156ec45e0897c8826d0993c75",
+        "actual_prior": "4383ba460c38f82f54b87031c0f5afb1bf092d452eb89d9579698a17d21e6845",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "48e75212ab66e8d8ca74f6f97c0b2dcf73d1e2016539710039e04ce773bd4bb4",
+        "new": "2c4486fb6aea33cc128bd3aa615c1720043e9b91596e14f9ab1eea61876d79e7",
+        "actual_prior": "48e75212ab66e8d8ca74f6f97c0b2dcf73d1e2016539710039e04ce773bd4bb4",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "12337ba6686cd9eee3379eca25bf540daaa220de93f8314b4d3737d6fd11dcae",
+        "new": "e347b95c4461254c76b9a6880e4b71ee7edb506508de7145d08d63cfa7ad20de",
+        "actual_prior": "12337ba6686cd9eee3379eca25bf540daaa220de93f8314b4d3737d6fd11dcae",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "eb084b79431d52d77339b3b9a5d59c74e4e0fe66e01b47a4eb4b451a5f904b4e",
+        "new": "06515f5ae3fa149c2e7b9d51fec0320bc6155d2d9c4800586e7f154faf76dd7d",
+        "actual_prior": "eb084b79431d52d77339b3b9a5d59c74e4e0fe66e01b47a4eb4b451a5f904b4e",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_plan.py",
+        "old": null,
+        "new": "fde240e4e5b8257eaca2abf887c4eafdfa8c88bdb74fa600b812168833529622",
+        "actual_prior": null,
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.20_Enterprise_Design_Engine_2.zip",
+    "archive_sha256": "87b057ddda3e966aa98db981460dc08467cfd5b1c7cdaeea846e4bb78425db36",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "2045055fb38ceb20ecf67d515d56c42d0029f27156ec45e0897c8826d0993c75",
+        "new": "620fb9e738c5d5efe7abdcea23e3591351463318c4b470ba68e8314c1e6bcd46",
+        "actual_prior": "2045055fb38ceb20ecf67d515d56c42d0029f27156ec45e0897c8826d0993c75",
+        "state": "verified"
+      },
+      {
+        "path": "harness/light_design.py",
+        "old": "2c4486fb6aea33cc128bd3aa615c1720043e9b91596e14f9ab1eea61876d79e7",
+        "new": "93fb021bc2ef014288333ee8490a8de2b545c39ac04684e12140cb263a568d35",
+        "actual_prior": "2c4486fb6aea33cc128bd3aa615c1720043e9b91596e14f9ab1eea61876d79e7",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_batches.py",
+        "old": "e347b95c4461254c76b9a6880e4b71ee7edb506508de7145d08d63cfa7ad20de",
+        "new": "187afa5e4ae4a340e51f3200f7b44e9dabf1a32f91766f69ee822f0fea3e99b6",
+        "actual_prior": "e347b95c4461254c76b9a6880e4b71ee7edb506508de7145d08d63cfa7ad20de",
+        "state": "verified"
+      },
+      {
+        "path": "harness/design_engine.py",
+        "old": null,
+        "new": "e8e4a85220b62eb6378b41caeae56d0952319e502ca9bc84df54a491e006cfcd",
+        "actual_prior": null,
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.21_Development_Optimization.zip",
+    "archive_sha256": "fc7f1171b1d1fef898b9f4e115557a7ff7fdb43ce7804bd15bbfafd8d3255fde",
+    "files": [
+      {
+        "path": "harness/loop.py",
+        "old": "06515f5ae3fa149c2e7b9d51fec0320bc6155d2d9c4800586e7f154faf76dd7d",
+        "new": "a39f1d5df8df578c92baadf153346511d42f723609b4071896bb58ac1ec9318c",
+        "actual_prior": "06515f5ae3fa149c2e7b9d51fec0320bc6155d2d9c4800586e7f154faf76dd7d",
+        "state": "verified"
+      },
+      {
+        "path": "__init__.py",
+        "old": "620fb9e738c5d5efe7abdcea23e3591351463318c4b470ba68e8314c1e6bcd46",
+        "new": "dc70e0d5dfedbadd1d0fcb07732fba86bb7b6f3b264f973681a00422cddf3823",
+        "actual_prior": "620fb9e738c5d5efe7abdcea23e3591351463318c4b470ba68e8314c1e6bcd46",
+        "state": "verified"
+      },
+      {
+        "path": "harness/development_performance.py",
+        "old": null,
+        "new": "3b0680ee4e25f8f197d1c4a3f0890e10e2ca34c420cac3b328ff4ff5dde83a32",
+        "actual_prior": null,
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.22_Universal_Portable_Development_Runtime_Hybrid_Execution_Engine.zip",
+    "archive_sha256": "4b38b2afa979275af23be132f67f6436682542dbc472e26f6dfd3195d0a6b804",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "dc70e0d5dfedbadd1d0fcb07732fba86bb7b6f3b264f973681a00422cddf3823",
+        "new": "b47d417c8d1a25ddb0ead9a20e60c9dfae7a2fe90b841a7a8a2eb43d27590ee0",
+        "actual_prior": "dc70e0d5dfedbadd1d0fcb07732fba86bb7b6f3b264f973681a00422cddf3823",
+        "state": "verified"
+      },
+      {
+        "path": "harness/build_recovery.py",
+        "old": "fb33e678222b53fa651e95843a70ffadebde8a7b060b4ac18c672b0c21219376",
+        "new": "6e8790c1caac04c92fb9922cb49534a54acff942d1f72be91e4fdd63e4485e89",
+        "actual_prior": "fb33e678222b53fa651e95843a70ffadebde8a7b060b4ac18c672b0c21219376",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "a39f1d5df8df578c92baadf153346511d42f723609b4071896bb58ac1ec9318c",
+        "new": "2c556b9ec2b3bc8fd547ad2909c245d534526292f71dcf0725bd9836dc75e1b2",
+        "actual_prior": "a39f1d5df8df578c92baadf153346511d42f723609b4071896bb58ac1ec9318c",
+        "state": "verified"
+      },
+      {
+        "path": "harness/portable_runtime.py",
+        "old": null,
+        "new": "0a0d614617ee926de0b060d399811493ea94d21e0f4015527ade41fc684e5de2",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "harness/tools.py",
+        "old": "e91216d34542f79b21cc80396a7f7dfc6b48e7fc1819806cdf9fdf9562b821cf",
+        "new": "383d5a42c236af685b60cbeca92b3310ef0a7734f55cf911824015dfa1d2c1a1",
+        "actual_prior": "e91216d34542f79b21cc80396a7f7dfc6b48e7fc1819806cdf9fdf9562b821cf",
+        "state": "verified"
+      },
+      {
+        "path": "prereq/detector.py",
+        "old": "09e063eac6e798c9b491bb3c58973e7849369df57305309148e3a392a91ca4bf",
+        "new": "eacdab4833a91c4f3830c538162dcb720bf05b71a1f95bb04b254d4d3387b861",
+        "actual_prior": "09e063eac6e798c9b491bb3c58973e7849369df57305309148e3a392a91ca4bf",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.23_Live_Development_Progress_Performance_Upgrade.zip",
+    "archive_sha256": "cff2067ce810917eea2065d19db8c685e1a1957df16b3c8d22a35185a998324b",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "b47d417c8d1a25ddb0ead9a20e60c9dfae7a2fe90b841a7a8a2eb43d27590ee0",
+        "new": "fbba8fc776425858a3d5e4358bb788af8a9572d23d525389db528064ef8ee9e0",
+        "actual_prior": "b47d417c8d1a25ddb0ead9a20e60c9dfae7a2fe90b841a7a8a2eb43d27590ee0",
+        "state": "verified"
+      },
+      {
+        "path": "harness/development_performance.py",
+        "old": "3b0680ee4e25f8f197d1c4a3f0890e10e2ca34c420cac3b328ff4ff5dde83a32",
+        "new": "3b0680ee4e25f8f197d1c4a3f0890e10e2ca34c420cac3b328ff4ff5dde83a32",
+        "actual_prior": "3b0680ee4e25f8f197d1c4a3f0890e10e2ca34c420cac3b328ff4ff5dde83a32",
+        "state": "already present"
+      },
+      {
+        "path": "harness/development_progress.py",
+        "old": null,
+        "new": "fe06adf37151b0844c84f3d4dc564e30dd0139d5e5bab0c3404ea0c33f7dd4df",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "2c556b9ec2b3bc8fd547ad2909c245d534526292f71dcf0725bd9836dc75e1b2",
+        "new": "a66ab10dd1365ddc3a1fec18377f483e0e7220d6b85a724a98a36db3d0148bff",
+        "actual_prior": "2c556b9ec2b3bc8fd547ad2909c245d534526292f71dcf0725bd9836dc75e1b2",
+        "state": "verified"
+      },
+      {
+        "path": "web/server.py",
+        "old": "5340b5d7166e409795590b2593c88c0336027388a7b5ae8b0bd60a9acf872e64",
+        "new": "63dca910ddbc14ff453b84f40721447381b3fa08a92966d15f895bece0c5eae7",
+        "actual_prior": "5340b5d7166e409795590b2593c88c0336027388a7b5ae8b0bd60a9acf872e64",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/app.js",
+        "old": "f2fefb76da9989bab70d4356e56f88b938adbcf8bc1cf18b4e7a2dbd319d5b99",
+        "new": "8f55601239d2c477ab20f1b4e1f026ac20a3ef038d3332cdc341814d24121b53",
+        "actual_prior": "f2fefb76da9989bab70d4356e56f88b938adbcf8bc1cf18b4e7a2dbd319d5b99",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/development_progress.css",
+        "old": null,
+        "new": "94999bb26be0c3ee1dee0fdc2225e74833ca370605a4770275453809d65d4613",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "web/static/development_progress.js",
+        "old": null,
+        "new": "97fba96958571eec3bff44109d5feaecb538cf90b0aadbbd5be199901f6af554",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "web/static/index.html",
+        "old": "f68b30501746ad8c36e780027542b29ac5847a36e152b3ef112f5431c34329f4",
+        "new": "446870a04924bd383a3ce1abea9f64fb05106e5e4ad79027d50d8e3296a728e3",
+        "actual_prior": "f68b30501746ad8c36e780027542b29ac5847a36e152b3ef112f5431c34329f4",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/workspace.js",
+        "old": "32ed95e16222e98713dc1f6a1f7f86f6bdd5442a5bb682bfc8bfb9ce6df119c9",
+        "new": "e3f257f452cc4845e6b9066d76fdc05d474a7a51b6f63aa36092294319f15e82",
+        "actual_prior": "32ed95e16222e98713dc1f6a1f7f86f6bdd5442a5bb682bfc8bfb9ce6df119c9",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.24_Source_Generation_Recovery_Progress_Accuracy.zip",
+    "archive_sha256": "07522b0e8a63a81386672c0eac82ec75b26a13c3d2cb56ee1a33f42336db6929",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "fbba8fc776425858a3d5e4358bb788af8a9572d23d525389db528064ef8ee9e0",
+        "new": "3a97e7f4ae6a92fb828f76e443e9f706880ba9f7a6c33fc97ebf78e728ac5115",
+        "actual_prior": "fbba8fc776425858a3d5e4358bb788af8a9572d23d525389db528064ef8ee9e0",
+        "state": "verified"
+      },
+      {
+        "path": "harness/development_progress.py",
+        "old": "fe06adf37151b0844c84f3d4dc564e30dd0139d5e5bab0c3404ea0c33f7dd4df",
+        "new": "d19b3930e2d875c2a6364589ebcb1ed0dabbce2d29c9657ead5035f649ad2c89",
+        "actual_prior": "fe06adf37151b0844c84f3d4dc564e30dd0139d5e5bab0c3404ea0c33f7dd4df",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "a66ab10dd1365ddc3a1fec18377f483e0e7220d6b85a724a98a36db3d0148bff",
+        "new": "b8ff0875456ffe225d047488080a5a6d1cada92955dd17904764c74766935272",
+        "actual_prior": "a66ab10dd1365ddc3a1fec18377f483e0e7220d6b85a724a98a36db3d0148bff",
+        "state": "verified"
+      },
+      {
+        "path": "harness/source_generation.py",
+        "old": null,
+        "new": "0062258025da1cb6ac75489cc7fb480da60ab7e048aecb49aed441cfdeabe3d2",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "harness/tools.py",
+        "old": "383d5a42c236af685b60cbeca92b3310ef0a7734f55cf911824015dfa1d2c1a1",
+        "new": "911cd7dfcd0d0f19ca9ca2a2dc9fcf87e7647b1ad2c90b5a32d8be7001b07364",
+        "actual_prior": "383d5a42c236af685b60cbeca92b3310ef0a7734f55cf911824015dfa1d2c1a1",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/development_progress.js",
+        "old": "97fba96958571eec3bff44109d5feaecb538cf90b0aadbbd5be199901f6af554",
+        "new": "8182638000330d9619d869170a80a8211858394ee975506f685f32fb84e90e82",
+        "actual_prior": "97fba96958571eec3bff44109d5feaecb538cf90b0aadbbd5be199901f6af554",
+        "state": "verified"
+      }
+    ]
+  },
+  {
+    "archive": "AAI_V1.0.25_Structured_Source_Generation_Engine.zip",
+    "archive_sha256": "2e792841ba4136c56b51c620fb09acc1667e51463dddee033f90a99402a954ad",
+    "files": [
+      {
+        "path": "__init__.py",
+        "old": "3a97e7f4ae6a92fb828f76e443e9f706880ba9f7a6c33fc97ebf78e728ac5115",
+        "new": "11046bc86540f36743b192f3ccb48898656d19e2446c54211d91b56691c1decd",
+        "actual_prior": "3a97e7f4ae6a92fb828f76e443e9f706880ba9f7a6c33fc97ebf78e728ac5115",
+        "state": "verified"
+      },
+      {
+        "path": "harness/development_progress.py",
+        "old": "d19b3930e2d875c2a6364589ebcb1ed0dabbce2d29c9657ead5035f649ad2c89",
+        "new": "da1b3ab62a679fd49865145565328bde53d6de8d2e26766e42a422f5e61dc8b0",
+        "actual_prior": "d19b3930e2d875c2a6364589ebcb1ed0dabbce2d29c9657ead5035f649ad2c89",
+        "state": "verified"
+      },
+      {
+        "path": "harness/loop.py",
+        "old": "b8ff0875456ffe225d047488080a5a6d1cada92955dd17904764c74766935272",
+        "new": "a95491adb7731a6c161078e4203e46f70874cac8439efb92925594f6c60e7ce2",
+        "actual_prior": "b8ff0875456ffe225d047488080a5a6d1cada92955dd17904764c74766935272",
+        "state": "verified"
+      },
+      {
+        "path": "harness/structured_source.py",
+        "old": null,
+        "new": "c9558677480cd31bc1ea4bb9e6c667e5966edd7b6d01f481202e612aa8cb85a3",
+        "actual_prior": null,
+        "state": "verified"
+      },
+      {
+        "path": "harness/tools.py",
+        "old": "911cd7dfcd0d0f19ca9ca2a2dc9fcf87e7647b1ad2c90b5a32d8be7001b07364",
+        "new": "2176388d6c0d774c02d318b85c618b1770c307880a76a87401c6b82d1a6dbb6f",
+        "actual_prior": "911cd7dfcd0d0f19ca9ca2a2dc9fcf87e7647b1ad2c90b5a32d8be7001b07364",
+        "state": "verified"
+      },
+      {
+        "path": "web/static/development_progress.js",
+        "old": "8182638000330d9619d869170a80a8211858394ee975506f685f32fb84e90e82",
+        "new": "012a62ab56bde7980a868bafd207fb318a2a197e0b5027204f94e7d595a70900",
+        "actual_prior": "8182638000330d9619d869170a80a8211858394ee975506f685f32fb84e90e82",
+        "state": "verified"
+      }
+    ]
+  }
+]

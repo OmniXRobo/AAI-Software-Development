@@ -34,23 +34,34 @@
 
   PAGES.llm = async (page) => {
     const tabs = h("div", { class: "row ws-tabs" });
-    const panel = h("div", { testid: "llm-panel" });
+    const container = h("div", { testid: "llm-panel" });
     const TABS = { overview: ["llm_overview", overview], models: ["llm_models", models], processes: ["llm_processes", processes],
       routing: ["llm_routing", routing], bench: ["llm_bench", bench], config: ["llm_config", config] };
-    let stopTimer = null;
+    // Each tab owns its own DOM so pending responses cannot replace another tab.
+    const panels = Object.fromEntries(Object.keys(TABS).map(k => [k, h("div", {})]));
+    let activeTab = null;
+    let overviewGeneration = 0;
+    let overviewBusy = false;
     function show(key) {
       tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("primary", b.dataset.k === key));
-      if (stopTimer) { stopTimer(); stopTimer = null; }
+      activeTab = key;
+      overviewGeneration++;
+      container.replaceChildren(panels[key]);
       guarded(() => TABS[key][1]());
     }
     tabs.append(...Object.entries(TABS).filter(([k]) => manage() || !["config"].includes(k)).map(([k, [label]]) => {
       const b = h("button", { class: "btn small", testid: `llm-tab-${k}`, onclick: () => show(k) }, t(label)); b.dataset.k = k; return b; }));
-    page.append(h("div", { class: "card" }, tabs, panel));
+    page.append(h("div", { class: "card" }, tabs, container));
 
     // ---------------- overview ----------------
     async function overview() {
-      const render = async () => {
+      if (activeTab !== "overview" || !container.isConnected || overviewBusy) return;
+      const panel = panels.overview;
+      const generation = overviewGeneration;
+      overviewBusy = true;
+      try {
         const d = await api("GET", "/api/llm/monitor");
+        if (activeTab !== "overview" || generation !== overviewGeneration || !container.isConnected) return;
         const r = d.resources;
         put(panel, 
           h("h4", {}, t("llm_resources")),
@@ -63,13 +74,14 @@
           h("h4", {}, "Models (last 24 hours)"),
           table(["model_id", "calls", "ok_calls", "error_rate_pct", "tokens_per_s", "avg_latency_ms", "context_window", "avg_context_pct", "max_context_pct"], d.models, null, "llm-model-stats"),
           ...(d.processes.length ? [h("h4", {}, t("llm_processes")), table(["id", "engine", "status", "pid", "port", "rss_mb", "vram_mb", "started_at"], d.processes)] : []));
-      };
-      await render();
-      stopTimer = every(10000, render);
+      } finally {
+        overviewBusy = false;
+      }
     }
 
     // ---------------- models ----------------
     async function models() {
+      const panel = panels.models;
       const [d, engines] = await Promise.all([api("GET", "/api/llm/models"), manage() ? api("GET", "/api/llm/engines") : Promise.resolve([])]);
       const cfg = (await api("GET", "/api/llm")).config;
       const out = [];
@@ -107,6 +119,7 @@
 
     // ---------------- processes ----------------
     async function processes() {
+      const panel = panels.processes;
       const list = await api("GET", "/api/llm/processes");
       const logBox = h("pre", { class: "ws-term", testid: "llm-proc-log" });
       const op = (id, o) => guarded(async () => { toast(`${o}…`); await api("POST", `/api/llm/processes/${encodeURIComponent(id)}/${o}`); await processes(); });
@@ -142,6 +155,7 @@
 
     // ---------------- routing ----------------
     async function routing() {
+      const panel = panels.routing;
       const [cfg, { agents }, recs] = await Promise.all([api("GET", "/api/llm"), api("GET", "/api/agents"), api("GET", "/api/llm/benchmarks/recommendations")]);
       const routes = { ...cfg.config.routes };
       const ids = cfg.config.models.map((m) => m.id);
@@ -166,6 +180,7 @@
 
     // ---------------- benchmarks ----------------
     async function bench() {
+      const panel = panels.bench;
       const [d, cfg] = await Promise.all([api("GET", "/api/llm/benchmarks"), api("GET", "/api/llm")]);
       const chat = cfg.config.models.filter((m) => { const c = m.capabilities || []; return c.includes("chat") || !c.includes("embeddings"); });
       const mBoxes = chat.map((m) => { const c = h("input", { type: "checkbox", checked: true, testid: `llm-b-model-${m.id}` }); c.dataset.id = m.id; return c; });
@@ -202,6 +217,7 @@
 
     // ---------------- raw configuration and test ----------------
     async function config() {
+      const panel = panels.config;
       const d = await api("GET", "/api/llm");
       const purpose = h("input", { value: "default", testid: "llm-test-purpose" });
       const out = h("pre", { testid: "llm-test-output" });
@@ -215,5 +231,7 @@
     }
 
     show("overview");
+    // One page-scoped timer; app.js clears it when navigating away.
+    every(10000, overview);
   };
 })();

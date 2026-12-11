@@ -13,8 +13,9 @@ set "MODE=%~1"
 if exist "%APP%STOP_AAI.cmd" call "%APP%STOP_AAI.cmd"
 rem The real Desktop folder (it can be redirected, for example to OneDrive).
 for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "[Environment]::GetFolderPath('Desktop')"`) do set "DESK=%%D"
+if defined DESK del "%DESK%\AAI Software Development.lnk" 2>nul
 if defined DESK del "%DESK%\AAI Software Factory.lnk" 2>nul
-del "%USERPROFILE%\Desktop\AAI Software Factory.lnk" 2>nul
+del "%USERPROFILE%\Desktop\AAI Software Development.lnk" 2>nul
 if /i "%MODE%"=="/all" (
   echo Removing the program and all data...
   rmdir /s /q "%APP%"
@@ -22,6 +23,6 @@ if /i "%MODE%"=="/all" (
   for /d %%F in ("%APP%*") do if /i not "%%~nxF"=="home" rmdir /s /q "%%F"
   del /f /q "%APP%*.*" 2>nul
 )
-if /i "%MODE%"=="/all" (echo AAI Software Factory and its data were removed.) else (echo AAI Software Factory removed. Your data is kept in %APP%home)
+if /i "%MODE%"=="/all" (echo AAI Software Development and its data were removed.) else (echo AAI Software Development removed. Your data is kept in %APP%home)
 if /i not "%MODE%"=="/quiet" if /i not "%~4"=="/quiet" pause
 (goto) 2>nul & del "%~f0"
