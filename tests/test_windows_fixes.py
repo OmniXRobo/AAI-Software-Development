@@ -4,6 +4,8 @@ unattended install, uninstaller, stand-up wording and follow-up answers."""
 from __future__ import annotations
 
 import sys
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,3 +135,33 @@ def test_busy_port_moves_aai_to_a_free_port(tmp_path):
     finally:
         srv.shutdown()
     assert new != busy and load_settings(tmp_path).get("server.port") == new
+
+
+def test_installer_ignores_wheels_left_by_an_older_version(tmp_path):
+    """An upgrade copies wheels over an existing install folder; an older aai wheel must not stop step 7."""
+    import os
+    import shutil
+    import subprocess
+
+    ps1 = (ROOT / "installer/scripts/install.ps1").read_text(encoding="utf-8")
+    assert "/MIR" in ps1 and 'Join-Path $Package "wheels"' in ps1
+    assert "Expected exactly one AAI application wheel." not in ps1
+    pwsh = os.environ.get("AAI_PWSH") or shutil.which("pwsh")
+    if not pwsh:
+        pytest.skip("PowerShell is not installed; static checks only")
+    block = ps1[ps1.index("# Pick the application wheel"):ps1.index("# Validate existing environments")]
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    for name in ("aai_software_factory-1.0.25-py3-none-any.whl", "aai_software_factory-1.0.26-py3-none-any.whl",
+                 "fastapi-0.1-py3-none-any.whl"):
+        (wheels / name).write_bytes(b"")
+    script = tmp_path / "step7.ps1"
+    script.write_text(
+        'function Fail($m){ Write-Host "FAIL $m"; exit 1 }\nfunction Warn($m){ }\n'
+        f'$Version="1.0.26"; $wheelDir="{wheels}"\n{block}\nWrite-Host "SELECTED $($appWheel[0].Name)"\n',
+        encoding="utf-8")
+    out = subprocess.run([pwsh, "-NoProfile", "-File", str(script)], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "SELECTED aai_software_factory-1.0.26-py3-none-any.whl" in out.stdout
+    assert sorted(p.name for p in wheels.iterdir()) == ["aai_software_factory-1.0.26-py3-none-any.whl",
+                                                        "fastapi-0.1-py3-none-any.whl"]
