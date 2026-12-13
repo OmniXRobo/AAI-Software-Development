@@ -102,7 +102,10 @@ def test_managed_process_lifecycle(factory, fake_engine):
                             "context": 4096}, actor="admin")
     ep = next(e for e in m.cfg["endpoints"] if e["id"] == "local-llama")
     assert ep["managed_by"] == "local-llama" and ep["base_url"] == f"http://127.0.0.1:{port}"
-    assert m.argv(entry)[0][:3] == [str(script), "-m", str(model)] and "127.0.0.1" in m.argv(entry)[0]
+    argv = m.argv(entry)[0]
+    # Windows file names are case-insensitive and PATH lookups report the extension as PATHEXT spells it (.CMD)
+    assert [os.path.normcase(argv[0])] + argv[1:3] == [os.path.normcase(str(script)), "-m", str(model)]
+    assert "127.0.0.1" in argv
     # a shared endpoint is never taken over
     with pytest.raises(ManagerError):
         m.save_process({"id": "x", "engine": "llama_server", "port": free_port(), "model_path": str(model),
