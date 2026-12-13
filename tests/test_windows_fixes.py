@@ -26,8 +26,13 @@ def test_every_dependency_is_pinned_for_the_offline_package(tmp_path):
         assert "piper-tts==1.8.0 has no wheel" in str(e)
 
 
-def test_browsers_found_in_program_files_without_path(tmp_path):
+def test_browsers_found_in_program_files_without_path(tmp_path, monkeypatch):
+    from aai import browsers
     from aai.browsers import find_browsers, launch_candidates
+
+    # Only the folders given below count: hide the registry and PATH, which find this machine's own browsers.
+    monkeypatch.setattr(browsers, "_app_path", lambda exe: None)
+    monkeypatch.setattr(browsers.shutil, "which", lambda name, *a, **kw: None)
 
     pf, local = tmp_path / "pf", tmp_path / "local"
     edge = pf / "Microsoft" / "Edge" / "Application"

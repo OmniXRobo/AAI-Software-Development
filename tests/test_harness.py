@@ -202,3 +202,9 @@ def test_reading_in_circles_gets_a_nudge_to_act(tmp_path):
     assert result.status == "failed"
     assert any(k == "read_streak_nudge" for k, _ in hooks.events)
     assert any("without changing anything" in m for m in seen)
+
+
+def test_policy_allow_list_written_the_windows_way_still_matches(tmp_path):
+    p = Policy(tmp_path, {"run_command"}, {"Python.exe", "MVN.CMD", "git"})
+    assert p.allowed_executables == {"python", "mvn", "git"}
+    assert p.check_command(["python", "-V"]) and p.check_command(["mvn.cmd", "-v"]) and p.check_command(["git", "log"])

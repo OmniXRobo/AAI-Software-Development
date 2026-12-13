@@ -194,13 +194,16 @@ class FakeTfs:
         self.ops = []
         self.plans = []
         self.suites = []
+        self.members: dict[int, list[int]] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
         if request.headers.get("authorization") != self.auth:
             return httpx.Response(401)
-        assert request.url.params.get("api-version") == "5.0"
         path = request.url.path
+        if "/_apis/test/" in path or "/_apis/testplan/" in path:
+            return self.test_management(request, path)
+        assert request.url.params.get("api-version") == "5.0"
         if path.endswith("/_apis/projects/Fleet"):
             return httpx.Response(200, json={"id": "p-1", "name": "Fleet"})
         if path.endswith("/Fleet/_apis/wit/wiql"):
@@ -219,14 +222,34 @@ class FakeTfs:
             return httpx.Response(200, json={"id": new_id, "rev": 1, "url": f"https://tfs/{new_id}"})
         if "/_apis/wit/workitems/" in path and request.method == "PATCH":
             return httpx.Response(200, json={"id": int(path.rsplit("/", 1)[1]), "rev": 2})
-        if path.endswith("/Fleet/_apis/test/plans") and request.method == "POST":
-            body = json.loads(request.content)
-            self.plans.append(body)
-            return httpx.Response(200, json={"id": 500 + len(self.plans), "rootSuite": {"id": 900}})
-        if "/Fleet/_apis/test/Plans/" in path and "/suites/" in path and request.method == "POST":
-            body = json.loads(request.content)
-            self.suites.append({"parent": int(path.rsplit("/", 1)[1]), **body})
-            return httpx.Response(200, json={"value": [{"id": 900 + len(self.suites)}]})
+        return httpx.Response(404, json={"message": "not found"})
+
+    def test_management(self, request: httpx.Request, path: str) -> httpx.Response:
+        """The legacy Test Plans API ("test" family, api-version 5.0) as TFS 2018/2019 serve it, with state."""
+        if "/_apis/test/" not in path or request.url.params.get("api-version") != "5.0":
+            return httpx.Response(404, json={"message": "not found"})  # other families/versions: the client probes on
+        route = path.split("/_apis/test/", 1)[1].lower().split("/")
+        if request.method == "GET":
+            if route == ["plans"]:
+                return httpx.Response(200, json={"value": [{"id": 501 + i, "name": b["name"], "rootSuite": {"id": 900}}
+                                                           for i, b in enumerate(self.plans)]})
+            if route[2:] == ["suites"]:
+                return httpx.Response(200, json={"value": [{"id": 901 + i, "name": s["name"], "parent": {"id": s["parent"]},
+                                                            "suiteType": s["suiteType"]}
+                                                           for i, s in enumerate(self.suites)]})
+            if route[-1] == "testcases":
+                return httpx.Response(200, json={"value": [{"testCase": {"id": i}}
+                                                           for i in self.members.get(int(route[3]), [])]})
+        elif request.method == "POST":
+            if route == ["plans"]:
+                self.plans.append(json.loads(request.content))
+                return httpx.Response(200, json={"id": 500 + len(self.plans), "rootSuite": {"id": 900}})
+            if route[2] == "suites" and len(route) == 4:
+                self.suites.append({"parent": int(route[3]), **json.loads(request.content)})
+                return httpx.Response(200, json={"value": [{"id": 900 + len(self.suites)}]})
+            if route[-2] == "testcases":
+                self.members.setdefault(int(route[3]), []).extend(int(i) for i in route[-1].split(","))
+                return httpx.Response(200, json={"value": []})
         return httpx.Response(404, json={"message": "not found"})
 
 
