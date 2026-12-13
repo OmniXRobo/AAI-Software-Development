@@ -1018,7 +1018,9 @@ class PipelineEngine:
                 return False
             content = f.read_text(encoding="utf-8")
             before = (stage.get("evidence") or {}).get("artifact_before")
-            if before and hashlib.sha256(content.encode()).hexdigest() == before and not self._wrote_files(task["id"]):
+            # Hash the bytes, as when the stage started: read_text() turns CRLF into LF on Windows, so hashing the
+            # text made every untouched document look changed there and the rerun passed on a false claim.
+            if before and hashlib.sha256(f.read_bytes()).hexdigest() == before and not self._wrote_files(task["id"]):
                 # The agent's finish is a claim; a rerun that left the document untouched did not do the work.
                 self._set_stage(stage["id"], "failed", evidence=evidence,
                                 message=f"The agent finished without changing {ARTIFACTS[d['artifact']]} (it claimed:"

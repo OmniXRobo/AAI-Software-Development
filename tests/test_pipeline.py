@@ -338,8 +338,8 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     drive(f)
     st = status(f, p)
     assert st["publish_manual"] == "succeeded", stage(f, p, "publish_manual")
-    assert 'data-lang="en"' in (ws / "help/index.html").read_text() and 'data-lang="ar"' in (ws / "help/index.html").read_text()
-    en_html, ar_html = (ws / "help/en/index.html").read_text(), (ws / "help/ar/index.html").read_text()
+    assert 'data-lang="en"' in (ws / "help/index.html").read_text(encoding="utf-8") and 'data-lang="ar"' in (ws / "help/index.html").read_text(encoding="utf-8")
+    en_html, ar_html = (ws / "help/en/index.html").read_text(encoding="utf-8"), (ws / "help/ar/index.html").read_text(encoding="utf-8")
     assert 'id="trip-create"' in en_html and "<strong>Trips</strong>" in en_html and "<script>" not in en_html
     assert 'dir="rtl"' in ar_html and 'id="trip-create"' in ar_html and "<strong>الرحلات</strong>" in ar_html
     assert 'src="../img/trip-create.png"' in en_html and (ws / "help/img/trip-create.png").is_file()
@@ -834,3 +834,22 @@ def test_unexpected_stage_error_fails_the_stage_instead_of_hanging(factory, fake
     s = stage(f, p, "tfs_stories")
     assert s["status"] == "failed" and "RuntimeError: adapter bug" in s["message"] and "Retry" in s["message"]
     assert P.get(p)["status"] == "needs_attention"
+
+
+def test_rerun_that_saves_nothing_fails_also_for_a_windows_crlf_document(factory, fake_server):
+    # On Windows the document is saved with CRLF line ends; the unchanged check must still see it as unchanged.
+    po = factory.users.create("po", "Pr0duct!Owner26", roles=["product_owner"])
+    factory.users.create("admin", "Adm1n!Passw0rd", roles=["administrator"])
+    pid = factory.orchestrator.create_project(name="Rerun", created_by="admin", automation_mode="fully_automatic")
+    fake_server.replies = Model()
+    P = factory.pipelines
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    drive(factory)
+    doc = factory.orchestrator.workspace(pid) / "docs/aai/REQUIREMENTS.md"
+    doc.write_bytes(doc.read_bytes().replace(b"\n", b"\r\n"))
+    fake_server.replies = lambda body: (act("list_files", path=".") if not any(m["role"] == "assistant" for m in
+                                        body.get("messages", [])) else act("finish", summary="Updated the document"))
+    P.retry(p, "requirements", user=po, note="Add the offline map rules")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "failed" and "without changing" in st["message"], st

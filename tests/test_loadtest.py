@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import json
 import os
-import stat
-import sys
 import textwrap
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from conftest import fake_executable
 
 from aai.harness.policy import Policy
 from aai.harness.tools import ToolContext
@@ -84,9 +83,7 @@ def test_safety_rules(lt):
 
 
 def _fake(bin_dir: Path, name: str, code: str) -> None:
-    p = bin_dir / name
-    p.write_text(f"#!{sys.executable}\n" + textwrap.dedent(code))
-    p.chmod(p.stat().st_mode | stat.S_IEXEC)
+    fake_executable(bin_dir, name, textwrap.dedent(code))
 
 
 FAKE_JMETER = """

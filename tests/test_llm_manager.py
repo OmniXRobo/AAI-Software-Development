@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 import os
 import socket
-import stat
-import sys
 import textwrap
 import time
 from pathlib import Path
 
 import pytest
+from conftest import fake_executable
 
 from aai.llm import procinfo
 from aai.llm.benchmark import FARE_BUGGY, Grader, tasks
@@ -46,9 +45,7 @@ FAKE_SERVER = textwrap.dedent("""
 def fake_engine(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    script = bin_dir / "llama-server"
-    script.write_text(f"#!{sys.executable}\n" + FAKE_SERVER)
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    script = fake_executable(bin_dir, "llama-server", FAKE_SERVER)
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     model = tmp_path / "tiny.gguf"
     write_test_file(model, {"general.architecture": "qwen2", "general.name": "Tiny", "qwen2.context_length": 4096,

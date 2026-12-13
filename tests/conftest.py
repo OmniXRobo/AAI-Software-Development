@@ -148,5 +148,20 @@ def pg_storage() -> dict[str, Any]:
     return {"storage": {"backend": "postgresql", "postgresql": cfg}}
 
 
+def fake_executable(bin_dir: Path, name: str, code: str) -> Path:
+    """A stand-in command-line tool written in Python. On Linux/macOS a script with a shebang; Windows cannot run
+    those, so there the script sits beside a name.cmd launcher that PATH lookups (PATHEXT) find instead."""
+    import stat
+    if os.name == "nt":
+        (bin_dir / f"{name}.py").write_text(code, encoding="utf-8")
+        launcher = bin_dir / f"{name}.cmd"
+        launcher.write_text(f'@"{sys.executable}" "%~dp0{name}.py" %*\r\n', encoding="utf-8")
+        return launcher
+    script = bin_dir / name
+    script.write_text(f"#!{sys.executable}\n" + code, encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return script
+
+
 def act(tool: str, **args: Any) -> str:
     return json.dumps({"thought": "test", "tool": tool, "args": args})
