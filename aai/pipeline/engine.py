@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shutil
 import threading
 import traceback
@@ -36,6 +37,8 @@ from ..storage.db import Database, dumps, loads, now_iso
 from . import recovery as recovery_mod
 from .. import kits
 from .artifacts import ARTIFACTS, validate
+
+log = logging.getLogger(__name__)
 
 
 class PipelineError(ValueError):
@@ -612,7 +615,7 @@ class PipelineEngine:
                 if stage["status"] in ("failed", "blocked"):
                     self._save_ctx(pid, p["context"], "needs_attention")
                     return "needs_attention"
-                progressed = getattr(self, f"_run_{stage['type']}")(p, stage, d)
+                progressed = self._run_stage(p, stage, d)
                 if not progressed:
                     p2 = self.get(pid)
                     st = next(s for s in p2["stages"] if s["id"] == stage["id"])
@@ -623,6 +626,23 @@ class PipelineEngine:
                             self._save_ctx(pid, p2["context"], new)
                     return self.get(pid)["status"]
             return "running"
+
+    def _run_stage(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        """Run one stage handler. An unexpected error fails the stage with a readable message instead of leaving it
+        'running' forever (the pipeline then shows Needs attention and the stage can be retried)."""
+        try:
+            return getattr(self, f"_run_{stage['type']}")(p, stage, d)
+        except (PipelineError, OrchestratorError):
+            raise
+        except Exception as e:  # noqa: BLE001 - any handler bug must surface on the stage, not hang the pipeline
+            log.exception("Pipeline %s stage %s failed unexpectedly", p["id"], stage["key"])
+            self._set_stage(stage["id"], "failed", message=f"Unexpected error in this stage ({type(e).__name__}: "
+                                                           f"{str(e)[:300]}). Retry the stage; if it fails again, "
+                                                           "send the service log to support.")
+            self.audit.record(actor="pipeline", actor_type="system", action="pipeline.stage_error",
+                              project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                              details={"stage": stage["key"], "error": type(e).__name__})
+            return False
 
     def _advance_group(self, p: dict[str, Any], group: str) -> str | None:
         """Run the current stage of every track of a parallel group. None means: keep walking forward."""
@@ -638,7 +658,7 @@ class PipelineEngine:
         for h in heads.values():
             if h["status"] in ("failed", "blocked"):
                 continue
-            if getattr(self, f"_run_{h['type']}")(self.get(p["id"]), h, defs[h["key"]]):
+            if self._run_stage(self.get(p["id"]), h, defs[h["key"]]):
                 progressed = True
         if progressed:
             return None

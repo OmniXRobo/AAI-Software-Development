@@ -8,6 +8,7 @@ code; only the model's text is scripted. It is a test double, never used outside
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -18,6 +19,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# Generated apps and verification commands run "python" from PATH, as the agents do. Put the interpreter running the
+# tests first, so those commands see the same packages (FastAPI, pytest, ...) whatever python the machine has.
+os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
 
 from aai.config import DEFAULTS, Settings, deep_merge  # noqa: E402
 from aai.llm import gateway as gateway_mod  # noqa: E402

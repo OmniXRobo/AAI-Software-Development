@@ -12,6 +12,7 @@ real command and a real health check / load test against a local HTTP server.
 """
 
 import json
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -49,9 +50,13 @@ TESTS = [
      "steps": [{"action": "Search 2026-12-01..2026-12-03", "expected": "Only trips in range are listed"}],
      "test_data": [{"trip": "T1", "date": "2026-12-02"}, {"trip": "T2", "date": "2026-11-01"}]},
 ]
-MOCKUP = ("<!doctype html><html><head><style>body{font-family:Tahoma;color:#0b3d91}</style></head><body>"
+MOCKUP = ("<!doctype html><html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>body{font-family:Tahoma;color:#0b3d91}</style></head><body>"
           "<form><label>Driver <select data-testid=\"trip-driver\"><option>D-1</option></select></label>"
           "<button data-testid=\"trip-save\">Save</button></form></body></html>")
+DESIGN_DOC = ("# Screens\n\n## trip-create (US-001, US-002)\n\nFields: driver lookup (data-testid trip-driver),"
+              " bus lookup; action: save (data-testid trip-save). Validation: the driver needs a valid medical"
+              " clearance and the bus must not be in maintenance. Roles: dispatcher creates, manager searches."
+              " Accessibility: every control has a label; Arabic uses dir=rtl with the same layout mirrored.\n")
 MANUAL = ("# Fleet user manual\n\n## Plan a trip {#trip-create}\n\nOpen **Trips**, choose the driver and the bus, then"
           " press *Save*. A driver whose medical clearance expired cannot be chosen.\n\n1. Choose the depot\n"
           "2. Choose the route\n\n![Trip screen](screenshots/trip-create.png)\n\n## Search trips {#trip-search}\n\n"
@@ -110,6 +115,24 @@ def env(factory, server):
     return users, fake, pid
 
 
+QA_BATCH_PROMPT = "Design concise executable test cases for EVERY numbered acceptance criterion"
+
+
+def qa_batch_reply(prompt):
+    """One positive and one negative case for every acceptance criterion the batch prompt names."""
+    story_id = re.search(r'"id": "([^"]+)"', prompt).group(1)
+    criteria = re.search(r'"criteria": \{(.*?)\n  \}', prompt, re.S).group(1)
+    cases = []
+    for number, text in re.findall(r'"(\d+)": "([^"]*)"', criteria):
+        for scenario in ("positive", "negative"):
+            cases.append({"criterion": int(number), "scenario": scenario, "title": f"{story_id} {text} ({scenario})",
+                          "type": "functional", "preconditions": "Synthetic fleet data loaded",
+                          "steps": [{"action": f"Check: {text}", "expected": "Accepted" if scenario == "positive"
+                                     else "Rejected with a clear message"}],
+                          "test_data": {"story": story_id, "criterion": int(number), "valid": scenario == "positive"}})
+    return json.dumps({"cases": cases})
+
+
 class Model:
     """Scripted model: picks the script by the task title, the step by the number of earlier replies."""
 
@@ -140,8 +163,7 @@ class Model:
             "Write the test plan": [act("save_artifact", kind="test_cases", content=json.dumps(TESTS)),
                                     act("finish", summary="tests")],
             "Design the screens": [act("save_artifact", kind="mockup", name="trip-create", content=MOCKUP),
-                                   act("save_artifact", kind="ui_ux_design", content="# Screens\ntrip-create: driver"
-                                       " lookup (data-testid trip-driver), save (trip-save); Arabic RTL."),
+                                   act("save_artifact", kind="ui_ux_design", content=DESIGN_DOC),
                                    act("finish", summary="ui")],
             "Build the application": dev,
             "Independent code review": [act("save_artifact", kind="review_report", content=self.review),
@@ -161,6 +183,10 @@ class Model:
         msgs = body.get("messages", [])
         task = next((m["content"] for m in msgs if m["role"] == "user"), "")
         step = sum(1 for m in msgs if m["role"] == "assistant")
+        if task.startswith(QA_BATCH_PROMPT):  # pipeline test design asks for one JSON batch per story slice
+            if "Write the test plan" not in self.seen:
+                self.seen.append("Write the test plan")
+            return qa_batch_reply(task)
         for key in self.scripts(task):
             if key in task:
                 if step == 0:
@@ -252,11 +278,15 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     rel = next(o for o in tc_ops if o["path"] == "/relations/-")
     assert rel["value"]["rel"] == "Microsoft.VSTS.Common.TestedBy-Reverse"
     assert rel["value"]["url"].endswith(f"/{tfs['user_stories']['US-001']}")
-    # test plan -> suite per feature -> requirement-based suite per story
+    # test plan -> static suite per feature -> static suite per story holding that story's TFS test cases
     assert fake.plans[0]["name"].startswith("Fleet")
-    assert [s.get("name") or s["requirementIds"] for s in fake.suites] == [
-        "Trip planning", [tfs["user_stories"]["US-001"]], "Trip search", [tfs["user_stories"]["US-002"]]]
-    assert fake.suites[1]["parent"] == 901 and fake.suites[1]["suiteType"] == "RequirementTestSuite"
+    assert [s["name"] for s in fake.suites] == ["Trip planning", "US-001 Plan a trip", "Trip search", "US-002 Search trips"]
+    assert [s["parent"] for s in fake.suites] == [900, 901, 900, 903]
+    assert {s["suiteType"] for s in fake.suites} == {"StaticTestSuite"}
+    cases = json.loads((ws / "docs/aai/test_cases.json").read_text())
+    tc_ids = P.get(p)["context"]["tfs"]["test_cases"]
+    assert sorted(fake.members[902]) == sorted(tc_ids[c["id"]] for c in cases if c["story_id"] == "US-001")
+    assert sorted(fake.members[904]) == sorted(tc_ids[c["id"]] for c in cases if c["story_id"] == "US-002")
 
     # technology with detailed choices; only deciders may answer; bad choices refused
     assert P.get(p)["status"] == "waiting" and status(f, p)["technology"] == "waiting"
@@ -787,3 +817,20 @@ def test_item_with_a_stub_handler_is_reopened_although_its_tests_passed(factory,
     item = json.loads((ws / "docs/aai/dev_plan.json").read_text())[0]
     assert item["status"] == "done" and "stub" in item["reopened"]
     assert P.get(p)["context"]["false_claims"] >= 1
+
+
+def test_unexpected_stage_error_fails_the_stage_instead_of_hanging(factory, fake_server, env):
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Model()
+    p = P.start(project_id=pid, request="Create transport software for trips, drivers and buses.", created_by="admin")
+
+    def broken(*a, **kw):
+        raise RuntimeError("adapter bug")
+    P._run_tfs_sync = broken  # the first TFS stage hits a bug the handler does not catch
+    drive(f)
+    approve(f, p, "approve_requirements", users["business_analyst"])
+    approve(f, p, "approve_stories", users["business_analyst"])
+    s = stage(f, p, "tfs_stories")
+    assert s["status"] == "failed" and "RuntimeError: adapter bug" in s["message"] and "Retry" in s["message"]
+    assert P.get(p)["status"] == "needs_attention"
