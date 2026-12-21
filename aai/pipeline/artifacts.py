@@ -363,6 +363,8 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                               f" ({', '.join(lost[:15])}{'...' if len(lost) > 15 else ''}). To add items use mode"
                               " 'append' with new ids. To really delete items, list every id to delete in remove_ids.")
     problems = validate(kind, content)
+    if not problems and kind == "dev_plan":
+        problems = _unproven_done(ctx.policy.workspace, args["content"], content)
     if kind == "mockup" and ctx.services.get("design_quality"):
         problems += quality_checks(content)
     note = ""
@@ -398,6 +400,38 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
            ("REPLACED the previous content; the file now has " if previous.strip() else "the file has "))
     return ToolResult(True, f"Saved {kind} to {rel} ({how}{size}). To add more, call save_artifact again with"
                       " mode 'append'." + note, {"path": rel, "kind": kind})
+
+
+def _unproven_done(ws: Path, sent: Any, content: str) -> list[str]:
+    """Items this call marks done must name files and tests that exist. Found on the intranet PC
+    (V1.0.26, task #39): after 54 steps with no file written, the agent appended trip-details as done, naming a
+    controller and a test that did not exist. The pipeline reopens such claims after the task; refusing them here
+    tells the agent at once that the files still have to be written."""
+    try:
+        sent_items = json.loads(sent) if isinstance(sent, str) else sent
+        final = json.loads(content)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if isinstance(sent_items, dict):
+        sent_items = [sent_items]
+    claimed = {str(i.get("id")) for i in sent_items or [] if isinstance(i, dict) and i.get("status") == "done"}
+    items = [i for i in final if isinstance(i, dict) and str(i.get("id")) in claimed] if isinstance(final, list) else []
+    if not items:
+        return []
+    # Only existence here (whether the code is real is checked when the task ends, see check_claims).
+    problems = []
+    root = Path(ws).resolve()
+    for item in items:
+        for kind, names in (("file", item.get("files") or []), ("test", item.get("tests") or [])):
+            for name in names:
+                f = (root / str(name)).resolve()
+                if not (f.is_relative_to(root) and f.is_file()):
+                    problems.append(f"Plan item {item.get('id')} is marked done and names the {kind} {name}, but"
+                                    " that file does not exist.")
+    if problems:
+        problems.append("Write these files with write_file first (complete content), run the build and tests, and"
+                        " only then mark the item done. Until then keep its status 'doing'.")
+    return problems
 
 
 def register(reg: ToolRegistry) -> None:

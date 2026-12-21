@@ -225,6 +225,16 @@ def _toolchain_refusal(path: str, content: str) -> str:
     return ""
 
 
+def _pom_notes(args: dict[str, Any]) -> list[str]:
+    """A Spring Boot pom.xml is saved with its parent, offline version and Java level right (see maven_pom); the
+    content in args is replaced by the repaired text and the changes are reported to the agent."""
+    if Path(str(args.get("path", ""))).name.lower() != "pom.xml":
+        return []
+    from .maven_pom import repair
+    args["content"], notes = repair(args["content"])
+    return notes
+
+
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     from ..pipeline.artifacts import placeholder
     if placeholder(args["content"]):
@@ -237,6 +247,8 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if problem:
         return ToolResult(False, f"Refused: {args['path']} would not be valid ({problem}). Nothing was written; send"
                           " the complete, well-formed file.", {"soft": True})
+    args = dict(args)
+    pom_notes = _pom_notes(args)
     if ctx.services.get("source_only_generation"):
         from .source_generation import excluded
         if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
@@ -266,7 +278,9 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     else:
         p.write_text(args["content"], encoding="utf-8")
     diff = _diff(args["path"], before, args["content"])
-    return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).", {"diff": diff})
+    extra = ("\nAAI corrected this pom.xml so it builds offline: " + "; ".join(pom_notes) + ". Keep these parts."
+             if pom_notes else "")
+    return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).{extra}", {"diff": diff})
 
 
 def _file_in_the_way(root: Path, p: Path) -> str:
@@ -360,8 +374,13 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, f"Refused: after this edit {args['path']} would not be valid ({problem}). Nothing"
                           " was changed. Write the whole file with write_file (replace_whole_file: true).",
                           {"soft": True})
+    fix = {"path": args["path"], "content": new}
+    pom_notes = _pom_notes(fix)
+    new = fix["content"]
     p.write_text(new, encoding="utf-8")
-    return ToolResult(True, f"Edited {args['path']}.", {"diff": _diff(args["path"], text, new)})
+    extra = ("\nAAI corrected this pom.xml so it builds offline: " + "; ".join(pom_notes) + ". Keep these parts."
+             if pom_notes else "")
+    return ToolResult(True, f"Edited {args['path']}.{extra}", {"diff": _diff(args["path"], text, new)})
 
 
 def _norm_lines(text: str, *, indent: bool) -> list[str]:

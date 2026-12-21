@@ -31,6 +31,7 @@ def test_json_append_merges_items_by_id(tmp_path):
     ctx = _ctx(tmp_path)
     plan = [{"id": "P1", "title": "Trip screen", "status": "todo"}]
     assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(plan)}).ok
+    (tmp_path / "app.py").write_text("def trips(db):\n    rows = db.query('select * from trips')\n    return [dict(r) for r in rows]\n")
     more = [{"id": "P1", "title": "Trip screen", "status": "done", "files": ["app.py"]}, {"id": "P2", "title": "Approval", "status": "todo"}]
     assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(more), "mode": "append"}).ok
     data = json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())
@@ -172,6 +173,7 @@ def test_plan_replace_cannot_drop_items_silently(tmp_path):
     assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(plan)}).ok
     r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done", "files": ["a.py"]}]), "mode": "replace"})
     assert not r.ok
+    (tmp_path / "a.py").write_text("def trips(db):\n    rows = db.query('select * from trips')\n    return [dict(r) for r in rows]\n")
     r = _save(ctx, {"kind": "dev_plan", "content": json.dumps([{**plan[0], "status": "done", "files": ["a.py"]}]), "mode": "append"})
     assert r.ok and [i["status"] for i in json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())] == ["todo", "done"]
 
@@ -195,3 +197,38 @@ def test_list_files_accepts_regex_and_suffix_patterns(tmp_path):
         assert "app/main.py" in _list_files(ctx, {"path": "", "pattern": pat}).output, pat
     assert "Makefile" in _list_files(ctx, {"path": "", "pattern": "Makefile"}).output
     assert "2 files" in _list_files(ctx, {"path": "", "pattern": "*.java"}).output
+
+
+def test_done_claim_for_files_that_do_not_exist_is_refused(tmp_path):
+    # Found on the intranet PC (task #39): trip-details appended as done with a controller and test never written.
+    ctx = _ctx(tmp_path)
+    plan = [{"id": "trip-list", "title": "Trip List", "status": "blocked"},
+            {"id": "trip-details", "title": "Trip Details", "status": "doing"}]
+    assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(plan)}).ok
+    claim = [{"id": "trip-details", "status": "done", "files": ["src/main/java/TripDetailsController.java"],
+              "tests": ["src/test/java/TripDetailsControllerTest.java"]}]
+    r = _save(ctx, {"kind": "dev_plan", "content": json.dumps(claim), "mode": "append"})
+    assert not r.ok and "TripDetailsController.java" in r.output and "TripDetailsControllerTest.java" in r.output
+    data = json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())
+    assert [(i["id"], i["status"]) for i in data] == [("trip-list", "blocked"), ("trip-details", "doing")]
+    # Once the files exist the same claim is saved, and the item is updated in place (no second entry).
+    (tmp_path / "src/main/java").mkdir(parents=True)
+    (tmp_path / "src/test/java").mkdir(parents=True)
+    (tmp_path / "src/main/java/TripDetailsController.java").write_text(
+        "class TripDetailsController {\n  Trip get(long id) { return repo.findById(id).orElseThrow(); }\n}\n")
+    (tmp_path / "src/test/java/TripDetailsControllerTest.java").write_text(
+        "class TripDetailsControllerTest {\n  @Test void loads() { assertNotNull(controller.get(1)); }\n}\n")
+    assert _save(ctx, {"kind": "dev_plan", "content": json.dumps(claim), "mode": "append"}).ok
+    data = json.loads((tmp_path / "docs/aai/dev_plan.json").read_text())
+    assert [(i["id"], i["status"]) for i in data] == [("trip-list", "blocked"), ("trip-details", "done")]
+    assert data[1]["title"] == "Trip Details"
+
+
+def test_dashboard_reads_a_plan_with_blocked_items(tmp_path):
+    from aai.harness.development_progress import read_plan
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/dev_plan.json").write_text(json.dumps([
+        {"id": "trip-create", "title": "Trip Create", "status": "blocked", "blocker": "Not finished"},
+        {"id": "trip-details", "title": "Trip Details", "status": "doing"}]))
+    items, status = read_plan(tmp_path)
+    assert status == "available" and [i["status"] for i in items] == ["blocked", "doing"]

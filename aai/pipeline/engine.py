@@ -996,7 +996,13 @@ class PipelineEngine:
             (folder / "THEME.json").write_text(json.dumps(self._design_theme(p), indent=2, ensure_ascii=False),
                                                encoding="utf-8")
         if stage["status"] == "pending" and d.get("plan"):
-            kits.install(self._workspace(p), (p["context"].get("technology") or {}).get("id") or "")
+            tech = p["context"].get("technology") or {}
+            kits.install(self._workspace(p), tech.get("id") or "")
+            if tech.get("id") == "java" and "gradle" not in json.dumps(tech.get("verify") or []).lower():
+                # A Spring Boot project starts from AAI's pom.xml (parent, offline version, Java 17), never from one
+                # the model writes: found on the intranet PC (#39), a parentless pom.xml stopped every build.
+                from ..harness import maven_pom
+                maven_pom.scaffold(self._workspace(p), str(p.get("title") or "application"))
             # Revalidate before reuse: on a restart or resume, "done" items whose files AAI cannot verify are
             # reopened, so verified work is kept and unverified claims are built again.
             from ..quality.evidence import check_claims
