@@ -99,3 +99,76 @@ def test_stuck_edits_switch_the_task_to_write_file(factory, fake_server):
     outs = [e["data"]["output"] for e in o.events(tid) if e["kind"] == "observation"]
     assert any("edit_file is switched off" in x and "return 'old'" in x for x in outs)  # it shows the file
 
+
+
+POM = ("<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.example</groupId>\n"
+       "  <artifactId>bus-trip-webapp</artifactId>\n  <version>2.7.5</version>\n</project>\n")
+
+
+def test_edits_and_writes_that_break_build_files_are_refused(tmp_path):
+    ctx, reg, ws = _ctx(tmp_path)
+    (ws / "pom.xml").write_text(POM)
+    # the edit that produced "<version>2.7.5</version>2.7.5</version>" on the intranet PC
+    r = reg.execute(ctx, "edit_file", {"path": "pom.xml", "old_text": "<version>2.7.5</version>",
+                                       "new_text": "<version>2.7.5</version>2.7.5</version>"})
+    assert not r.ok and "would not be valid" in r.output and r.data.get("soft")
+    assert (ws / "pom.xml").read_text() == POM
+    r = reg.execute(ctx, "write_file", {"path": "pom.xml", "content": "<project><version>1</project>",
+                                        "replace_whole_file": True})
+    assert not r.ok and "XML error" in r.output
+    assert not reg.execute(ctx, "write_file", {"path": "package.json", "content": "{name: x}"}).ok
+    assert reg.execute(ctx, "write_file", {"path": "tsconfig.json", "content": "{ // comments allowed\n}"}).ok
+    assert reg.execute(ctx, "write_file", {"path": "pom.xml", "content": POM.replace("2.7.5", "2.7.6"),
+                                           "replace_whole_file": True}).ok
+
+
+def _run(factory, fake_server, script, files=None, agent="autonomous_coding"):
+    o = factory.orchestrator
+    pid = o.create_project(name="Bus", created_by="admin", automation_mode="fully_automatic")
+    for name, text in (files or {}).items():
+        (o.workspace(pid) / name).write_text(text)
+    seen = []
+
+    def model(body):
+        msgs = body.get("messages", [])
+        seen.extend(m["content"] for m in msgs if m["role"] == "user")
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        return script[min(step, len(script) - 1)]
+    fake_server.replies = model
+    tid = o.create_task(project_id=pid, title="Trip details", agent_id=agent,
+                        verify_commands=[[PY, "-c", "import trip; assert trip.details() == 'new'"]], created_by="admin")
+    return o, tid, o.run_once(), seen
+
+
+def test_alternating_edits_on_one_file_switch_it_to_write_file(factory, fake_server):
+    """#39: misses alternated with edits that went through, so 'three failures in a row' never happened."""
+    good = act("edit_file", path="trip.py", old_text="return 'old'", new_text="return 'older'")
+    back = act("edit_file", path="trip.py", old_text="return 'older'", new_text="return 'old'")
+    miss = act("edit_file", path="trip.py", old_text="nothing", new_text="x")
+    script = [good, miss, back, miss, good, act("write_file", path="trip.py", replace_whole_file=True,
+                                                content="def details():\n    return 'new'\n"),
+              act("finish", summary="done")]
+    o, tid, status, seen = _run(factory, fake_server, script, {"trip.py": "def details():\n    return 'old'\n"})
+    assert status == "succeeded", o.task(tid)["error"]
+    assert any("trip.py has been edited 4 times" in s for s in seen)
+    outs = [e["data"]["output"] for e in o.events(tid) if e["kind"] == "observation"]
+    assert "edit_file is switched off for trip.py" in outs[4]
+
+
+def test_ten_steps_without_a_write_switch_to_write_file(factory, fake_server):
+    script = [act("list_files", path=".")] * 1 + [act("read_file", path=f"f{i}.py") for i in range(10)] + [
+        act("write_file", path="trip.py", content="def details():\n    return 'new'\n", replace_whole_file=True),
+        act("finish", summary="done")]
+    o, tid, status, seen = _run(factory, fake_server, script, {f"f{i}.py": f"x = {i}\n" for i in range(10)})
+    assert status == "succeeded", o.task(tid)["error"]
+    assert any("ten steps passed without a file written" in s for s in seen)
+
+
+def test_a_broken_pom_is_named_first(factory, fake_server):
+    broken = POM.replace("<version>2.7.5</version>", "<version>2.7.5</version>2.7.5</version>")
+    script = [act("write_file", path="pom.xml", content=POM, replace_whole_file=True),
+              act("write_file", path="trip.py", content="def details():\n    return 'new'\n"),
+              act("finish", summary="done")]
+    o, tid, status, seen = _run(factory, fake_server, script, {"pom.xml": broken})
+    assert any("FIRST FIX THESE FILES" in s and "pom.xml: XML error" in s for s in seen)
+    assert "broken_build_files" in [e["kind"] for e in o.events(tid)]

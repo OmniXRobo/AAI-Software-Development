@@ -212,6 +212,20 @@ class AgentRunner:
                                "test case IDs and every screen ID; use only approved requirements and labelled synthetic examples.")
         if state.get("edit_disabled"):
             ctx.services["edit_disabled"] = True  # the strategy switch survives a pause or resume
+        if state.get("edit_blocked_files"):
+            ctx.services["edit_blocked_files"] = set(state["edit_blocked_files"])
+        if agent.id in BUILD_AGENTS:
+            from .tools import broken_build_files
+            broken = broken_build_files(ctx.policy.workspace)
+            if broken and not state.get("broken_notice") == broken:
+                # Found in #39: an earlier edit had left pom.xml invalid ("<version>2.7.5</version>2.7.5</version>"),
+                # and every build failed on it. Name it first, so the agent repairs it before anything else.
+                state["broken_notice"] = broken
+                state["messages"].append({"role": "user", "content": "FIRST FIX THESE FILES (they are not valid now,"
+                                          " so no build can work): " + "; ".join(broken) + ". Read each one and write"
+                                          " it whole with write_file (replace_whole_file: true), keeping its intended"
+                                          " content."})
+                hooks.emit("broken_build_files", {"files": broken})
         coding = agent.id == "autonomous_coding"
         if coding:
             ctx.services["offline_build"] = True
@@ -479,7 +493,7 @@ class AgentRunner:
                 state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
             state["messages"].append({"role": "user", "content": f"RESULT of {call.name} "
                                       f"({'ok' if result.ok else 'error'}):\n" + untrusted(output)})
-            self._edit_strategy(hooks, state, ctx, call.name, result)
+            self._edit_strategy(hooks, state, ctx, call.name, result, call.arguments, agent.id in BUILD_AGENTS)
             if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
                 return self._fail(hooks, state, stop, model_used)
             if state["consecutive_errors"] >= agent.max_consecutive_errors:
@@ -504,29 +518,50 @@ class AgentRunner:
 
     # ------------------------------------------------------------------------
     @staticmethod
-    def _edit_strategy(hooks: Hooks, state: dict[str, Any], ctx: ToolContext, tool: str, result: Any) -> None:
+    def _edit_strategy(hooks: Hooks, state: dict[str, Any], ctx: ToolContext, tool: str, result: Any,
+                       args: dict[str, Any] | None = None, building: bool = False) -> None:
         """Stuck detector for edit_file. Found on the intranet PC (V1.0.26, tasks #38 and #39): the local coder model
-        sent edit after edit that could not apply (old_text not in the file, old and new text identical) and never
-        wrote a file. After three failed edits in a row, edit_file is switched off for the task and the agent is told
-        to write whole files; a successful write resets the count."""
-        if tool in ("write_file", "save_artifact") and result.ok:
-            state["edit_fail_streak"] = 0
-            return
-        if tool != "edit_file":
-            return
-        if result.ok:
-            state["edit_fail_streak"] = 0
-            return
-        state["edit_fail_streak"] = state.get("edit_fail_streak", 0) + 1
-        if state["edit_fail_streak"] >= 3 and not state.get("edit_disabled"):
-            state["edit_disabled"] = True
-            ctx.services["edit_disabled"] = True
-            hooks.emit("strategy_switch", {"from": "edit_file", "to": "write_file", "step": state["step"]})
+        sent edit after edit and never wrote a file. Three triggers switch it to writing whole files:
+        * three failed edits in a row (a successful write resets the count);
+        * four edit_file calls on one file, failed or not (#39 alternated misses with edits that broke pom.xml, so
+          the in-a-row count never reached three): edit_file is switched off for that file;
+        * for build agents, ten steps without a successful write_file/save_artifact: edit_file is switched off."""
+        def switch(reason: str, path: str | None = None) -> None:
+            if path:
+                blocked = state.setdefault("edit_blocked_files", [])
+                if path in blocked:
+                    return
+                blocked.append(path)
+                ctx.services.setdefault("edit_blocked_files", set()).add(path)
+                what = f"edit_file is switched off for {path}"
+            else:
+                if state.get("edit_disabled"):
+                    return
+                state["edit_disabled"] = True
+                ctx.services["edit_disabled"] = True
+                what = "edit_file is switched off for this task"
+            hooks.emit("strategy_switch", {"from": "edit_file", "to": "write_file", "reason": reason,
+                                           "path": path, "step": state["step"]})
             state["messages"].append({"role": "user", "content": (
-                "STRATEGY CHANGE: edit_file failed three times in a row, so it is switched off for this task. From now"
-                " on write each file whole with write_file: for a new file give its complete content; for an existing"
-                " file read it with read_file, then write the complete new version with replace_whole_file: true."
-                " Do one file per step, starting with the first file this item needs.")})
+                f"STRATEGY CHANGE: {reason}, so {what}. Write the file whole with write_file instead: read it with"
+                " read_file, then write the complete corrected version with replace_whole_file: true. For a new file"
+                " give its complete content. Do one file per step, starting with the first file this item needs.")})
+
+        wrote = tool in ("write_file", "save_artifact") and result.ok
+        state["steps_since_write"] = 0 if wrote else state.get("steps_since_write", 0) + 1
+        if wrote:
+            state["edit_fail_streak"] = 0
+        if tool == "edit_file":
+            path = str((args or {}).get("path") or "")
+            per = state.setdefault("edits_per_file", {})
+            per[path] = per.get(path, 0) + 1
+            state["edit_fail_streak"] = 0 if result.ok else state.get("edit_fail_streak", 0) + 1
+            if state["edit_fail_streak"] >= 3:
+                switch("edit_file failed three times in a row")
+            elif path and per[path] >= 4:
+                switch(f"{path} has been edited {per[path]} times in this task", path)
+        if building and state["steps_since_write"] >= 10:
+            switch("ten steps passed without a file written")
 
     @staticmethod
     def _toolchain_guard(hooks: Hooks, state: dict[str, Any], args: dict[str, Any], output: str) -> str:
