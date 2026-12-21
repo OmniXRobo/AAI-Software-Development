@@ -1050,6 +1050,37 @@ def test_retry_reopens_blocked_items_instead_of_resuming_the_whole_app_task(fact
     assert all(i["status"] == "done" for i in plan) and {i["id"] for i in plan} == {"D1", "D2"}  # task-27 dropped
 
 
+def test_epics_without_a_plan_item_get_items_once_the_plan_is_done(factory, fake_server, env):
+    """Found on the intranet PC: the 3 trip items were done, but the stories had more epics, so the stage queued
+    whole-app tasks (#45, #46) that could not tell what was missing. AAI adds create and list items for each epic
+    no item covers (not for one whose entity is already built) and builds them."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [
+        {"id": "trip-details", "title": "Trip details", "status": "todo", "stories": ["US-1"]}])
+    (ws / "docs/aai/user_stories.json").write_text(json.dumps([
+        {"id": "US-1", "epic": "Trip Management", "title": "See a trip"},
+        {"id": "US-2", "epic": "Driver Management", "title": "Register drivers"},
+        {"id": "US-3", "epic": "Trip Management", "title": "Edit a trip"},
+        {"id": "US-4", "epic": "Trip & Route Reports", "title": "Trip report"},
+        {"id": "US-5", "epic": "Maintenance", "title": "Plan maintenance"}]))
+    built = ["trip-details", "driver-create", "driver-list", "maintenance-create", "maintenance-list",
+             "trip-route-reports-create", "trip-route-reports-list"]
+    fake_server.replies = _dev_item(model, built)
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f)
+    assert status(f, p)["development"] == "succeeded", stage(f, p, "development")["message"]
+    plan = {i["id"]: i for i in json.loads((ws / "docs/aai/dev_plan.json").read_text())}
+    assert set(plan) == set(built)
+    assert plan["driver-create"]["stories"] == ["US-2"] and plan["driver-list"]["depends_on"] == ["driver-create"]
+    assert all(i["status"] == "done" for i in plan.values())
+    whole = [t for t in o.tasks(project_id=pid) if t["title"].endswith("fix until green)")]
+    assert not whole, [t["title"] for t in whole]  # no task without an item was needed
+
+
 def test_item_task_names_the_files_still_to_create(factory, fake_server, env):
     users, fake, pid = env
     f, P = factory, factory.pipelines

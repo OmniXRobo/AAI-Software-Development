@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import threading
 import traceback
@@ -820,6 +821,53 @@ class PipelineEngine:
     def _blocked_items(self, p: dict[str, Any]) -> list[dict[str, Any]]:
         return [i for i in self._plan_items(p) if i.get("status") == "blocked"]
 
+    def _cover_epics(self, p: dict[str, Any]) -> list[str]:
+        """Add plan items for the epics no item covers, once every item is done and the plan is still smaller than
+        the epics (found on the intranet PC: 3 trip items done, the stage then queued whole-app tasks #45, #46 that
+        could only "make the tests pass" while the plan check kept failing on the missing epics). Each uncovered
+        epic gets a create and a list item with its stories, which the next tasks build (scaffolded for Spring Boot).
+        Returns the new item ids."""
+        items = self._plan_items(p)
+        if not items or any(i.get("status") != "done" for i in items):
+            return []
+        try:
+            stories = json.loads((self._workspace(p) / ARTIFACTS["user_stories"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        epics: dict[str, list[str]] = {}
+        for s in stories if isinstance(stories, list) else []:
+            if isinstance(s, dict) and str(s.get("epic") or "").strip():
+                epics.setdefault(str(s["epic"]).strip(), []).append(str(s.get("id") or ""))
+        if len(items) >= len(epics):
+            return []
+        from ..harness.java_scaffold import NOISE, shape
+        covered = {str(x) for i in items for x in i.get("stories") or []}
+        entities = {shape(str(i.get("id")))["entity"].lower() for i in items}
+        stop = {"and", "the", "of", "for", "to", "a", "an", "in", "on", "with"}
+        new, ids = [], {str(i.get("id")) for i in items}
+        for epic, sids in epics.items():
+            if covered & set(sids):
+                continue
+            words = [w for w in re.split(r"[^a-z0-9]+", epic.lower()) if w and w not in stop and w not in NOISE][:3]
+            slug = "-".join(words) or f"epic-{len(new) + 1}"
+            if shape(slug + "-list")["entity"].lower() in entities:
+                continue  # e.g. "Trip Management" when trip items exist
+            for kind, dep in (("create", []), ("list", [f"{slug}-create"])):
+                iid = f"{slug}-{kind}"
+                if iid in ids:
+                    continue
+                new.append({"id": iid, "title": f"{epic}: {kind}", "status": "todo", "stories": [x for x in sids if x],
+                            "depends_on": dep, "added_by": "AAI: an epic without a plan item"})
+                ids.add(iid)
+            entities.add(shape(slug + "-list")["entity"].lower())
+        if new:
+            (self._workspace(p) / ARTIFACTS["dev_plan"]).write_text(
+                json.dumps(items + new, indent=2, ensure_ascii=False), encoding="utf-8")
+            self.audit.record(actor="pipeline", actor_type="system", action="pipeline.plan_extended",
+                              project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                              details={"items": [i["id"] for i in new]})
+        return [i["id"] for i in new]
+
     def _set_item(self, p: dict[str, Any], iid: str, **fields: Any) -> None:
         """The platform changes a plan item (reopen a false claim, mark a blocker); recorded in the item."""
         pf = self._workspace(p) / ARTIFACTS["dev_plan"]
@@ -1028,6 +1076,8 @@ class PipelineEngine:
                 self._set_item(p, iid, status="todo", reopened="Revalidated at restart: " + "; ".join(
                     f["message"] for f in findings if str(f.get("item_id")) == iid)[:300])
         if stage["status"] == "pending":
+            if d.get("plan"):
+                self._cover_epics(p)
             focus = self._next_focus(p) if d.get("plan") else None
             self._queue_agent(p, stage, d, focus=focus, rounds=1, stalls=0)
             return False
@@ -1081,6 +1131,8 @@ class PipelineEngine:
                                                f" task (#{task['id']}): {a['summary'][:300]}")
                         moved_on = True
                 self._save_ctx(p["id"], p["context"])
+            if not finished and self._next_focus(p) is None and self._cover_epics(p):
+                moved_on = True  # new items to build, not a stall
             if not finished and self._next_focus(p) is None and self._blocked_items(p):
                 blocked = self._blocked_items(p)
                 self._set_stage(stage["id"], "failed", evidence={**ev, "task_id": task["id"]},

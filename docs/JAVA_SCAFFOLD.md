@@ -36,6 +36,12 @@ source file in 110 steps).
 - Plan entries about the task itself, such as `task-27 · Build the application ...`, are ignored and dropped.
 - A whole-app task cannot finish while plan items are still open, even when its stage had already failed.
 
+## Epics without a plan item (fix v12)
+
+When every plan item is done but the user stories have more epics than the plan has items, AAI adds a create and
+a list item (with the epic's stories) for each epic no item covers, and builds them like the others. An epic whose
+entity is already built (for example "Trip Management" when trip items exist) is not added again.
+
 ## Turning it off
 
 Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring
