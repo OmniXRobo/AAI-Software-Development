@@ -456,6 +456,11 @@ class Orchestrator:
         self.db.execute("UPDATE tasks SET model_used=? WHERE id=?", (result.model_used, tid))
         if result.status == "succeeded":
             return self._finish(task, "succeeded", result=payload)
+        from ..harness.prereq_gate import is_prereq_error
+        if is_prereq_error(result.error):
+            # Missing build tools: blocked on the PC's environment. Another attempt (or another agent) cannot fix
+            # it, so no retry; Retry after RUNTIME_MANAGER.cmd install-bundle.
+            return self._finish(task, "blocked", result=payload, error=result.error, retry=False)
         return self._finish(task, "failed", result=payload, error=result.error,
                             retry=agent.id not in ("autonomous_coding", "ui_ux_design") and result.summary not in ("Model unavailable", "QA design incomplete"))
 

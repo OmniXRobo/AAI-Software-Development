@@ -853,3 +853,94 @@ def test_rerun_that_saves_nothing_fails_also_for_a_windows_crlf_document(factory
     drive(factory)
     st = stage(factory, p, "requirements")
     assert st["status"] == "failed" and "without changing" in st["message"], st
+
+
+def _dev_item(model, item_ids, *, before=None):
+    """Development model: builds the plan item named in the task (after an optional first action)."""
+    def dev(body):
+        msgs = body.get("messages", [])
+        task = next((m["content"] for m in msgs if m["role"] == "user"), "")
+        if "Build the application" not in task:
+            return model(body)
+        item = next((i for i in item_ids if f"plan item {i}" in task), None)
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        if item is None:
+            return act("finish", summary="all done")
+        steps = ([before] if before else []) + [
+            act("write_file", path=f"{item.lower()}.py", content="x = 1\ny = 2\nz = x + y\n"),
+            act("save_artifact", kind="dev_plan", mode="append",
+                content=json.dumps([{"id": item, "status": "done", "files": [f"{item.lower()}.py"]}])),
+            act("finish", summary=f"{item} built")]
+        return steps[min(step, len(steps) - 1)]
+    return dev
+
+
+def test_missing_jdk_blocks_development_on_prerequisites_without_the_recovery_agent(factory, fake_server, env,
+                                                                                    monkeypatch, tmp_path):
+    """Found on the intranet PC (V1.0.26): Java 1.8, no javac, no Maven. Development must stop as blocked on
+    prerequisites with the RUNTIME_MANAGER steps, not spend tasks and then a recovery agent on it; Retry continues."""
+    from aai.harness import portable_runtime as pr
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    monkeypatch.setenv("AAI_TOOLS_DIR", str(tmp_path / "AAI" / "development_tools"))
+    tools = {"ok": False}
+    monkeypatch.setattr(pr, "required_tools", lambda cmds: ["java", "javac", "mvn"] if cmds else [])
+    monkeypatch.setattr(pr, "probe", lambda exe, base=None, folder=None: {
+        "tool": exe, "path": None, "version": "17" if tools["ok"] else None, "detail": "",
+        "status": "installed" if tools["ok"] else "missing"})
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1"])
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f)
+    st = stage(f, p, "development")
+    assert st["status"] == "blocked" and st["evidence"]["blocked_on"] == "prerequisites", st
+    assert "RUNTIME_MANAGER.cmd install-bundle" in st["message"] and "mvn (missing" in st["message"]
+    assert P.get(p)["status"] == "needs_attention"
+    agents = [t["agent_id"] for t in f.orchestrator.tasks(project_id=pid)]
+    assert "autonomous_coding" not in agents and "technical_recovery" not in agents  # nothing was queued
+    tools["ok"] = True  # RUNTIME_MANAGER.cmd install-bundle
+    P.retry(p, "development", user=users["technical_lead"])
+    drive(f)
+    assert status(f, p)["development"] == "succeeded"
+    assert "technical_recovery" not in [t["agent_id"] for t in f.orchestrator.tasks(project_id=pid)]
+
+
+def test_build_tool_missing_at_run_time_never_counts_toward_recovery(factory, fake_server, env, monkeypatch):
+    """A task stopped by a missing tool is blocked on prerequisites; two such stops on one item do not bring in the
+    recovery agent once the tool is installed."""
+    from aai.harness import portable_runtime as pr
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    real, tools = pr.resolve_command, {"ok": False}
+
+    def resolve(argv, env_, paths):
+        if pr.name_of(argv[0]) == "mvn":
+            if not tools["ok"]:
+                raise FileNotFoundError("Approved executable not found: mvn")
+            argv = [PYN, "-c", "print('Apache Maven 3.9.11')"]
+        return real(argv, env_, paths)
+    monkeypatch.setattr(pr, "resolve_command", resolve)
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1"], before=act("run_command", argv=["mvn", "-version"]))
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f)
+    for _ in range(2):  # blocked, retried while the tool is still missing, blocked again
+        st = stage(f, p, "development")
+        assert st["status"] == "blocked" and "mvn (missing" in st["message"], st
+        task = f.orchestrator.task(st["evidence"]["task_id"])
+        assert task["status"] == "blocked" and task["agent_id"] == "autonomous_coding"
+        if _ == 0:
+            P.retry(p, "development", user=users["technical_lead"])
+            drive(f)
+    tools["ok"] = True
+    P.retry(p, "development", user=users["technical_lead"])
+    drive(f)
+    tasks = f.orchestrator.tasks(project_id=pid)
+    assert "technical_recovery" not in [t["agent_id"] for t in tasks]
+    assert status(f, p)["development"] == "succeeded"

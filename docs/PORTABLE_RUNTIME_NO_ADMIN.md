@@ -99,6 +99,27 @@ same way (`python -m aai.harness.runtime_bundle install-bundle DIR`).
 * The build preflight still requires Java 17 or newer for `java`, `javac` and the JVM Maven runs on, and keeps the
   task blocked, with the reason, while anything is missing.
 
+## When a build tool is missing (Patch 002)
+
+A missing or too old Java, Maven or Node is the PC's environment, not a problem in the code, and no agent can fix it:
+agents may not install, download or unpack tools. Since Patch 002:
+
+* **Found automatically.** Unpack `AAI_Portable_Runtime_Windows_x64.zip` next to the AAI folder (or inside it). Before
+  a build task starts, AAI looks there for a folder named `AAI_Portable_Runtime...` that holds
+  `TRANSFER_MANIFEST.json`, also one level down, the way Windows "Extract All" nests it. It checks every SHA-256
+  against the manifest, then unpacks into `development_tools`, exactly like `install-bundle`. A bundle that fails the
+  check is not used, and the reason is shown. `AAI_RUNTIME_BUNDLE` can point at a bundle folder somewhere else.
+* **Blocked, not failed.** If a tool is still missing, the development stage stops as *blocked on prerequisites*.
+  It shows what is missing and the `RUNTIME_MANAGER.cmd` steps. No coding task, recovery agent or automatic retry
+  is started for it. Press **Retry** on the stage after the tools are in place. The stage continues with the plan
+  as it is, and nothing is rebuilt.
+* **The recovery agent has the same check** as the coding agent. A task that finds a build tool missing while it
+  runs, or tries to install tools twice (`sudo`, `apt-get`, `wget`, `curl`, `tar`, `7z`, ...), ends as blocked with
+  the same guidance. It does not use up its attempts.
+* **No fake archives.** `write_file` refuses archive and binary names (`.tar.gz`, `.zip`, `.jar`, `.exe`, ...),
+  because a text file under such a name is never the real thing. It also refuses `.sh`, `.cmd`, `.bat` and `.ps1`
+  scripts that download, install or unpack a toolchain.
+
 ## Limits, said plainly
 
 * **Company application control.** If IT blocks programs from running in user folders (AppLocker, WDAC, Defender
