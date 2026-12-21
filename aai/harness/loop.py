@@ -98,6 +98,7 @@ class AgentSpec:
     max_steps: int = 40
     max_repeat_actions: int = 3
     max_consecutive_errors: int = 4
+    max_soft_errors: int = 12  # recoverable edit misses allowed per task before they count as errors
     max_verify_failures: int = 3
     # One reply is one action. Capping it keeps a runaway reply (e.g. a whole document in one call on a slow CPU
     # model) from running into the request timeout; the agent is told to write large content in parts.
@@ -209,6 +210,8 @@ class AgentRunner:
                                "consistent branded navigation, dashboard cards, tables, statuses, form states, light/dark design notes. "
                                "Provide separate English and Arabic HTML variants where required. Document story IDs, acceptance criteria, "
                                "test case IDs and every screen ID; use only approved requirements and labelled synthetic examples.")
+        if state.get("edit_disabled"):
+            ctx.services["edit_disabled"] = True  # the strategy switch survives a pause or resume
         coding = agent.id == "autonomous_coding"
         if coding:
             ctx.services["offline_build"] = True
@@ -222,6 +225,8 @@ class AgentRunner:
                                "Never bypass tests. After each failed command inspect its output and fix the cause before rerunning. "
                                "Use module-specific checks before the final full verification. "
                                "Reuse unchanged modules and existing files; edit only affected code. "
+                               "Create every new file with write_file and its whole content; use edit_file only for a"
+                               " small change to a file you have just read, copying old_text exactly from it. "
                                "Avoid repeating successful discovery commands unless inputs changed. Update the existing dev_plan when starting or completing a module; mark done only after its source exists. Do not regenerate or re-plan completed items.")
         source_mode = False
         if agent.id in BUILD_AGENTS:
@@ -464,9 +469,17 @@ class AgentRunner:
                                                                           if k in ("exit_code", "diff", "blocked",
                                                                                    "task_id", "count", "hits",
                                                                                    "work_item_id", "rowcount")}})
-            state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
+            if not result.ok and result.data.get("soft"):
+                # A recoverable miss (edit_file old_text not found, a file to create): the reply shows the real text,
+                # so it is not one of the consecutive errors that end the task, up to a budget of its own.
+                state["soft_errors"] = state.get("soft_errors", 0) + 1
+                if state["soft_errors"] > agent.max_soft_errors:
+                    state["consecutive_errors"] += 1
+            else:
+                state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
             state["messages"].append({"role": "user", "content": f"RESULT of {call.name} "
                                       f"({'ok' if result.ok else 'error'}):\n" + untrusted(output)})
+            self._edit_strategy(hooks, state, ctx, call.name, result)
             if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
                 return self._fail(hooks, state, stop, model_used)
             if state["consecutive_errors"] >= agent.max_consecutive_errors:
@@ -490,6 +503,31 @@ class AgentRunner:
         return self._fail(hooks, state, f"Step budget of {agent.max_steps} exhausted.", model_used)
 
     # ------------------------------------------------------------------------
+    @staticmethod
+    def _edit_strategy(hooks: Hooks, state: dict[str, Any], ctx: ToolContext, tool: str, result: Any) -> None:
+        """Stuck detector for edit_file. Found on the intranet PC (V1.0.26, tasks #38 and #39): the local coder model
+        sent edit after edit that could not apply (old_text not in the file, old and new text identical) and never
+        wrote a file. After three failed edits in a row, edit_file is switched off for the task and the agent is told
+        to write whole files; a successful write resets the count."""
+        if tool in ("write_file", "save_artifact") and result.ok:
+            state["edit_fail_streak"] = 0
+            return
+        if tool != "edit_file":
+            return
+        if result.ok:
+            state["edit_fail_streak"] = 0
+            return
+        state["edit_fail_streak"] = state.get("edit_fail_streak", 0) + 1
+        if state["edit_fail_streak"] >= 3 and not state.get("edit_disabled"):
+            state["edit_disabled"] = True
+            ctx.services["edit_disabled"] = True
+            hooks.emit("strategy_switch", {"from": "edit_file", "to": "write_file", "step": state["step"]})
+            state["messages"].append({"role": "user", "content": (
+                "STRATEGY CHANGE: edit_file failed three times in a row, so it is switched off for this task. From now"
+                " on write each file whole with write_file: for a new file give its complete content; for an existing"
+                " file read it with read_file, then write the complete new version with replace_whole_file: true."
+                " Do one file per step, starting with the first file this item needs.")})
+
     @staticmethod
     def _toolchain_guard(hooks: Hooks, state: dict[str, Any], args: dict[str, Any], output: str) -> str:
         """A missing build tool or a second attempt to install/download tools ends the task as blocked on

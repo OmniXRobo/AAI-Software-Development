@@ -273,32 +273,114 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
             return ToolResult(False, "Source-only: generated output is deferred. Write implementation or test source, not build artifacts.")
     if not p.is_file():
-        return ToolResult(False, f"File not found: {args['path']}")
+        return ToolResult(False, f"File not found: {args['path']}. To create it, call write_file with its whole"
+                          " content.", {"soft": True})
     refusal = _toolchain_refusal(args["path"], args.get("new_text", ""))
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})
     text = p.read_text(encoding="utf-8")
+    if ctx.services.get("edit_disabled"):
+        # Switched off by the stuck detector (loop._edit_strategy) after repeated failed edits.
+        shown = text if len(text) <= 4000 else text[:4000] + "\n... (cut; read_file for the rest)"
+        return ToolResult(False, f"edit_file is switched off for this task. Write {args['path']} whole with write_file"
+                          f" (replace_whole_file: true). Its current content is:\n{shown}", {"soft": True})
     if args["old_text"] == args["new_text"]:
         # Found in the Bus Trip rebuild: an edit with identical old and new text "succeeded" and looked like progress.
         return ToolResult(False, "old_text and new_text are identical, so nothing would change. Decide what the code"
-                          " should become and put that in new_text.")
+                          " should become and put that in new_text, or write the whole file with write_file.",
+                          {"soft": True})
     count = text.count(args["old_text"])
     if count == 0 and _NUMBERED.match(args["old_text"] or ""):
         # Found in the Bus Trip acceptance test: the agent copied read_file's "    1| " line numbers into its edit.
         args = {**args, "old_text": _unnumber(args["old_text"]), "new_text": _unnumber(args.get("new_text", ""))}
         count = text.count(args["old_text"])
     if count == 0:
-        return ToolResult(False, "old_text not found; read the file again and copy the exact text (old_text is"
-                          " usually the part you want to replace, not the new code). For a short or broken file,"
-                          " rewrite it whole with write_file.")
-    if count > 1:
-        return ToolResult(False, f"old_text occurs {count} times; include more surrounding lines to make it unique.")
-    new = text.replace(args["old_text"], args["new_text"], 1)
+        # Found on the intranet PC (V1.0.26, task #38): the local coder model sent four edits whose old_text was not
+        # in the file, and the task died on "4 consecutive tool errors" without a file written. First accept the
+        # same lines with other whitespace or indentation; otherwise show the agent the text that is really there.
+        flex = _flexible_replace(text, args["old_text"], args.get("new_text", ""))
+        if flex is None:
+            misses = ctx.services.setdefault("edit_misses", {})
+            misses[args["path"]] = misses.get(args["path"], 0) + 1
+            return ToolResult(False, _edit_miss(args["path"], text, args["old_text"], misses[args["path"]]),
+                              {"soft": True})
+        if isinstance(flex, int):
+            return ToolResult(False, f"old_text (ignoring whitespace) occurs {flex} times; include more surrounding"
+                              " lines to make it unique.", {"soft": True})
+        new = flex
+    elif count > 1:
+        return ToolResult(False, f"old_text occurs {count} times; include more surrounding lines to make it unique.",
+                          {"soft": True})
+    else:
+        new = text.replace(args["old_text"], args["new_text"], 1)
     from ..pipeline.artifacts import placeholder
     if placeholder(new):
         return ToolResult(False, "Refusing context placeholder as file content.")
     p.write_text(new, encoding="utf-8")
     return ToolResult(True, f"Edited {args['path']}.", {"diff": _diff(args["path"], text, new)})
+
+
+def _norm_lines(text: str, *, indent: bool) -> list[str]:
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return [ln.strip() if not indent else ln.rstrip() for ln in lines]
+
+
+def _flexible_replace(text: str, old: str, new: str) -> str | int | None:
+    """Replace old by new when old's lines are in text with different line endings, trailing spaces or indentation.
+    Returns the new text, the number of places when it is not unique, or None when the lines are not there."""
+    old_lines = [ln for ln in old.replace("\r\n", "\n").split("\n")]
+    while old_lines and not old_lines[0].strip():
+        old_lines.pop(0)
+    while old_lines and not old_lines[-1].strip():
+        old_lines.pop()
+    if not old_lines:
+        return None
+    lines = text.split("\n")
+    for indent in (True, False):  # first exact indentation (whitespace at the line ends only), then any indentation
+        want = _norm_lines("\n".join(old_lines), indent=indent)
+        have = _norm_lines(text, indent=indent)
+        n = len(want)
+        hits = [i for i in range(len(have) - n + 1) if have[i:i + n] == want]
+        if len(hits) > 1:
+            return len(hits)
+        if hits:
+            i = hits[0]
+            new_lines = new.replace("\r\n", "\n").split("\n")
+            if not indent:
+                # Shift the new code by the difference between the file's indentation and the agent's.
+                def lead(s: str) -> str:
+                    return s[: len(s) - len(s.lstrip())]
+                have_lead, old_lead = lead(lines[i]), lead(old_lines[0])
+                if have_lead != old_lead:
+                    new_lines = [(have_lead + ln[len(old_lead):] if ln.startswith(old_lead) else have_lead + ln.lstrip())
+                                 if ln.strip() else ln for ln in new_lines]
+            return "\n".join(lines[:i] + new_lines + lines[i + n:])
+    return None
+
+
+def _edit_miss(path: str, text: str, old: str, misses: int) -> str:
+    """What the agent needs after an edit that did not match: the text that really is in the file near what it
+    meant, so the next edit copies real text instead of guessing again."""
+    lines = text.split("\n")
+    want = [ln.strip() for ln in old.split("\n") if ln.strip()]
+    msg = f"old_text not found in {path} ({len(lines)} lines)."
+    if len(lines) <= 60 and len(text) <= 4000:
+        msg += " The whole file is:\n" + text
+    elif want:
+        n = max(len(want), 1)
+        best, at = 0.0, 0
+        stripped = [ln.strip() for ln in lines]
+        for i in range(0, max(len(lines) - n + 1, 1)):
+            r = difflib.SequenceMatcher(None, "\n".join(want), "\n".join(stripped[i:i + n])).quick_ratio()
+            if r > best:
+                best, at = r, i
+        lo, hi = max(at - 3, 0), min(at + n + 3, len(lines))
+        msg += f" The closest text is at lines {lo + 1}-{hi}:\n" + "\n".join(lines[lo:hi])
+    msg += ("\nCopy old_text exactly from the text above (no line numbers), or rewrite the whole file with write_file"
+            " (replace_whole_file: true).")
+    if misses >= 2:
+        msg += (f" This is miss {misses} on {path}: stop using edit_file on it; write the whole file with write_file.")
+    return msg
 
 
 def _diff(path: str, a: str, b: str) -> str:
