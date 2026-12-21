@@ -944,3 +944,41 @@ def test_build_tool_missing_at_run_time_never_counts_toward_recovery(factory, fa
     tasks = f.orchestrator.tasks(project_id=pid)
     assert "technical_recovery" not in [t["agent_id"] for t in tasks]
     assert status(f, p)["development"] == "succeeded"
+
+
+def test_retry_after_the_pre_patch_recovery_loop_reopens_the_item_for_the_coding_agent(factory, fake_server, env):
+    """Found on the intranet PC after Patch 002: the state left by the old code (two coding tasks stopped by the
+    preflight, a recovery task that ended on 'BLOCKED by policy: Executable apt-get', the item blocked) made Retry
+    re-run that recovery task. Retry must reopen the item and queue the coding agent, after checking prerequisites."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1"])
+    # The old code's leftovers, recorded the way it recorded them.
+    tids = []
+    for agent, err in [("autonomous_coding", "Missing or incompatible build prerequisites: mvn (missing, version"
+                        " unknown). No administrator needed: ..."),
+                       ("autonomous_coding", "Missing or incompatible build prerequisites: mvn (missing, version"
+                        " unknown). No administrator needed: ..."),
+                       ("technical_recovery", "4 consecutive tool errors; last: BLOCKED by policy: Executable"
+                        " 'apt-get' is not in the allowed list for this agent.")]:
+        tid = o.create_task(project_id=pid, title=f"old {agent}", agent_id=agent, created_by="admin")
+        f.db.execute("UPDATE tasks SET status='failed', error=? WHERE id=?", (err, tid))
+        tids.append(tid)
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    pl = P.get(p)
+    dev = stage(f, p, "development")
+    pl["context"]["items"] = {"D1": {"tasks": tids}}
+    P._save_ctx(p, pl["context"], "needs_attention")
+    P._set_stage(dev["id"], "failed", task_id=tids[-1], message="Development is blocked")
+    plan = [{"id": "D1", "title": "Trip rules", "status": "blocked", "blocker": "Not finished after 3 tasks"}]
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps(plan))
+    P.retry(p, "development", user=users["technical_lead"])
+    assert o.task(tids[-1])["status"] == "failed"  # the old recovery task was not re-run
+    drive(f)
+    new = [t for t in o.tasks(project_id=pid) if t["id"] not in tids and "Build the application" in t["title"]]
+    assert new and all(t["agent_id"] == "autonomous_coding" for t in new), [(t["id"], t["agent_id"]) for t in new]
+    assert status(f, p)["development"] == "succeeded"

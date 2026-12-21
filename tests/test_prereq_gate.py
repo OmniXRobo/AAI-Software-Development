@@ -195,3 +195,55 @@ def test_helpers():
     assert gate.install_attempt(["sudo", "apt-get", "update"]) and gate.install_attempt(["7z", "x", "a"])
     assert gate.install_attempt(["curl.exe", "-O", "x"]) and not gate.install_attempt(["mvn", "-v"])
     assert not gate.install_attempt("sudo") and not gate.install_attempt([])
+
+
+@POSIX
+def test_bundle_inside_the_aai_folder_nested_twice_is_found(tmp_path, monkeypatch):
+    """Found on the intranet PC: the bundle was unpacked inside the AAI folder, and Extract All nests it."""
+    (tmp_path / "staging").mkdir()
+    staged = _bundle(tmp_path / "staging")
+    aai = tmp_path / "AAI_Software_Factory"
+    monkeypatch.setenv("AAI_TOOLS_DIR", str(aai / "development_tools"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    deep = aai / "AAI_Portable_Runtime_Windows_x64" / "AAI_Portable_Runtime_Windows_x64" / "AAI_Portable_Runtime_Windows_x64"
+    shutil.copytree(staged, deep)
+    (aai / "home" / "archives").mkdir(parents=True)  # unrelated folders are not taken for a bundle
+    assert gate.find_bundles() == [deep.resolve()]
+    assert gate.check([["npm", "test"]], {"PATH": "/nonexistent"})["missing"] == []
+
+
+def test_bundle_in_downloads_is_found(tmp_path, monkeypatch):
+    monkeypatch.setenv("AAI_TOOLS_DIR", str(tmp_path / "AAI" / "development_tools"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    b = tmp_path / "profile" / "Downloads" / "AAI_Portable_Runtime_Windows_x64"
+    (b / "archives").mkdir(parents=True)
+    (b / gate.MANIFEST).write_text("{}")
+    assert gate.find_bundles() == [b.resolve()]
+
+
+def test_project_files_name_the_build_tools_when_verification_does_not(tmp_path, no_jdk):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    assert gate.check([], {}, workspace=ws)["missing"] == []
+    (ws / "pom.xml").write_text("<project/>")
+    missing = gate.check([], {}, workspace=ws, auto=False)["missing"]
+    assert [m.split()[0] for m in missing] == ["java", "javac", "mvn"]
+    assert gate.check([[PY, "-c", "1"]], {}, workspace=ws, auto=False)["missing"]  # python names no build tool
+
+
+def test_environment_failures_are_recognised():
+    assert gate.is_environment_failure("4 consecutive tool errors; last: BLOCKED by policy: Executable 'apt-get' is"
+                                       " not in the allowed list for this agent.")
+    assert gate.is_environment_failure("Command unavailable: mvn: Approved executable not found: mvn")
+    assert gate.is_environment_failure(gate.PREFIX + ": mvn")
+    assert not gate.is_environment_failure("BLOCKED by policy: Executable 'rm' is not in the allowed list")
+    assert not gate.is_environment_failure("Verification still failing after 3 attempts.")
+    assert not gate.is_environment_failure(None)
+
+
+def test_report_command_prints_what_it_found(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("AAI_TOOLS_DIR", str(tmp_path / "AAI" / "development_tools"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    assert gate.main([]) == 0
+    out = capsys.readouterr().out
+    assert gate.VERSION in out and "runtime bundles found: none" in out and "java" in out

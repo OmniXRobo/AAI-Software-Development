@@ -104,15 +104,20 @@ same way (`python -m aai.harness.runtime_bundle install-bundle DIR`).
 A missing or too old Java, Maven or Node is the PC's environment, not a problem in the code, and no agent can fix it:
 agents may not install, download or unpack tools. Since Patch 002:
 
-* **Found automatically.** Unpack `AAI_Portable_Runtime_Windows_x64.zip` next to the AAI folder (or inside it). Before
-  a build task starts, AAI looks there for a folder named `AAI_Portable_Runtime...` that holds
-  `TRANSFER_MANIFEST.json`, also one level down, the way Windows "Extract All" nests it. It checks every SHA-256
-  against the manifest, then unpacks into `development_tools`, exactly like `install-bundle`. A bundle that fails the
-  check is not used, and the reason is shown. `AAI_RUNTIME_BUNDLE` can point at a bundle folder somewhere else.
+* **Found automatically.** Unpack `AAI_Portable_Runtime_Windows_x64.zip` inside the AAI folder, next to it, or in
+  Downloads or Desktop. Before a build task starts, AAI looks there for a folder whose name contains
+  `Portable_Runtime` (up to three folders deep, as Windows "Extract All" nests it) that holds `TRANSFER_MANIFEST.json`.
+  It checks every SHA-256 against the manifest, then unpacks into `development_tools`, exactly like `install-bundle`.
+  A bundle that fails the check is not used, and the reason is shown. `AAI_RUNTIME_BUNDLE` can point at a bundle
+  folder somewhere else. To see the result at once, run
+  `runtime\venv\Scripts\python.exe -m aai.harness.prereq_gate` (the patch installer runs it for you).
+* **No build command named?** When a task's verification names no build tool, the project's own files decide:
+  `pom.xml` needs Java and Maven, `build.gradle` Gradle, `package.json` Node and npm, `*.csproj` .NET.
 * **Blocked, not failed.** If a tool is still missing, the development stage stops as *blocked on prerequisites*.
   It shows what is missing and the `RUNTIME_MANAGER.cmd` steps. No coding task, recovery agent or automatic retry
   is started for it. Press **Retry** on the stage after the tools are in place. The stage continues with the plan
-  as it is, and nothing is rebuilt.
+  as it is, and nothing is rebuilt. Items that were blocked, or handed to the recovery agent, only because tools were
+  missing (also by AAI before this fix) are reopened, and the normal coding agent builds them.
 * **The recovery agent has the same check** as the coding agent. A task that finds a build tool missing while it
   runs, or tries to install tools twice (`sudo`, `apt-get`, `wget`, `curl`, `tar`, `7z`, ...), ends as blocked with
   the same guidance. It does not use up its attempts.
