@@ -21,7 +21,7 @@ def make_repo(root):
     (root / "schema.sql").write_text("CREATE TABLE trips (id INT);\nCREATE PROCEDURE assign_driver AS SELECT 1;\n")
     (root / "web").mkdir()
     (root / "web/trip.php").write_text("<?php\nclass TripController {\n function create() {}\n}\n")
-    (root / "notes_ar.md").write_text("السائق يجب أن يكون لديه تصريح طبي ساري\n")
+    (root / "notes_ar.md").write_text("السائق يجب أن يكون لديه تصريح طبي ساري\n", encoding="utf-8")
     (root / "node_modules").mkdir()
     (root / "node_modules/x.js").write_text("function ignored() {}")
 

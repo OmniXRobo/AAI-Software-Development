@@ -26,6 +26,14 @@ class PolicyError(Exception):
     pass
 
 
+def _bare_name(executable: str) -> str:
+    exe = Path(executable).name.lower()
+    for suffix in (".exe", ".cmd", ".bat"):
+        if exe.endswith(suffix):
+            return exe[: -len(suffix)]
+    return exe
+
+
 @dataclass
 class Policy:
     workspace: Path
@@ -37,6 +45,9 @@ class Policy:
 
     def __post_init__(self) -> None:
         self.workspace = Path(self.workspace).resolve()
+        # Commands are matched by bare lower-case name ("python"), so an allow-list entry written the Windows way
+        # ("python.exe", "MVN.CMD") must be stored the same way, or it could never match.
+        self.allowed_executables = {_bare_name(e) for e in self.allowed_executables}
 
     # --- tools ---------------------------------------------------------------
     def check_tool(self, name: str, mode: str) -> None:
@@ -71,10 +82,7 @@ class Policy:
     def check_command(self, argv: list[str]) -> list[str]:
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise PolicyError("Command must be a non-empty list of strings (no shell command lines).")
-        exe = Path(argv[0]).name.lower()
-        for suffix in (".exe", ".cmd", ".bat"):
-            if exe.endswith(suffix):
-                exe = exe[: -len(suffix)]
+        exe = _bare_name(argv[0])
         if exe in SHELLS:
             raise PolicyError("Shells are not allowed; call the tool directly.")
         if "/" in argv[0] or "\\" in argv[0]:

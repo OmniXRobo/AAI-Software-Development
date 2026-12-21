@@ -17,5 +17,6 @@ class AppSmoke(unittest.TestCase):
                 self.assertEqual(health.json()['version'], __version__)  # UI and API report the package version
                 for url in ('/', '/static/llm.js', '/static/development_progress.js'):
                     self.assertEqual(c.get(url).status_code, 200)
+            f.db.close()  # Windows cannot delete the temporary folder while the database file is open
 if __name__ == '__main__':
     unittest.main(verbosity=2)
