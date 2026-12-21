@@ -232,7 +232,7 @@ class AgentRunner:
             from . import prereq_gate
             ctx.services["offline_build"] = True
             source_mode = coding and source_only(ctx.task_id)
-            gate = prereq_gate.check(verify_cmds, ctx.policy.command_env()) if not source_mode else \
+            gate = prereq_gate.check(verify_cmds, ctx.policy.command_env(), workspace=ctx.policy.workspace) if not source_mode else \
                 {"missing": [], "tools": [], "auto_install": []}
             missing = gate["missing"]
             hooks.emit("build_preflight", {"offline": True, "missing": missing, "tools": gate["tools"],

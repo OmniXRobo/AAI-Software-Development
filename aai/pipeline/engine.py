@@ -836,7 +836,7 @@ class PipelineEngine:
     @staticmethod
     def _prereq_blocked(task: dict[str, Any]) -> bool:
         """The task stopped because the PC lacks build tools (prereq_gate), not because of its code."""
-        return task.get("status") in ("blocked", "failed") and prereq_gate.is_prereq_error(task.get("error"))
+        return task.get("status") in ("blocked", "failed") and prereq_gate.is_environment_failure(task.get("error"))
 
     def _real_attempts(self, task_ids: list[int]) -> list[int]:
         """Tasks that really tried the work: one stopped by missing build tools is not a failed attempt, so it never
@@ -844,12 +844,34 @@ class PipelineEngine:
         out = []
         for tid in task_ids:
             try:
-                if self._prereq_blocked(self.orch.task(tid)):
+                t = self.orch.task(tid)
+                if self._prereq_blocked(t) or t["status"] == "cancelled":  # cancelled by a person: not a try
                     continue
             except Exception:  # noqa: BLE001 - a missing task still counts as an attempt, as before
                 pass
             out.append(tid)
         return out
+
+    def _retry_after_environment(self, p: dict[str, Any], stage: dict[str, Any]) -> bool:
+        """Reopen plan items that were blocked, or sent to the recovery agent, only because of missing build tools.
+        True when the stage should be queued afresh instead of re-running its last task."""
+        tracks = (p["context"].get("items") or {})
+        try:
+            last = self.orch.task(stage["task_id"])
+        except Exception:  # noqa: BLE001
+            return False
+        reopened = []
+        for i in self._plan_items(p):
+            iid = str(i.get("id"))
+            tasks = (tracks.get(iid) or {}).get("tasks") or []
+            if not tasks or self._real_attempts(tasks):
+                continue
+            if i.get("status") == "blocked" or stage["task_id"] in tasks:
+                self._set_item(p, iid, status="todo", blocker=None,
+                               reopened="Earlier attempts failed only on missing build tools")
+                reopened.append(iid)
+        env_last = last["agent_id"] == RECOVERY_AGENT and (self._prereq_blocked(last) or last["status"] == "cancelled")
+        return bool(reopened) or env_last
 
     def _block_on_prerequisites(self, p: dict[str, Any], stage: dict[str, Any], missing: list[str],
                                 message: str, task_id: int | None = None) -> None:
@@ -917,7 +939,8 @@ class PipelineEngine:
             # Missing build tools are the PC's environment, not the code: check before any agent is queued, and
             # never hand that to the recovery agent (it cannot install tools; see prereq_gate).
             from ..harness.policy import Policy
-            gate = prereq_gate.check(verify, Policy(self._workspace(p), set()).command_env())
+            gate = prereq_gate.check(verify, Policy(self._workspace(p), set()).command_env(),
+                                     workspace=self._workspace(p))
             if gate["missing"]:
                 self._block_on_prerequisites(p, stage, gate["missing"],
                                              prereq_gate.guidance(gate["missing"], gate["auto_install"]))
@@ -980,7 +1003,9 @@ class PipelineEngine:
         if task["status"] in ("queued", "running", "paused", "pause_requested", "waiting_approval", "cancel_requested"):
             return False
         if self._prereq_blocked(task):
-            self._block_on_prerequisites(p, stage, [], str(task.get("error") or "")[:1800], task_id=task["id"])
+            err = str(task.get("error") or "")
+            self._block_on_prerequisites(p, stage, [], (err if prereq_gate.is_prereq_error(err) else prereq_gate.guidance(
+                [f"build tools (task #{task['id']} ended on: {err[:200]})"]))[:1800], task_id=task["id"])
             return False
         if d.get("plan") and task["status"] in ("succeeded", "failed"):
             # Work through the plan one item per task: found in the Bus Trip acceptance test, a CPU-hosted 20B
@@ -1663,10 +1688,22 @@ class PipelineEngine:
             elif stage and stage["status"] == "blocked" and (stage.get("evidence") or {}).get("blocked_on") == "prerequisites":
                 # The tools were missing, not the work: continue this stage where it stopped (the next item, with
                 # the same plan) instead of restarting it. The prerequisites are checked again before queueing.
+                if stage.get("task_id"):
+                    self._retry_after_environment(p, stage)  # reopen items blocked only by the missing tools
                 self._set_stage(stage["id"], "pending", message="Retrying after build prerequisites were installed")
                 self._save_ctx(pid, p["context"], "running")
                 self.audit.record(actor=user.username, action="pipeline.retry", project_id=p["project_id"],
                                   target=f"pipeline:{pid}", details={"stage": key, "after": "prerequisites"})
+            elif key == "development" and stage and stage.get("task_id") and stage["status"] in ("failed", "blocked") \
+                    and self._retry_after_environment(p, stage):
+                # Found on the intranet PC after Patch 002: Retry re-ran the old recovery task (made before the patch)
+                # although every attempt on the item had failed only for missing tools. Such items are reopened and
+                # queued again: the prerequisites are checked first and the normal coding agent builds them.
+                self._set_stage(stage["id"], "pending", message="Retrying: earlier attempts failed only on missing"
+                                                                " build tools")
+                self._save_ctx(pid, p["context"], "running")
+                self.audit.record(actor=user.username, action="pipeline.retry", project_id=p["project_id"],
+                                  target=f"pipeline:{pid}", details={"stage": key, "after": "environment"})
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
                 if t["status"] == "failed":

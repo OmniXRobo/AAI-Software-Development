@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable
@@ -28,7 +29,8 @@ from . import portable_runtime as pr
 PREFIX = "Missing or incompatible build prerequisites"
 MANIFEST = "TRANSFER_MANIFEST.json"
 # Folder names the portable runtime ZIP is published under (AAI_Portable_Runtime_Windows_x64 in V1.0.25).
-BUNDLE_NAME = re.compile(r"(?i)^(aai[_ -]?)?(portable[_ -]?runtime|runtime[_ -]?bundle)")
+BUNDLE_NAME = re.compile(r"(?i)portable[_ -]?runtime|runtime[_ -]?bundle")
+VERSION = "patch-003"  # shown by the patch installer, so a PC can be checked for the code it really runs
 _lock = threading.Lock()
 _tried: dict[str, str] = {}  # bundle folder -> outcome, so a broken bundle is not re-verified on every task
 
@@ -37,15 +39,31 @@ def is_prereq_error(text: Any) -> bool:
     return isinstance(text, str) and text.startswith(PREFIX)
 
 
+_ENV_ERROR = re.compile(r"Approved executable not found|BLOCKED by policy: Executable '([\w.+-]+)'")
+
+
+def is_environment_failure(text: Any) -> bool:
+    """A task that ended on the PC's environment rather than on the code: blocked on prerequisites, a build tool
+    not found, or stopped while trying to install tools (the pre-patch recovery agent ended "4 consecutive tool
+    errors; last: BLOCKED by policy: Executable 'apt-get' ...")."""
+    if not isinstance(text, str):
+        return False
+    if is_prereq_error(text):
+        return True
+    m = _ENV_ERROR.search(text)
+    return bool(m and (m.group(1) is None or pr.name_of(m.group(1)) in INSTALLERS))
+
+
 def install_root() -> Path:
     """The AAI install folder (development_tools lives in it)."""
     return pr.root().parent
 
 
 def find_bundles(bases: list[Path] | None = None) -> list[Path]:
-    """Transfer bundles placed next to AAI: the AAI folder, its parent (where people unpack downloads beside the
-    installer) and AAI_RUNTIME_BUNDLE. A folder counts if it holds TRANSFER_MANIFEST.json and archives/, directly or
-    one folder down (a ZIP unpacked "into a folder of the same name" nests it once). Nothing is searched deeper."""
+    """Transfer bundles placed near AAI. Looked at: AAI_RUNTIME_BUNDLE, the AAI folder itself (found on the intranet
+    PC: the bundle was unpacked *inside* it), its parent, and the user's Downloads and Desktop. In each, a folder whose
+    name says portable runtime / runtime bundle is opened up to three levels deep (Windows "Extract All" nests the
+    ZIP's own folder inside one of the same name). A bundle is a folder with TRANSFER_MANIFEST.json and archives/."""
     if bases is None:
         bases = []
         env = os.environ.get("AAI_RUNTIME_BUNDLE", "").strip()
@@ -53,25 +71,37 @@ def find_bundles(bases: list[Path] | None = None) -> list[Path]:
             bases.append(Path(env).expanduser())
         home = install_root()
         bases += [home, home.parent]
+        profile = os.environ.get("USERPROFILE") or os.environ.get("HOME")
+        if profile:
+            bases += [Path(profile) / "Downloads", Path(profile) / "Desktop"]
     found: list[Path] = []
 
     def ok(d: Path) -> bool:
         return (d / MANIFEST).is_file() and (d / "archives").is_dir() and not d.is_symlink()
+
+    def named(d: Path) -> list[Path]:
+        try:
+            return sorted((c for c in d.iterdir() if c.is_dir() and not c.is_symlink() and BUNDLE_NAME.search(c.name)),
+                          key=lambda c: c.name)
+        except OSError:
+            return []
 
     for base in bases:
         try:
             base = base.resolve()
             if not base.is_dir():
                 continue
-            candidates = [base] + sorted((c for c in base.iterdir() if c.is_dir() and BUNDLE_NAME.match(c.name)),
-                                         key=lambda c: c.name)
         except OSError:
             continue
-        for c in candidates:
-            for d in (c, *(sorted(x for x in c.iterdir() if x.is_dir() and BUNDLE_NAME.match(x.name))
-                           if c != base and c.is_dir() else ())):
+        level = [base]
+        for depth in range(4):
+            nxt = []
+            for d in level:
                 if ok(d) and d not in found:
                     found.append(d)
+                elif depth < 3:
+                    nxt += named(d)
+            level = nxt
     return found
 
 
@@ -107,9 +137,34 @@ def _missing(reports: list[dict[str, Any]]) -> list[str]:
             for r in reports if r["status"] != "installed"]
 
 
+PROJECT_FILES = (("pom.xml", ["mvn", "-v"]), ("build.gradle", ["gradle", "-v"]), ("build.gradle.kts", ["gradle", "-v"]),
+                 ("package.json", ["npm", "-v"]), ("composer.json", ["composer", "-V"]))
+
+
+def project_commands(workspace: Path | None) -> list[list[str]]:
+    """Build tools the project's own files call for (pom.xml means Java and Maven), for a task whose verification
+    commands name none: the recovery agent must not be the first to find out that Maven is missing."""
+    out: list[list[str]] = []
+    if workspace is None:
+        return out
+    ws = Path(workspace)
+    for name, argv in PROJECT_FILES:
+        if (ws / name).is_file() and argv not in out:
+            out.append(argv)
+    try:
+        if any(ws.glob("*.csproj")) or any(ws.glob("*.sln")):
+            out.append(["dotnet", "--version"])
+    except OSError:
+        pass
+    return out
+
+
 def check(commands: list[list[str]], base_env: dict[str, str] | None = None, *,
-          auto: bool = True, bases: list[Path] | None = None) -> dict[str, Any]:
-    """Preflight for the build tools these commands need. ``missing`` is empty when the build can run."""
+          auto: bool = True, bases: list[Path] | None = None, workspace: Path | None = None) -> dict[str, Any]:
+    """Preflight for the build tools these commands need (or, when they name none, the project's files call for).
+    ``missing`` is empty when the build can run."""
+    if not pr.required_tools(commands or []):
+        commands = list(commands or []) + project_commands(workspace)
     reports = pr.preflight(commands, base_env)
     missing = _missing(reports)
     installed: list[dict[str, Any]] = []
@@ -177,3 +232,29 @@ def missing_tool(output: str) -> str | None:
     if m and pr.name_of(m.group(1)) in TOOLCHAIN:
         return pr.name_of(m.group(1))
     return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    """python -m aai.harness.prereq_gate [report]: which bundle AAI finds, installs it if needed, and what each build
+    tool resolves to. The patch installer runs this so the person sees the result at once."""
+    import json
+    print(f"prereq_gate {VERSION} ({Path(__file__).resolve()})")
+    print(f"development_tools: {pr.root()}")
+    bundles = find_bundles()
+    print("runtime bundles found: " + (", ".join(map(str, bundles)) or "none (looked in the AAI folder, its parent,"
+                                                                        " Downloads and Desktop)"))
+    for r in auto_install(log=print):
+        if r["result"] == "rejected":
+            print(f"  NOT used: {r['error']}")
+        for line in r.get("log", []):
+            print("  " + line)
+    report = [pr.probe(exe) for exe in ("java", "javac", "mvn", "node", "npm")]
+    for r in report:
+        print(f"  {r['tool']:6} {r['status']:12} {r['version'] or '':12} {r['path'] or ''}")
+    if "--json" in (argv or sys.argv[1:]):
+        print(json.dumps(report))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
