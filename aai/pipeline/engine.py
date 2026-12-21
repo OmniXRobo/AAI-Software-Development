@@ -1051,7 +1051,7 @@ class PipelineEngine:
                                    reopened=f"Marked done by task #{task['id']}, but that task {task['status']}"
                                             f" (its verification did not pass): {(task.get('error') or '')[:200]}")
                     item = next((i for i in self._plan_items(p) if str(i.get("id")) == focus["id"]), None)
-                if item is not None and item.get("status") != "done":
+                if item is not None and item.get("status") != "done" and not self._prereq_blocked(task):
                     a = recovery_mod.attempt_history(self.orch.events(task["id"]), task)
                     track.setdefault("notes", []).append(
                         f"task #{task['id']} ({a['agent']}) ended {task['status']} without finishing it; files changed:"

@@ -60,6 +60,14 @@ def _load(ws: Path, rel: str, default: Any) -> Any:
         return default
 
 
+def _environment(text: str) -> bool:
+    """An error about the PC's build tools (fixed by the portable runtime, not by the code)."""
+    from ..harness.prereq_gate import is_environment_failure
+    t = str(text)
+    return is_environment_failure(t) or bool(re.search(r"(?i)missing or incompatible build prerequisites|approved"
+                                                       r" executable not found|install java|java 1\.8", t))
+
+
 def context_pack(ws: Path, item: dict[str, Any], *, history: list[str] | None = None, budget: int = 5000) -> str:
     """Task-specific context for one plan item, highest priority first, cut to the budget."""
     plan = _load(ws, "docs/aai/dev_plan.json", [])
@@ -67,6 +75,7 @@ def context_pack(ws: Path, item: dict[str, Any], *, history: list[str] | None = 
     cases = [c for c in _load(ws, "docs/aai/test_cases.json", []) if isinstance(c, dict)]
     full = next((i for i in plan if isinstance(i, dict) and str(i.get("id")) == str(item.get("id"))), item)
     parts: list[str] = []
+    history = [h for h in history or [] if not _environment(h)]
     if history:
         parts.append("EARLIER ATTEMPTS ON THIS ITEM (do not repeat what failed):\n" + "\n".join(f"- {h}" for h in history[-4:]))
     deps = [d for d in plan if isinstance(d, dict) and str(d.get("id")) in [str(x) for x in full.get("depends_on") or []]]
@@ -139,7 +148,7 @@ def recovery_brief(attempts: list[dict[str, Any]], problem: str, findings: str =
         lines.append(f"- Task #{a['task']} ({a['agent']}, {a['status']}): claimed \"{a['summary'][:160]}\"; tool"
                      f" errors {errs}; files changed: {', '.join(a['files_changed'][:8]) or 'NONE'};"
                      f" finish refused {a['finish_refused']}x.")
-        for s in a["error_samples"][:3]:
+        for s in [x for x in a["error_samples"] if not _environment(x)][:3]:
             lines.append(f"    error: {s}")
         if a["verification"].strip():
             lines.append(f"    verification: {a['verification'][-200:]}")
@@ -148,8 +157,9 @@ def recovery_brief(attempts: list[dict[str, Any]], problem: str, findings: str =
         lines.append("PLATFORM FINDINGS (checked by AAI, not by an agent):\n" + findings)
     lines.append(
         "\nHOW TO WORK:\n"
-        "1. First write the root cause in one or two sentences to docs/aai/recovery/NOTES.md (write_file): what the"
-        " earlier attempts misunderstood or kept doing wrong. Name the strategy you will use INSTEAD.\n"
+        "1. Start from the CURRENT VERIFICATION OUTPUT that AAI gives you below: fix its FIRST error in the code or"
+        " pom.xml. Do not write notes, plans or reports; only source files, tests and build files count as work."
+        " The build tools are installed (AAI checks them before this task starts).\n"
         "2. Use a different strategy from the attempts above: if edit_file kept failing, rewrite the whole small file"
         " with write_file; if a file grew too large, split it; if imports failed, read the package layout first;"
         " if the same test kept failing, read the test and the code it calls before changing anything.\n"
@@ -157,6 +167,6 @@ def recovery_brief(attempts: list[dict[str, Any]], problem: str, findings: str =
         "4. Do not delete, skip or weaken tests, do not remove security checks, and do not mark anything done that"
         " AAI cannot verify: AAI re-runs the tests, starts the application, opens every page and tests every"
         " permission after you finish.\n"
-        "5. If it still cannot be done, say exactly what blocks it (missing package, unclear requirement, decision"
-        " needed) in docs/aai/recovery/NOTES.md and call finish with that blocker.")
+        "5. If it still cannot be done, call finish and name exactly what blocks it (missing package, unclear"
+        " requirement, decision needed). Write docs/aai/recovery/NOTES.md at most once, only for that blocker.")
     return "\n".join(lines)
