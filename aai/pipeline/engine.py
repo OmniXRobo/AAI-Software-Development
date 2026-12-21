@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import threading
 import traceback
@@ -820,6 +821,53 @@ class PipelineEngine:
     def _blocked_items(self, p: dict[str, Any]) -> list[dict[str, Any]]:
         return [i for i in self._plan_items(p) if i.get("status") == "blocked"]
 
+    def _cover_epics(self, p: dict[str, Any]) -> list[str]:
+        """Add plan items for the epics no item covers, once every item is done and the plan is still smaller than
+        the epics (found on the intranet PC: 3 trip items done, the stage then queued whole-app tasks #45, #46 that
+        could only "make the tests pass" while the plan check kept failing on the missing epics). Each uncovered
+        epic gets a create and a list item with its stories, which the next tasks build (scaffolded for Spring Boot).
+        Returns the new item ids."""
+        items = self._plan_items(p)
+        if not items or any(i.get("status") != "done" for i in items):
+            return []
+        try:
+            stories = json.loads((self._workspace(p) / ARTIFACTS["user_stories"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        epics: dict[str, list[str]] = {}
+        for s in stories if isinstance(stories, list) else []:
+            if isinstance(s, dict) and str(s.get("epic") or "").strip():
+                epics.setdefault(str(s["epic"]).strip(), []).append(str(s.get("id") or ""))
+        if len(items) >= len(epics):
+            return []
+        from ..harness.java_scaffold import NOISE, shape
+        covered = {str(x) for i in items for x in i.get("stories") or []}
+        entities = {shape(str(i.get("id")))["entity"].lower() for i in items}
+        stop = {"and", "the", "of", "for", "to", "a", "an", "in", "on", "with"}
+        new, ids = [], {str(i.get("id")) for i in items}
+        for epic, sids in epics.items():
+            if covered & set(sids):
+                continue
+            words = [w for w in re.split(r"[^a-z0-9]+", epic.lower()) if w and w not in stop and w not in NOISE][:3]
+            slug = "-".join(words) or f"epic-{len(new) + 1}"
+            if shape(slug + "-list")["entity"].lower() in entities:
+                continue  # e.g. "Trip Management" when trip items exist
+            for kind, dep in (("create", []), ("list", [f"{slug}-create"])):
+                iid = f"{slug}-{kind}"
+                if iid in ids:
+                    continue
+                new.append({"id": iid, "title": f"{epic}: {kind}", "status": "todo", "stories": [x for x in sids if x],
+                            "depends_on": dep, "added_by": "AAI: an epic without a plan item"})
+                ids.add(iid)
+            entities.add(shape(slug + "-list")["entity"].lower())
+        if new:
+            (self._workspace(p) / ARTIFACTS["dev_plan"]).write_text(
+                json.dumps(items + new, indent=2, ensure_ascii=False), encoding="utf-8")
+            self.audit.record(actor="pipeline", actor_type="system", action="pipeline.plan_extended",
+                              project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                              details={"items": [i["id"] for i in new]})
+        return [i["id"] for i in new]
+
     def _set_item(self, p: dict[str, Any], iid: str, **fields: Any) -> None:
         """The platform changes a plan item (reopen a false claim, mark a blocker); recorded in the item."""
         pf = self._workspace(p) / ARTIFACTS["dev_plan"]
@@ -1028,6 +1076,8 @@ class PipelineEngine:
                 self._set_item(p, iid, status="todo", reopened="Revalidated at restart: " + "; ".join(
                     f["message"] for f in findings if str(f.get("item_id")) == iid)[:300])
         if stage["status"] == "pending":
+            if d.get("plan"):
+                self._cover_epics(p)
             focus = self._next_focus(p) if d.get("plan") else None
             self._queue_agent(p, stage, d, focus=focus, rounds=1, stalls=0)
             return False
@@ -1081,6 +1131,8 @@ class PipelineEngine:
                                                f" task (#{task['id']}): {a['summary'][:300]}")
                         moved_on = True
                 self._save_ctx(p["id"], p["context"])
+            if not finished and self._next_focus(p) is None and self._cover_epics(p):
+                moved_on = True  # new items to build, not a stall
             if not finished and self._next_focus(p) is None and self._blocked_items(p):
                 blocked = self._blocked_items(p)
                 self._set_stage(stage["id"], "failed", evidence={**ev, "task_id": task["id"]},
@@ -1737,7 +1789,9 @@ class PipelineEngine:
                 self.audit.record(actor=user.username, action="pipeline.retry", project_id=p["project_id"],
                                   target=f"pipeline:{pid}", details={"stage": key, "after": "environment"})
             elif key == "development" and stage and stage["status"] in ("failed", "blocked") \
-                    and self._blocked_items(p):
+                    and (self._blocked_items(p) or self._cover_epics(p)
+                         or (self._next_focus(p) and not (stage.get("evidence") or {}).get("focus"))):
+                # (also when items are open but the stage's last task was a whole-app one: build them item by item)
                 # Found on the intranet PC after fix v10: Retry resumed the old whole-app task (#27) while two plan
                 # items stayed blocked, so no item task (and no scaffold) ran and the stage failed again on the same
                 # blockers. A person's Retry is a decision to try those items again: reopen them and queue the
@@ -1754,7 +1808,8 @@ class PipelineEngine:
                 self._restart(pid, key, actor=user.username, reason="retry: reopened blocked plan items")
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
-                if t["status"] == "failed":
+                if t["status"] in ("failed", "cancelled", "blocked"):
+                    # Cancelled too: found on the intranet PC, a person cancels a running task, then presses Retry.
                     self.orch.control(t["id"], "retry", user.username)
                 elif t["status"] not in ("queued", "running"):
                     raise PipelineError("Task is not retryable")

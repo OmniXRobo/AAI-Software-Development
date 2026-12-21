@@ -514,6 +514,37 @@ def quarantine(ws: Path, rels: list[str], task_id: Any) -> list[str]:
     return moved
 
 
+POM_NO_VERSION = re.compile(r"'dependencies\.dependency\.version' for ([\w.\-]+):([\w.\-]+):\w+ is missing")
+POM_UNRESOLVED = re.compile(r"(?:artifacts? could not be resolved|Could not find artifact|could not be resolved:?)"
+                            r"[^\n]*?\b([\w.\-]+):([\w.\-]+):(?:jar|pom):[\w.\-]+")
+
+
+def drop_broken_dependencies(ws: Path, output: str) -> list[str]:
+    """Remove the pom.xml dependencies Maven names as unusable offline: no version (found on the intranet PC, #46:
+    the model turned com.h2database:h2 into com.microsoft.sqlserver:h2) or not in the offline repository. Never the
+    ones AAI's own code needs (spring-boot-starter-*, h2)."""
+    pom = ws / "pom.xml"
+    if not pom.is_file():
+        return []
+    bad = {(g, a) for g, a in POM_NO_VERSION.findall(output or "") + POM_UNRESOLVED.findall(output or "")}
+    bad = {(g, a) for g, a in bad if not (g == "org.springframework.boot" or (g, a) == ("com.h2database", "h2"))}
+    if not bad:
+        return []
+    text = pom.read_text(encoding="utf-8")
+    dropped = []
+    for g, a in sorted(bad):
+        block = re.compile(r"\s*<dependency>(?:(?!</dependency>).)*?<groupId>\s*" + re.escape(g) + r"\s*</groupId>"
+                           r"(?:(?!</dependency>).)*?<artifactId>\s*" + re.escape(a) + r"\s*</artifactId>"
+                           r"(?:(?!</dependency>).)*?</dependency>", re.S)
+        text, n = block.subn("", text, count=1)
+        if n:
+            dropped.append(f"{g}:{a}")
+    if dropped:
+        pom.write_text(text, encoding="utf-8")
+        ensure_dependencies(ws)  # e.g. h2 again, when the broken entry was the H2 one
+    return dropped
+
+
 def same_name_elsewhere(ws: Path, wanted: dict[str, str]) -> list[str]:
     """Classes the scaffold writes that also exist in another package (Spring cannot start with two beans of the
     same name, and the model's copies were its failed attempts at this item)."""
@@ -668,6 +699,11 @@ def _one(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any], v
         compile_out = r.output
         if r.ok:
             break
+        fixed = drop_broken_dependencies(ws, r.output)
+        if fixed:
+            notes.append("removed from pom.xml (unusable offline): " + ", ".join(fixed))
+            hooks.emit("scaffold_pom_repair", {"removed": fixed})
+            continue
         bad = [b for b in compile_errors(r.output, ws) if b not in keep]
         newly = quarantine(ws, bad, ctx.task_id)
         if not newly:

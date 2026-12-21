@@ -190,3 +190,26 @@ def test_a_whole_app_task_with_every_item_done_is_left_to_the_agent(tmp_path):
     (tmp_path / "docs/aai").mkdir(parents=True)
     (tmp_path / "docs/aai/dev_plan.json").write_text("[]")
     assert not js.applies(tmp_path, {"instructions": "Build the application."})
+
+
+def test_a_dependency_maven_cannot_use_offline_is_removed_from_the_pom(tmp_path):
+    """Found on the intranet PC (#46): the model changed com.h2database:h2 into com.microsoft.sqlserver:h2."""
+    pom = maven_pom.template("com.example", "bustripwebapp", "3.5.16").replace(
+        "<dependencies>", "<dependencies>\n    <dependency>\n      <groupId>com.microsoft.sqlserver</groupId>\n"
+        "      <artifactId>h2</artifactId>\n      <scope>runtime</scope>\n    </dependency>\n    <dependency>\n"
+        "      <groupId>com.microsoft.sqlserver</groupId>\n      <artifactId>mssql-jdbc</artifactId>\n    </dependency>", 1)
+    (tmp_path / "pom.xml").write_text(pom)
+    out = ("[ERROR] 'dependencies.dependency.version' for com.microsoft.sqlserver:h2:jar is missing. @ line 19, column 17"
+           "\n[ERROR] The build could not read 1 project")
+    assert js.drop_broken_dependencies(tmp_path, out) == ["com.microsoft.sqlserver:h2"]
+    text = (tmp_path / "pom.xml").read_text()
+    assert "<artifactId>mssql-jdbc</artifactId>" in text  # the others stay
+    assert "<groupId>com.h2database</groupId>\n      <artifactId>h2</artifactId>" in text  # H2 for the tests again
+    assert js.drop_broken_dependencies(tmp_path, "[ERROR] COMPILATION ERROR") == []
+    out2 = ("[ERROR] Failed to execute goal on project x: Could not resolve dependencies for project x: The following"
+            " artifacts could not be resolved: org.foo:bar:jar:1.2 (absent): Cannot access central in offline mode")
+    (tmp_path / "pom.xml").write_text(text.replace("<dependencies>", "<dependencies>\n    <dependency>\n      <groupId>"
+                                                   "org.foo</groupId>\n      <artifactId>bar</artifactId>\n"
+                                                   "      <version>1.2</version>\n    </dependency>", 1))
+    assert js.drop_broken_dependencies(tmp_path, out2) == ["org.foo:bar"]
+    assert "org.foo" not in (tmp_path / "pom.xml").read_text()
