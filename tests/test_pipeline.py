@@ -1011,3 +1011,19 @@ def test_retry_after_cancelling_a_recovery_task_started_by_the_old_code(factory,
     new = [t for t in o.tasks(project_id=pid) if t["id"] not in tids and "Build the application" in t["title"]]
     assert new and all(t["agent_id"] == "autonomous_coding" for t in new)
     assert status(f, p)["development"] == "succeeded"
+
+
+def test_item_task_names_the_files_still_to_create(factory, fake_server, env):
+    users, fake, pid = env
+    f, P = factory, factory.pipelines
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    _to_development(f, users, model, fake_server, p, [
+        {"id": "D1", "title": "Trip details", "status": "todo", "files": ["d1.py", "docs/aai/REQUIREMENTS.md"]}])
+    fake_server.replies = _dev_item(model, ["D1"])
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    drive(f)
+    t = next(t for t in f.orchestrator.tasks(project_id=pid) if "Build the application" in t["title"])
+    assert "create every new file with write_file" in t["instructions"]
+    assert "do not exist yet (create them with write_file): d1.py." in t["instructions"]  # the existing one is not named

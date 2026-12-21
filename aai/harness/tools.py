@@ -279,10 +279,16 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})
     text = p.read_text(encoding="utf-8")
+    if ctx.services.get("edit_disabled"):
+        # Switched off by the stuck detector (loop._edit_strategy) after repeated failed edits.
+        shown = text if len(text) <= 4000 else text[:4000] + "\n... (cut; read_file for the rest)"
+        return ToolResult(False, f"edit_file is switched off for this task. Write {args['path']} whole with write_file"
+                          f" (replace_whole_file: true). Its current content is:\n{shown}", {"soft": True})
     if args["old_text"] == args["new_text"]:
         # Found in the Bus Trip rebuild: an edit with identical old and new text "succeeded" and looked like progress.
         return ToolResult(False, "old_text and new_text are identical, so nothing would change. Decide what the code"
-                          " should become and put that in new_text.")
+                          " should become and put that in new_text, or write the whole file with write_file.",
+                          {"soft": True})
     count = text.count(args["old_text"])
     if count == 0 and _NUMBERED.match(args["old_text"] or ""):
         # Found in the Bus Trip acceptance test: the agent copied read_file's "    1| " line numbers into its edit.

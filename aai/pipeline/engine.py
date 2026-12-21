@@ -901,7 +901,16 @@ class PipelineEngine:
                          f" {focus['id']} done: save_artifact kind 'dev_plan', mode 'append', content"
                          f" [{{\"id\": \"{focus['id']}\", \"status\": \"done\", \"files\": [...], \"tests\": [...],"
                          f" \"stories\": [...]}}] (this updates that item), and call finish.")
-                text += "\n\n" + recovery_mod.context_pack(self._workspace(p), item, history=track.get("notes"))
+                ws = self._workspace(p)
+                planned = [str(f) for f in item.get("files") or [] if isinstance(f, str)]
+                new_files = [f for f in planned if not (ws / f).exists()]
+                text += ("\n\nHOW TO WRITE CODE: create every new file with write_file and its complete content (one"
+                         " file per step). Use edit_file only to change a few lines of a file you have just read,"
+                         " with old_text copied exactly from it.")
+                if new_files:
+                    text += " Files of this item that do not exist yet (create them with write_file): " + ", ".join(
+                        new_files[:12]) + "."
+                text += "\n\n" + recovery_mod.context_pack(ws, item, history=track.get("notes"))
                 if len(self._real_attempts(track["tasks"])) >= 2:
                     # Two tasks did not finish this item: a different agent with a different strategy, and the
                     # facts of the failed attempts. Not a higher retry count.

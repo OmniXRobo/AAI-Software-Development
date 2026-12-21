@@ -69,3 +69,33 @@ def test_edit_misses_do_not_end_the_task(factory, fake_server):
     assert o.run_once() == "succeeded", o.task(tid)["error"]
     out = [e["data"]["output"] for e in o.events(tid) if e["kind"] == "observation"]
     assert "The whole file is:" in out[0] and "stop using edit_file" in out[1]
+
+
+def test_stuck_edits_switch_the_task_to_write_file(factory, fake_server):
+    """Task #39 on the intranet PC: edit after edit with identical old and new text, never a file written. After three
+    failed edits edit_file is switched off, the agent is told to write whole files, and the task still succeeds."""
+    o = factory.orchestrator
+    pid = o.create_project(name="Bus", created_by="admin", automation_mode="fully_automatic")
+    (o.workspace(pid) / "trip.py").write_text("def details():\n    return 'old'\n")
+    same = act("edit_file", path="trip.py", old_text="return 'old'", new_text="return 'old'")
+    seen = []
+
+    def model(body):
+        msgs = body.get("messages", [])
+        seen.append(msgs[-1]["content"])
+        step = sum(1 for m in msgs if m["role"] == "assistant")
+        script = [same, same, act("edit_file", path="nothere.py", old_text="a", new_text="b"), same, same,
+                  act("write_file", path="trip.py", content="def details():\n    return 'new'\n",
+                      replace_whole_file=True),
+                  act("finish", summary="details screen")]
+        return script[min(step, len(script) - 1)]
+    fake_server.replies = model
+    tid = o.create_task(project_id=pid, title="Trip details", agent_id="autonomous_coding",
+                        verify_commands=[[PY, "-c", "import trip; assert trip.details() == 'new'"]], created_by="admin")
+    assert o.run_once() == "succeeded", o.task(tid)["error"]
+    kinds = [e["kind"] for e in o.events(tid)]
+    assert "strategy_switch" in kinds
+    assert any("STRATEGY CHANGE" in s for s in seen)
+    outs = [e["data"]["output"] for e in o.events(tid) if e["kind"] == "observation"]
+    assert any("edit_file is switched off" in x and "return 'old'" in x for x in outs)  # it shows the file
+
