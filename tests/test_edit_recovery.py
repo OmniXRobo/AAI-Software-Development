@@ -184,3 +184,77 @@ def test_plan_saves_do_not_count_as_progress(factory, fake_server):
                  act("finish", summary="done")])
     o, tid, status, seen = _run(factory, fake_server, script, {f"f{i}.py": f"x = {i}\n" for i in range(9)})
     assert any("ten steps passed without a file written" in s for s in seen)
+
+
+def test_recovery_starts_from_the_real_verification_output(factory, fake_server):
+    # #41: with Java installed, the recovery agent rewrote "install Java 17" notes; it starts from the build output now.
+    script = [act("write_file", path="trip.py", content="def details():\n    return 'new'\n", replace_whole_file=True),
+              act("finish", summary="fixed")]
+    o, tid, status, seen = _run(factory, fake_server, script, {"trip.py": "def details():\n    return 'old'\n"},
+                                agent="technical_recovery")
+    assert status == "succeeded", o.task(tid)["error"]
+    first = next(s for s in seen if "CURRENT VERIFICATION OUTPUT" in s)
+    assert "BUILD TOOLS ARE INSTALLED" in first and "AssertionError" in first
+    base = next(e for e in o.events(tid) if e["kind"] == "recovery_baseline")
+    assert base["data"]["passed"] is False
+
+
+def test_recovery_notes_are_written_once_and_no_progress_ends_the_task(factory, fake_server):
+    note = act("write_file", path="docs/aai/recovery/NOTES.md", content="Root cause: install Java 17.")
+    script = [note, note] + [act("read_file", path=f"f{i}.py") for i in range(20)]
+    files = {"trip.py": "def details():\n    return 'old'\n", **{f"f{i}.py": f"x = {i}\n" for i in range(20)}}
+    o, tid, status, seen = _run(factory, fake_server, script, files, agent="technical_recovery")
+    outs = [e["data"]["output"] for e in o.events(tid) if e["kind"] == "observation"]
+    assert outs[0].startswith("Wrote") and "notes are written at most once" in outs[1]
+    failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
+    assert failed and "No progress: 15 steps" in failed[0], (status, failed, o.task(tid)["error"])
+
+
+def test_tool_errors_of_earlier_attempts_are_not_in_the_recovery_brief():
+    from aai.pipeline.recovery import context_pack, recovery_brief
+    a = {"task": 36, "agent": "autonomous_coding", "status": "failed", "summary": "", "verification": "",
+         "tool_errors": {"run_command": 2}, "files_changed": [], "finish_refused": 0,
+         "error_samples": ["run_command: Missing or incompatible build prerequisites: Java 17 (found 1.8)",
+                           "edit_file: old_text not found in pom.xml"]}
+    text = recovery_brief([a], "trip-details is still not done")
+    assert "old_text not found" in text and "Java 17 (found 1.8)" not in text
+    assert "NOTES.md at most once" in text and "Do not write notes" in text
+    pack = context_pack(Path("."), {"id": "x"}, history=["task #36 errors: Approved executable not found: javac",
+                                                        "task #39 errors: cannot find symbol TripRepository"])
+    assert "javac" not in pack and "TripRepository" in pack
+
+
+def test_a_maven_error_that_mentions_java_home_is_not_a_missing_tool():
+    from aai.harness.build_recovery import failure_hint
+    out = "[ERROR] COMPILATION ERROR : cannot find symbol\n[INFO] JAVA_HOME=C:\\tools\\jdk-17"
+    assert "missing" not in failure_hint(out)
+    assert "spring-boot-starter-parent" in failure_hint(
+        "'dependencies.dependency.version' for org.springframework.boot:spring-boot-starter-web:jar is missing.")
+    assert "missing on this PC" in failure_hint("Approved executable not found: mvn")
+
+
+def test_write_file_on_the_plan_is_checked_like_save_artifact(tmp_path):
+    # #39 on v6: refused by save_artifact, the agent wrote docs/aai/dev_plan.json with write_file instead.
+    import json as _json
+    ctx, reg, ws = _ctx(tmp_path)
+    plan = ws / "docs/aai/dev_plan.json"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(_json.dumps([{"id": "trip-details", "title": "Trip Details", "status": "todo"}]))
+    done = _json.dumps([{"id": "trip-details", "title": "Trip Details", "status": "done",
+                         "files": ["src/main/java/TripDetailsController.java"]}])
+    r = reg.execute(ctx, "write_file", {"path": "docs/aai/dev_plan.json", "content": done})
+    assert not r.ok and "does not exist" in r.output and "checked like save_artifact" in r.output
+    assert '"todo"' in plan.read_text()
+    r = reg.execute(ctx, "edit_file", {"path": "docs/aai/dev_plan.json", "old_text": '"todo"', "new_text": '"done"'})
+    assert not r.ok and '"todo"' in plan.read_text()
+    r = reg.execute(ctx, "edit_file", {"path": "docs/aai/dev_plan.json", "old_text": '"todo"', "new_text": '"doing"'})
+    assert r.ok and '"doing"' in plan.read_text()
+
+
+def test_coding_task_without_source_changes_ends_as_no_progress(factory, fake_server):
+    plan = json.dumps([{"id": "trip-details", "title": "Trip Details", "status": "doing"}])
+    script = [act("save_artifact", kind="dev_plan", content=plan, mode="append")] + [
+        act("read_file", path=f"f{i}.py") for i in range(30)]
+    o, tid, status, seen = _run(factory, fake_server, script, {f"f{i}.py": f"x = {i}\n" for i in range(30)})
+    failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
+    assert failed and "No progress: 25 steps" in failed[0]

@@ -235,10 +235,35 @@ def _pom_notes(args: dict[str, Any]) -> list[str]:
     return notes
 
 
+def _artifact_kind(ctx: ToolContext, path: str) -> str:
+    """The JSON delivery artifact (dev_plan, user_stories ...) this workspace path is, or ''."""
+    from ..pipeline.artifacts import ARTIFACTS
+    try:
+        rel = ctx.policy.resolve(path, for_write=True).relative_to(ctx.policy.workspace.resolve()).as_posix()
+    except (ValueError, OSError):
+        return ""
+    return next((k for k, v in ARTIFACTS.items() if v == rel and v.endswith(".json")), "")
+
+
+def _as_artifact(ctx: ToolContext, kind: str, content: str, how: str) -> ToolResult:
+    """write_file/edit_file on a JSON artifact goes through save_artifact's checks. Found on the intranet PC (#39):
+    refused a 'done' without files by save_artifact, the agent wrote docs/aai/dev_plan.json with write_file instead
+    and marked trip-details done with no source file saved."""
+    from ..pipeline.artifacts import _save
+    r = _save(ctx, {"kind": kind, "content": content, "mode": "replace"})
+    if r.ok:
+        return ToolResult(True, f"{how} (checked as save_artifact kind '{kind}'): " + r.output, r.data)
+    return ToolResult(False, r.output + f"\n(write_file and edit_file on this file are checked like save_artifact"
+                      f" kind '{kind}'.)", r.data)
+
+
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     from ..pipeline.artifacts import placeholder
     if placeholder(args["content"]):
         return ToolResult(False, "Refusing context placeholder as file content; read the actual file.")
+    kind = _artifact_kind(ctx, args["path"])
+    if kind:
+        return _as_artifact(ctx, kind, args["content"], f"Wrote {args['path']}")
     p = ctx.policy.resolve(args["path"], for_write=True)
     refusal = _toolchain_refusal(args["path"], args["content"])
     if refusal:
@@ -374,6 +399,9 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, f"Refused: after this edit {args['path']} would not be valid ({problem}). Nothing"
                           " was changed. Write the whole file with write_file (replace_whole_file: true).",
                           {"soft": True})
+    kind = _artifact_kind(ctx, args["path"])
+    if kind:
+        return _as_artifact(ctx, kind, new, f"Edited {args['path']}")
     fix = {"path": args["path"], "content": new}
     pom_notes = _pom_notes(fix)
     new = fix["content"]

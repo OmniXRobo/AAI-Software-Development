@@ -34,6 +34,8 @@ WRITE_TOOLS = {"write_file", "edit_file"}
 READ_STREAK_NUDGE = 6
 PLAN_TESTS = "{plan_tests:"
 # Agents that build and test code: they get the offline build preflight (prereq_gate) before their first step.
+# Steps without a change to a source, test or build file before the task ends as "No progress".
+NO_PROGRESS_STEPS = {"technical_recovery": 15, "autonomous_coding": 25}
 BUILD_AGENTS = {"autonomous_coding", "technical_recovery"}
 
 
@@ -274,6 +276,8 @@ class AgentRunner:
             if source_mode:
                 from .structured_source import run_structured_source
                 return run_structured_source(self,agent,task,ctx,hooks,state,window)
+        if agent.id == "technical_recovery" and verify_cmds and not state.get("recovery_baseline"):
+            self._recovery_baseline(hooks, state, ctx, verify_cmds, gate["tools"])
         # One workspace hash per unchanged read-only sequence, never reused after a write/command.
         fp_cache = WorkspaceFingerprint(ctx.policy.workspace, fingerprint) if coding else None
         saved_plan_context = plan_context(ctx.policy.workspace) if coding else ""
@@ -455,9 +459,17 @@ class AgentRunner:
                 hooks.emit("development_phase", {"phase": "tool_running", "step": state["step"]})
             tool_start = time.monotonic()
             state["tools_used"] = state.get("tools_used", 0) + 1
+            notes_path = str(call.arguments.get("path") or "").replace("\\", "/").lstrip("./")
             if source_mode and call.name == "run_command":
                 from .tools import ToolResult
                 result = ToolResult(False, "SOURCE-ONLY: command execution disabled; generate files and finish.")
+            elif (agent.id == "technical_recovery" and call.name in ("write_file", "edit_file")
+                  and notes_path.startswith("docs/") and state.get("notes_written")):
+                # Found on the intranet PC (#41): the recovery agent rewrote docs/aai/recovery/NOTES.md for 19 steps.
+                from .tools import ToolResult
+                result = ToolResult(False, "Refused: notes are written at most once and are not progress. Fix the"
+                                    " first error of the verification output in the code or pom.xml now (read the"
+                                    " file, then write_file it whole), or call finish naming the blocker.")
             else:
                 result = self.registry.execute(ctx, call.name, call.arguments)
             if metrics is not None:
@@ -502,7 +514,18 @@ class AgentRunner:
                 state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
             state["messages"].append({"role": "user", "content": f"RESULT of {call.name} "
                                       f"({'ok' if result.ok else 'error'}):\n" + untrusted(output)})
+            if (agent.id == "technical_recovery" and result.ok and call.name in ("write_file", "edit_file")
+                    and notes_path.startswith("docs/")):
+                state["notes_written"] = True
             self._edit_strategy(hooks, state, ctx, call.name, result, call.arguments, agent.id in BUILD_AGENTS)
+            limit = NO_PROGRESS_STEPS.get(agent.id)
+            if limit and state.get("steps_since_change", 0) >= limit:
+                # Found on the intranet PC: #39 reached step 64 with no source file (only plan and notes writes),
+                # #41 spent 19 steps on notes. Past this many steps without a change to code, tests or build files
+                # the task will not finish, so it ends now: a coding task counts as a real attempt (the recovery
+                # agent comes next), and a recovery task leaves the item blocked with the facts (pipeline engine).
+                return self._fail(hooks, state, f"No progress: {limit} steps without a source, test or build file"
+                                  " written or changed (plan and notes updates do not count).", model_used)
             if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
                 return self._fail(hooks, state, stop, model_used)
             if state["consecutive_errors"] >= agent.max_consecutive_errors:
@@ -557,9 +580,14 @@ class AgentRunner:
                 " give its complete content. Do one file per step, starting with the first file this item needs.")})
 
         # A plan update is not progress: #39 saved dev_plan (an item marked done) with no source file written.
-        wrote = result.ok and (tool == "write_file" or (tool == "save_artifact"
-                                                        and str((args or {}).get("kind")) != "dev_plan"))
+        # Notes under docs/ are not progress either (#41 rewrote docs/aai/recovery/NOTES.md for 19 steps).
+        in_docs = str((args or {}).get("path") or "").replace("\\", "/").lstrip("./").startswith("docs/")
+        wrote = result.ok and ((tool == "write_file" and not in_docs) or (
+            tool == "save_artifact" and str((args or {}).get("kind")) != "dev_plan"))
         state["steps_since_write"] = 0 if wrote else state.get("steps_since_write", 0) + 1
+        # Any real change to code, tests or build files (a working edit too) resets the no-progress stop.
+        changed = wrote or (result.ok and tool == "edit_file" and not in_docs)
+        state["steps_since_change"] = 0 if changed else state.get("steps_since_change", 0) + 1
         if wrote:
             state["edit_fail_streak"] = 0
         if tool == "edit_file":
@@ -573,6 +601,32 @@ class AgentRunner:
                 switch(f"{path} has been edited {per[path]} times in this task", path)
         if building and state["steps_since_write"] >= 10:
             switch("ten steps passed without a file written")
+
+    def _recovery_baseline(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext,
+                           verify_cmds: list[list[str]], tools: list[dict[str, Any]]) -> None:
+        """The recovery agent starts from the real verification output, run now, and knows the tools are there.
+        Found on the intranet PC (#41): with Java 17 installed, it spent its steps writing "install Java 17" notes,
+        because the earlier attempts' errors were all it had."""
+        state["recovery_baseline"] = True
+        results = self._verify(ctx, verify_cmds)
+        have = ", ".join(f"{t['tool']} {t.get('version') or ''}".strip() for t in tools if t.get("status") == "installed")
+        text = ("BUILD TOOLS ARE INSTALLED" + (f" ({have})" if have else "") + ": AAI checked them at the start of"
+                " this task. Earlier errors about missing Java, Maven or other tools are fixed. Do not write notes"
+                " about tools and do not try to install anything.\n\n")
+        failed = [r for r in results if not r["ok"]]
+        if failed:
+            first = failed[0]
+            out = first["output"]
+            text += (f"CURRENT VERIFICATION OUTPUT (AAI ran `{' '.join(map(str, first['argv']))}` just now, exit code"
+                     f" {first.get('exit_code')}). This is your starting point: fix the FIRST error below, then run"
+                     " the command again.\nHint: " + failure_hint(out) + "\n" + untrusted(out[-3500:]))
+        else:
+            text += ("CURRENT VERIFICATION: the build and tests pass now. Check that this item's files and tests exist"
+                     " and do what its stories ask; write what is missing, then call finish.")
+        state["messages"].append({"role": "user", "content": text})
+        hooks.emit("recovery_baseline", {"passed": not failed, "results": [
+            {"argv": r["argv"], "ok": r["ok"], "exit_code": r.get("exit_code"), "output": r["output"][-2000:]}
+            for r in results]})
 
     @staticmethod
     def _toolchain_guard(hooks: Hooks, state: dict[str, Any], args: dict[str, Any], output: str) -> str:

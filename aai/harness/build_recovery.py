@@ -50,8 +50,14 @@ def maven_argv(argv):
 
 def failure_hint(output):
     s = output.lower()
-    if "executable not found" in s or "java_home" in s:
-        return "Check Java 17, Maven and PATH/JAVA_HOME on the host; do not retry until corrected."
+    # Only a real missing tool: on the intranet PC (#41) any output that merely mentioned JAVA_HOME got this hint,
+    # and the recovery agent spent its steps writing "install Java 17" notes with Java installed.
+    if ("approved executable not found" in s or "java_home environment variable is not defined" in s
+            or "java_home is not set" in s or "no compiler is provided in this environment" in s):
+        return "A build tool is missing on this PC: call finish and name it as the blocker; tools cannot be installed from a task."
+    if "dependencies.dependency.version" in s and "is missing" in s:
+        return ("pom.xml gives no version for these dependencies: it needs the spring-boot-starter-parent. Keep the"
+                " parent AAI wrote in pom.xml; do not remove it or change its version.")
     if "offline mode" in s or "could not resolve dependencies" in s or "non-resolvable parent" in s or "plugin could not be resolved" in s:
         return "Check the approved local Maven repository for missing artifacts/plugins; do not download or invent dependencies."
     if "timed out" in s:
