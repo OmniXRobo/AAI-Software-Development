@@ -1,0 +1,39 @@
+# Scaffold-then-fill for Java / Spring Boot plan items
+
+Since V1.0.26 fix v10, AAI builds each development plan item of a Spring Boot project itself, from fixed
+templates. The local model gets only two small, checked questions. Before this, the coding agent ran an open-ended
+tool loop, and with a small local model it rarely produced code that compiled (task #39 on the intranet PC saved one
+source file in 110 steps).
+
+## What happens for one plan item
+
+1. The kind of screen comes from the item id: `-create`, `-list`, `-details`, `-edit`, `-delete`, or a status change
+   such as `-approve`, `-reject`, `-submit` or `-close`. The entity name comes from the rest of the id (`trip-details`
+   gives `Trip`).
+2. **Model, question 1** (skipped when an earlier item already created the entity): the entity's fields, returned as
+   JSON. Names must be Java identifiers, and types must be one of String, Long, Integer, Boolean, BigDecimal,
+   LocalDate or LocalDateTime. If no usable reply comes back, the keys of the test data are used instead.
+3. **AAI writes** the entity (JPA), its repository, the item's service and REST controller (`/api/<entity>s`), and unit
+   tests for both (JUnit 5 + Mockito, with no Spring context, so they run offline). All of it compiles as written.
+   It also writes the `@SpringBootApplication` class if there is none, and adds missing starters (web, data-jpa,
+   test, H2) to pom.xml.
+4. **Clean-up:** the model's earlier files that do not compile, classes with the same name in another package, and
+   earlier tests that fail are moved to `docs/aai/quarantine/task-<n>/`. They are kept there, not deleted. Files of
+   items already marked done are never moved.
+5. **Model, question 2:** business-rule checks from the item's acceptance criteria, as `if (...) { problems.add("..."); }`
+   statements on the entity's getters. They go into the marked region of the service's `check` method, and are kept
+   only if the project still compiles and its tests pass.
+6. The task's verification (`mvn verify`) runs. If it passes, the item is saved as done with its files and tests. If
+   it fails, the coding agent continues from the real Maven output.
+
+## Turning it off
+
+Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring
+Boot items as before.
+
+## What it does not do yet
+
+- It writes no Thymeleaf or other web pages for the screens. The REST API is generated, and pages are still written
+  by the agent.
+- Gradle projects, Jakarta EE, and stacks other than Java are not covered.
+- An item that is not one of the kinds above is treated as a details screen.

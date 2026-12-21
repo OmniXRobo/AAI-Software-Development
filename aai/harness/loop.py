@@ -301,6 +301,15 @@ class AgentRunner:
             if source_mode:
                 from .structured_source import run_structured_source
                 return run_structured_source(self,agent,task,ctx,hooks,state,window)
+        if agent.id in BUILD_AGENTS and verify_cmds and not source_mode and not state.get("scaffold_done"):
+            from . import java_scaffold
+            if java_scaffold.applies(ctx.policy.workspace, task):
+                # Spring Boot plan items are scaffolded by AAI from fixed templates; the model only names the
+                # entity's fields and may add rule checks (see java_scaffold). The agent loop below continues only
+                # if the verification still fails, starting from its output.
+                done = java_scaffold.run(self, agent, task, ctx, hooks, state, verify_cmds)
+                if done is not None:
+                    return done
         if agent.id == "technical_recovery" and verify_cmds and not state.get("recovery_baseline"):
             self._recovery_baseline(hooks, state, ctx, verify_cmds, gate["tools"])
         # One workspace hash per unchanged read-only sequence, never reused after a write/command.
