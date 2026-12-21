@@ -394,6 +394,22 @@ def _unnumber(text: str) -> str:
     return "\n".join(_NUMBERED.sub("", ln, count=1) for ln in lines)
 
 
+def _whole_file(path: str, old_text: str, new_text: str) -> bool:
+    """An edit_file on a missing file whose new_text is a complete file: empty old_text, or a whole Java/C#
+    compilation unit or Python module."""
+    if not new_text.strip():
+        return False
+    if not old_text.strip():
+        return True
+    suffix = Path(path).suffix.lower()
+    if suffix in (".java", ".kt", ".cs"):
+        return bool(re.search(r"^\s*(package|import|using|namespace)\b", new_text, re.M)
+                    and re.search(r"\b(class|interface|record|enum)\s+\w+", new_text))
+    if suffix == ".py":
+        return bool(re.search(r"^(def|class|import|from)\b", new_text, re.M)) and new_text.count("\n") >= 2
+    return False
+
+
 def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"], for_write=True)
     if ctx.services.get("source_only_generation"):
@@ -401,6 +417,14 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
             return ToolResult(False, "Source-only: generated output is deferred. Write implementation or test source, not build artifacts.")
     if not p.is_file():
+        if _whole_file(args["path"], args.get("old_text", ""), args.get("new_text", "")):
+            # Found on the intranet PC (#39 on v8): the model kept "editing" a test file it had never created, with
+            # the whole class as new_text, until four misses in a row ended the task. That is a create: do it.
+            r = _write_file(ctx, {"path": args["path"], "content": args["new_text"]})
+            if r.ok:
+                return ToolResult(True, r.output.replace("Wrote", f"{args['path']} did not exist, so AAI created it"
+                                                         " with new_text as its whole content: wrote", 1), r.data)
+            return r
         return ToolResult(False, f"File not found: {args['path']}. To create it, call write_file with its whole"
                           " content.", {"soft": True})
     refusal = _toolchain_refusal(args["path"], args.get("new_text", ""))

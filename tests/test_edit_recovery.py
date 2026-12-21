@@ -299,5 +299,24 @@ def test_step_budget_ends_with_the_build_and_counts_source_files(factory, fake_s
     writes = [e["data"] for e in o.events(tid) if e["kind"] == "development_source_write"]
     assert writes and writes[0]["count"] == 1 and writes[0]["last_paths"] == ["trip.py"]
     failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
-    assert failed and "Step budget" in failed[0] and "verification fails" in failed[0] and "AssertionError" in failed[0]
+    assert failed and "Step budget" in failed[0] and "Verification fails" in failed[0] and "AssertionError" in failed[0]
     assert "verification" in kinds
+
+
+def test_editing_a_missing_file_with_a_whole_class_creates_it(tmp_path):
+    # #39 on v8: edit_file on a test file never created, four misses in a row, task over.
+    ctx, reg, ws = _ctx(tmp_path)
+    test = "src/test/java/com/example/bus/TripDetailsTest.java"
+    body = "package com.example.bus;\n\nimport org.junit.jupiter.api.Test;\n\nclass TripDetailsTest {\n  @Test void x() {}\n}\n"
+    r = reg.execute(ctx, "edit_file", {"path": test, "old_text": "// TODO", "new_text": body})
+    assert r.ok and "did not exist, so AAI created it" in r.output and (ws / test).read_text() == body
+    r = reg.execute(ctx, "edit_file", {"path": "src/Other.java", "old_text": "return 1;", "new_text": "return 2;"})
+    assert not r.ok and r.data.get("soft")
+
+
+def test_tool_error_stop_ends_with_the_build(factory, fake_server):
+    miss = [act("edit_file", path=f"m{i}.py", old_text="a = 1", new_text="a = 2") for i in range(20)]
+    o, tid, status, seen = _run(factory, fake_server, miss, {"trip.py": "def details():\n    return 'old'\n"})
+    failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
+    assert failed and "consecutive tool errors" in failed[0] and "Verification fails" in failed[0]
+    assert "verification" in [e["kind"] for e in o.events(tid)]

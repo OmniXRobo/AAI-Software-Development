@@ -385,7 +385,8 @@ class AgentRunner:
                 state["messages"].append({"role": "user", "content": f"Your reply was not a valid action ({parse_error})."
                                           + again + hint})
                 if state["consecutive_errors"] >= agent.max_consecutive_errors:
-                    return self._fail(hooks, state, "Model repeatedly produced invalid actions.", model_used)
+                    return self._end(hooks, state, ctx, agent, verify_cmds, source_mode,
+                                     "Model repeatedly produced invalid actions.", model_used)
                 hooks.checkpoint(state["step"], state)
                 continue
 
@@ -405,8 +406,8 @@ class AgentRunner:
                 if coding:
                     state["build_attempts"][key] = state["build_attempts"].get(key, 0) + 1
                 if (state["build_attempts"][key] if coding else state["strategy_warnings"]) > 1:
-                    return self._fail(hooks, state, f"Agent repeated the same action ({call.name}) without progress.",
-                                      model_used)
+                    return self._end(hooks, state, ctx, agent, verify_cmds, source_mode,
+                                     f"Agent repeated the same action ({call.name}) without progress.", model_used)
                 if not coding:
                     state["action_counts"][key] = 0
                 state["messages"].append({"role": "user", "content": "You have repeated the same action several "
@@ -524,6 +525,10 @@ class AgentRunner:
                                                                           if k in ("exit_code", "diff", "blocked",
                                                                                    "task_id", "count", "hits",
                                                                                    "work_item_id", "rowcount")}})
+            if result.ok and call.name in ("write_file", "edit_file"):
+                # The budget of recoverable misses is per stretch without a change, not per task: #39 on v8 had used
+                # it up over 110 steps, so four misses in a row ended the task.
+                state["soft_errors"] = 0
             if not result.ok and result.data.get("soft"):
                 # A recoverable miss (edit_file old_text not found, a file to create): the reply shows the real text,
                 # so it is not one of the consecutive errors that end the task, up to a budget of its own.
@@ -552,13 +557,15 @@ class AgentRunner:
                 # #41 spent 19 steps on notes. Past this many steps without a change to code, tests or build files
                 # the task will not finish, so it ends now: a coding task counts as a real attempt (the recovery
                 # agent comes next), and a recovery task leaves the item blocked with the facts (pipeline engine).
-                return self._fail(hooks, state, f"No progress: {limit} steps without a source, test or build file"
-                                  " written or changed (plan and notes updates do not count).", model_used)
+                return self._end(hooks, state, ctx, agent, verify_cmds, source_mode, f"No progress: {limit} steps"
+                                 " without a source, test or build file written or changed (plan and notes updates"
+                                 " do not count).", model_used)
             if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
                 return self._fail(hooks, state, stop, model_used)
             if state["consecutive_errors"] >= agent.max_consecutive_errors:
-                return self._fail(hooks, state, f"{state['consecutive_errors']} consecutive tool errors; last: "
-                                  f"{output[:300]}", model_used)
+                return self._end(hooks, state, ctx, agent, verify_cmds, source_mode,
+                                 f"{state['consecutive_errors']} consecutive tool errors; last: {output[:300]}",
+                                 model_used)
             if call.name in READ_ONLY_TOOLS:
                 state["read_streak"] = state.get("read_streak", 0) + 1
             else:
@@ -574,21 +581,8 @@ class AgentRunner:
                 hooks.emit("read_streak_nudge", {"step": state["step"]})
             hooks.checkpoint(state["step"], state)
 
-        if agent.id in BUILD_AGENTS and verify_cmds and not source_mode:
-            # The step budget ends with a real build: found on the intranet PC (#39 at step 91 of 102), a task that
-            # ran out of steps reported nothing about the code it left. If the build and tests pass, the work is
-            # kept as done; otherwise the real output is the error, and the recovery agent starts from it.
-            hooks.emit("development_phase", {"phase": "verifying", "step": state["step"]})
-            results = self._verify(ctx, verify_cmds)
-            hooks.emit("verification", {"results": results})
-            if all(r["ok"] for r in results):
-                hooks.checkpoint(state["step"], state)
-                return RunResult("succeeded", f"Step budget of {agent.max_steps} reached; the verification passes.",
-                                 state["step"], results, model_used=model_used, state=state)
-            first = next(r for r in results if not r["ok"])
-            return self._fail(hooks, state, f"Step budget of {agent.max_steps} exhausted; verification fails:"
-                              f" $ {' '.join(map(str, first['argv']))}\n{first['output'][-1200:]}", model_used, results)
-        return self._fail(hooks, state, f"Step budget of {agent.max_steps} exhausted.", model_used)
+        return self._end(hooks, state, ctx, agent, verify_cmds, source_mode,
+                         f"Step budget of {agent.max_steps} exhausted.", model_used)
 
     # ------------------------------------------------------------------------
     @staticmethod
@@ -693,6 +687,25 @@ class AgentRunner:
                 return prereq_gate.guidance(["build tools (the agent tried to install or download them:"
                                              f" {' '.join(str(a) for a in argv[:3])})"])
         return ""
+
+    def _end(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext, agent: AgentSpec,
+             verify_cmds: list[list[str]], source_mode: bool, reason: str, model_used: str) -> RunResult:
+        """Every stop of a build task (step budget, tool errors, no progress, repeats, invalid replies) ends with the
+        real build. Found on the intranet PC: #39 at step 91 of 102, and on v8 at step 110 ("4 consecutive tool
+        errors"), stopped without one. If the build and tests pass, the work is kept; otherwise the error carries
+        the real output, which the recovery agent starts from (see _recovery_baseline)."""
+        if agent.id not in BUILD_AGENTS or not verify_cmds or source_mode:
+            return self._fail(hooks, state, reason, model_used)
+        hooks.emit("development_phase", {"phase": "verifying", "step": state["step"]})
+        results = self._verify(ctx, verify_cmds)
+        hooks.emit("verification", {"results": results})
+        if all(r["ok"] for r in results):
+            hooks.checkpoint(state["step"], state)
+            return RunResult("succeeded", f"{reason} The verification passes.", state["step"], results,
+                             model_used=model_used, state=state)
+        first = next(r for r in results if not r["ok"])
+        return self._fail(hooks, state, f"{reason} Verification fails: $ {' '.join(map(str, first['argv']))}\n"
+                          f"{first['output'][-1200:]}", model_used, results)
 
     def _fail(self, hooks: Hooks, state: dict[str, Any], error: str, model_used: str,
               verification: list[dict[str, Any]] | None = None) -> RunResult:
