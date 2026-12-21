@@ -35,6 +35,8 @@ from ..orchestrator.engine import Orchestrator, OrchestratorError
 from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS
 from ..storage.db import Database, dumps, loads, now_iso
 from . import recovery as recovery_mod
+from ..harness import prereq_gate
+from ..harness.loop import BUILD_AGENTS
 from .. import kits
 from .artifacts import ARTIFACTS, validate
 
@@ -831,8 +833,39 @@ class PipelineEngine:
                 continue
         return out
 
+    @staticmethod
+    def _prereq_blocked(task: dict[str, Any]) -> bool:
+        """The task stopped because the PC lacks build tools (prereq_gate), not because of its code."""
+        return task.get("status") in ("blocked", "failed") and prereq_gate.is_prereq_error(task.get("error"))
+
+    def _real_attempts(self, task_ids: list[int]) -> list[int]:
+        """Tasks that really tried the work: one stopped by missing build tools is not a failed attempt, so it never
+        sends an item to the recovery agent (found on the intranet PC: two preflight stops did exactly that)."""
+        out = []
+        for tid in task_ids:
+            try:
+                if self._prereq_blocked(self.orch.task(tid)):
+                    continue
+            except Exception:  # noqa: BLE001 - a missing task still counts as an attempt, as before
+                pass
+            out.append(tid)
+        return out
+
+    def _block_on_prerequisites(self, p: dict[str, Any], stage: dict[str, Any], missing: list[str],
+                                message: str, task_id: int | None = None) -> None:
+        """Stop the stage as blocked on prerequisites: no recovery agent, no fix cycle, no used attempt. Retry (after
+        RUNTIME_MANAGER.cmd install-bundle, or with the bundle unpacked next to AAI) continues where it stopped."""
+        ev = {**(stage.get("evidence") or {}), "blocked_on": "prerequisites", "missing": missing}
+        if task_id is not None:
+            ev["task_id"] = task_id
+        self._set_stage(stage["id"], "blocked", message=message, evidence=ev)
+        self.audit.record(actor="pipeline", actor_type="system", action="pipeline.prerequisites_blocked",
+                          project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                          details={"stage": stage["key"], "missing": missing, "task": task_id})
+        self._save_ctx(p["id"], p["context"], "needs_attention")
+
     def _queue_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any], *,
-                     focus: dict[str, Any] | None = None, rounds: int = 1, stalls: int = 0) -> int:
+                     focus: dict[str, Any] | None = None, rounds: int = 1, stalls: int = 0) -> int | None:
         text = self._fmt(p, d)
         agent = d["agent"]
         ctx = p["context"]
@@ -847,12 +880,13 @@ class PipelineEngine:
                          f" [{{\"id\": \"{focus['id']}\", \"status\": \"done\", \"files\": [...], \"tests\": [...],"
                          f" \"stories\": [...]}}] (this updates that item), and call finish.")
                 text += "\n\n" + recovery_mod.context_pack(self._workspace(p), item, history=track.get("notes"))
-                if len(track["tasks"]) >= 2:
+                if len(self._real_attempts(track["tasks"])) >= 2:
                     # Two tasks did not finish this item: a different agent with a different strategy, and the
                     # facts of the failed attempts. Not a higher retry count.
                     agent = RECOVERY_AGENT
                     text += "\n\n" + recovery_mod.recovery_brief(
-                        self._attempts(track["tasks"]), f"plan item {focus['id']} ({focus['title']}) is still not done")
+                        self._attempts(self._real_attempts(track["tasks"])),
+                        f"plan item {focus['id']} ({focus['title']}) is still not done")
             elif self._plan_items(p):
                 notes = [n for n in p["context"].get("fix_notes") or [] if n.get("stage") not in (d["key"], None)]
                 if notes:
@@ -879,6 +913,15 @@ class PipelineEngine:
             text += (f"\n\nHOW THIS TASK IS CHECKED: AAI runs the tests listed in item {focus['id']}'s 'tests' plus"
                      " the tests of the items already done. Tests of items not rebuilt yet may still fail: leave"
                      " them to their own tasks. The whole suite must pass when every item is done.")
+        if agent in BUILD_AGENTS:
+            # Missing build tools are the PC's environment, not the code: check before any agent is queued, and
+            # never hand that to the recovery agent (it cannot install tools; see prereq_gate).
+            from ..harness.policy import Policy
+            gate = prereq_gate.check(verify, Policy(self._workspace(p), set()).command_env())
+            if gate["missing"]:
+                self._block_on_prerequisites(p, stage, gate["missing"],
+                                             prereq_gate.guidance(gate["missing"], gate["auto_install"]))
+                return None
         title = f"[Pipeline #{p['id']}] {d['title']}" + (f" — {focus['id']} {focus['title']}"[:120] if focus else "")
         if agent != d["agent"]:
             title = title.replace(f"[Pipeline #{p['id']}]", f"[Pipeline #{p['id']}] RECOVERY:")
@@ -935,6 +978,9 @@ class PipelineEngine:
             return False
         task = self.orch.task(stage["task_id"])
         if task["status"] in ("queued", "running", "paused", "pause_requested", "waiting_approval", "cancel_requested"):
+            return False
+        if self._prereq_blocked(task):
+            self._block_on_prerequisites(p, stage, [], str(task.get("error") or "")[:1800], task_id=task["id"])
             return False
         if d.get("plan") and task["status"] in ("succeeded", "failed"):
             # Work through the plan one item per task: found in the Bus Trip acceptance test, a CPU-hosted 20B
@@ -1614,6 +1660,13 @@ class PipelineEngine:
                 self._save_ctx(pid, p["context"], "running")
                 self.audit.record(actor=user.username, action="pipeline.retry_tfs_plan", project_id=p["project_id"],
                                   target=f"pipeline:{pid}", details={"stage": key})
+            elif stage and stage["status"] == "blocked" and (stage.get("evidence") or {}).get("blocked_on") == "prerequisites":
+                # The tools were missing, not the work: continue this stage where it stopped (the next item, with
+                # the same plan) instead of restarting it. The prerequisites are checked again before queueing.
+                self._set_stage(stage["id"], "pending", message="Retrying after build prerequisites were installed")
+                self._save_ctx(pid, p["context"], "running")
+                self.audit.record(actor=user.username, action="pipeline.retry", project_id=p["project_id"],
+                                  target=f"pipeline:{pid}", details={"stage": key, "after": "prerequisites"})
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
                 if t["status"] == "failed":

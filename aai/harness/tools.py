@@ -171,11 +171,36 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(True, body + more, {"lines": len(lines)})
 
 
+SCRIPT_SUFFIXES = (".sh", ".bash", ".bat", ".cmd", ".ps1")
+
+
+def _toolchain_refusal(path: str, content: str) -> str:
+    """Found on the intranet PC (V1.0.26): with Maven missing, the recovery agent wrote a text file named
+    apache-maven-3.8.4-bin.tar.gz ("Download the Maven binary from ...") and extract_maven.sh into the project.
+    write_file writes text, so an archive or binary written with it is always fake, and a script that downloads,
+    installs or unpacks a toolchain cannot run here (no network, no administrator, no shell)."""
+    from .prereq_gate import binary_path, install_script
+    suffix = binary_path(path)
+    if suffix:
+        return (f"Refused: write_file writes text, so {path} would be a fake {suffix} file, not a real archive or"
+                " binary. Do not create archives, JARs or downloaded tools in the project. If a build tool (Java,"
+                " Maven, Node...) is missing, that is the PC's environment: call finish and name it as the blocker;"
+                " a person installs it with RUNTIME_MANAGER.cmd install-bundle.")
+    if path.lower().endswith(SCRIPT_SUFFIXES) and install_script(content):
+        return (f"Refused: {path} downloads, installs or unpacks tools. Tools cannot be installed from a task (no"
+                " network, no administrator, no shell). If a build tool is missing, call finish and name it as the"
+                " blocker; a person installs it with RUNTIME_MANAGER.cmd install-bundle.")
+    return ""
+
+
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     from ..pipeline.artifacts import placeholder
     if placeholder(args["content"]):
         return ToolResult(False, "Refusing context placeholder as file content; read the actual file.")
     p = ctx.policy.resolve(args["path"], for_write=True)
+    refusal = _toolchain_refusal(args["path"], args["content"])
+    if refusal:
+        return ToolResult(False, refusal, {"blocked": "toolchain"})
     if ctx.services.get("source_only_generation"):
         from .source_generation import excluded
         if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
@@ -249,6 +274,9 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             return ToolResult(False, "Source-only: generated output is deferred. Write implementation or test source, not build artifacts.")
     if not p.is_file():
         return ToolResult(False, f"File not found: {args['path']}")
+    refusal = _toolchain_refusal(args["path"], args.get("new_text", ""))
+    if refusal:
+        return ToolResult(False, refusal, {"blocked": "toolchain"})
     text = p.read_text(encoding="utf-8")
     if args["old_text"] == args["new_text"]:
         # Found in the Bus Trip rebuild: an edit with identical old and new text "succeeded" and looked like progress.

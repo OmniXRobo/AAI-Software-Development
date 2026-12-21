@@ -79,3 +79,52 @@ gave the same process id to another program. The rebuilt installer works like th
 
 `aai stop` / `STOP_AAI.cmd` now makes the same check before ending anything, and it removes the file afterwards.
 The patch and installer above were rebuilt with this fix. They have new checksums.
+
+## Patch 002 (21 December 2026): missing build tools no longer send the recovery agent in circles
+
+**What happened on the intranet PC.** The PC had Java 1.8 on PATH, no `javac` and no Maven. The coding agent's
+preflight stopped correctly, but the pipeline counted each stop as a failed attempt. After two of them, it called the
+Senior Technical Recovery Agent, which had no preflight. That agent tried `sudo`, `apt-get`, `wget`, `curl`,
+`tar`, `7z` and `sh`, which are all blocked. It also wrote a text file named `apache-maven-3.8.4-bin.tar.gz`
+and a script `extract_maven.sh` into the project, and used up both attempts.
+
+**What changed:**
+
+* A missing or too old build tool is an environment prerequisite. The development stage now stops as **blocked on
+  prerequisites**, names the missing tools, and shows the `RUNTIME_MANAGER.cmd verify-bundle` / `install-bundle`
+  steps. It starts no coding task, no recovery agent and no automatic retry. **Retry** on the stage continues where it
+  stopped. A stop caused by missing tools never counts as an attempt, so it never brings in the recovery agent.
+* **The portable runtime is found automatically.** Unpack `AAI_Portable_Runtime_Windows_x64.zip` next to the AAI
+  folder (or inside it). Before the next build task, AAI checks it against `TRANSFER_MANIFEST.json` and unpacks it
+  into `development_tools`. A bundle that fails the check is not used, and the reason is shown.
+* The recovery agent gets the same preflight as the coding agent. Any task that finds a build tool missing while it
+  runs, or tries to install tools twice, ends as **blocked** with that guidance. It is not retried.
+* `write_file` and `edit_file` refuse archive and binary names (`.tar.gz`, `.zip`, `.jar`, `.exe`, ...).
+  They also refuse `.sh`, `.cmd`, `.bat` and `.ps1` scripts that download, install or unpack a toolchain.
+* The patch also brings two fixes merged since the V1.0.26 build: the executable allow-list matches Windows names,
+  and an unexpected error in a stage fails that stage instead of leaving it running.
+
+**Which file to use.** Both files hold the same 7 files and need AAI 1.0.26:
+
+| Your AAI | File | SHA-256 |
+|---|---|---|
+| V1.0.25 + Patch 001 | `AAI_Software_Factory_Patch_002.zip` | `3543255f31149e4f7d6ad41b9903b52cf9711b8df00142a26f26b7e46a33c8d1` |
+| Installed with the V1.0.26 installer (no patch applied yet) | `for_V1.0.26_installer/AAI_Software_Factory_Patch_001.zip` | `81d44472cd7af45be17df9b33a54a9b4bbcfb432dcd882c17539c5d8520fb490` |
+
+If `patch upload` says "the next one is 001", use the second file. Apply either one as described above:
+`STOP_AAI.cmd`, then `patch upload` with the checksum, then `patch apply <id>`, then `START_AAI.cmd`. There is no
+database change, and `RUNTIME_MANAGER.cmd` is unchanged.
+
+**What was tested.** These checks ran in the Linux build environment:
+
+* The full suite: 355 passed, 5 skipped, including 11 new tests for this patch.
+* The patch on a simulated V1.0.26 install that has Patch 001 and an existing project:
+  * it uploaded with the checksum and was verified;
+  * it applied 7 files, and the files match the PR;
+  * the new and related tests passed against the patched install (93 passed);
+  * a rollback restored the release files and removed `prereq_gate.py`, and the database integrity check said "ok";
+  * it applied again.
+* The installer variant was verified on an install with no patch history.
+
+Not tested: the patch on the real Windows PC, and automatic detection of the real Windows bundle. That bundle has not
+been unpacked on Windows yet. The tests used a Linux bundle built the same way.

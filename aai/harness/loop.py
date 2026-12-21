@@ -33,6 +33,8 @@ READ_ONLY_TOOLS = {"read_file", "list_files", "search_code", "git_diff"}
 WRITE_TOOLS = {"write_file", "edit_file"}
 READ_STREAK_NUDGE = 6
 PLAN_TESTS = "{plan_tests:"
+# Agents that build and test code: they get the offline build preflight (prereq_gate) before their first step.
+BUILD_AGENTS = {"autonomous_coding", "technical_recovery"}
 
 
 def expand_plan_tests(workspace: Path, argv: list[str]) -> tuple[list[str], str]:
@@ -222,19 +224,25 @@ class AgentRunner:
                                "Reuse unchanged modules and existing files; edit only affected code. "
                                "Avoid repeating successful discovery commands unless inputs changed. Update the existing dev_plan when starting or completing a module; mark done only after its source exists. Do not regenerate or re-plan completed items.")
         source_mode = False
-        if coding:
-            from .portable_runtime import preflight, source_only
-            source_mode = source_only(ctx.task_id)
-            reports = preflight(verify_cmds, ctx.policy.command_env()) if not source_mode else []
-            missing = [f"{r['tool']} ({r['status']}, version {r['version'] or 'unknown'})"
-                       for r in reports if r["status"] != "installed"]
-            hooks.emit("build_preflight", {"offline": True, "missing": missing, "tools": reports,
+        if agent.id in BUILD_AGENTS:
+            # V1.0.26 patch 002: the recovery agent builds too, so it gets the same preflight. Before, only the coding
+            # agent had one, and with Java 1.8 and no Maven the recovery agent spent its attempts on sudo, apt-get,
+            # wget and fake archives (see prereq_gate).
+            from .portable_runtime import source_only
+            from . import prereq_gate
+            ctx.services["offline_build"] = True
+            source_mode = coding and source_only(ctx.task_id)
+            gate = prereq_gate.check(verify_cmds, ctx.policy.command_env()) if not source_mode else \
+                {"missing": [], "tools": [], "auto_install": []}
+            missing = gate["missing"]
+            hooks.emit("build_preflight", {"offline": True, "missing": missing, "tools": gate["tools"],
+                                           "auto_install": gate["auto_install"],
                                            "mode": "source-only" if source_mode else "local"})
             if missing:
-                return self._fail(hooks, state, "Missing or incompatible build prerequisites: " + ", ".join(missing) +
-                                  ". No administrator needed: unpack approved portable tools with RUNTIME_MANAGER.cmd install-bundle <folder> "
-                                  "(docs/PORTABLE_RUNTIME_NO_ADMIN.md), then Retry. "
-                                  "Or explicitly select source-only for this task; verification remains blocked.", "")
+                hooks.emit("prerequisites_blocked", {"missing": missing})
+                return self._fail(hooks, state, prereq_gate.guidance(missing, gate["auto_install"]) +
+                                  ("\nOr explicitly select source-only for this task; verification remains blocked."
+                                   if coding else ""), "")
             if source_mode:
                 from .structured_source import run_structured_source
                 return run_structured_source(self,agent,task,ctx,hooks,state,window)
@@ -439,6 +447,14 @@ class AgentRunner:
                            "hint": "" if result.ok else failure_hint(output)})
                 if not result.ok:
                     output += "\nRecovery guidance: " + failure_hint(output)
+            stop = ""
+            if call.name == "run_command" and not result.ok:
+                stop = self._toolchain_guard(hooks, state, call.arguments, output)
+                from .prereq_gate import install_attempt
+                if install_attempt(call.arguments.get("argv")):
+                    output += ("\nTools cannot be installed, downloaded or unpacked from a task (no network, no"
+                               " administrator, no shell). Do not try another installer or write archives/scripts:"
+                               " if a build tool is missing, call finish and name it as the blocker.")
             if agent.id == "ui_ux_design" and call.name == "list_files" and result.data.get("count") == 0:
                 output += "\nEmpty output folder is normal before generation. Create a screen now using save_artifact; do not list this folder again until a save succeeds."
             if coding and result.ok and call.name in ("write_file", "edit_file", "save_artifact"):
@@ -451,6 +467,8 @@ class AgentRunner:
             state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
             state["messages"].append({"role": "user", "content": f"RESULT of {call.name} "
                                       f"({'ok' if result.ok else 'error'}):\n" + untrusted(output)})
+            if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
+                return self._fail(hooks, state, stop, model_used)
             if state["consecutive_errors"] >= agent.max_consecutive_errors:
                 return self._fail(hooks, state, f"{state['consecutive_errors']} consecutive tool errors; last: "
                                   f"{output[:300]}", model_used)
@@ -472,6 +490,30 @@ class AgentRunner:
         return self._fail(hooks, state, f"Step budget of {agent.max_steps} exhausted.", model_used)
 
     # ------------------------------------------------------------------------
+    @staticmethod
+    def _toolchain_guard(hooks: Hooks, state: dict[str, Any], args: dict[str, Any], output: str) -> str:
+        """A missing build tool or a second attempt to install/download tools ends the task as blocked on
+        prerequisites (an environment problem) instead of burning its steps and attempts."""
+        from . import prereq_gate
+        argv = args.get("argv")
+        if isinstance(argv, str):
+            try:
+                argv = json.loads(argv)
+            except ValueError:
+                argv = [argv]
+        tool = prereq_gate.missing_tool(output)
+        if tool:
+            hooks.emit("prerequisites_blocked", {"missing": [tool], "argv": _short_args(args)})
+            return prereq_gate.guidance([f"{tool} (missing, version unknown)"])
+        if prereq_gate.install_attempt(argv):
+            state["install_attempts"] = state.get("install_attempts", 0) + 1
+            if state["install_attempts"] >= 2:
+                hooks.emit("prerequisites_blocked", {"install_attempts": state["install_attempts"],
+                                                     "argv": _short_args(args)})
+                return prereq_gate.guidance(["build tools (the agent tried to install or download them:"
+                                             f" {' '.join(str(a) for a in argv[:3])})"])
+        return ""
+
     def _fail(self, hooks: Hooks, state: dict[str, Any], error: str, model_used: str,
               verification: list[dict[str, Any]] | None = None) -> RunResult:
         hooks.emit("failed", {"error": error})
