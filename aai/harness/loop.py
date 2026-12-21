@@ -34,7 +34,8 @@ WRITE_TOOLS = {"write_file", "edit_file"}
 READ_STREAK_NUDGE = 6
 PLAN_TESTS = "{plan_tests:"
 # Agents that build and test code: they get the offline build preflight (prereq_gate) before their first step.
-RECOVERY_NO_PROGRESS = 15  # steps without a source/test/build file written before a recovery task gives up
+# Steps without a change to a source, test or build file before the task ends as "No progress".
+NO_PROGRESS_STEPS = {"technical_recovery": 15, "autonomous_coding": 25}
 BUILD_AGENTS = {"autonomous_coding", "technical_recovery"}
 
 
@@ -517,12 +518,14 @@ class AgentRunner:
                     and notes_path.startswith("docs/")):
                 state["notes_written"] = True
             self._edit_strategy(hooks, state, ctx, call.name, result, call.arguments, agent.id in BUILD_AGENTS)
-            if agent.id == "technical_recovery" and state.get("steps_since_write", 0) >= RECOVERY_NO_PROGRESS:
-                # The recovery agent is the last try on an item: with no source file written for this many steps it
-                # will not finish, so it ends now and the item is marked blocked with the facts (pipeline engine).
-                return self._fail(hooks, state, f"No progress: {RECOVERY_NO_PROGRESS} steps without a source, test"
-                                  " or build file written. The item is left for a person (see the verification"
-                                  " output in this task's evidence).", model_used)
+            limit = NO_PROGRESS_STEPS.get(agent.id)
+            if limit and state.get("steps_since_change", 0) >= limit:
+                # Found on the intranet PC: #39 reached step 64 with no source file (only plan and notes writes),
+                # #41 spent 19 steps on notes. Past this many steps without a change to code, tests or build files
+                # the task will not finish, so it ends now: a coding task counts as a real attempt (the recovery
+                # agent comes next), and a recovery task leaves the item blocked with the facts (pipeline engine).
+                return self._fail(hooks, state, f"No progress: {limit} steps without a source, test or build file"
+                                  " written or changed (plan and notes updates do not count).", model_used)
             if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
                 return self._fail(hooks, state, stop, model_used)
             if state["consecutive_errors"] >= agent.max_consecutive_errors:
@@ -582,6 +585,9 @@ class AgentRunner:
         wrote = result.ok and ((tool == "write_file" and not in_docs) or (
             tool == "save_artifact" and str((args or {}).get("kind")) != "dev_plan"))
         state["steps_since_write"] = 0 if wrote else state.get("steps_since_write", 0) + 1
+        # Any real change to code, tests or build files (a working edit too) resets the no-progress stop.
+        changed = wrote or (result.ok and tool == "edit_file" and not in_docs)
+        state["steps_since_change"] = 0 if changed else state.get("steps_since_change", 0) + 1
         if wrote:
             state["edit_fail_streak"] = 0
         if tool == "edit_file":

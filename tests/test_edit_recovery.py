@@ -231,3 +231,30 @@ def test_a_maven_error_that_mentions_java_home_is_not_a_missing_tool():
     assert "spring-boot-starter-parent" in failure_hint(
         "'dependencies.dependency.version' for org.springframework.boot:spring-boot-starter-web:jar is missing.")
     assert "missing on this PC" in failure_hint("Approved executable not found: mvn")
+
+
+def test_write_file_on_the_plan_is_checked_like_save_artifact(tmp_path):
+    # #39 on v6: refused by save_artifact, the agent wrote docs/aai/dev_plan.json with write_file instead.
+    import json as _json
+    ctx, reg, ws = _ctx(tmp_path)
+    plan = ws / "docs/aai/dev_plan.json"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(_json.dumps([{"id": "trip-details", "title": "Trip Details", "status": "todo"}]))
+    done = _json.dumps([{"id": "trip-details", "title": "Trip Details", "status": "done",
+                         "files": ["src/main/java/TripDetailsController.java"]}])
+    r = reg.execute(ctx, "write_file", {"path": "docs/aai/dev_plan.json", "content": done})
+    assert not r.ok and "does not exist" in r.output and "checked like save_artifact" in r.output
+    assert '"todo"' in plan.read_text()
+    r = reg.execute(ctx, "edit_file", {"path": "docs/aai/dev_plan.json", "old_text": '"todo"', "new_text": '"done"'})
+    assert not r.ok and '"todo"' in plan.read_text()
+    r = reg.execute(ctx, "edit_file", {"path": "docs/aai/dev_plan.json", "old_text": '"todo"', "new_text": '"doing"'})
+    assert r.ok and '"doing"' in plan.read_text()
+
+
+def test_coding_task_without_source_changes_ends_as_no_progress(factory, fake_server):
+    plan = json.dumps([{"id": "trip-details", "title": "Trip Details", "status": "doing"}])
+    script = [act("save_artifact", kind="dev_plan", content=plan, mode="append")] + [
+        act("read_file", path=f"f{i}.py") for i in range(30)]
+    o, tid, status, seen = _run(factory, fake_server, script, {f"f{i}.py": f"x = {i}\n" for i in range(30)})
+    failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
+    assert failed and "No progress: 25 steps" in failed[0]
