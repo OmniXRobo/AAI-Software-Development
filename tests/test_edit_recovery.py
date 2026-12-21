@@ -1,5 +1,6 @@
 """edit_file misses are recoverable (V1.0.26 patch, found on the intranet PC: task #38 died on four old_text misses
 from the local coder model without writing a file)."""
+import json
 import sys
 from pathlib import Path
 
@@ -172,3 +173,14 @@ def test_a_broken_pom_is_named_first(factory, fake_server):
     o, tid, status, seen = _run(factory, fake_server, script, {"pom.xml": broken})
     assert any("FIRST FIX THESE FILES" in s and "pom.xml: XML error" in s for s in seen)
     assert "broken_build_files" in [e["kind"] for e in o.events(tid)]
+
+
+def test_plan_saves_do_not_count_as_progress(factory, fake_server):
+    # Task #39 kept saving dev_plan while no source file was written; that must not reset the no-progress count.
+    plan = json.dumps([{"id": "trip-details", "title": "Trip Details", "status": "doing"}])
+    script = ([act("save_artifact", kind="dev_plan", content=plan, mode="append")]
+              + [act("read_file", path=f"f{i}.py") for i in range(9)]
+              + [act("write_file", path="trip.py", content="def details():\n    return 'new'\n", replace_whole_file=True),
+                 act("finish", summary="done")])
+    o, tid, status, seen = _run(factory, fake_server, script, {f"f{i}.py": f"x = {i}\n" for i in range(9)})
+    assert any("ten steps passed without a file written" in s for s in seen)

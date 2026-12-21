@@ -215,7 +215,16 @@ class AgentRunner:
         if state.get("edit_blocked_files"):
             ctx.services["edit_blocked_files"] = set(state["edit_blocked_files"])
         if agent.id in BUILD_AGENTS:
+            from .maven_pom import repair_file
             from .tools import broken_build_files
+            fixed = repair_file(ctx.policy.workspace)
+            if fixed:
+                # Found in #39: a Spring Boot pom.xml without its parent (no dependency versions) stopped every build.
+                # AAI repairs it itself, from a fixed template, instead of leaving it to the model.
+                state["messages"].append({"role": "user", "content": "AAI REPAIRED pom.xml so it builds offline: "
+                                          + "; ".join(fixed) + ". Do not remove the spring-boot-starter-parent or"
+                                          " change its version. The old file is in docs/aai/backups."})
+                hooks.emit("pom_repaired", {"changes": fixed})
             broken = broken_build_files(ctx.policy.workspace)
             if broken and not state.get("broken_notice") == broken:
                 # Found in #39: an earlier edit had left pom.xml invalid ("<version>2.7.5</version>2.7.5</version>"),
@@ -547,7 +556,9 @@ class AgentRunner:
                 " read_file, then write the complete corrected version with replace_whole_file: true. For a new file"
                 " give its complete content. Do one file per step, starting with the first file this item needs.")})
 
-        wrote = tool in ("write_file", "save_artifact") and result.ok
+        # A plan update is not progress: #39 saved dev_plan (an item marked done) with no source file written.
+        wrote = result.ok and (tool == "write_file" or (tool == "save_artifact"
+                                                        and str((args or {}).get("kind")) != "dev_plan"))
         state["steps_since_write"] = 0 if wrote else state.get("steps_since_write", 0) + 1
         if wrote:
             state["edit_fail_streak"] = 0

@@ -26,7 +26,7 @@ def read_plan(workspace: Path) -> tuple[list[dict], str]:
             if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
                 or not item["id"].strip() or item["id"] in seen
                 or not isinstance(item.get("title"), str) or not item["title"].strip()
-                or item.get("status") not in ("todo", "doing", "done")):
+                or item.get("status") not in ("todo", "doing", "done", "blocked")):
                 return [], "invalid"
             seen.add(item["id"])
             result.append({"id": item["id"][:100], "title": item["title"][:250], "status": item["status"]})
