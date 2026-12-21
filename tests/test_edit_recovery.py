@@ -258,3 +258,46 @@ def test_coding_task_without_source_changes_ends_as_no_progress(factory, fake_se
     o, tid, status, seen = _run(factory, fake_server, script, {f"f{i}.py": f"x = {i}\n" for i in range(30)})
     failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
     assert failed and "No progress: 25 steps" in failed[0]
+
+
+def test_a_second_java_class_of_the_same_name_is_refused(tmp_path):
+    # #39 on v7: TripDetailsService written in the root package and again in service/.
+    ctx, reg, ws = _ctx(tmp_path)
+    svc = "src/main/java/com/example/bus/service/TripDetailsService.java"
+    body = ("package com.example.bus.service;\n\nimport com.example.bus.model.Trip;\n\n"
+            "public class TripDetailsService {\n}\n")
+    r = reg.execute(ctx, "write_file", {"path": svc, "content": body})
+    assert r.ok and "com.example.bus.model.Trip" in r.output and "do not exist" in r.output
+    r = reg.execute(ctx, "write_file", {"path": "src/main/java/com/example/bus/TripDetailsService.java",
+                                        "content": "package com.example.bus;\n\npublic class TripDetailsService {}\n"})
+    assert not r.ok and svc in r.output
+    assert reg.execute(ctx, "write_file", {"path": svc, "content": body, "replace_whole_file": True}).ok
+    model = "src/main/java/com/example/bus/model/Trip.java"
+    assert reg.execute(ctx, "write_file", {"path": model, "content": "package com.example.bus.model;\n\npublic class Trip {}\n"}).ok
+    r = reg.execute(ctx, "write_file", {"path": svc, "content": body, "replace_whole_file": True})
+    assert r.ok and "do not exist" not in r.output
+
+
+def test_history_keeps_writes_in_the_action_shape():
+    from aai.harness.loop import _history_record, _upgrade_history
+    rec = json.loads(_history_record("write_file", {"path": "A.java", "content": "x" * 50}))
+    assert rec == {"tool": "write_file", "args": {"path": "A.java", "content": "[50 chars; read the saved file if needed]"}}
+    msgs = [{"role": "assistant", "content": json.dumps({"completed_action_candidate": "write_file", "path": "A.java",
+                                                         "kind": None, "name": None, "note": "omitted"})}]
+    _upgrade_history(msgs)
+    assert json.loads(msgs[0]["content"]) == {"tool": "write_file", "args": {"path": "A.java"}}
+
+
+def test_step_budget_ends_with_the_build_and_counts_source_files(factory, fake_server, monkeypatch):
+    from aai.harness import loop as loop_mod
+    monkeypatch.setattr(loop_mod, "NO_PROGRESS_STEPS", {})
+    script = [act("write_file", path="trip.py", content="def details():\n    return 'older'\n", replace_whole_file=True)] + [
+        act("read_file", path=f"f{i}.py") for i in range(300)]
+    o, tid, status, seen = _run(factory, fake_server, script, {"trip.py": "def details():\n    return 'old'\n",
+                                                                **{f"f{i}.py": f"x = {i}\n" for i in range(300)}})
+    kinds = [e["kind"] for e in o.events(tid)]
+    writes = [e["data"] for e in o.events(tid) if e["kind"] == "development_source_write"]
+    assert writes and writes[0]["count"] == 1 and writes[0]["last_paths"] == ["trip.py"]
+    failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
+    assert failed and "Step budget" in failed[0] and "verification fails" in failed[0] and "AssertionError" in failed[0]
+    assert "verification" in kinds

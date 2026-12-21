@@ -287,6 +287,11 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         # the folder 'media/', getting a raw FileExistsError four times in a row.
         return ToolResult(False, f"'{blocker}' is a file, so it cannot be used as a folder. Delete it with"
                           f" delete_file first, or use another folder name.")
+    twin = _java_twin(ctx.policy.workspace, p)
+    if twin:
+        return ToolResult(False, f"Refused: {p.name} already exists at {twin}. A second class with the same name in"
+                          " another package breaks the build and the tests. Change that file instead (read_file it,"
+                          " then write_file it whole), and import it from there.", {"soft": True})
     before = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
     old_lines, new_lines = len(before.splitlines()), len(args["content"].splitlines())
     if old_lines >= 30 and new_lines < old_lines * 0.4 and not args.get("replace_whole_file"):
@@ -305,7 +310,55 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     diff = _diff(args["path"], before, args["content"])
     extra = ("\nAAI corrected this pom.xml so it builds offline: " + "; ".join(pom_notes) + ". Keep these parts."
              if pom_notes else "")
+    missing = _missing_java_imports(ctx.policy.workspace, p, args["content"])
+    if missing:
+        extra += ("\nThese project classes it imports do not exist: " + ", ".join(missing[:8]) + ". Create each one"
+                  " with write_file, or import the class that does exist, before running the build.")
     return ToolResult(True, f"Wrote {args['path']} ({len(args['content'])} chars).{extra}", {"diff": diff})
+
+
+JAVA_ROOTS = ("src/main/java", "src/test/java")
+
+
+def _java_root(workspace: Path, p: Path) -> Path | None:
+    for r in JAVA_ROOTS:
+        base = (Path(workspace) / r).resolve()
+        if p.resolve().is_relative_to(base):
+            return base
+    return None
+
+
+def _java_twin(workspace: Path, p: Path) -> str:
+    """Another file of the same class name in the same source root, when p is a new .java file. Found on the
+    intranet PC (#39 on v7): the agent wrote TripDetailsService both in the root package and in service/."""
+    if p.suffix != ".java" or p.exists():
+        return ""
+    base = _java_root(workspace, p)
+    if base is None or not base.is_dir():
+        return ""
+    for other in base.rglob(p.name):
+        if other.is_file() and other.resolve() != p.resolve():
+            return other.relative_to(Path(workspace).resolve()).as_posix()
+    return ""
+
+
+def _missing_java_imports(workspace: Path, p: Path, content: str) -> list[str]:
+    """Imports of the project's own classes (same first two package segments) that have no source file. Found in
+    #39 on v7: a test imported model.Trip and repository.TripRepository, which were never written."""
+    if p.suffix != ".java" or _java_root(workspace, p) is None:
+        return []
+    pkg = re.search(r"^\s*package\s+([\w.]+)\s*;", content, re.M)
+    if not pkg or pkg.group(1).count(".") < 1:
+        return []
+    own = ".".join(pkg.group(1).split(".")[:2]) + "."
+    missing = []
+    for name in re.findall(r"^\s*import\s+([\w.]+)\s*;", content, re.M):
+        if not name.startswith(own) or name.endswith(".*"):
+            continue
+        rel = name.replace(".", "/") + ".java"
+        if not any((Path(workspace) / r / rel).is_file() for r in JAVA_ROOTS):
+            missing.append(name)
+    return missing
 
 
 def _file_in_the_way(root: Path, p: Path) -> str:

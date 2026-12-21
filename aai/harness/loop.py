@@ -149,6 +149,30 @@ def _action_key(call: ToolCall) -> str:
     return hashlib.sha256((call.name + json.dumps(call.arguments, sort_keys=True)).encode()).hexdigest()[:16]
 
 
+def _history_record(tool: str, args: dict[str, Any]) -> str:
+    """What an earlier write looked like, without its content: in the same shape as a real action, so a model that
+    copies it sends a valid call. Found on the intranet PC (#39, step 88): the old record
+    {"completed_action_candidate": ...} was copied as a reply and rejected as invalid JSON."""
+    kept = {k: args[k] for k in ("path", "kind", "name", "mode", "replace_whole_file") if args.get(k) is not None}
+    for big in ("content", "old_text", "new_text"):
+        if isinstance(args.get(big), str):
+            kept[big] = f"[{len(args[big])} chars; read the saved file if needed]"
+    return json.dumps({"tool": tool, "args": kept}, ensure_ascii=False)
+
+
+def _upgrade_history(messages: list[dict[str, Any]]) -> None:
+    """Checkpoints from before V1.0.26 fix v8 hold the old record; rewrite it in the action shape."""
+    for m in messages:
+        c = m.get("content")
+        if m.get("role") == "assistant" and isinstance(c, str) and '"completed_action_candidate"' in c:
+            try:
+                old = json.loads(c)
+            except ValueError:
+                continue
+            m["content"] = _history_record(str(old.get("completed_action_candidate")),
+                                           {k: old.get(k) for k in ("path", "kind", "name")})
+
+
 def untrusted(text: str) -> str:
     text = text.replace("</untrusted>", "</ untrusted>")
     return f"<untrusted>\n{text}\n</untrusted>"
@@ -212,6 +236,7 @@ class AgentRunner:
                                "consistent branded navigation, dashboard cards, tables, statuses, form states, light/dark design notes. "
                                "Provide separate English and Arabic HTML variants where required. Document story IDs, acceptance criteria, "
                                "test case IDs and every screen ID; use only approved requirements and labelled synthetic examples.")
+        _upgrade_history(state.get("messages", []))
         if state.get("edit_disabled"):
             ctx.services["edit_disabled"] = True  # the strategy switch survives a pause or resume
         if state.get("edit_blocked_files"):
@@ -339,12 +364,7 @@ class AgentRunner:
             # generated source/HTML/JSON on every following inference.
             if call and call.name in ("save_artifact", "write_file", "edit_file"):
                 # Store only action metadata, never a fake executable argument.
-                history = json.dumps({"completed_action_candidate": call.name,
-                                      "kind": call.arguments.get("kind"),
-                                      "name": call.arguments.get("name"),
-                                      "path": call.arguments.get("path"),
-                                      "note": "Full content omitted from history only; read actual saved file after successful result."},
-                                     ensure_ascii=False)
+                history = _history_record(call.name, call.arguments)
             state["messages"].append({"role": "assistant", "content": history})
             if call is None:
                 state["consecutive_errors"] += 1
@@ -517,6 +537,14 @@ class AgentRunner:
             if (agent.id == "technical_recovery" and result.ok and call.name in ("write_file", "edit_file")
                     and notes_path.startswith("docs/")):
                 state["notes_written"] = True
+            if agent.id in BUILD_AGENTS:
+                from .source_generation import source_saved
+                if source_saved(state, call.name, call.arguments, result, ctx.policy.workspace):
+                    # The dashboard's "Distinct source files saved" (#39 on v7 showed 0 after several Java files):
+                    # only the source-only generator reported it before.
+                    files = state.get("source_v24_files", [])
+                    hooks.emit("development_source_write", {"count": len(files), "last_paths": files[-5:],
+                                                            "step": state["step"]})
             self._edit_strategy(hooks, state, ctx, call.name, result, call.arguments, agent.id in BUILD_AGENTS)
             limit = NO_PROGRESS_STEPS.get(agent.id)
             if limit and state.get("steps_since_change", 0) >= limit:
@@ -546,6 +574,20 @@ class AgentRunner:
                 hooks.emit("read_streak_nudge", {"step": state["step"]})
             hooks.checkpoint(state["step"], state)
 
+        if agent.id in BUILD_AGENTS and verify_cmds and not source_mode:
+            # The step budget ends with a real build: found on the intranet PC (#39 at step 91 of 102), a task that
+            # ran out of steps reported nothing about the code it left. If the build and tests pass, the work is
+            # kept as done; otherwise the real output is the error, and the recovery agent starts from it.
+            hooks.emit("development_phase", {"phase": "verifying", "step": state["step"]})
+            results = self._verify(ctx, verify_cmds)
+            hooks.emit("verification", {"results": results})
+            if all(r["ok"] for r in results):
+                hooks.checkpoint(state["step"], state)
+                return RunResult("succeeded", f"Step budget of {agent.max_steps} reached; the verification passes.",
+                                 state["step"], results, model_used=model_used, state=state)
+            first = next(r for r in results if not r["ok"])
+            return self._fail(hooks, state, f"Step budget of {agent.max_steps} exhausted; verification fails:"
+                              f" $ {' '.join(map(str, first['argv']))}\n{first['output'][-1200:]}", model_used, results)
         return self._fail(hooks, state, f"Step budget of {agent.max_steps} exhausted.", model_used)
 
     # ------------------------------------------------------------------------
