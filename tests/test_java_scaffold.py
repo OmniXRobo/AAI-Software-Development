@@ -149,3 +149,44 @@ def test_when_verification_fails_the_agent_continues_from_its_output(factory, fa
                   created_by="admin")
     o.run_once()
     assert any("AAI scaffolded plan item trip-details" in s and "BUILD FAILURE" in s for s in seen)
+
+
+def test_a_whole_app_task_scaffolds_every_open_item(factory, fake_server, monkeypatch):
+    """Found on the intranet PC after fix v10: Retry ran the whole-app task (#27), which names no item, with
+    trip-create and trip-list blocked and trip-details 'done' without its files. Each one is scaffolded."""
+    def model(body):
+        system = body["messages"][0]["content"]
+        if "database entity" in system:
+            return json.dumps({"fields": [{"name": "title", "type": "String", "required": True}]})
+        if "validation checks" in system:
+            return json.dumps({"code": ""})
+        return act("finish", summary="should not be reached")
+    fake_server.replies = model
+    monkeypatch.setattr("aai.harness.tools.run_argv", lambda policy, argv, timeout=None, cwd=".": ToolResult(True, "exit code 0", {"exit_code": 0}))
+    o = factory.orchestrator
+    pid = o.create_project(name="Bus", created_by="admin", automation_mode="fully_automatic")
+    ws = _ws(o, pid)
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps([
+        {"id": "trip-details", "title": "Trip Details Screen", "status": "done",
+         "files": ["src/main/java/com/example/bustripwebapp/controller/TripDetailsController.java"]},
+        {"id": "trip-list", "title": "Trip List Screen", "status": "blocked", "blocker": "4 tool errors",
+         "depends_on": ["trip-create"]},
+        {"id": "trip-create", "title": "Create Trip Screen", "status": "blocked", "blocker": "4 tool errors"},
+        {"id": "task-27", "title": "Build the application (plan, compile, test, fix until green)", "status": "doing"}]))
+    tid = o.create_task(project_id=pid, title="[Pipeline #1] Build the application", agent_id="autonomous_coding",
+                        instructions="Build the application with: Java.", verify_commands=[[PY, "-c", "print(1)"]],
+                        created_by="admin")
+    assert o.run_once() == "succeeded", o.task(tid)["error"]
+    plan = {i["id"]: i for i in json.loads((ws / "docs/aai/dev_plan.json").read_text())}
+    assert all(i["status"] == "done" and i["files"] and i["tests"] and not i.get("blocker")
+               for k, i in plan.items() if k != "task-27")
+    order = [e["data"]["item"] for e in o.events(tid) if e["kind"] == "scaffold_files"]
+    assert order == ["trip-details", "trip-create", "trip-list"]  # the stale claim, then dependencies first
+    assert (ws / "src/main/java/com/example/bustripwebapp/controller/TripListController.java").is_file()
+
+
+def test_a_whole_app_task_with_every_item_done_is_left_to_the_agent(tmp_path):
+    (tmp_path / "pom.xml").write_text(maven_pom.template("com.example", "app", "3.5.16"))
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/dev_plan.json").write_text("[]")
+    assert not js.applies(tmp_path, {"instructions": "Build the application."})

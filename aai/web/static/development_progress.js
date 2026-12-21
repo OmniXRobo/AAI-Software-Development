@@ -50,7 +50,7 @@
       h("div",{},h("h3",{},t("dp_title")," · #"+d.task_id),h("p",{class:"muted dp-note"},mode)),
       h("a",{class:"btn small",href:"#/workflow/"+d.task_id,testid:"dp-open-task"},t("dp_open")));
     const summary=h("div",{class:"dp-metrics"},
-      ...["done","doing","todo"].map(s=>h("div",{class:"dp-metric dp-"+s,testid:"dp-count-"+s},
+      ...["done","doing","todo"].concat(d.counts.blocked?["blocked"]:[]).map(s=>h("div",{class:"dp-metric dp-"+s,testid:"dp-count-"+s},
         h("b",{dir:"ltr"},count(d.counts[s])),h("span",{},t("dp_"+s)))),
       h("div",{class:"dp-metric",testid:"dp-verification"},h("b",{class:"dp-verify-"+d.verification},t("dp_"+d.verification)),h("span",{},t("dp_verification"))));
     const activity=h("div",{class:"dp-activity",testid:"dp-activity"},
@@ -58,10 +58,10 @@
       h("div",{class:"dp-target",dir:"auto"},(d.action&&d.status==="running")?t("dp_last_tool")+": "+d.action+(d.target?" · "+d.target:""):""),
       h("div",{class:"muted small"},t("dp_step")+": "+count(d.step)+(d.step_limit?" / "+count(d.step_limit):""),
         " · "+t("dp_checkpoint")+": "+count(d.checkpoint.step)," · "+t("dp_last_event")+": "+(d.last_event_at?fmt(d.last_event_at):"—")));
-    const groups=["doing","todo","done"].filter(s=>d.plan.some(p=>p.status===s)).map(s=>
+    const groups=["blocked","doing","todo","done"].filter(s=>d.plan.some(p=>p.status===s)).map(s=>
       h("section",{},h("h4",{},t("dp_"+s)),h("ul",{},d.plan.filter(p=>p.status===s).map((p,i)=>
         h("li",{class:"dp-item dp-"+s,testid:"dp-"+s+"-"+i},
-          h("span",{class:"dp-dot"},s==="done"?"✓":s==="doing"?"◉":"○"),h("span",{dir:"auto"},p.id+" · "+p.title))))));
+          h("span",{class:"dp-dot"},s==="done"?"✓":s==="doing"?"◉":s==="blocked"?"✕":"○"),h("span",{dir:"auto"},p.id+" · "+p.title))))));
     const details=h("details",{open:expanded,testid:"dp-plan-details"},h("summary",{},t("dp_plan")," · ",count(d.total)),
       d.plan.length?h("div",{class:"dp-plan"},...groups):h("p",{class:"muted"},t("dp_plan_missing")));
     const footer=h("div",{class:"dp-telemetry muted small",testid:"dp-telemetry"},
