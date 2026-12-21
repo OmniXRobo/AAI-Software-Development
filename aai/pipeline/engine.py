@@ -1789,7 +1789,9 @@ class PipelineEngine:
                 self.audit.record(actor=user.username, action="pipeline.retry", project_id=p["project_id"],
                                   target=f"pipeline:{pid}", details={"stage": key, "after": "environment"})
             elif key == "development" and stage and stage["status"] in ("failed", "blocked") \
-                    and self._blocked_items(p):
+                    and (self._blocked_items(p) or self._cover_epics(p)
+                         or (self._next_focus(p) and not (stage.get("evidence") or {}).get("focus"))):
+                # (also when items are open but the stage's last task was a whole-app one: build them item by item)
                 # Found on the intranet PC after fix v10: Retry resumed the old whole-app task (#27) while two plan
                 # items stayed blocked, so no item task (and no scaffold) ran and the stage failed again on the same
                 # blockers. A person's Retry is a decision to try those items again: reopen them and queue the

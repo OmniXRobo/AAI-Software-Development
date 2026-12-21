@@ -1099,6 +1099,33 @@ def test_retry_after_a_person_cancelled_the_running_development_task(factory, fa
     assert o.task(tid)["status"] == "queued"
 
 
+def test_retry_with_epics_not_in_the_plan_starts_their_item_tasks(factory, fake_server, env):
+    """The intranet PC's state after #46: every item done, epics missing, the stage failed on a whole-app task."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [
+        {"id": "trip-details", "title": "Trip details", "status": "done", "stories": ["US-1"], "files": ["t.py"]}])
+    (ws / "t.py").write_text("def trip(x):\n    y = x + 1\n    return y\n")
+    (ws / "docs/aai/user_stories.json").write_text(json.dumps([
+        {"id": "US-1", "epic": "Trip Management", "title": "See a trip"},
+        {"id": "US-2", "epic": "Driver Management", "title": "Register drivers"}]))
+    fake_server.replies = _dev_item(model, ["driver-create", "driver-list"])
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    tid = o.create_task(project_id=pid, title="[Pipeline] Build the application", agent_id="autonomous_coding",
+                        instructions="Build the application.", created_by="admin")
+    f.db.execute("UPDATE tasks SET status='failed', error='4 consecutive tool errors' WHERE id=?", (tid,))
+    P._set_stage(stage(f, p, "development")["id"], "failed", task_id=tid, message="failed", evidence={"focus": None})
+    P.retry(p, "development", user=users["technical_lead"])
+    assert o.task(tid)["status"] == "failed"  # the whole-app task is not resumed
+    drive(f)
+    assert status(f, p)["development"] == "succeeded", stage(f, p, "development")["message"]
+    assert {i["id"] for i in json.loads((ws / "docs/aai/dev_plan.json").read_text())} == {
+        "trip-details", "driver-create", "driver-list"}
+
+
 def test_item_task_names_the_files_still_to_create(factory, fake_server, env):
     users, fake, pid = env
     f, P = factory, factory.pipelines
