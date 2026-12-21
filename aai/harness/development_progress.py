@@ -7,6 +7,18 @@ PLAN_PATH = "docs/aai/dev_plan.json"
 MAX_PLAN = 1024 * 1024
 MAX_ITEMS = 500
 
+import re
+
+META_ID = re.compile(r"^(?:task|item|step|stage)[-_ ]?#?\d+$", re.I)
+
+
+def meta_item(item: dict) -> bool:
+    """A plan entry about the task itself, not a module or screen: found on the intranet PC (#27), the model added
+    'task-27 · Build the application (plan, compile, test, fix until green)' to the plan and left it in progress."""
+    title = str(item.get("title") or "").strip().lower()
+    return bool(META_ID.match(str(item.get("id") or "").strip())) or title.startswith("build the application")
+
+
 def read_plan(workspace: Path) -> tuple[list[dict], str]:
     root = Path(workspace).resolve()
     try:
@@ -66,7 +78,7 @@ def snapshot(db, workspace: Path, task: dict) -> dict:
     structured = _data(_latest(db, tid, ("structured_source_progress",)))
     cp = db.one("SELECT step, updated_at FROM checkpoints WHERE task_id=?", (tid,)) or {}
     items, plan_status = read_plan(workspace)
-    counts = {s: sum(i["status"] == s for i in items) for s in ("done", "doing", "todo")}
+    counts = {s: sum(i["status"] == s for i in items) for s in ("done", "doing", "todo", "blocked")}
     phase_data, act = _data(phase), _data(action)
     actual = phase_data.get("phase") if phase and phase["kind"] == "development_phase" else phase["kind"] if phase else "waiting"
     args = act.get("args", {})

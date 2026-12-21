@@ -39,7 +39,7 @@ class Tests(unittest.TestCase):
     def test_real_plan(self):
         self.plan()
         d=snapshot(self.db,self.ws,self.task)
-        self.assertEqual(d["counts"],{"done":1,"doing":1,"todo":1})
+        self.assertEqual(d["counts"],{"done":1,"doing":1,"todo":1,"blocked":0})
         self.assertEqual(d["percent"],33)
         self.assertIn("doing 2: Angular",plan_context(self.ws))
     def test_historical_failure_not_current(self):

@@ -541,11 +541,48 @@ def done_files(ws: Path) -> set[str]:
 
 # -- the flow ----------------------------------------------------------------------------------------------------------
 
+def open_items(ws: Path) -> list[tuple[str, str]]:
+    """Plan items a whole-app task still has to build: not done (todo, doing or blocked), and done items whose claim
+    AAI cannot verify (files missing or stubs), in plan order with an item's dependencies first."""
+    try:
+        plan = json.loads((ws / "docs/aai/dev_plan.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    from .development_progress import meta_item
+    items = [i for i in plan if isinstance(i, dict) and str(i.get("id") or "").strip() and not meta_item(i)] \
+        if isinstance(plan, list) else []
+    from ..quality.evidence import check_claims
+    stale = {str(f.get("item_id")) for f in check_claims(ws, items)[0]}
+    todo = [i for i in items if i.get("status") != "done" or str(i.get("id")) in stale]
+    ids = {str(i.get("id")) for i in todo}
+    out: list[tuple[str, str]] = []
+
+    def add(i: dict[str, Any], seen: frozenset[str] = frozenset()) -> None:
+        iid = str(i.get("id"))
+        if iid in seen or any(o[0] == iid for o in out):
+            return
+        for dep in [str(d) for d in i.get("depends_on") or []]:
+            d = next((x for x in todo if str(x.get("id")) == dep), None)
+            if d is not None and dep in ids:
+                add(d, seen | {iid})
+        out.append((iid, str(i.get("title") or iid)))
+
+    for i in todo:
+        add(i)
+    return out
+
+
+def items_for(ws: Path, task: dict[str, Any]) -> list[tuple[str, str]]:
+    """The task's own plan item, or, for a whole-app development task (no item named), every open item."""
+    one = item_from_task(task.get("instructions", ""))
+    return [one] if one else open_items(ws)
+
+
 def applies(ws: Path, task: dict[str, Any]) -> bool:
     from .maven_pom import is_spring_boot
     pom = ws / "pom.xml"
     return (enabled() and pom.is_file() and is_spring_boot(pom.read_text(encoding="utf-8", errors="replace"))
-            and item_from_task(task.get("instructions", "")) is not None)
+            and bool(items_for(ws, task)))
 
 
 def _stories(ws: Path, item_id: str) -> str:
@@ -567,14 +604,34 @@ def _stories(ws: Path, item_id: str) -> str:
 
 def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, state: dict[str, Any],
         verify_cmds: list[list[str]]) -> Any:
-    """Scaffold the task's plan item. Returns a RunResult when the item is done; None to go on with the agent loop
-    (with what happened added to its messages)."""
+    """Scaffold the task's plan item (or, in a whole-app task, each open item in turn). Returns a RunResult when
+    they are done; None to go on with the agent loop (with what happened added to its messages)."""
+    from .loop import RunResult
+    ws = Path(ctx.policy.workspace)
+    state["scaffold_done"] = True
+    done: list[str] = []
+    summaries: list[str] = []
+    for item_id, title in items_for(ws, task):
+        summary = _one(runner, agent, ctx, hooks, state, verify_cmds, item_id, title)
+        if summary is None:
+            if done:
+                state["messages"].append({"role": "user", "content": "Already built and marked done by AAI in this"
+                                          " task: " + ", ".join(done) + "."})
+            return None
+        done.append(item_id)
+        summaries.append(summary)
+    hooks.checkpoint(state["step"], state)
+    return RunResult("succeeded", " ".join(summaries) + ". The verification passes.", state["step"], state.get("scaffold_results") or [], state=state)
+
+
+def _one(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any], verify_cmds: list[list[str]],
+         item_id: str, title: str) -> str | None:
+    """Scaffold one plan item and mark it done when the verification passes; its summary, or None (with what
+    happened added to the agent's messages)."""
     from .build_recovery import maven_argv
-    from .loop import RunResult, untrusted
+    from .loop import untrusted
     from .tools import run_argv
     ws = Path(ctx.policy.workspace)
-    item_id, title = item_from_task(task.get("instructions", ""))
-    state["scaffold_done"] = True
     base, api = base_package(ws), persistence(ws)
     hooks.emit("development_phase", {"phase": "scaffolding", "step": state["step"]})
     notes: list[str] = []
@@ -660,11 +717,13 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, sta
     summary = (f"AAI scaffolded plan item {item_id} ({sh['kind']} of {sh['entity']}): " + ", ".join(written)
                + (". " + "; ".join(notes) if notes else ""))
     if all(r["ok"] for r in results):
-        plan = json.dumps([{"id": item_id, "status": "done", "files": files_list, "tests": tests_list}])
+        plan = json.dumps([{"id": item_id, "status": "done", "files": files_list, "tests": tests_list,
+                            "blocker": None}])
         saved = runner.registry.execute(ctx, "save_artifact", {"kind": "dev_plan", "content": plan, "mode": "append"})
         if saved.ok:
+            state["scaffold_results"] = results
             hooks.checkpoint(state["step"], state)
-            return RunResult("succeeded", summary + ". The verification passes.", state["step"], results, state=state)
+            return summary
         notes.append("the plan could not be updated: " + saved.output[:200])
     failed = next((r for r in results if not r["ok"]), None)
     state["messages"].append({"role": "user", "content": (

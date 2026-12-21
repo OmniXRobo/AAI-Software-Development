@@ -26,6 +26,16 @@ source file in 110 steps).
 6. The task's verification (`mvn verify`) runs. If it passes, the item is saved as done with its files and tests. If
    it fails, the coding agent continues from the real Maven output.
 
+## Whole-app tasks and Retry (fix v11)
+
+- A development task that names no item (the stage's first "Build the application" task, or one retried on its own)
+  scaffolds every open item in plan order, dependencies first: items not done (todo, doing, blocked) and items marked
+  done whose files AAI cannot verify.
+- Retry on a failed Development stage with blocked items reopens them and starts the stage afresh, so each item
+  gets its own task (done claims are revalidated first).
+- Plan entries about the task itself, such as `task-27 · Build the application ...`, are ignored and dropped.
+- A whole-app task cannot finish while plan items are still open, even when its stage had already failed.
+
 ## Turning it off
 
 Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring

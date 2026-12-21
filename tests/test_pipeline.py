@@ -1013,6 +1013,43 @@ def test_retry_after_cancelling_a_recovery_task_started_by_the_old_code(factory,
     assert status(f, p)["development"] == "succeeded"
 
 
+def test_retry_reopens_blocked_items_instead_of_resuming_the_whole_app_task(factory, fake_server, env):
+    """Found on the intranet PC after fix v10: two items were blocked after real attempts, and Retry resumed the old
+    whole-app task (#27), so no item task (and no scaffold) ran. Retry reopens them and queues item tasks."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"},
+                                                           {"id": "D2", "title": "Trip list", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1", "D2"])
+    tids = []
+    for agent in ("autonomous_coding", "autonomous_coding", "technical_recovery", "autonomous_coding"):
+        tid = o.create_task(project_id=pid, title=f"old {agent}", agent_id=agent, created_by="admin")
+        f.db.execute("UPDATE tasks SET status='failed', error='4 consecutive tool errors' WHERE id=?", (tid,))
+        tids.append(tid)
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    pl = P.get(p)
+    pl["context"]["items"] = {"D1": {"tasks": tids[:3]}, "D2": {"tasks": tids[:3]}}
+    P._save_ctx(p, pl["context"], "needs_attention")
+    P._set_stage(stage(f, p, "development")["id"], "failed", task_id=tids[-1], message="Development is blocked")
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps([
+        {"id": "D1", "title": "Trip rules", "status": "blocked", "blocker": "Not finished after 3 tasks"},
+        {"id": "D2", "title": "Trip list", "status": "blocked", "blocker": "Not finished after 3 tasks"},
+        {"id": "task-27", "title": "Build the application (plan, compile, test, fix until green)", "status": "doing"}]))
+    assert P._artifact_finish_check(tids[-1])  # a retried whole-app task cannot finish with items still blocked
+    P.retry(p, "development", user=users["technical_lead"])
+    assert o.task(tids[-1])["status"] == "failed"  # the whole-app task was not resumed
+    drive(f)
+    new = [t for t in o.tasks(project_id=pid) if t["id"] not in tids and "Build the application" in t["title"]]
+    assert new and all(t["agent_id"] == "autonomous_coding" for t in new), [(t["id"], t["agent_id"]) for t in new]
+    assert all("THIS TASK: build only plan item" in t["instructions"] for t in new)
+    assert status(f, p)["development"] == "succeeded"
+    plan = json.loads((ws / "docs/aai/dev_plan.json").read_text())
+    assert all(i["status"] == "done" for i in plan) and {i["id"] for i in plan} == {"D1", "D2"}  # task-27 dropped
+
+
 def test_item_task_names_the_files_still_to_create(factory, fake_server, env):
     users, fake, pid = env
     f, P = factory, factory.pipelines

@@ -716,8 +716,8 @@ class PipelineEngine:
             plan = json.loads(pf.read_text(encoding="utf-8")) if pf.exists() else []
         except ValueError:
             return f"{ARTIFACTS['dev_plan']} is not valid JSON."
-        if not isinstance(plan, list):
-            plan = []
+        from ..harness.development_progress import meta_item
+        plan = [i for i in plan if not (isinstance(i, dict) and meta_item(i))] if isinstance(plan, list) else []
         epics: set[str] = set()
         sf = ws / ARTIFACTS["user_stories"]
         if sf.exists():
@@ -739,8 +739,10 @@ class PipelineEngine:
 
     def _artifact_finish_check(self, task_id: int) -> str | None:
         """Asked when a pipeline agent calls finish: is the stage's document saved and changed?"""
-        row = self.db.one("SELECT pipeline_id, key, evidence FROM pipeline_stages WHERE task_id=? AND status='running'"
-                          " AND type='agent'", (task_id,))
+        # Also a stage that already failed: found on the intranet PC, the whole-app task #27 was retried on its own
+        # (the stage stayed failed) and finished as "succeeded" with two plan items still blocked.
+        row = self.db.one("SELECT pipeline_id, key, evidence FROM pipeline_stages WHERE task_id=? AND status IN"
+                          " ('running', 'failed', 'blocked') AND type='agent'", (task_id,))
         if not row:
             return None
         p = self.get(row["pipeline_id"])
@@ -784,7 +786,9 @@ class PipelineEngine:
             plan = json.loads(pf.read_text(encoding="utf-8")) if pf.exists() else []
         except ValueError:
             return []
-        return [i for i in plan if isinstance(i, dict)] if isinstance(plan, list) else []
+        from ..harness.development_progress import meta_item
+        # Entries about the task itself ("task-27 Build the application") are not work items (#27, intranet PC).
+        return [i for i in plan if isinstance(i, dict) and not meta_item(i)] if isinstance(plan, list) else []
 
     def _next_focus(self, p: dict[str, Any]) -> dict[str, Any] | None:
         """The plan item the next development task works on (doing first, then todo), or None.
@@ -806,9 +810,10 @@ class PipelineEngine:
         def ready(i: dict[str, Any]) -> bool:
             return all(status.get(str(dep)) in ("done", None) for dep in i.get("depends_on") or [])
 
+        from ..harness.development_progress import meta_item
         for st in ("doing", "todo"):
             for i in items:
-                if i.get("status") == st and not blocked(i) and ready(i):
+                if i.get("status") == st and not blocked(i) and ready(i) and not meta_item(i):
                     return {"id": str(i.get("id")), "title": str(i.get("title", ""))}
         return None
 
@@ -932,9 +937,15 @@ class PipelineEngine:
                             self._attempts(ctx.get("fix_tasks") or []),
                             f"the {notes[-1]['stage']} stage failed again with the same findings",
                             notes[-1]["detail"][:1500])
-                else:
+                elif all(i.get("status") == "done" for i in self._plan_items(p)):
                     text += ("\n\nTHIS TASK: every plan item is marked done. Make the whole test suite pass, fix"
                              " what fails, then call finish.")
+                else:
+                    # Not "every item is done" when some are blocked (found on the intranet PC, #27).
+                    left = [f"{i.get('id')} ({i.get('status')})" for i in self._plan_items(p) if i.get("status") != "done"]
+                    text += ("\n\nTHIS TASK: these plan items are not done: " + ", ".join(left[:12]) + ". Build them,"
+                             " mark each one done in docs/aai/dev_plan.json, make the whole test suite pass, then call"
+                             " finish.")
         verify = self._verify(p, d)
         if d.get("plan") and focus and any("pytest" in a for argv in verify for a in argv):
             # One item per task: verify the item's tests plus the done items' tests (see expand_plan_tests). The
@@ -1006,6 +1017,12 @@ class PipelineEngine:
             # Revalidate before reuse: on a restart or resume, "done" items whose files AAI cannot verify are
             # reopened, so verified work is kept and unverified claims are built again.
             from ..quality.evidence import check_claims
+            from ..harness.development_progress import meta_item
+            items = self._plan_items(p)
+            if any(meta_item(i) for i in items):
+                # Entries about the task itself ("task-27 Build the application"), not modules: dropped.
+                (self._workspace(p) / ARTIFACTS["dev_plan"]).write_text(json.dumps(
+                    [i for i in items if not meta_item(i)], indent=2, ensure_ascii=False), encoding="utf-8")
             findings, _ = check_claims(self._workspace(p), self._plan_items(p))
             for iid in sorted({str(f.get("item_id")) for f in findings}):
                 self._set_item(p, iid, status="todo", reopened="Revalidated at restart: " + "; ".join(
@@ -1719,6 +1736,22 @@ class PipelineEngine:
                 self._save_ctx(pid, p["context"], "running")
                 self.audit.record(actor=user.username, action="pipeline.retry", project_id=p["project_id"],
                                   target=f"pipeline:{pid}", details={"stage": key, "after": "environment"})
+            elif key == "development" and stage and stage["status"] in ("failed", "blocked") \
+                    and self._blocked_items(p):
+                # Found on the intranet PC after fix v10: Retry resumed the old whole-app task (#27) while two plan
+                # items stayed blocked, so no item task (and no scaffold) ran and the stage failed again on the same
+                # blockers. A person's Retry is a decision to try those items again: reopen them and queue the
+                # stage afresh (done claims are revalidated when it starts).
+                for i in self._blocked_items(p):
+                    self._set_item(p, str(i.get("id")), status="todo", blocker=None,
+                                   reopened=f"Reopened by {user.username}'s Retry: {str(i.get('blocker') or '')[:200]}")
+                    track = (p["context"].get("items") or {}).get(str(i.get("id")))
+                    if track:
+                        # Its earlier tasks stay in the history but do not send it straight to recovery again.
+                        track.setdefault("earlier", []).extend(track.get("tasks") or [])
+                        track["tasks"] = []
+                self._save_ctx(pid, p["context"])
+                self._restart(pid, key, actor=user.username, reason="retry: reopened blocked plan items")
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
                 if t["status"] == "failed":
