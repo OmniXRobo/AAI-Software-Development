@@ -172,6 +172,38 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 
 SCRIPT_SUFFIXES = (".sh", ".bash", ".bat", ".cmd", ".ps1")
+# Build and project files that must parse; a broken one stops every build (found: pom.xml in task #39).
+STRICT_JSON = {"package.json", "composer.json", "package-lock.json", "appsettings.json"}
+
+
+def structure_problem(path: str, content: str) -> str:
+    """Why this content is not a valid file of its kind ('' when it is, or the kind is not checked): XML files must
+    be well-formed, and the JSON build files must be JSON."""
+    name = Path(path).name.lower()
+    try:
+        if name.endswith((".xml", ".csproj", ".props", ".targets")):
+            import xml.etree.ElementTree as ET
+            ET.fromstring(content.encode("utf-8"))  # nosec B314 - parses text the agent wrote, no entity expansion
+        elif name in STRICT_JSON:
+            json.loads(content)
+    except Exception as e:  # noqa: BLE001 - any parse error is the answer
+        return f"{'XML' if not name.endswith('.json') else 'JSON'} error: {str(e)[:160]}"
+    return ""
+
+
+def broken_build_files(workspace: Path) -> list[str]:
+    """Top-level build files that do not parse, with the reason."""
+    out = []
+    for name in ("pom.xml", "package.json", "composer.json"):
+        f = Path(workspace) / name
+        if f.is_file():
+            try:
+                problem = structure_problem(name, f.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                continue
+            if problem:
+                out.append(f"{name}: {problem}")
+    return out
 
 
 def _toolchain_refusal(path: str, content: str) -> str:
@@ -201,6 +233,10 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     refusal = _toolchain_refusal(args["path"], args["content"])
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})
+    problem = structure_problem(args["path"], args["content"])
+    if problem:
+        return ToolResult(False, f"Refused: {args['path']} would not be valid ({problem}). Nothing was written; send"
+                          " the complete, well-formed file.", {"soft": True})
     if ctx.services.get("source_only_generation"):
         from .source_generation import excluded
         if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
@@ -279,10 +315,11 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})
     text = p.read_text(encoding="utf-8")
-    if ctx.services.get("edit_disabled"):
+    if ctx.services.get("edit_disabled") or args["path"] in ctx.services.get("edit_blocked_files", ()):
         # Switched off by the stuck detector (loop._edit_strategy) after repeated failed edits.
+        what = "this task" if ctx.services.get("edit_disabled") else args["path"]
         shown = text if len(text) <= 4000 else text[:4000] + "\n... (cut; read_file for the rest)"
-        return ToolResult(False, f"edit_file is switched off for this task. Write {args['path']} whole with write_file"
+        return ToolResult(False, f"edit_file is switched off for {what}. Write {args['path']} whole with write_file"
                           f" (replace_whole_file: true). Its current content is:\n{shown}", {"soft": True})
     if args["old_text"] == args["new_text"]:
         # Found in the Bus Trip rebuild: an edit with identical old and new text "succeeded" and looked like progress.
@@ -316,6 +353,13 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     from ..pipeline.artifacts import placeholder
     if placeholder(new):
         return ToolResult(False, "Refusing context placeholder as file content.")
+    problem = structure_problem(args["path"], new)
+    if problem:
+        # Found in #39: edits left pom.xml as "<version>2.7.5</version>2.7.5</version>". A build file that does not
+        # parse is never saved; the agent is told why and shown the text to rewrite.
+        return ToolResult(False, f"Refused: after this edit {args['path']} would not be valid ({problem}). Nothing"
+                          " was changed. Write the whole file with write_file (replace_whole_file: true).",
+                          {"soft": True})
     p.write_text(new, encoding="utf-8")
     return ToolResult(True, f"Edited {args['path']}.", {"diff": _diff(args["path"], text, new)})
 
