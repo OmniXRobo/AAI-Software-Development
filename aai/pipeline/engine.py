@@ -1806,7 +1806,8 @@ class PipelineEngine:
                 self._restart(pid, key, actor=user.username, reason="retry: reopened blocked plan items")
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
-                if t["status"] == "failed":
+                if t["status"] in ("failed", "cancelled", "blocked"):
+                    # Cancelled too: found on the intranet PC, a person cancels a running task, then presses Retry.
                     self.orch.control(t["id"], "retry", user.username)
                 elif t["status"] not in ("queued", "running"):
                     raise PipelineError("Task is not retryable")
