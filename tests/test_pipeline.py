@@ -982,3 +982,32 @@ def test_retry_after_the_pre_patch_recovery_loop_reopens_the_item_for_the_coding
     new = [t for t in o.tasks(project_id=pid) if t["id"] not in tids and "Build the application" in t["title"]]
     assert new and all(t["agent_id"] == "autonomous_coding" for t in new), [(t["id"], t["agent_id"]) for t in new]
     assert status(f, p)["development"] == "succeeded"
+
+
+def test_retry_after_cancelling_a_recovery_task_started_by_the_old_code(factory, fake_server, env):
+    """The person cancels the recovery task the old code re-ran (task #37 on the intranet PC), then presses Retry."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1"])
+    tids = []
+    for agent, status_, err in [("autonomous_coding", "failed", "Missing or incompatible build prerequisites: mvn"),
+                                ("autonomous_coding", "failed", "Missing or incompatible build prerequisites: mvn"),
+                                ("technical_recovery", "cancelled", None)]:
+        tid = o.create_task(project_id=pid, title=f"old {agent}", agent_id=agent, created_by="admin")
+        f.db.execute("UPDATE tasks SET status=?, error=? WHERE id=?", (status_, err, tid))
+        tids.append(tid)
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    pl = P.get(p)
+    pl["context"]["items"] = {"D1": {"tasks": tids}}
+    P._save_ctx(p, pl["context"], "needs_attention")
+    P._set_stage(stage(f, p, "development")["id"], "failed", task_id=tids[-1], message="Task cancelled")
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps([{"id": "D1", "title": "Trip rules", "status": "todo"}]))
+    P.retry(p, "development", user=users["technical_lead"])
+    drive(f)
+    new = [t for t in o.tasks(project_id=pid) if t["id"] not in tids and "Build the application" in t["title"]]
+    assert new and all(t["agent_id"] == "autonomous_coding" for t in new)
+    assert status(f, p)["development"] == "succeeded"

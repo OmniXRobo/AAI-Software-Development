@@ -845,7 +845,7 @@ class PipelineEngine:
         for tid in task_ids:
             try:
                 t = self.orch.task(tid)
-                if self._prereq_blocked(t):
+                if self._prereq_blocked(t) or t["status"] == "cancelled":  # cancelled by a person: not a try
                     continue
             except Exception:  # noqa: BLE001 - a missing task still counts as an attempt, as before
                 pass
@@ -870,7 +870,7 @@ class PipelineEngine:
                 self._set_item(p, iid, status="todo", blocker=None,
                                reopened="Earlier attempts failed only on missing build tools")
                 reopened.append(iid)
-        env_last = last["agent_id"] == RECOVERY_AGENT and self._prereq_blocked(last)
+        env_last = last["agent_id"] == RECOVERY_AGENT and (self._prereq_blocked(last) or last["status"] == "cancelled")
         return bool(reopened) or env_last
 
     def _block_on_prerequisites(self, p: dict[str, Any], stage: dict[str, Any], missing: list[str],
