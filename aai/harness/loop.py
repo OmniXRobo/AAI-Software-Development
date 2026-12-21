@@ -98,6 +98,7 @@ class AgentSpec:
     max_steps: int = 40
     max_repeat_actions: int = 3
     max_consecutive_errors: int = 4
+    max_soft_errors: int = 8  # recoverable edit misses allowed per task before they count as errors
     max_verify_failures: int = 3
     # One reply is one action. Capping it keeps a runaway reply (e.g. a whole document in one call on a slow CPU
     # model) from running into the request timeout; the agent is told to write large content in parts.
@@ -464,7 +465,14 @@ class AgentRunner:
                                                                           if k in ("exit_code", "diff", "blocked",
                                                                                    "task_id", "count", "hits",
                                                                                    "work_item_id", "rowcount")}})
-            state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
+            if not result.ok and result.data.get("soft"):
+                # A recoverable miss (edit_file old_text not found, a file to create): the reply shows the real text,
+                # so it is not one of the consecutive errors that end the task, up to a budget of its own.
+                state["soft_errors"] = state.get("soft_errors", 0) + 1
+                if state["soft_errors"] > agent.max_soft_errors:
+                    state["consecutive_errors"] += 1
+            else:
+                state["consecutive_errors"] = 0 if result.ok else state["consecutive_errors"] + 1
             state["messages"].append({"role": "user", "content": f"RESULT of {call.name} "
                                       f"({'ok' if result.ok else 'error'}):\n" + untrusted(output)})
             if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
