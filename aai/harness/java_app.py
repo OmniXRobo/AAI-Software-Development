@@ -96,7 +96,7 @@ def security_config(base: str, every: list[str], eps: list[dict[str, Any]]) -> s
         f'                .requestMatchers(HttpMethod.{e["method"]}, "{re.sub(r"{[^}]+}", "*", e["path"])}")'
         f'.hasAnyRole({_java_roles(e["roles"])})\n' for e in eps)
     users = "".join(
-        f'            users.add(User.withUsername("{r}.test").password("{{noop}}{PASSWORD.format(role=r)}")'
+        f'            users.add(User.withUsername("{r}.test").password(encoder.encode("{PASSWORD.format(role=r)}"))'
         f'.roles("{r.upper()}").build());\n' for r in every)
     return f"""package {base}.config;
 
@@ -108,6 +108,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -121,7 +123,8 @@ public class SecurityConfig {{
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {{
         http
-            // A JSON API and a plain form sign-in: no browser session forms to protect with CSRF tokens.
+            // The screens call the JSON API from the same site, and the session cookie is SameSite=Strict
+            // (application.properties), so other sites cannot send requests with a user's session.
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/login", "/error", "/favicon.ico").permitAll()
@@ -131,9 +134,15 @@ public class SecurityConfig {{
         return http.build();
     }}
 
+    /** Passwords are stored as BCrypt hashes. */
+    @Bean
+    public PasswordEncoder passwordEncoder() {{
+        return new BCryptPasswordEncoder();
+    }}
+
     /** Test accounts, one per role: only when the application is started with AAI_TEST_USERS=true. */
     @Bean
-    public UserDetailsService users(@Value("${{AAI_TEST_USERS:false}}") boolean testUsers) {{
+    public UserDetailsService users(@Value("${{AAI_TEST_USERS:false}}") boolean testUsers, PasswordEncoder encoder) {{
         List<UserDetails> users = new ArrayList<>();
         if (testUsers) {{
 {users}        }}

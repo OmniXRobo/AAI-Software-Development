@@ -487,7 +487,7 @@ class PipelineEngine:
         # test, development was given the reviewer notes meant for the test-design and UI/UX stages.
         order = list(self._defs(p))
         here = order.index(d["key"]) if d.get("key") in order else 0
-        notes = [n for n in ctx.get("fix_notes") or [] if n.get("stage") not in order or order.index(n["stage"]) >= here]
+        notes = [n for n in self._open_notes(p) if n.get("stage") not in order or order.index(n["stage"]) >= here]
         fix_text = ""
         if notes:
             fix_text = "\n\nFAILURES TO FIX FROM LATER STAGES (most recent last):\n" + "\n".join(
@@ -534,7 +534,7 @@ class PipelineEngine:
             # The same stage failing twice in a row means the fix strategy did not work: the next fix task goes
             # to the recovery agent with the facts of the earlier attempts.
             ctx["stuck_cycles"] = ctx.get("stuck_cycles", 0) + 1 if last.get("stage") == stage["key"] else 0
-            ctx.setdefault("fix_notes", []).append({"stage": stage["key"], "detail": detail})
+            ctx.setdefault("fix_notes", []).append({"stage": stage["key"], "detail": detail, "at": now_iso()})
             self._set_stage(stage["id"], "failed", message=detail)
             self._save_ctx(p["id"], ctx)
             self._restart(p["id"], target, actor="pipeline", reason=f"{stage['key']} failed: fix cycle"
@@ -711,10 +711,30 @@ class PipelineEngine:
         return ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in theme.items()) or \
             "no organisation theme configured: use a clean, accessible enterprise style"
 
+    def _open_notes(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        """fix v21: the findings later stages sent back that are still open. A stage that has passed since its note
+        was written dealt with it. Found on the intranet PC (#64): after a tester rejected the sign-off, the restart
+        set the code review back to pending, so its old findings (already fixed: it had passed) went to development
+        again, and the task spent its steps on them instead of on the tester's defect."""
+        ctx = p["context"]
+        notes = ctx.get("fix_notes") or []
+        history = ctx.get("history") or []
+        now = {s["key"]: s["status"] for s in p.get("stages") or []}
+        out = []
+        for n in notes:
+            key, at = n.get("stage"), n.get("at")
+            later = [h for h in history if at and str(h.get("at") or "") > at] if at else history[-1:]
+            passed = now.get(key) == "succeeded" or any(
+                x.get("key") == key and x.get("status") == "succeeded" for h in later for x in h.get("stages") or [])
+            if not passed:
+                out.append(n)
+        return out
+
     def _wrote_code(self, task_id: int) -> bool:
         """Did the task change files other than its documents (save_artifact does not count)?"""
         for e in self.orch.events(task_id):
-            if e["kind"] == "observation" and e["data"].get("ok") and e["data"].get("tool") in ("write_file", "edit_file"):
+            if e["kind"] == "observation" and e["data"].get("ok") and e["data"].get("tool") in ("write_file", "edit_file") \
+                    and (e["data"].get("data") or {}).get("changed", True):  # not a write that changed nothing (v21)
                 return True
         return False
 
@@ -783,7 +803,7 @@ class PipelineEngine:
             problem = self._plan_problem(p)
             if problem:
                 return problem
-            notes = [n for n in p["context"].get("fix_notes") or [] if n.get("stage") not in (d["key"], None)]
+            notes = [n for n in self._open_notes(p) if n.get("stage") not in (d["key"], None)]
             if notes and not self._wrote_code(task_id):
                 return (f"you have not changed any code in this task, but the {notes[-1]['stage']} stage sent the"
                         " work back with findings to fix. Fix them in the code with write_file or edit_file.")
@@ -992,7 +1012,7 @@ class PipelineEngine:
                         self._attempts(self._real_attempts(track["tasks"])),
                         f"plan item {focus['id']} ({focus['title']}) is still not done")
             elif self._plan_items(p):
-                notes = [n for n in p["context"].get("fix_notes") or [] if n.get("stage") not in (d["key"], None)]
+                notes = [n for n in self._open_notes(p) if n.get("stage") not in (d["key"], None)]
                 if notes:
                     text += (f"\n\nTHIS TASK: every plan item is marked done, but the {notes[-1]['stage']} stage"
                              " sent the work back. Fix its findings (listed above) in the code, one finding per"
@@ -1715,7 +1735,7 @@ class PipelineEngine:
             elif key == "manual_testing":
                 # Defects found by testers go straight back to development, then every test runs again.
                 p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"Manual testing by"
-                                                                 f" {user.username} found: {note}"})
+                                                                 f" {user.username} found: {note}", "at": now_iso()})
                 self._save_ctx(pid, p["context"])
                 self._set_stage(stage["id"], "failed", message=f"Rejected by {user.username}: {note}")
                 self._restart(pid, "development", actor=user.username, reason="manual testing defects")
@@ -1843,7 +1863,8 @@ class PipelineEngine:
         with self._lock:
             if note:
                 p = self.get(pid)
-                p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"{user.username}: {note}"})
+                p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"{user.username}: {note}",
+                                                                 "at": now_iso()})
                 p["context"]["fix_cycles"] = 0
                 self._save_ctx(pid, p["context"])
             p = self.get(pid)
