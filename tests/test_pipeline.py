@@ -1126,6 +1126,56 @@ def test_retry_with_epics_not_in_the_plan_starts_their_item_tasks(factory, fake_
         "trip-details", "driver-create", "driver-list"}
 
 
+def test_a_cancelled_pipeline_continues_after_its_task_is_retried(factory, fake_server, env):
+    """Found on the intranet PC: the pipeline was cancelled while the whole-app task #47 ran, #47 was retried on its
+    own page and succeeded, and row 13 stayed "running" for good. The pipeline now continues and builds the epics
+    the plan lacks; Retry is also accepted on such a row."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [
+        {"id": "trip-details", "title": "Trip details", "status": "done", "stories": ["US-1"], "files": ["t.py"]}])
+    (ws / "t.py").write_text("def trip(x):\n    y = x + 1\n    return y\n")
+    (ws / "docs/aai/user_stories.json").write_text(json.dumps([
+        {"id": "US-1", "epic": "Trip Management", "title": "See a trip"},
+        {"id": "US-2", "epic": "Driver Management", "title": "Register drivers"}]))
+    fake_server.replies = _dev_item(model, ["driver-create", "driver-list"])
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    tid = o.create_task(project_id=pid, title="[Pipeline] Build the application", agent_id="autonomous_coding",
+                        instructions="Build the application.", created_by="admin")
+    f.db.execute("UPDATE tasks SET status='running' WHERE id=?", (tid,))
+    P._set_stage(stage(f, p, "development")["id"], "running", task_id=tid, message="queued", evidence={"focus": None})
+    P.cancel(p, user=users["technical_lead"])
+    f.db.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (tid,))
+    assert P.get(p)["status"] == "cancelled"
+    o.control(tid, "retry", "tufail")   # retried on the task's own page
+    f.db.execute("UPDATE tasks SET status='succeeded' WHERE id=?", (tid,))
+    drive(f)
+    assert status(f, p)["development"] == "succeeded", stage(f, p, "development")["message"]
+    assert {i["id"] for i in json.loads((ws / "docs/aai/dev_plan.json").read_text())} == {
+        "trip-details", "driver-create", "driver-list"}
+
+
+def test_retry_is_accepted_on_the_running_row_of_a_cancelled_pipeline(factory, fake_server, env):
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1"])
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    tid = o.create_task(project_id=pid, title="[Pipeline] Build the application", agent_id="autonomous_coding",
+                        instructions="Build the application.", created_by="admin")
+    P._set_stage(stage(f, p, "development")["id"], "running", task_id=tid, message="queued", evidence={"focus": None})
+    P.cancel(p, user=users["technical_lead"])
+    P.retry(p, "development", user=users["technical_lead"])
+    drive(f)
+    assert status(f, p)["development"] == "succeeded", stage(f, p, "development")["message"]
+
+
 def test_item_task_names_the_files_still_to_create(factory, fake_server, env):
     users, fake, pid = env
     f, P = factory, factory.pipelines

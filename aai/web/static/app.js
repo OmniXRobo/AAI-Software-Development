@@ -598,7 +598,7 @@
       }
       if (s.type === "approval" && s.approval_id && s.status === "waiting") acts.push(h("div", { class: "row" },
         h("a", { class: "btn", href: `#/approvals/${s.approval_id}`, testid: `open-approval-${s.key}` }, t("open_approval"))));
-      if (["failed", "blocked"].includes(s.status)) {
+      if (["failed", "blocked"].includes(s.status) || (p.status === "cancelled" && s.status === "running")) {
         const note = h("input", { placeholder: t("retry_note"), testid: `retry-note-${s.key}` });
         acts.push(note, h("div", { class: "row" },
           h("button", { class: "btn primary", testid: `retry-${s.key}`, onclick: () => post("retry", { stage: s.key, note: note.value }) }, t("retry")),
