@@ -498,6 +498,9 @@ const cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
       r.help_ids = await page.$$eval('[data-help-id]', es => es.map(e => e.getAttribute('data-help-id')));
       r.forms = await page.$$eval('form', es => es.length);
       r.selects = await page.$$eval('select', es => es.map(s => ({ id: s.id || s.name, options: s.options.length })));
+      r.built = await page.evaluate(() => document.body && document.body.getAttribute('data-aai-built'));
+      r.text = await page.evaluate(() => document.body ? document.body.innerText.slice(0, 20000) : '');
+      r.selftest = await page.evaluate(async () => window.aaiSelfTest ? await window.aaiSelfTest() : null);
       if (cfg.shots) { r.screenshot = cfg.shots + '/' + (p.replace(/[^a-z0-9]+/gi, '_') || 'root') + '.png';
         await page.screenshot({ path: r.screenshot, fullPage: true }); }
     } catch (e) { r.status = 0; r.errors.push(String(e).slice(0, 300)); }
@@ -513,6 +516,13 @@ def _console(text: str, url: str | None) -> str:
     """A console error; for a failed resource, with its URL (the message itself does not name it)."""
     text = text[:300]
     return f"{text} ({url[:200]})" if url and text.startswith("Failed to load resource") else text
+
+
+# UTF-8 text decoded as Windows-1252 or Latin-1 (found on the intranet PC: the Arabic mock-ups' text): a lead byte
+# such as Ø, Ù, Ã or Â followed by a continuation byte, twice or more in a row.
+MOJIBAKE = re.compile("(?:[\u00c2\u00c3\u00d8\u00d9][\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e"
+                      "\u0192\u02c6\u02dc\u2013\u2014\u2018-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a"
+                      "\u20ac\u2122]){2,}")
 
 
 def _favicon(failed: str) -> bool:
@@ -566,6 +576,10 @@ def browser_check(base: str, pages: list[str], headers: dict[str, str], cookies:
                     r["help_ids"] = page.eval_on_selector_all("[data-help-id]", "es => es.map(e => e.getAttribute('data-help-id'))")
                     r["forms"] = page.eval_on_selector_all("form", "es => es.length")
                     r["selects"] = page.eval_on_selector_all("select", "es => es.map(s => ({id: s.id || s.name, options: s.options.length}))")
+                    r["built"] = page.evaluate("() => document.body && document.body.getAttribute('data-aai-built')")
+                    r["text"] = page.evaluate("() => document.body ? document.body.innerText.slice(0, 20000) : ''")
+                    # fix v19: a screen's form must really save; AAI's screens carry a self-test (java_ui.py)
+                    r["selftest"] = page.evaluate("async () => window.aaiSelfTest ? await window.aaiSelfTest() : null")
                     r["screenshot"] = str(shots / ((re.sub(r"[^a-z0-9]+", "_", p, flags=re.I) or "root") + ".png"))
                     page.screenshot(path=r["screenshot"], full_page=True)
                 except Exception as e:  # noqa: BLE001
@@ -805,6 +819,42 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                             findings.append(_finding("browser", r["path"], f"In the browser, {r['path']} (HTTP"
                                                      f" {r.get('status')}) shows errors: {'; '.join(map(str, bad))[:400]}"
                                                      + where))
+                forms = []
+                for r in browser_rows or []:
+                    if MOJIBAKE.search(r.get("text") or ""):
+                        findings.append(_finding("browser", f"garbled:{r['path']}", f"{r['path']} shows garbled text"
+                                                 f" (\"{MOJIBAKE.search(r['text']).group(0)}\"): UTF-8 text read with another"
+                                                 " encoding. Declare <meta charset=\"utf-8\"> and serve UTF-8."))
+                    if r.get("built") == "false":
+                        findings.append(_finding("screen", f"notbuilt:{r['path']}", f"{r['path']} is marked 'Not built"
+                                                 " yet': no plan item implements this approved screen.", severity="major"))
+                    st = r.get("selftest")
+                    if isinstance(st, dict):
+                        st = {**st, "page": r["path"], "confirmed": None}
+                        if st.get("ok") and st.get("checkable") and main_role:
+                            with httpx.Client() as c2:
+                                _login(c2, app.base, cfg, next(u for u in cfg["users"] if str(u.get("role")) == main_role))
+                                try:
+                                    got = c2.get(app.base + str(st.get("path")), headers=main_headers, timeout=20)
+                                    st["confirmed"] = got.status_code == 200 and str(st.get("marker")) in got.text
+                                except httpx.HTTPError:
+                                    st["confirmed"] = False
+                        forms.append(st)
+                        if st.get("ok") and st.get("confirmed") is not False:
+                            continue
+                        if st.get("ok"):
+                            findings.append(_finding("form", r["path"], f"The form on {r['path']} said the record was"
+                                                     f" saved, but {st.get('path')} does not return it."))
+                        elif st.get("status") == 400 and st.get("problems"):
+                            findings.append(_finding("form", r["path"], f"The form on {r['path']} refused AAI's sample"
+                                                     f" record: {st['problems'][:200]}. Check that a valid record can be"
+                                                     " saved through this screen.", severity="major"))
+                        else:
+                            findings.append(_finding("form", r["path"], f"The form on {r['path']} does not save: HTTP"
+                                                     f" {st.get('status')}" + (f" ({st['problems'][:200]})" if st.get("problems")
+                                                                               else "") + (", the record is not in the list"
+                                                                                           if st.get("status") in (200, 201) else "") + "."))
+                ev["forms"] = forms
                 found_ids = {h for pg in pages.values() for h in pg.get("help_ids", [])}
                 found_ids |= {h for r in browser_rows or [] for h in r.get("help_ids") or []}
                 ev["screens"] = {s: s in found_ids for s in screens}

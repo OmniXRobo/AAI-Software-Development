@@ -121,3 +121,31 @@ Boot items as before.
 - The screen pages are the approved mock-ups served as static pages; they are not wired to the REST API.
 - Gradle projects, Jakarta EE, and stacks other than Java are not covered.
 - An item that is not one of the kinds above is treated as a details screen.
+
+## Working screens and UTF-8 (fix v19)
+
+Found on the intranet PC with the app on the test server: every screen was the approved mock-up copied as a static
+page. The Arabic text was garbled because no charset was declared, the forms saved nothing, and screens with no
+backend looked the same as built ones. AAI now generates the screens from the code it scaffolded (aai/harness/java_ui.py):
+
+- **One page per approved screen.** The screen's entity comes from its id, the same way as for plan items. The page
+  has a form that saves, a list of saved records, edit, delete, status actions, or lookup by number, depending on the
+  endpoints that exist. When the server refuses a save, its reasons are shown, because scaffolded controllers now
+  answer 400 with `{"problems": ...}`. Controllers from earlier versions are upgraded in place.
+- **Screens with no endpoint** are marked "Not built yet" (`data-aai-built="false"`). The app verification and the
+  system test report each one as a major finding, which does not block.
+- **Shared layout.** There is a header, navigation with the mock-ups' titles, a home page of screen cards with no
+  API list, and English (the default) or Arabic with a switch. The Arabic names come from the `-ar` mock-ups. The
+  approved design stays at `/screens/design/<id>.html`.
+- **UTF-8.** Every page declares `<meta charset="utf-8">`. application.properties gets
+  `server.servlet.encoding.charset=UTF-8` and `force=true`. The verification fails a page whose text is UTF-8 read
+  as another encoding.
+- **CSRF.** The generated security keeps CSRF tokens off and sets the session cookie to `SameSite=Strict`, so another
+  site cannot send requests with the user's session. The pages call the API from the same origin.
+- **The form is really submitted.** `window.aaiSelfTest()` fills the form with sample values, saves through the page,
+  and looks for the record in the list. The app verification and the system test run it in the browser, then confirm
+  the record through the API. If the sample record is refused by a business rule, that is reported as major. If the
+  save fails or the record is missing, that blocks.
+- **Getting the new screens onto the test server.** "Use this PC as the test server" writes AAI's current screens
+  before it builds. After a deployment, row 18 offers "Deploy again on this PC", which redeploys and runs the system
+  test and the stages after it again.

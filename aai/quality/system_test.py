@@ -6,7 +6,8 @@ code review by exploring (#59). For apps built by the Spring Boot scaffold, AAI 
 DEPLOYED application, with the same checks as the app verification (evidence.run_gate with base_url):
 - sign-in for every test account, and a wrong password refused
 - every access rule with every role (allowed and denied)
-- every page opened in a browser, with no errors, and every approved screen found
+- every page opened in a browser, with no errors and no garbled text, and every approved screen found
+- every screen's form submitted in the browser, and the saved record found in its list (fix v19)
 - the Maven tests and the trace from each story to its code and tests
 
 docs/aai/TEST_REPORT.md lists each test case of docs/aai/test_cases.json with the result of its story's checks.
@@ -60,6 +61,20 @@ def report(ev: dict[str, Any], cases: list[dict[str, Any]], url: str) -> tuple[s
                      + (f". {why}" if why else ""))
     if general:
         lines += ["", "## Problems found", ""] + [f"- [{f['check']}] {f['message']}" for f in general]
+    forms = ev.get("forms") or []
+    if forms:
+        lines += ["", "## Forms submitted in the browser", "",
+                  "Each screen's form was filled with sample values and saved through the page, then the record was"
+                  " looked for in the screen's list and through the API. The sample records stay on the test server."
+                  ""] + [f"- {f.get('page')}: " + ("PASS, saved and shown" + (", confirmed by the API" if f.get("confirmed")
+                                                                             else "")
+                                                   if f.get("ok") and f.get("confirmed") is not False else
+                                                   f"FAIL, HTTP {f.get('status')}" + (f" ({f['problems']})" if f.get("problems")
+                                                                                      else ""))
+                         for f in forms]
+    others = [f for f in ev.get("findings") or [] if f.get("severity") != "blocker"]
+    if others:
+        lines += ["", "## Reported, not blocking", ""] + [f"- [{f['check']}] {f['message']}" for f in others]
     logins = ev.get("logins") or []
     if logins:
         lines += ["", "## Sign-in", ""] + [

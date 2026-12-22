@@ -121,6 +121,13 @@ def main(argv: list[str] | None = None) -> int:
         _say(f"FAILED: port {args.port} on 127.0.0.1 is used by another program. Free it, or choose another port"
              " for the test target on the Integration page.")
         return 2
+    from ..harness import java_app
+    if java_app.applies(ws):
+        # fix v19: the deployed app gets AAI's current screens, sign-in and settings (a project scaffolded by an
+        # earlier version still had the copied mock-ups)
+        made = java_app.foundation(ws)
+        _say("   Screens: " + str(len(made.get("screens") or [])) + ", not built yet: "
+             + (", ".join(made.get("not_built") or []) or "none"))
     env = {**os.environ}
     env, build = _portable(env, ["mvn", "-q", "package", "-DskipTests"])
     _say("2. Building: " + " ".join(build))
