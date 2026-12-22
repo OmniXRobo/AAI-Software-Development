@@ -279,7 +279,8 @@ def run_java_tests(work: Path, timeout: int = 1200) -> dict[str, Any]:
 
 def traceability(ws: Path, stories: list[dict[str, Any]], cases: list[dict[str, Any]], plan: list[dict[str, Any]],
                  claim_rows: list[dict[str, Any]], test_results: dict[str, Any] | None,
-                 matrix_results: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                 matrix_results: list[dict[str, Any]], rule_gaps: dict[str, str] | None = None
+                 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Requirement -> story -> acceptance criteria -> plan item -> code -> tests -> result, per story."""
     tests = {p.relative_to(ws).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in _test_files(ws)}
     claims = {r["item"]: r for r in claim_rows}
@@ -313,13 +314,17 @@ def traceability(ws: Path, stories: list[dict[str, Any]], cases: list[dict[str, 
             result = "failed" if result != "not run" else "access rule failed"
         status = ("implemented" if done and code and tfiles and result == "passed" else
                   "partial" if items or code or tfiles else "not implemented")
+        gap = (rule_gaps or {}).get(sid)
+        if status == "implemented" and gap:
+            status = "partial"  # fix v17: a stated business rule that no code checks is not implemented
         rows.append({"story": sid, "title": s.get("title"), "epic": s.get("epic"), "priority": s.get("priority"),
                      "acceptance_criteria": len(s.get("acceptance_criteria") or []), "test_cases": cases_by_story.get(sid, []),
                      "plan_items": [str(i.get("id")) for i in items], "done_items": [str(i.get("id")) for i in done],
                      "code": code, "tests": tfiles, "access_rules": len(access), "result": result, "status": status})
         if status != "implemented":
             why = ("no plan item covers it" if not items else "its plan items are not done with real files" if not done
-                   else "no test refers to it or its test cases" if not tfiles else f"its tests {result}")
+                   else "no test refers to it or its test cases" if not tfiles else
+                   gap if gap and result == "passed" else f"its tests {result}")
             findings.append(_finding("trace", sid, f"Story {sid} ({s.get('title')}) is {status}: {why}.", story_id=sid))
     return findings, rows
 
@@ -828,9 +833,18 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                                      f" {st['function']} in {st['file']} (line {st['line']}) only returns fixed values"
                                      " and calls nothing: it stores and checks nothing. Implement it for real."))
 
+    rule_gaps: dict[str, str] = {}
+    if language == "java":
+        try:
+            from ..harness import java_app, java_rules
+            if java_app.applies(ws):
+                rule_gaps = java_rules.gaps(ws)
+        except Exception:  # noqa: BLE001 - the trace still runs without it
+            rule_gaps = {}
+    ev["rule_gaps"] = rule_gaps
     trace_findings, trace_rows = traceability(ws, stories if isinstance(stories, list) else [],
                                               cases if isinstance(cases, list) else [], plan, claim_rows,
-                                              test_results, matrix_results)
+                                              test_results, matrix_results, rule_gaps)
     findings += trace_findings
     ev["traceability"] = trace_rows
     total = len(trace_rows)
