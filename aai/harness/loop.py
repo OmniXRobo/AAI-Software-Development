@@ -565,7 +565,7 @@ class AgentRunner:
             hooks.emit("observation", {"step": state["step"], "tool": call.name, "ok": result.ok,
                                        "output": output[:4000], "data": {k: v for k, v in result.data.items()
                                                                           if k in ("exit_code", "diff", "blocked",
-                                                                                   "task_id", "count", "hits",
+                                                                                   "task_id", "count", "hits", "changed",
                                                                                    "work_item_id", "rowcount")}})
             if result.ok and call.name in ("write_file", "edit_file"):
                 # The budget of recoverable misses is per stretch without a change, not per task: #39 on v8 had used
@@ -660,11 +660,13 @@ class AgentRunner:
         # A plan update is not progress: #39 saved dev_plan (an item marked done) with no source file written.
         # Notes under docs/ are not progress either (#41 rewrote docs/aai/recovery/NOTES.md for 19 steps).
         in_docs = str((args or {}).get("path") or "").replace("\\", "/").lstrip("./").startswith("docs/")
-        wrote = result.ok and ((tool == "write_file" and not in_docs) or (
+        # A write that changes nothing but spaces or line endings is not progress either (fix v21, #64).
+        real = result.data.get("changed", True)
+        wrote = result.ok and ((tool == "write_file" and not in_docs and real) or (
             tool == "save_artifact" and str((args or {}).get("kind")) != "dev_plan"))
         state["steps_since_write"] = 0 if wrote else state.get("steps_since_write", 0) + 1
         # Any real change to code, tests or build files (a working edit too) resets the no-progress stop.
-        changed = wrote or (result.ok and tool == "edit_file" and not in_docs)
+        changed = wrote or (result.ok and tool == "edit_file" and not in_docs and real)
         state["steps_since_change"] = 0 if changed else state.get("steps_since_change", 0) + 1
         if wrote:
             state["edit_fail_streak"] = 0

@@ -164,3 +164,18 @@ The same app then came back for sign-off.
   code". The next manual-testing sign-off lists every earlier defect with that result, so the testers can check
   each one.
 - Signing off clears the testers' notes, so later development tasks no longer get them.
+
+## AAI's own files, empty writes and old findings (fix v21)
+
+Found on the intranet PC (#64): after a tester rejected the sign-off, the development task spent its steps changing
+SecurityConfig.java from `{noop}` test passwords to an encoder. Its writes changed nothing, or only a line ending.
+SecurityConfig.java is written by AAI and rewritten at every verification. The finding came from an earlier code
+review that had already passed, but the restart had set the review back to pending, so its old note was sent again.
+
+- **Old findings.** A stage's findings are not sent to development again once that stage has passed after them
+  (`PipelineEngine._open_notes`). New notes carry their time. For older notes, the last restart's record decides.
+- **AAI's own files.** write_file and edit_file refuse the files AAI writes (security, test users, screens and their
+  shared files), with a message that says why. The code review does not give these files to the model.
+- **Test passwords** in AAI's SecurityConfig are BCrypt hashes (a `PasswordEncoder` bean), not `{noop}`.
+- **Empty writes.** A write or edit that changes nothing but spaces, tabs or line endings is reported as "Nothing
+  changed". It does not reset the no-progress stop, and it does not count as "code changed" for a tester's defect.

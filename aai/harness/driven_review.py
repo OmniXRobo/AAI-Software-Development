@@ -52,11 +52,14 @@ def applies(ws: Path) -> bool:
 
 
 def source_files(ws: Path) -> list[str]:
+    from .tools import aai_owned
     out = []
     for dirpath, dirnames, filenames in os.walk(ws):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
         for f in sorted(filenames):
-            if Path(f).suffix in SOURCE_EXT and not TEST_NAME.search(f):
+            if Path(f).suffix in SOURCE_EXT and not TEST_NAME.search(f) and not aai_owned(ws, Path(dirpath, f)):
+                # fix v21: files AAI writes and rewrites itself (security, test users, screens) are not given to
+                # the model: their findings sent development to edit them (#64), and AAI's verification checks them
                 out.append(Path(dirpath, f).relative_to(ws).as_posix())
     return out
 
