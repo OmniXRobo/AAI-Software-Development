@@ -299,19 +299,19 @@ def service(base: str, sh: dict[str, Any], fields: list[dict[str, Any]]) -> str:
 def controller(base: str, sh: dict[str, Any]) -> str:
     e, feat, kind = sh["entity"], sh["feature"], sh["kind"]
     body = {
-        "create": (f"    @PostMapping\n    public ResponseEntity<{e}> create(@RequestBody {e} input) {{\n"
+        "create": (f"    @PostMapping\n    public ResponseEntity<?> create(@RequestBody {e} input) {{\n"
                    "        try {\n            return ResponseEntity.status(HttpStatus.CREATED).body(service.create(input));\n"
-                   "        } catch (IllegalArgumentException invalid) {\n            return ResponseEntity.badRequest().build();\n"
+                   "        } catch (IllegalArgumentException invalid) {\n            return ResponseEntity.badRequest().body(java.util.Map.of(\"problems\", String.valueOf(invalid.getMessage())));\n"
                    "        }\n    }\n"),
         "list": f"    @GetMapping\n    public List<{e}> list() {{\n        return service.list();\n    }}\n",
         "details": (f"    @GetMapping(\"/{{id}}\")\n    public ResponseEntity<{e}> get(@PathVariable Long id) {{\n"
                     "        try {\n            return ResponseEntity.ok(service.get(id));\n"
                     "        } catch (NoSuchElementException missing) {\n            return ResponseEntity.notFound().build();\n"
                     "        }\n    }\n"),
-        "update": (f"    @PutMapping(\"/{{id}}\")\n    public ResponseEntity<{e}> update(@PathVariable Long id, @RequestBody {e} changes) {{\n"
+        "update": (f"    @PutMapping(\"/{{id}}\")\n    public ResponseEntity<?> update(@PathVariable Long id, @RequestBody {e} changes) {{\n"
                    "        try {\n            return ResponseEntity.ok(service.update(id, changes));\n"
                    "        } catch (NoSuchElementException missing) {\n            return ResponseEntity.notFound().build();\n"
-                   "        } catch (IllegalArgumentException invalid) {\n            return ResponseEntity.badRequest().build();\n"
+                   "        } catch (IllegalArgumentException invalid) {\n            return ResponseEntity.badRequest().body(java.util.Map.of(\"problems\", String.valueOf(invalid.getMessage())));\n"
                    "        }\n    }\n"),
         "delete": ("    @DeleteMapping(\"/{id}\")\n    public ResponseEntity<Void> delete(@PathVariable Long id) {\n"
                    "        try {\n            service.delete(id);\n            return ResponseEntity.noContent().build();\n"

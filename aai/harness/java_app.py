@@ -149,9 +149,17 @@ FAVICON = base64.b64decode("AAABAAEAEBAAAAAAIABWAAAAFgAAAIlQTkcNChoKAAAADUlIRFIA
 
 
 def _screen_page(html: str, screen: str) -> str:
-    """The approved mock-up as the screen's page: its body carries data-help-id, scripts that point at files the
-    mock-up folder does not have are dropped (they would only fail in the browser)."""
+    """The approved mock-up, served for reference: UTF-8 declared (found on the PC with fix v18: its Arabic text was
+    garbled), its body carries data-help-id, and scripts that point at files the mock-up folder does not have are
+    dropped (they would only fail in the browser)."""
     html = re.sub(r"<script\b[^>]*\bsrc=[\"'](?!https?:)[^\"']*[\"'][^>]*>\s*</script>", "", html, flags=re.I)
+    if not re.search(r"<meta[^>]+charset", html, re.I):
+        if re.search(r"<head\b[^>]*>", html, re.I):
+            html = re.sub(r"(<head\b[^>]*>)", r'\1<meta charset="utf-8">', html, count=1, flags=re.I)
+        elif re.search(r"<html\b[^>]*>", html, re.I):
+            html = re.sub(r"(<html\b[^>]*>)", r'\1<head><meta charset="utf-8"></head>', html, count=1, flags=re.I)
+        else:
+            html = '<meta charset="utf-8">' + html
     if re.search(r"<body\b[^>]*data-help-id=", html, re.I):
         return html
     if re.search(r"<body\b", html, re.I):
@@ -196,24 +204,11 @@ def foundation(ws: Path) -> dict[str, Any]:
         cfg.write_text(security_config(base, every, eps), encoding="utf-8")
         written.append(cfg.relative_to(ws).as_posix())
     static = ws / "src/main/resources/static"
-    screens = []
-    mock = ws / "docs/aai/mockups"
-    for m in sorted(mock.glob("*.html")) if mock.is_dir() else []:
-        if m.stem.endswith("-ar"):
-            continue
-        page = static / "screens" / f"{m.stem}.html"
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(_screen_page(m.read_text(encoding="utf-8", errors="replace"), m.stem), encoding="utf-8")
-        screens.append(m.stem)
-    links = "".join(f'      <li><a href="/screens/{s}.html">{s}</a></li>\n' for s in screens)
-    api = "".join(f"      <li>{e['method']} {e['path']} ({', '.join(e['roles'])})</li>\n" for e in eps)
-    (static).mkdir(parents=True, exist_ok=True)
-    (static / "index.html").write_text(
-        f'<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Application</title></head>\n'
-        f'<body data-help-id="home">\n  <!-- {SECURITY_MARK} -->\n  <h1>Application</h1>\n  <h2>Screens</h2>\n'
-        f'  <ul>\n{links}  </ul>\n  <h2>API</h2>\n  <ul>\n{api}  </ul>\n  <p><a href="/logout">Sign out</a></p>\n'
-        f'</body>\n</html>\n', encoding="utf-8")
-    written.append("src/main/resources/static/index.html")
+    # Working screens from the scaffolded code, a home page, and the approved designs for reference (fix v19).
+    from . import java_ui
+    ui = java_ui.write(ws, _screen_page)
+    screens = ui["screens"]
+    written += ["src/main/resources/static/index.html", "src/main/resources/static/aai/app.js"]
     icon = static / "favicon.ico"
     if not icon.is_file():
         icon.write_bytes(FAVICON)
@@ -240,7 +235,8 @@ def foundation(ws: Path) -> dict[str, Any]:
            "written_by": SECURITY_MARK}
     (ws / "docs/aai/run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
     written += ["docs/aai/access_matrix.json", "docs/aai/run.json"]
-    return {"written": written, "pom": pom, "roles": every, "endpoints": len(eps), "screens": screens}
+    return {"written": written, "pom": pom, "roles": every, "endpoints": len(eps), "screens": screens,
+            "not_built": ui["not_built"], "controllers": ui["controllers"]}
 
 
 def applies(ws: Path) -> bool:
