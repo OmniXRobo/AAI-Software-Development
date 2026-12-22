@@ -231,3 +231,22 @@ Checked with real offline Maven on a scaffolded copy: #64's combined damage (the
 controller, four extra classes), an unknown dependency and one without a version, invalid XML, parent 2.7.99 with
 Java 1.8, compiler plugin 3.99 with a repository, spring-boot-maven-plugin 9.9.9 without finalName, and broken code
 in a business-rule block. All built and passed after AAI's repair, with target/app.jar.
+
+## A whole-app task with a passing build finishes by itself (fix v25)
+
+Found on the intranet PC (#68, after v24): v24's repair gave the task a passing build, and all 11 plan items were
+done. The model's finish at step 1 was refused, because no tool had been used yet. An old code-review finding about
+SecurityConfig.java (a file AAI writes) kept the task open. The model then spent its steps on version checks,
+duplicate decisions and refused edits to that file.
+
+- **Findings about AAI's own files.** When every file the sent-back findings name is one AAI writes itself
+  (SecurityConfig, screens), a whole-app task with a passing build writes the foundation and ends as succeeded
+  without the model. The summary names those files. The pipeline's "you changed no code" check doesn't refuse
+  such a finish either. Findings that name a file the model may change, or name no file, still go to the model.
+- **A correct finish is accepted.** A whole-app task that starts from a passing build (and has no tester defect)
+  may finish at step 1. Its finish still runs the build check.
+- **Sooner stops on the passing build.** Such a task ends after 10 steps without a code change (it was 25). In any
+  build task, 3 refused edits to AAI's files end it (it was 4). Both stops run the build: if it passes, the task
+  succeeds; if the model broke it, AAI puts back the passing copy and reports NOT FIXED.
+- **Tester defects are unchanged.** With a "[manual_testing]" defect the model must look first, gets the usual 25
+  steps, and the defect is marked code changed or NOT FIXED at the next sign-off.

@@ -36,6 +36,10 @@ PLAN_TESTS = "{plan_tests:"
 # Agents that build and test code: they get the offline build preflight (prereq_gate) before their first step.
 # Steps without a change to a source, test or build file before the task ends as "No progress".
 NO_PROGRESS_STEPS = {"technical_recovery": 15, "autonomous_coding": 25}
+# fix v25 (#68 on the intranet PC): a whole-app task that started from a passing build and changes no code in this
+# many steps ends (with the build check, so the passing build is kept); refused edits to AAI's files end it sooner.
+IDLE_GREEN_STEPS = 10
+OWNED_REFUSALS = 3
 BUILD_AGENTS = {"autonomous_coding", "technical_recovery"}
 
 
@@ -279,6 +283,10 @@ class AgentRunner:
                                   + str(first.get("output") or "")[-1500:], "", results)
         state["green_snapshot"] = java_restore.snapshot(ws, ctx.task_id) > 0
         state["green_cmds"] = verify_cmds
+        text = (task or {}).get("instructions") or (task or {}).get("title") or ""
+        # fix v25: a whole-app task that starts from a passing build (#68 on the intranet PC) has little left for the
+        # model; a correct finish is accepted at once, and idle steps end it sooner (see IDLE_GREEN_STEPS)
+        state["whole_app_green"] = not java_scaffold.item_from_task(text) and "- [manual_testing]" not in text
         hooks.emit("green_snapshot", {"task_id": ctx.task_id})
         return None
 
@@ -581,7 +589,8 @@ class AgentRunner:
                 hooks.checkpoint(state["step"], state)
                 continue
 
-            if call.name == "finish" and not state.get("tools_used") and not state.get("early_finish_warned"):
+            if call.name == "finish" and not state.get("tools_used") and not state.get("early_finish_warned") \
+                    and not state.get("whole_app_green"):
                 # Found in the Bus Trip acceptance test: gpt-oss-20B finished at step 1 saying the documents were
                 # missing, without looking. A finish before any tool use gets one reminder to check first.
                 state["early_finish_warned"] = True
@@ -718,11 +727,13 @@ class AgentRunner:
             if (result.data or {}).get("blocked") == "aai_owned":
                 # fix v23: #64 kept trying to edit SecurityConfig.java after every refusal (7 times)
                 state["owned_refusals"] = state.get("owned_refusals", 0) + 1
-                if state["owned_refusals"] >= 4:
+                if state["owned_refusals"] >= OWNED_REFUSALS:
                     return self._end(hooks, state, ctx, agent, verify_cmds, source_mode, "Stopped: the model tried"
                                      f" {state['owned_refusals']} times to change files AAI writes itself, after being"
                                      " told they are refused.", model_used)
             limit = NO_PROGRESS_STEPS.get(agent.id)
+            if limit and state.get("whole_app_green"):
+                limit = min(limit, IDLE_GREEN_STEPS)
             if limit and state.get("steps_since_change", 0) >= limit:
                 # Found on the intranet PC: #39 reached step 64 with no source file (only plan and notes writes),
                 # #41 spent 19 steps on notes. Past this many steps without a change to code, tests or build files
@@ -822,7 +833,7 @@ class AgentRunner:
         text = task.get("instructions") or task.get("title") or ""
         if java_scaffold.item_from_task(text) or not java_app.applies(ws) or java_scaffold.open_items(ws):
             return None
-        if "Independent code review" in text and not java_rules.gaps(ws):
+        if "Independent code review" in text and not java_rules.gaps(ws) and not _only_owned(ws, text):
             return None  # the review's own findings are for the model to fix; missing rules AAI writes itself
         if agent is not None and agent.id != "technical_recovery" and \
                 not all(r["ok"] for r in self._verify(ctx, verify_cmds)):
@@ -859,7 +870,10 @@ class AgentRunner:
                                       " the create service's AAI:RULES block, starting with the line"
                                       " '// AAI rules for <story ids>', with a test each, then call finish."})
             return None
-        return RunResult("succeeded", ("; ".join(notes) + ". " if notes else "") + "The build and tests pass and every plan item is built. AAI wrote the"
+        owned = ("The findings sent back were only about files AAI writes itself (" + ", ".join(sorted(
+            {m.group(1) for ln in _findings(text) for m in _FILE.finditer(ln)}))[:300] + "), which AAI has rewritten. "
+            if _only_owned(ws, text) else "")
+        return RunResult("succeeded", owned + ("; ".join(notes) + ". " if notes else "") + "The build and tests pass and every plan item is built. AAI wrote the"
                          " application foundation (sign-in, a test user per role, access rules, a page per approved"
                          f" screen, docs/aai/run.json) for roles {', '.join(info['roles'])}. The verification passes;"
                          " the app verification checks the running application next.", state["step"], results,
@@ -1015,3 +1029,47 @@ def _short_args(args: dict[str, Any]) -> dict[str, Any]:
         s = v if isinstance(v, (int, float, bool)) else redact_text(json.dumps(v) if not isinstance(v, str) else v)
         out[k] = s[:500] + "..." if isinstance(s, str) and len(s) > 500 else s
     return out
+
+
+_FILE = re.compile(r"[\w./\\-]*?([A-Za-z_][\w-]*\.(?:java|xml|properties|html|js|css))\b")
+
+
+def _findings(text: str) -> list[str]:
+    """Lines of findings that later stages sent back (the pipeline writes them as "- [stage] ...")."""
+    out = []
+    for m in re.finditer(r"(?m)^\s*- \[([\w-]+)\] ", text):
+        if m.group(1) == "manual_testing":
+            continue
+        rest = text[m.end():]
+        stop = re.search(r"(?m)^\s*- \[[\w-]+\] |\n\n(?=[A-Z][A-Z ()/:-]{8,})", rest)
+        out.append(rest[:stop.start()] if stop else rest[:1500])
+    return out
+
+
+def _only_owned(ws: Path, text: str) -> bool:
+    """fix v25: every file the sent-back findings name is one AAI writes itself (SecurityConfig, screens), which the
+    model may not change. Found on the intranet PC (#68): an old code-review finding about SecurityConfig.java held
+    a whole-app task with a passing build open, and the model tried to edit that file until its steps ran out.
+    False when the findings name no file, or name any file the model may change."""
+    from .tools import aai_owned
+    ws = Path(ws)
+    names = {m.group(1) for ln in _findings(text) for m in _FILE.finditer(ln)}
+    if not names:
+        return False
+    found = {}
+    for base in ("src", "pom.xml"):
+        root = ws / base
+        if root.is_file():
+            found.setdefault(root.name, []).append(root)
+        elif root.is_dir():
+            for f in root.rglob("*"):
+                if f.name in names and f.is_file():
+                    found.setdefault(f.name, []).append(f)
+    for n in names:
+        files = found.get(n)
+        if not files:
+            continue  # a file that no longer exists is no work
+        if not all(aai_owned(ws, f) for f in files):
+            return False
+    return any(found.get(n) for n in names)
+
