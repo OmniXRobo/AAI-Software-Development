@@ -149,3 +149,18 @@ backend looked the same as built ones. AAI now generates the screens from the co
 - **Getting the new screens onto the test server.** "Use this PC as the test server" writes AAI's current screens
   before it builds. After a deployment, row 18 offers "Deploy again on this PC", which redeploys and runs the system
   test and the stages after it again.
+
+## Testers' defects are worked on and reported back (fix v20)
+
+Found on the intranet PC: a tester rejected the manual-testing sign-off with a defect note. Development restarted
+with a whole-app task, its build passed, and AAI wrote the foundation and ended the task without reading the note.
+The same app then came back for sign-off.
+
+- Each rejected sign-off records a defect in the pipeline (`defects` in its context), numbered, with the tester and
+  the note. A rejection made before this version is picked up from its note.
+- A whole-app task with testers' defects still writes the foundation and screens. It then gives the defects to the
+  model to fix in the code, instead of ending.
+- When development succeeds, each open defect is marked "code changed in task #N" or "NOT FIXED, task #N changed no
+  code". The next manual-testing sign-off lists every earlier defect with that result, so the testers can check
+  each one.
+- Signing off clears the testers' notes, so later development tasks no longer get them.
