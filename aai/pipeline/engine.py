@@ -545,7 +545,27 @@ class PipelineEngine:
         self._save_ctx(p["id"], ctx, "needs_attention")
 
     # ------------------------------------------------------------------ main loop
+    def _revive_retried(self) -> None:
+        """A cancelled pipeline whose build-stage task a person retried afterwards continues. Found on the intranet
+        PC: the pipeline was cancelled while #47 ran, #47 was retried on its own page and succeeded, and row 13 stayed
+        "running" for good because a cancelled pipeline is never advanced (and a running row has no Retry button)."""
+        for r in self.db.query("SELECT p.id, p.updated_at, s.id AS sid, s.task_id FROM pipelines p JOIN pipeline_stages s"
+                               " ON s.pipeline_id=p.id WHERE p.status='cancelled' AND s.status IN ('running','failed')"
+                               " AND s.task_id IS NOT NULL AND s.key IN ('test_design','ui_ux','development')"):
+            retried = self.db.one("SELECT ts FROM task_events WHERE task_id=? AND kind='retry' ORDER BY id DESC LIMIT 1",
+                                  (r["task_id"],))
+            if not retried or str(retried["ts"]) <= str(r["updated_at"]):
+                continue
+            self._set_stage(r["sid"], "running", message=f"Resuming task #{r['task_id']} (retried after the cancel)")
+            self.db.execute("UPDATE pipelines SET status='running', updated_at=? WHERE id=?", (now_iso(), r["id"]))
+            self.audit.record(actor="pipeline", actor_type="system", action="pipeline.resumed_after_retry",
+                              target=f"pipeline:{r['id']}", details={"task": r["task_id"]})
+
     def advance_all(self) -> None:
+        try:
+            self._revive_retried()
+        except Exception:  # noqa: BLE001 - never stop the loop
+            traceback.print_exc()
         for r in self.db.query("SELECT DISTINCT p.id FROM pipelines p WHERE p.status IN ('running','waiting')"
                                " OR (p.status='needs_attention' AND EXISTS (SELECT 1 FROM pipeline_stages s"
                                " JOIN tasks t ON s.task_id=t.id WHERE s.pipeline_id=p.id AND s.key IN ('test_design','ui_ux','development')"
@@ -1764,6 +1784,14 @@ class PipelineEngine:
                 self._save_ctx(pid, p["context"])
             p = self.get(pid)
             stage = next((s for s in p["stages"] if s["key"] == key), None)
+            if p.get("status") == "cancelled" and stage and stage["status"] == "running" and stage.get("task_id") \
+                    and self.orch.task(stage["task_id"])["status"] not in ("queued", "running", "paused",
+                                                                         "pause_requested", "waiting_approval"):
+                # A cancelled pipeline leaves its row "running" (found on the intranet PC, row 13): retry it as failed.
+                self._set_stage(stage["id"], "failed", message=f"Task #{stage['task_id']} stopped when the pipeline was"
+                                                               " cancelled")
+                p = self.get(pid)
+                stage = next((s for s in p["stages"] if s["key"] == key), None)
             if key == "tfs_test_plan" and stage and stage["status"] in ("failed", "blocked"):
                 self._set_stage(stage["id"], "pending", message="Retrying only TFS plan/suites from checkpoint", finished_at=None)
                 self._save_ctx(pid, p["context"], "running")
@@ -1811,7 +1839,7 @@ class PipelineEngine:
                 if t["status"] in ("failed", "cancelled", "blocked"):
                     # Cancelled too: found on the intranet PC, a person cancels a running task, then presses Retry.
                     self.orch.control(t["id"], "retry", user.username)
-                elif t["status"] not in ("queued", "running"):
+                elif t["status"] not in ("queued", "running", "succeeded"):  # succeeded: the stage re-reads it
                     raise PipelineError("Task is not retryable")
                 self._set_stage(stage["id"], "running", message=f"Resuming task #{t['id']}")
                 self._save_ctx(pid, p["context"], "running")
