@@ -321,6 +321,10 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     owned = aai_owned(ctx.policy.workspace, p)
     if owned:
         return ToolResult(False, owned, {"soft": True, "blocked": "aai_owned"})
+    from .java_restore import guard_scaffold_write
+    guarded = guard_scaffold_write(ctx.policy.workspace, p)
+    if guarded:
+        return ToolResult(False, guarded, {"soft": True, "blocked": "aai_owned"})
     refusal = _toolchain_refusal(args["path"], args["content"])
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})
@@ -491,6 +495,10 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     owned = aai_owned(ctx.policy.workspace, p)
     if owned:
         return ToolResult(False, owned, {"soft": True, "blocked": "aai_owned"})
+    from .java_restore import guard_scaffold_write
+    guarded = guard_scaffold_write(ctx.policy.workspace, p)
+    if guarded:
+        return ToolResult(False, guarded, {"soft": True, "blocked": "aai_owned"})
     refusal = _toolchain_refusal(args["path"], args.get("new_text", ""))
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})

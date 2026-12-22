@@ -192,6 +192,75 @@ class AgentRunner:
     def run(self, agent: AgentSpec, task: dict[str, Any], ctx: ToolContext, hooks: Hooks | None = None,
             resume_state: dict[str, Any] | None = None) -> RunResult:
         hooks = hooks or NullHooks()
+        result = self._run_task(agent, task, ctx, hooks, resume_state)
+        return self._keep_green(agent, ctx, hooks, result)
+
+    def _green_start(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext, verify_cmds: list[list[str]]) -> None:
+        """fix v23: a development task on a scaffolded Spring Boot app starts from a passing build. If the build fails,
+        AAI first puts the scaffold back together (java_restore.restore); a passing build is then copied, so a task
+        that breaks it ends with that copy put back (_keep_green). Found on the intranet PC: #64 started green and
+        ended with a controller that did not compile and four extra classes."""
+        from . import java_app, java_restore
+        ws = Path(ctx.policy.workspace)
+        state["green_checked"] = True
+        if not java_app.applies(ws):
+            return
+        hooks.emit("development_phase", {"phase": "verifying", "step": state["step"]})
+        results = self._verify(ctx, verify_cmds)
+        if not all(r["ok"] for r in results):
+            fixed = java_restore.restore(ws, ctx.task_id)
+            try:
+                java_app.foundation(ws)
+            except Exception:  # noqa: BLE001 - the verification below says what is still wrong
+                pass
+            results = self._verify(ctx, verify_cmds)
+            if fixed["moved"] and not all(r["ok"] for r in results):
+                java_restore.put_back(ws, ctx.task_id, fixed["moved"])
+                fixed["moved"] = []
+                results = self._verify(ctx, verify_cmds)
+            ok = all(r["ok"] for r in results)
+            hooks.emit("scaffold_restored", {**fixed, "build": "passes" if ok else "fails"})
+            note = ("AAI put the scaffolded files back from its templates (business rules kept): "
+                    + (", ".join(fixed["restored"][:10]) or "none")
+                    + (f"; moved {len(fixed['moved'])} extra class(es) to docs/aai/quarantine/task-{ctx.task_id}-restore: "
+                       + ", ".join(fixed["moved"][:10]) if fixed["moved"] else "")
+                    + (". The build and tests pass now." if ok else ". The build still fails."))
+            state["restore_note"] = note
+            state["messages"].append({"role": "user", "content": note})
+            if not ok:
+                return
+        state["green_snapshot"] = java_restore.snapshot(ws, ctx.task_id) > 0
+        state["green_cmds"] = verify_cmds
+        hooks.emit("green_snapshot", {"task_id": ctx.task_id})
+
+    def _keep_green(self, agent: AgentSpec, ctx: ToolContext, hooks: Hooks, result: RunResult) -> RunResult:
+        state = result.state or {}
+        note = state.get("restore_note")
+        if result.status == "succeeded" and note and note not in (result.summary or ""):
+            result.summary = f"{note} {result.summary}".strip()
+        if result.status != "failed" or not state.get("green_snapshot") or agent.id not in BUILD_AGENTS:
+            return result
+        from . import java_restore
+        ws = Path(ctx.policy.workspace)
+        cmds = state.get("green_cmds") or []
+        if not java_restore.has_snapshot(ws, ctx.task_id) or not cmds:
+            return result
+        if all(r["ok"] for r in self._verify(ctx, cmds)):
+            return result  # it failed for another reason; the build is fine
+        changed = java_restore.back_to(ws, ctx.task_id)
+        results = self._verify(ctx, cmds)
+        hooks.emit("verification", {"results": results})
+        if not all(r["ok"] for r in results):
+            return result
+        hooks.emit("restored_green", {"files": changed[:50], "attempt": f"docs/aai/quarantine/task-{ctx.task_id}/attempt"})
+        why = (result.error or "the build failed")[:600]
+        return RunResult("succeeded", f"NOT FIXED: this task ended with a failing build ({why}). AAI put the source"
+                         " back to the build that passed when the task started, so the application is unchanged; the"
+                         f" attempted changes are kept in docs/aai/quarantine/task-{ctx.task_id}/attempt.",
+                         result.steps, results, model_used=result.model_used, state=state)
+
+    def _run_task(self, agent: AgentSpec, task: dict[str, Any], ctx: ToolContext, hooks: Hooks,
+                  resume_state: dict[str, Any] | None = None) -> RunResult:
         model = self.gateway.model_for(agent.model_purpose) or {}
         native = bool(model.get("native_tools"))
         window = int(model.get("context_window", 8192))
@@ -310,6 +379,8 @@ class AgentRunner:
                 done = java_scaffold.run(self, agent, task, ctx, hooks, state, verify_cmds)
                 if done is not None:
                     return done
+        if agent.id in BUILD_AGENTS and verify_cmds and not source_mode and not state.get("green_checked"):
+            self._green_start(hooks, state, ctx, verify_cmds)
         if agent.id in BUILD_AGENTS and verify_cmds and not source_mode:
             passed = True  # a resumed task (e.g. #57, cancelled and retried) ran its baseline before
             if agent.id == "technical_recovery" and not state.get("recovery_baseline"):
@@ -593,6 +664,13 @@ class AgentRunner:
                     hooks.emit("development_source_write", {"count": len(files), "last_paths": files[-5:],
                                                             "step": state["step"]})
             self._edit_strategy(hooks, state, ctx, call.name, result, call.arguments, agent.id in BUILD_AGENTS)
+            if (result.data or {}).get("blocked") == "aai_owned":
+                # fix v23: #64 kept trying to edit SecurityConfig.java after every refusal (7 times)
+                state["owned_refusals"] = state.get("owned_refusals", 0) + 1
+                if state["owned_refusals"] >= 4:
+                    return self._end(hooks, state, ctx, agent, verify_cmds, source_mode, "Stopped: the model tried"
+                                     f" {state['owned_refusals']} times to change files AAI writes itself, after being"
+                                     " told they are refused.", model_used)
             limit = NO_PROGRESS_STEPS.get(agent.id)
             if limit and state.get("steps_since_change", 0) >= limit:
                 # Found on the intranet PC: #39 reached step 64 with no source file (only plan and notes writes),
