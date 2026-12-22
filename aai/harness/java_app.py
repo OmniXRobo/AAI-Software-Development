@@ -16,6 +16,7 @@ stories and the approved mock-ups, so AAI writes them, and rewrites them wheneve
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -142,6 +143,11 @@ public class SecurityConfig {{
 """
 
 
+# A 16x16 icon: browsers (Edge) ask for /favicon.ico by themselves, and a 404 shows as a console error.
+FAVICON = base64.b64decode("AAABAAEAEBAAAAAAIABWAAAAFgAAAIlQTkcNChoKAAAADUlIRFIAAAAQAAAAEAgGAAAAH/P/YQAAAB1JREFUeJxjVE1+"
+                           "/Z+BAsBEieZRA0YNGDVgMBkAAC0eApKbQ9ZIAAAAAElFTkSuQmCC")
+
+
 def _screen_page(html: str, screen: str) -> str:
     """The approved mock-up as the screen's page: its body carries data-help-id, scripts that point at files the
     mock-up folder does not have are dropped (they would only fail in the browser)."""
@@ -208,6 +214,10 @@ def foundation(ws: Path) -> dict[str, Any]:
         f'  <ul>\n{links}  </ul>\n  <h2>API</h2>\n  <ul>\n{api}  </ul>\n  <p><a href="/logout">Sign out</a></p>\n'
         f'</body>\n</html>\n', encoding="utf-8")
     written.append("src/main/resources/static/index.html")
+    icon = static / "favicon.ico"
+    if not icon.is_file():
+        icon.write_bytes(FAVICON)
+        written.append("src/main/resources/static/favicon.ico")
     matrix = [{"id": f"R{i + 1}-{e['item']}", "method": e["method"], "path": e["path"], "roles": e["roles"],
                "story_id": e["story_id"], **({"body": e["body"]} if e["body"] is not None else {}),
                "params": {"id": 1}} for i, e in enumerate(eps)]

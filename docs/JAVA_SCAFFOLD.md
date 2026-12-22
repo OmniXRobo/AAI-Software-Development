@@ -69,6 +69,12 @@ The app verification opens every page in a browser. When Playwright's own Chromi
 cannot download it), AAI uses Microsoft Edge, which every Windows 10/11 PC has, or Google Chrome. Set the variable
 `AAI_BROWSER` to the path of a Chromium-based browser to choose one.
 
+## Favicon (fix v16)
+
+Edge asks every site for `/favicon.ico` by itself, and the 404 failed the browser check on the PC. The foundation
+now serves a small icon, a favicon 404 is never counted as an application error, and a failed resource in a
+browser finding names its URL.
+
 ## Turning it off
 
 Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring
