@@ -692,6 +692,14 @@ def _one(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any], v
             moved += quarantine(ws, [rel], ctx.task_id)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
+    # Sign-in, roles, access rules, pages and run.json, rewritten with this item's endpoint (see java_app.py).
+    try:
+        from . import java_app
+        made = java_app.foundation(ws)
+        hooks.emit("scaffold_foundation", {"roles": made["roles"], "endpoints": made["endpoints"],
+                                           "screens": len(made["screens"])})
+    except Exception as e:  # noqa: BLE001 - the item itself still builds; verification reports what is missing
+        notes.append(f"the application foundation was not written: {e}"[:200])
     # A broken file anywhere stops the build: move the model's non-compiling files aside (not those of done items).
     compile_out = ""
     for _ in range(4):

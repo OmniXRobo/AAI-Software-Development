@@ -42,6 +42,27 @@ When every plan item is done but the user stories have more epics than the plan 
 a list item (with the epic's stories) for each epic no item covers, and builds them like the others. An epic whose
 entity is already built (for example "Trip Management" when trip items exist) is not added again.
 
+## Application foundation and app verification (fix v14)
+
+The app verification (`verify_app`) starts the application, signs in as a test user of each role, checks the access
+rules, opens each approved screen and reads the test results. A scaffolded app had none of that, and Java test
+results were never read, so every story was reported as "tests not run". AAI now writes the foundation itself
+(`aai/harness/java_app.py`), after each scaffolded item and again just before the app verification:
+
+- `config/SecurityConfig.java`: form sign-in at `/login`, access rules per endpoint from the item's stories (admin
+  always allowed), and one test account per story role (`<role>.test`, password `Test-<role>-2026!`). The test
+  accounts exist only when the app runs with `AAI_TEST_USERS=true`, which only the verification sets. A
+  SecurityConfig written by someone else is kept.
+- `static/index.html` and `static/screens/<screen>.html`: a page per approved mock-up, with its `data-help-id`.
+- `docs/aai/access_matrix.json` and `docs/aai/run.json` (build with `mvn package`, start `target/app.jar`, an
+  in-memory H2 database whatever `application.properties` names). AAI always rewrites run.json for these apps, and
+  the model may not change it.
+- Java test results come from `mvn test` and the Surefire reports, per test class.
+- A run.json `login.form` must be true or false, and true needs `username_field` and `password_field`.
+- A whole-app recovery task on a scaffolded app whose build and tests already pass writes the foundation and ends
+  (found on the PC: #57 spent its steps inventing a run.json). A cancelled recovery task resumed by Retry does
+  the same.
+
 ## Turning it off
 
 Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring
@@ -49,7 +70,6 @@ Boot items as before.
 
 ## What it does not do yet
 
-- It writes no Thymeleaf or other web pages for the screens. The REST API is generated, and pages are still written
-  by the agent.
+- The screen pages are the approved mock-ups served as static pages; they are not wired to the REST API.
 - Gradle projects, Jakarta EE, and stacks other than Java are not covered.
 - An item that is not one of the kinds above is treated as a details screen.

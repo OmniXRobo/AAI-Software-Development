@@ -237,6 +237,46 @@ def run_python_tests(work: Path, timeout: int = 600) -> dict[str, Any]:
     return {"ran": True, "exit_code": r.returncode, "tail": (r.stdout + r.stderr)[-1500:], "files": files}
 
 
+def _portable(env: dict[str, str], argv: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Java, Maven and the others from AAI's portable runtime, offline, as the agents' commands get them."""
+    try:
+        from ..harness.build_recovery import maven_argv
+        from ..harness.portable_runtime import environment, resolve_command
+        env2, paths = environment(env)
+        return env2, resolve_command(maven_argv(list(argv)), env2, paths)
+    except (ImportError, FileNotFoundError, ValueError, OSError):
+        return env, list(argv)
+
+
+def run_java_tests(work: Path, timeout: int = 1200) -> dict[str, Any]:
+    """Run the Maven tests once (offline) and read the Surefire reports; the outcome per test file."""
+    env, argv = _portable(_env(), ["mvn", "-q", "test"])
+    try:
+        r = subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=timeout, env=env,
+                           encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        return {"ran": False, "error": f"mvn test did not finish in {timeout} s", "files": {}}
+    except OSError as e:
+        return {"ran": False, "error": f"mvn could not run: {e}", "files": {}}
+    files: dict[str, dict[str, int]] = {}
+    for rep in sorted((work / "target/surefire-reports").glob("TEST-*.xml")):
+        try:
+            root = ET.parse(rep).getroot()
+        except ET.ParseError:
+            continue
+        for tc in root.iter("testcase"):
+            cls = (tc.get("classname") or "").split("$")[0]
+            f = "src/test/java/" + cls.replace(".", "/") + ".java"
+            st = files.setdefault(f, {"passed": 0, "failed": 0, "skipped": 0})
+            if tc.find("failure") is not None or tc.find("error") is not None:
+                st["failed"] += 1
+            elif tc.find("skipped") is not None:
+                st["skipped"] += 1
+            else:
+                st["passed"] += 1
+    return {"ran": True, "exit_code": r.returncode, "tail": (r.stdout + r.stderr)[-1500:], "files": files}
+
+
 def traceability(ws: Path, stories: list[dict[str, Any]], cases: list[dict[str, Any]], plan: list[dict[str, Any]],
                  claim_rows: list[dict[str, Any]], test_results: dict[str, Any] | None,
                  matrix_results: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -314,7 +354,20 @@ class RunningApp:
             cmd[0] = _python()
         env = _env()
         env.update({"PORT": str(self.port), **{k: str(v) for k, v in (self.cfg.get("env") or {}).items()}})
+        env, cmd = _portable(env, cmd)
         self.log.parent.mkdir(parents=True, exist_ok=True)
+        build = [str(c) for c in self.cfg.get("build") or []]
+        if build:
+            # Java (fix v14): build the jar first, then start it with java, which stop() can end (on Windows,
+            # ending mvn.cmd spring-boot:run would leave the server running).
+            env_b, build = _portable(env, build)
+            try:
+                b = subprocess.run(build, cwd=self.work, env=env_b, capture_output=True, text=True, timeout=1200,
+                                   encoding="utf-8", errors="replace")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                return f"The build ({' '.join(build[:3])}) could not run: {e}"
+            if b.returncode != 0:
+                return f"The build ({' '.join(self.cfg['build'])}) failed: " + (b.stdout + b.stderr)[-600:]
         out = self.log.open("wb")
         try:
             self.proc = subprocess.Popen(cmd, cwd=self.work, stdout=out, stderr=subprocess.STDOUT, env=env)
@@ -581,6 +634,8 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
     """Collect the evidence and decide. Writes docs/aai/evidence/EVIDENCE.json and VERIFICATION_REPORT.md."""
     t0 = time.time()
     ws = ws.resolve()
+    if language == "java":
+        start_wait = max(start_wait, 180.0)  # a Spring Boot jar on an office PC can take a minute to start
     out_dir = ws / EVIDENCE_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     stories = _load_json(ws / STORIES, [])
@@ -599,11 +654,13 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
     ev["claims"] = claim_rows
 
     test_results = None
-    if language == "python":
+    if language in ("python", "java"):
+        # Java since fix v14: found on the intranet PC, every story was "partial: its tests not run" because only
+        # Python tests were ever run.
         with tempfile.TemporaryDirectory(prefix="aai-tests-") as td:
             work = Path(td) / "w"
             shutil.copytree(ws, work, ignore=shutil.ignore_patterns(*COPY_SKIP))
-            test_results = run_python_tests(work)
+            test_results = run_python_tests(work) if language == "python" else run_java_tests(work)
         ev["tests"] = test_results
         if test_results.get("ran") and test_results.get("exit_code") not in (0, None):
             findings.append(_finding("tests", "suite", "The test suite fails: " + test_results.get("tail", "")[-400:]))

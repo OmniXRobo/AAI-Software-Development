@@ -310,8 +310,15 @@ class AgentRunner:
                 done = java_scaffold.run(self, agent, task, ctx, hooks, state, verify_cmds)
                 if done is not None:
                     return done
-        if agent.id == "technical_recovery" and verify_cmds and not state.get("recovery_baseline"):
-            self._recovery_baseline(hooks, state, ctx, verify_cmds, gate["tools"])
+        if agent.id == "technical_recovery" and verify_cmds and not source_mode:
+            passed = True  # a resumed task (e.g. #57, cancelled and retried) ran its baseline before
+            if not state.get("recovery_baseline"):
+                passed = self._recovery_baseline(hooks, state, ctx, verify_cmds, gate["tools"])
+            if passed and not state.get("foundation_checked"):
+                state["foundation_checked"] = True
+                done = self._foundation_only(hooks, state, ctx, task, verify_cmds)
+                if done is not None:
+                    return done
         # One workspace hash per unchanged read-only sequence, never reused after a write/command.
         fp_cache = WorkspaceFingerprint(ctx.policy.workspace, fingerprint) if coding else None
         saved_plan_context = plan_context(ctx.policy.workspace) if coding else ""
@@ -647,8 +654,36 @@ class AgentRunner:
         if building and state["steps_since_write"] >= 10:
             switch("ten steps passed without a file written")
 
+    def _foundation_only(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext, task: dict[str, Any],
+                         verify_cmds: list[list[str]]) -> "RunResult | None":
+        """A whole-app recovery task on a scaffolded Spring Boot app whose build and tests already pass has nothing
+        for the model to repair: what the app verification still asks for (run.json, sign-in, test users, pages,
+        access rules) AAI writes itself. Found on the intranet PC (#57, after #56): the baseline passed, and the
+        model spent its steps inventing a run.json with a jar, pages and accounts the app did not have."""
+        from . import java_app, java_scaffold
+        ws = Path(ctx.policy.workspace)
+        if java_scaffold.item_from_task(task.get("instructions") or task.get("title") or "") or \
+                not java_app.applies(ws) or java_scaffold.open_items(ws):
+            return None
+        try:
+            info = java_app.foundation(ws)
+        except Exception as e:  # noqa: BLE001 - the agent loop goes on as before
+            state["messages"].append({"role": "user", "content": f"AAI could not write the application foundation: {e}"})
+            return None
+        hooks.emit("scaffold_foundation", info)
+        results = self._verify(ctx, verify_cmds)
+        hooks.emit("verification", {"results": results})
+        if not all(r["ok"] for r in results):
+            return None
+        hooks.checkpoint(state["step"], state)
+        return RunResult("succeeded", "The build and tests pass and every plan item is built. AAI wrote the"
+                         " application foundation (sign-in, a test user per role, access rules, a page per approved"
+                         f" screen, docs/aai/run.json) for roles {', '.join(info['roles'])}. The verification passes;"
+                         " the app verification checks the running application next.", state["step"], results,
+                         state=state)
+
     def _recovery_baseline(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext,
-                           verify_cmds: list[list[str]], tools: list[dict[str, Any]]) -> None:
+                           verify_cmds: list[list[str]], tools: list[dict[str, Any]]) -> bool:
         """The recovery agent starts from the real verification output, run now, and knows the tools are there.
         Found on the intranet PC (#41): with Java 17 installed, it spent its steps writing "install Java 17" notes,
         because the earlier attempts' errors were all it had."""
@@ -672,6 +707,7 @@ class AgentRunner:
         hooks.emit("recovery_baseline", {"passed": not failed, "results": [
             {"argv": r["argv"], "ok": r["ok"], "exit_code": r.get("exit_code"), "output": r["output"][-2000:]}
             for r in results]})
+        return not failed
 
     @staticmethod
     def _toolchain_guard(hooks: Hooks, state: dict[str, Any], args: dict[str, Any], output: str) -> str:
