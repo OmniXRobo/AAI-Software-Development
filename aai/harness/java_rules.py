@@ -195,7 +195,9 @@ def apply(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any], 
     from .tools import run_argv
     ws = Path(ctx.policy.workspace)
     var = entity[:1].lower() + entity[1:]
-    test_path = Path(str(svc_path).replace("src/main/java", "src/test/java").replace("Service.java", "ServiceTest.java"))
+    # By path parts, not text: on Windows the path holds backslashes (found by the Windows CI run).
+    rel = svc_path.relative_to(ws).as_posix().replace("src/main/java/", "src/test/java/", 1)
+    test_path = ws / (rel[:-len("Service.java")] + "ServiceTest.java")
     svc_before = svc_path.read_text(encoding="utf-8")
     test_before = test_path.read_text(encoding="utf-8") if test_path.is_file() else None
     error = ""
