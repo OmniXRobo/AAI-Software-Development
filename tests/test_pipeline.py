@@ -1208,3 +1208,27 @@ def test_item_task_names_the_files_still_to_create(factory, fake_server, env):
     t = next(t for t in f.orchestrator.tasks(project_id=pid) if "Build the application" in t["title"])
     assert "create every new file with write_file" in t["instructions"]
     assert "do not exist yet (create them with write_file): d1.py." in t["instructions"]  # the existing one is not named
+
+
+def test_retry_starts_a_fresh_whole_app_task_instead_of_resuming_an_old_one(factory, fake_server, env):
+    """fix v23: found on the intranet PC, Retry (task page, then row) resumed the cancelled whole-app task #64 at
+    step 30 with instructions that were out of date. Retry on the row, and on the task page, start a new task."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1"])
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    old = o.create_task(project_id=pid, title="Build the application (old)", agent_id="autonomous_coding",
+                        created_by=f"pipeline:{p}")
+    f.db.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (old,))
+    dev = stage(f, p, "development")
+    P._set_stage(dev["id"], "failed", task_id=old, evidence={"task_id": old}, message="cancelled")
+    plan = [{"id": "D1", "title": "Trip rules", "status": "done", "files": [], "tests": []}]
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps(plan))
+    assert P.stage_of_task(old)["key"] == "development"
+    P.retry(p, "development", user=users["technical_lead"])
+    assert o.task(old)["status"] == "cancelled"  # not resumed
+    assert stage(f, p, "development")["task_id"] != old

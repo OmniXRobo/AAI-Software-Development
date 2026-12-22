@@ -732,7 +732,10 @@ class PipelineEngine:
 
     def _wrote_code(self, task_id: int) -> bool:
         """Did the task change files other than its documents (save_artifact does not count)?"""
-        for e in self.orch.events(task_id):
+        events = self.orch.events(task_id)
+        if any(e["kind"] == "restored_green" for e in events):
+            return False  # fix v23: the task broke the build and AAI put the source back: nothing was changed
+        for e in events:
             if e["kind"] == "observation" and e["data"].get("ok") and e["data"].get("tool") in ("write_file", "edit_file") \
                     and (e["data"].get("data") or {}).get("changed", True):  # not a write that changed nothing (v21)
                 return True
@@ -1857,6 +1860,10 @@ class PipelineEngine:
         self.audit.record(actor=actor, action="pipeline.restart", project_id=p["project_id"],
                           target=f"pipeline:{pid}", details={"from": key, "reason": reason})
 
+    def stage_of_task(self, task_id: int) -> dict[str, Any] | None:
+        """The pipeline stage whose current task this is (fix v23: Retry on the task page goes through the stage)."""
+        return self.db.one("SELECT pipeline_id, key FROM pipeline_stages WHERE task_id=?", (task_id,))
+
     def retry(self, pid: int, key: str, *, user: Any, note: str = "") -> None:
         if not set(user.roles) & PIPELINE_DECIDERS:
             raise PipelineError("Only administrators, product owners, project managers or technical leads can retry.")
@@ -1925,6 +1932,13 @@ class PipelineEngine:
                         track["tasks"] = []
                 self._save_ctx(pid, p["context"])
                 self._restart(pid, key, actor=user.username, reason="retry: reopened blocked plan items")
+            elif key == "development" and stage and stage.get("task_id") and not (stage.get("evidence") or {}).get("focus") \
+                    and stage["status"] in ("failed", "running", "blocked") \
+                    and self.orch.task(stage["task_id"])["status"] in ("failed", "cancelled", "blocked"):
+                # fix v23: a whole-app development task is not resumed: its instructions (findings, testers' defects)
+                # may be out of date. Found on the intranet PC: Retry resumed #64 at step 30 with old instructions.
+                self._restart(pid, key, actor=user.username, reason=note or "retry: a new task with the current"
+                                                                            " instructions")
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
                 if t["status"] in ("failed", "cancelled", "blocked"):

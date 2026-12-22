@@ -719,6 +719,13 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         t = f.orchestrator.task(tid)
         check_project(ctx, t["project_id"])
         f.access.check(ctx.user, "tasks", t)
+        if body.action == "retry" and t["status"] in ("failed", "cancelled", "blocked"):
+            st = f.pipelines.stage_of_task(tid)
+            if st and st["key"] == "development":
+                # fix v23: Retry on the task page of a pipeline's development task does what Retry on its row does
+                # (a whole-app task starts afresh with current instructions instead of resuming old ones).
+                f.pipelines.retry(st["pipeline_id"], st["key"], user=ctx.user)
+                return {"status": "retried_by_pipeline", "pipeline_id": st["pipeline_id"]}
         return {"status": f.orchestrator.control(tid, body.action, ctx.user.username)}
 
     # --- approvals ---------------------------------------------------------------------

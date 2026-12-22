@@ -34,7 +34,7 @@ def test_the_model_cannot_change_the_security_config_or_screens_aai_writes(tmp_p
 
 def test_a_write_that_changes_only_spaces_or_line_endings_is_not_a_change(tmp_path):
     ws = _project(tmp_path)
-    ctl = next((ws / "src/main/java").rglob("DriverCreateController.java"))
+    ctl = next((ws / "src/main/java").rglob("DriverCreateService.java"))  # v23: controllers are templates
     rel = ctl.relative_to(ws).as_posix()
     text = ctl.read_text()
     r = _write_file(_ctx(ws), {"path": rel, "content": text.replace("\n", "\r\n") + "\n\n"})

@@ -179,3 +179,27 @@ review that had already passed, but the restart had set the review back to pendi
 - **Test passwords** in AAI's SecurityConfig are BCrypt hashes (a `PasswordEncoder` bean), not `{noop}`.
 - **Empty writes.** A write or edit that changes nothing but spaces, tabs or line endings is reported as "Nothing
   changed". It does not reset the no-progress stop, and it does not count as "code changed" for a tester's defect.
+
+## Repairing a scaffold the model broke, and keeping a passing build (fix v23)
+
+Found on the intranet PC (#64): a development task started with a passing build. In 70 steps the model rewrote the
+scaffolded TripApprovalCreateController so it no longer compiled, and added TripService, a TripValidationService
+that always returns true, and two tests beside the scaffold. It also tried 7 times to edit SecurityConfig.java
+after being refused. Retry on the task page resumed the old task at step 30, with out-of-date instructions.
+
+- **Repair** (`java_restore.restore`). A development or recovery task on a scaffolded app whose build fails first
+  puts every scaffolded file back from AAI's template for its plan item. Services keep their AAI:RULES block, and
+  service tests keep the rule tests. Extra Java classes go to `docs/aai/quarantine/task-<id>-restore/`. Files of done
+  plan items, the application class, and other code's endpoints, entities and configuration stay. If the build
+  needs a moved class, every moved class goes back. The task's summary and the model's first message say what was
+  restored.
+- **A passing build stays passing.** When a task starts with a passing build, AAI copies src/ and pom.xml to
+  `.aai_green/task-<id>/`. If the task ends with a failing build, AAI puts that copy back, keeps the attempt in
+  `docs/aai/quarantine/task-<id>/attempt/`, and ends the task with "NOT FIXED". That does not count as code changed
+  for a tester's defect.
+- **What the model may change.** In a scaffolded app the model edits services (the business rules) and tests. It
+  does not edit the controller, entity and repository templates, and it adds no new application classes. Those
+  writes are refused with a message saying where the change belongs. After 4 refused attempts to change AAI's
+  files, the task stops (and the build is checked as above).
+- **Retry.** Retry on a whole-app development task, on its row or on its task page, starts a new task with the
+  current instructions instead of resuming the old one.
