@@ -482,7 +482,8 @@ const cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
   for (const p of cfg.pages) {
     const page = await context.newPage();
     const r = { path: p, console: [], errors: [], failed: [] };
-    page.on('console', m => { if (m.type() === 'error') r.console.push(m.text().slice(0, 300)); });
+    page.on('console', m => { if (m.type() === 'error') { const u = (m.location() || {}).url || '';
+      const t = m.text().slice(0, 300); r.console.push(u && t.startsWith('Failed to load resource') ? t + ' (' + u.slice(0, 200) + ')' : t); } });
     page.on('pageerror', e => r.errors.push(String(e).slice(0, 300)));
     page.on('response', resp => { if (resp.status() >= 400) r.failed.push(resp.status() + ' ' + resp.url().slice(0, 200)); });
     try {
@@ -501,6 +502,17 @@ const cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
   console.log(JSON.stringify(out));
 })().catch(e => { console.error(String(e)); process.exit(2); });
 """
+
+
+def _console(text: str, url: str | None) -> str:
+    """A console error; for a failed resource, with its URL (the message itself does not name it)."""
+    text = text[:300]
+    return f"{text} ({url[:200]})" if url and text.startswith("Failed to load resource") else text
+
+
+def _favicon(failed: str) -> bool:
+    """'404 http://127.0.0.1:5000/favicon.ico' -> True."""
+    return failed.split("?")[0].rstrip("/").endswith("/favicon.ico")
 
 
 EDGE_PATHS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -539,7 +551,7 @@ def browser_check(base: str, pages: list[str], headers: dict[str, str], cookies:
             for p in pages:
                 page = ctx.new_page()
                 r: dict[str, Any] = {"path": p, "console": [], "errors": [], "failed": []}
-                page.on("console", lambda m, r=r: r["console"].append(m.text[:300]) if m.type == "error" else None)
+                page.on("console", lambda m, r=r: r["console"].append(_console(m.text, (m.location or {}).get("url"))) if m.type == "error" else None)
                 page.on("pageerror", lambda e, r=r: r["errors"].append(str(e)[:300]))
                 page.on("response", lambda x, r=r: r["failed"].append(f"{x.status} {x.url[:200]}") if x.status >= 400 else None)
                 try:
@@ -753,10 +765,18 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                     if browser_rows is None:
                         findings.append(_finding("browser", "unavailable", f"Pages were not opened in a browser: {how}."))
                     for r in browser_rows or []:
-                        bad = r.get("errors") or r.get("console") or [f for f in r.get("failed", []) if f.startswith("5")]
+                        failed = r.get("failed") or []
+                        # A browser asks for /favicon.ico by itself (Edge does; Playwright's headless shell does
+                        # not): its 404 is not an error of the application. Found on the intranet PC with fix v15.
+                        real = [f for f in failed if not _favicon(f)]
+                        console = [c for c in r.get("console") or [] if not ("Failed to load resource" in c and (
+                            _favicon(c.rstrip(")")) or (failed and not real)))]
+                        bad = r.get("errors") or console or [f for f in real if f.startswith("5")]
                         if bad or not (0 < (r.get("status") or 0) < 500):
+                            where = f" Failed requests: {'; '.join(real)[:300]}." if real else ""
                             findings.append(_finding("browser", r["path"], f"In the browser, {r['path']} (HTTP"
-                                                     f" {r.get('status')}) shows errors: {'; '.join(map(str, bad))[:400]}"))
+                                                     f" {r.get('status')}) shows errors: {'; '.join(map(str, bad))[:400]}"
+                                                     + where))
                 found_ids = {h for pg in pages.values() for h in pg.get("help_ids", [])}
                 found_ids |= {h for r in browser_rows or [] for h in r.get("help_ids") or []}
                 ev["screens"] = {s: s in found_ids for s in screens}

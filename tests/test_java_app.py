@@ -176,3 +176,15 @@ def test_the_browser_check_falls_back_to_edge_when_playwrights_chromium_is_missi
         raise AssertionError("expected a failure")
     except RuntimeError as e:
         assert "Microsoft Edge: missing" in str(e)
+
+
+def test_a_favicon_is_served_and_its_404_is_not_an_application_error(tmp_path):
+    # Found on the intranet PC with fix v15: Edge asked for /favicon.ico, and its 404 failed the verification.
+    ws = _project(tmp_path)
+    java_app.foundation(ws)
+    assert (ws / "src/main/resources/static/favicon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
+    assert evidence._favicon("404 http://127.0.0.1:5000/favicon.ico")
+    assert not evidence._favicon("404 http://127.0.0.1:5000/api/trips")
+    assert evidence._console("Failed to load resource: the server responded with a status of 404 ()",
+                             "http://127.0.0.1:5000/favicon.ico").endswith("(http://127.0.0.1:5000/favicon.ico)")
+    assert evidence._favicon(evidence._console("Failed to load resource: 404", "http://h/favicon.ico").rstrip(")"))
