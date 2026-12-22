@@ -257,27 +257,52 @@
 
   // ---------------- live agent workflow ----------------
   const LANES = ["queued", "waiting_approval", "running", "paused", "succeeded", "failed", "blocked", "cancelled", "rejected"];
+  // Opening a card draws the page again; the board keeps the place the user scrolled to.
+  const boardScroll = { left: 0, lanes: {} };
   PAGES.workflow = async (page, arg) => {
     let selected = arg ? Number(arg) : null;
-    let lastEvent = 0, lastLaneSignature = "", lastTaskSignature = "", progress = null;
+    let lastEvent = 0, lastLaneSignature = "", lastTaskSignature = "", progress = null, lanesDrawn = false;
     const lanesEl = h("div", { class: "lanes", testid: "workflow-lanes" });
+    const laneParts = Object.fromEntries(LANES.map((lane) => [lane, {
+      head: h("h3", { id: `lane-head-${lane}` }, lane),
+      list: h("div", { class: "lane-list", testid: `lane-list-${lane}`, tabindex: "0", role: "group", "aria-labelledby": `lane-head-${lane}`,
+        onscroll: (e) => { if (e.target.isConnected) boardScroll.lanes[lane] = e.target.scrollTop; } }) }]));
+    lanesEl.append(...LANES.map((lane) => h("div", { class: "lane", testid: `lane-${lane}` }, laneParts[lane].head, laneParts[lane].list)));
+    lanesEl.addEventListener("scroll", () => { if (lanesEl.isConnected) boardScroll.left = lanesEl.scrollLeft; });
     const detail = h("div", { class: "card", testid: "task-detail" }, h("p", { class: "empty" }, t("no_data")));
     const timeline = h("ul", { class: "timeline", testid: "task-timeline" });
-    page.append(h("div", { class: "card" }, lanesEl), detail);
+    page.append(h("div", { class: "card board" }, lanesEl), detail);
 
     const renderLanes = async () => {
       const tasks = await api("GET", "/api/tasks");
       const sig = JSON.stringify(tasks.map(x=>[x.id,x.status,x.title,x.error]));
       if(sig===lastLaneSignature)return;
       lastLaneSignature=sig;
-      lanesEl.replaceChildren(...LANES.map((lane) => {
+      const first = !lanesDrawn;
+      lanesDrawn = true;
+      for (const lane of LANES) {
         const items = tasks.filter((x) => x.status === lane || (lane === "running" && /requested$/.test(x.status)));
-        return h("div", { class: "lane", testid: `lane-${lane}` }, h("h3", {}, `${lane} (${items.length})`),
-          items.slice(0, 40).map((x) => h("div", { class: `task-card${x.id === selected ? " selected" : ""}`, testid: `task-card-${x.id}`,
-            onclick: () => { location.hash = `#/workflow/${x.id}`; } },
-            h("div", { class: "t" }, `#${x.id} ${x.title}`), h("div", { class: "muted" }, `${x.agent_id} · ${x.stage}`),
-            x.error ? h("div", { class: "error" }, x.error.slice(0, 120)) : null)));
-      }));
+        // Only the cards are replaced, so a refresh leaves each column where the user scrolled it.
+        laneParts[lane].head.textContent = `${lane} (${items.length})`;
+        laneParts[lane].list.replaceChildren(...items.map((x) => h("div", { class: `task-card${x.id === selected ? " selected" : ""}`, testid: `task-card-${x.id}`,
+          onclick: () => { location.hash = `#/workflow/${x.id}`; } },
+          h("div", { class: "t" }, `#${x.id} ${x.title}`), h("div", { class: "muted" }, `${x.agent_id} · ${x.stage}`),
+          x.error ? h("div", { class: "error" }, x.error.slice(0, 120)) : null)));
+      }
+      if (first) {
+        for (const lane of LANES) laneParts[lane].list.scrollTop = boardScroll.lanes[lane] || 0;
+        lanesEl.scrollLeft = boardScroll.left;
+        showSelected();
+      }
+    };
+    // Bring the open task's card into view inside the board, without moving the page itself.
+    const showSelected = () => {
+      const card = lanesEl.querySelector(".task-card.selected");
+      if (!card) return;
+      const list = card.parentElement, c = card.getBoundingClientRect(), v = list.getBoundingClientRect(), b = lanesEl.getBoundingClientRect();
+      if (c.top < v.top || c.bottom > v.bottom) list.scrollTop += c.top - v.top - 4;
+      if (v.left < b.left) lanesEl.scrollLeft += v.left - b.left - 8;
+      else if (v.right > b.right) lanesEl.scrollLeft += v.right - b.right + 8;
     };
     const renderDetail = async () => {
       if (!selected) return;
