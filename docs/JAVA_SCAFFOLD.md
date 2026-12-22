@@ -63,6 +63,12 @@ results were never read, so every story was reported as "tests not run". AAI now
   (found on the PC: #57 spent its steps inventing a run.json). A cancelled recovery task resumed by Retry does
   the same.
 
+## Browser check without Playwright's Chromium (fix v15)
+
+The app verification opens every page in a browser. When Playwright's own Chromium is not installed (an offline PC
+cannot download it), AAI uses Microsoft Edge, which every Windows 10/11 PC has, or Google Chrome. Set the variable
+`AAI_BROWSER` to the path of a Chromium-based browser to choose one.
+
 ## Turning it off
 
 Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring

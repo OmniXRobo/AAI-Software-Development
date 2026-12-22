@@ -472,7 +472,10 @@ BROWSER_JS = r"""
 const { chromium } = require('playwright');
 const cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
 (async () => {
-  const browser = await chromium.launch();
+  let browser;
+  for (const opts of [{}, { channel: 'msedge' }, { channel: 'chrome' }]) {
+    try { browser = await chromium.launch(opts); break; } catch (e) { if (opts.channel === 'chrome') throw e; }
+  }
   const context = await browser.newContext({ extraHTTPHeaders: cfg.headers || {} });
   if (cfg.cookies && cfg.cookies.length) await context.addCookies(cfg.cookies);
   const out = [];
@@ -500,6 +503,26 @@ const cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
 """
 
 
+EDGE_PATHS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+              r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+              r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+              r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"]
+
+
+def _launch(chromium: Any) -> tuple[Any, str]:
+    """Playwright's own Chromium first, then a browser already on the PC. Found on the intranet PC: Playwright for
+    Python was installed without its Chromium download (no internet), but Windows always has Microsoft Edge."""
+    errors = []
+    for label, kw in ([("AAI_BROWSER", {"executable_path": os.environ["AAI_BROWSER"]})] if os.environ.get("AAI_BROWSER") else []) + \
+            [("Playwright Chromium", {}), ("Microsoft Edge", {"channel": "msedge"}), ("Google Chrome", {"channel": "chrome"})] + \
+            [(path, {"executable_path": path}) for path in EDGE_PATHS if Path(path).is_file()]:
+        try:
+            return chromium.launch(headless=True, **kw), label
+        except Exception as e:  # noqa: BLE001 - try the next browser
+            errors.append(f"{label}: {str(e).splitlines()[0][:120]}")
+    raise RuntimeError("no browser could be started (" + "; ".join(errors) + ")")
+
+
 def browser_check(base: str, pages: list[str], headers: dict[str, str], cookies: list[dict[str, Any]],
                   shots: Path) -> tuple[list[dict[str, Any]] | None, str]:
     """Open every page in a real browser. Python Playwright first, then Node Playwright; (None, reason) if neither."""
@@ -509,7 +532,7 @@ def browser_check(base: str, pages: list[str], headers: dict[str, str], cookies:
 
         out = []
         with sync_playwright() as pw:
-            b = pw.chromium.launch()
+            b, used = _launch(pw.chromium)
             ctx = b.new_context(extra_http_headers=headers)
             if cookies:
                 ctx.add_cookies(cookies)
@@ -534,11 +557,11 @@ def browser_check(base: str, pages: list[str], headers: dict[str, str], cookies:
                 out.append(r)
                 page.close()
             b.close()
-        return out, "Python Playwright"
+        return out, f"Python Playwright ({used})"
     except ImportError:
         py_reason = "Playwright for Python is not installed"
     except Exception as e:  # noqa: BLE001 - e.g. its browser is missing: try Node's
-        py_reason = f"Python Playwright failed: {str(e).splitlines()[0][:200]}"
+        py_reason = f"Python Playwright failed: {str(e).splitlines()[0][:400]}"
     if not shutil.which("node"):
         return None, py_reason + "; no Node.js either: pages were not opened in a browser"
     with tempfile.TemporaryDirectory() as td:

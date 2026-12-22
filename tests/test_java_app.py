@@ -152,3 +152,27 @@ def test_a_whole_app_recovery_with_a_passing_build_writes_the_foundation_and_sto
     class Failing(Me):
         def _verify(self, ctx, cmds): return [{"argv": ["mvn"], "ok": False, "output": "error"}]
     assert AgentRunner._foundation_only(Failing(), H(), state, Ctx(), {"instructions": "x"}, [["mvn"]]) is None
+
+
+def test_the_browser_check_falls_back_to_edge_when_playwrights_chromium_is_missing(monkeypatch):
+    # Found on the intranet PC: Playwright for Python without its Chromium download; Windows has Edge.
+    tried = []
+
+    class Chromium:
+        def launch(self, **kw):
+            tried.append(kw)
+            if kw.get("channel") != "msedge":
+                raise RuntimeError("BrowserType.launch: Executable doesn't exist at C:\\\\...\\\\chrome-headless-shell.exe")
+            return "edge"
+    monkeypatch.delenv("AAI_BROWSER", raising=False)
+    assert evidence._launch(Chromium()) == ("edge", "Microsoft Edge")
+    assert tried[0] == {"headless": True} and tried[1] == {"headless": True, "channel": "msedge"}
+
+    class Nothing:
+        def launch(self, **kw):
+            raise RuntimeError("missing")
+    try:
+        evidence._launch(Nothing())
+        raise AssertionError("expected a failure")
+    except RuntimeError as e:
+        assert "Microsoft Edge: missing" in str(e)
