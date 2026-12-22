@@ -1255,6 +1255,19 @@ class PipelineEngine:
         tech = ctx.get("technology") or {}
         ws = self._workspace(p)
         self._set_stage(stage["id"], "running", message="Starting the application and checking it")
+        if LANGUAGE.get(tech.get("id") or "") == "java":
+            from ..harness import java_app
+            if java_app.applies(ws):
+                # Sign-in, roles, test accounts, access rules, pages and run.json of a scaffolded Spring Boot app
+                # come from AAI's templates (fix v14), written from the plan, the stories and the mock-ups.
+                try:
+                    made = java_app.foundation(ws)
+                    self.audit.record(actor="pipeline", actor_type="system", action="pipeline.java_foundation",
+                                      project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                                      details={"roles": made["roles"], "endpoints": made["endpoints"],
+                                               "screens": len(made["screens"])})
+                except Exception as e:  # noqa: BLE001 - the gate reports what is missing
+                    logging.getLogger(__name__).warning("Java foundation not written: %s", e)
         try:
             gate = self.evidence_gate or ev_mod.run_gate
             res = gate(ws, language=LANGUAGE.get(tech.get("id") or "", "python"),
