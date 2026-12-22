@@ -598,9 +598,11 @@
       }
       if (s.type === "approval" && s.approval_id && s.status === "waiting") acts.push(h("div", { class: "row" },
         h("a", { class: "btn", href: `#/approvals/${s.approval_id}`, testid: `open-approval-${s.key}` }, t("open_approval"))));
-      if (s.key === "deploy_test" && ["blocked", "failed"].includes(s.status) && can("integrations.manage")) {
-        acts.push(h("p", { class: "muted" }, t("local_test_target_hint")), h("div", { class: "row" },
-          h("button", { class: "btn", testid: "local-test-target", onclick: () => post("local_test_target", {}) }, t("local_test_target"))));
+      if (s.key === "deploy_test" && ["blocked", "failed", "succeeded"].includes(s.status) && can("integrations.manage")) {
+        // fix v19: also after a deployment, to put the latest screens on the test server (the next stages run again)
+        const again = s.status === "succeeded";
+        acts.push(h("p", { class: "muted" }, t(again ? "local_test_again_hint" : "local_test_target_hint")), h("div", { class: "row" },
+          h("button", { class: "btn", testid: "local-test-target", onclick: () => post("local_test_target", {}) }, t(again ? "local_test_again" : "local_test_target"))));
       }
       if (["failed", "blocked"].includes(s.status) || (p.status === "cancelled" && s.status === "running")) {
         const note = h("input", { placeholder: t("retry_note"), testid: `retry-note-${s.key}` });

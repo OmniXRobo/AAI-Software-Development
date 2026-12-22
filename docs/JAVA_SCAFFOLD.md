@@ -146,3 +146,6 @@ backend looked the same as built ones. AAI now generates the screens from the co
   and looks for the record in the list. The app verification and the system test run it in the browser, then confirm
   the record through the API. If the sample record is refused by a business rule, that is reported as major. If the
   save fails or the record is missing, that blocks.
+- **Getting the new screens onto the test server.** "Use this PC as the test server" writes AAI's current screens
+  before it builds. After a deployment, row 18 offers "Deploy again on this PC", which redeploys and runs the system
+  test and the stages after it again.
