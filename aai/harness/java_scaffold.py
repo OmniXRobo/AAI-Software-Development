@@ -722,20 +722,12 @@ def _one(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any], v
         notes.append(f"moved {len(moved)} earlier file(s) that did not compile or duplicated these classes to"
                      f" docs/aai/quarantine/task-{ctx.task_id}: " + ", ".join(moved[:8]))
     svc = next(r for r in files if r.endswith("Service.java") and "/service/" in r and "src/main" in r)
-    # The model's only code: business-rule checks, kept when the build and tests still pass.
-    if stories and fields:
-        var = sh["entity"][:1].lower() + sh["entity"][1:]
-        rules = _ask_rules(runner, agent, state, hooks, sh, fields, var, stories)
-        if rules:
-            before = (ws / svc).read_text(encoding="utf-8")
-            (ws / svc).write_text(with_rules(before, rules), encoding="utf-8")
-            check = run_argv(ctx.policy, maven_argv(["mvn", "-q", "test"]), timeout=900)
-            if check.ok:
-                notes.append("business-rule checks added from the acceptance criteria")
-            else:
-                (ws / svc).write_text(before, encoding="utf-8")
-                notes.append("the model's business-rule checks broke the build or tests and were removed")
-            hooks.emit("scaffold_rules", {"kept": check.ok})
+    # The model's only code: business-rule checks, kept when the build and tests still pass (see java_rules). Only
+    # a create or update service enforces them; rules of other items' stories go there (java_rules.fill).
+    if stories and fields and sh["kind"] in ("create", "update"):
+        from . import java_rules
+        sids = re.findall(r"^- (\S+) ", stories, re.M)
+        notes.append(java_rules.apply(runner, agent, ctx, hooks, state, ws / svc, sh["entity"], fields, sids, stories))
     written = sorted(r for r in files)
     hooks.emit("scaffold_files", {"item": item_id, "entity": sh["entity"], "kind": sh["kind"], "files": written,
                                   "fields": [f["name"] for f in fields]})

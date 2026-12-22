@@ -75,6 +75,28 @@ Edge asks every site for `/favicon.ico` by itself, and the 404 failed the browse
 now serves a small icon, a favicon 404 is never counted as an application error, and a failed resource in a
 browser finding names its URL.
 
+## Business rules and the code review (fix v17)
+
+On the PC every AAI:RULES block was empty while story coverage said 100 %. The valid sample sets Boolean flags such
+as `isDuplicate` to true, so the model's checks failed the tests and were removed. Rules across records, such as
+duplicate bookings or scheduling conflicts, could not be written at all. The code review (#59) never finished,
+because the model was left to explore hundreds of drafts, caches and quarantined copies.
+
+- `aai/harness/java_rules.py`: the model answers with single-record checks plus `unique` and `no_overlap`, and AAI
+  writes the Java and a test for each. Rules go into the create (or update) service of the story's entity, starting
+  with `// AAI rules for <story ids>`. The sample is retried with false flags before checks are dropped.
+- A story whose acceptance criteria state a rule ("prevent", "duplicate", "conflict", "overlap", "at most", ...)
+  that no such block implements is reported as partial by the app verification and as a high issue by the review.
+  A whole-app development task writes the missing rules first.
+- `aai/harness/driven_review.py`: for scaffolded apps the review is driven by AAI. Fixed checks run first (rule gaps,
+  passwords in configuration). Then each source file is shown to the model with line numbers, one at a time, with
+  a fixed JSON answer format. AAI writes docs/aai/CODE_REVIEW.md, verdict FAIL on any high issue, and lists the
+  files the model could not review. If more than a quarter could not be reviewed, the task fails rather than
+  passing. `AAI_DRIVEN_REVIEW=all` uses it for every project, and `0` turns it off.
+- Listings leave out design drafts, design caches, quarantine, backups and build output. `read_file` on a missing
+  path names the same file elsewhere in the project.
+- A person's Retry on a pipeline row starts the automatic fix cycles afresh.
+
 ## Turning it off
 
 Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring

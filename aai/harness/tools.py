@@ -118,6 +118,29 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 
 # --- built-in tool handlers ----------------------------------------------------
 
+def _same_name(workspace: Path, name: str) -> list[str]:
+    """Files of that name elsewhere in the project, outside the folders a listing leaves out. Found on the intranet
+    PC (#59): the reviewer guessed com/example/bustripwebapp/TripDetailsService.java; the real one is in service/."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(workspace):
+        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"} and not _listing_noise(d)]
+        if name in filenames:
+            out.append(Path(dirpath, name).relative_to(workspace).as_posix())
+        if len(out) >= 5:
+            break
+    return sorted(out)
+
+
+LISTING_NOISE = {"design_drafts", "target", "quarantine", "backups", "screenshots"}
+
+
+def _listing_noise(name: str) -> bool:
+    """Folders a listing of the project leaves out (they can still be listed by path): earlier design drafts,
+    design caches, build output, files AAI set aside. Found on the intranet PC (#59): the reviewer's listing was
+    hundreds of draft mock-ups and cache files, cut off before any source file."""
+    return name in LISTING_NOISE or name.startswith(".design_cache")
+
+
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     root = ctx.policy.resolve(str(args.get("path") or "."))  # "" from a model means the workspace root
     pattern = str(args.get("pattern") or "*")
@@ -137,6 +160,7 @@ def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     out = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}
+                             and not _listing_noise(d)
                              and (not source_only or not excluded(Path(dirpath,d).relative_to(ctx.policy.workspace).as_posix())))
         for f in sorted(filenames):
             rel = Path(dirpath, f).relative_to(ctx.policy.workspace).as_posix()
@@ -160,7 +184,9 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         if excluded(p.relative_to(ctx.policy.workspace).as_posix()):
             return ToolResult(False, "Source-only: this path is historical generated output, not source. Do not inspect it until real build verification.")
     if not p.is_file():
-        return ToolResult(False, f"File not found: {args['path']}")
+        same = _same_name(ctx.policy.workspace, p.name)
+        return ToolResult(False, f"File not found: {args['path']}" + (
+            ". A file with this name is at: " + ", ".join(same[:5]) + " (read that path)" if same else ""))
     if p.stat().st_size > 2_000_000:
         return ToolResult(False, "File larger than 2 MB; read a line range.")
     lines = p.read_text(encoding="utf-8", errors="replace").splitlines()

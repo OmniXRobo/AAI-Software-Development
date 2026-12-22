@@ -118,8 +118,9 @@ def test_a_spring_boot_item_is_scaffolded_and_done(factory, fake_server, monkeyp
                         created_by="admin")
     status = o.run_once()
     assert status == "succeeded", o.task(tid)["error"]
-    assert len(calls) == 2  # fields and rules: the model wrote no file itself
-    assert "a trip needs at least one seat" in (ws / svc).read_text()
+    assert len(calls) == 1  # fields only: the model wrote no file itself
+    # A details service never calls its own check, so its rules go to the create service (java_rules, fix v17).
+    assert "AAI rules for" not in (ws / svc).read_text()
     assert (ws / "docs/aai/quarantine").is_dir()  # the model's old root-package TripDetailsService was moved aside
     plan = json.loads((ws / "docs/aai/dev_plan.json").read_text())
     assert plan[0]["status"] == "done" and svc in plan[0]["files"] and plan[0]["tests"]

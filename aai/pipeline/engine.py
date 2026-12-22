@@ -1796,6 +1796,12 @@ class PipelineEngine:
                 p["context"]["fix_cycles"] = 0
                 self._save_ctx(pid, p["context"])
             p = self.get(pid)
+            if p["context"].get("fix_cycles"):
+                # A person's Retry is a decision to try again: the automatic fix cycles start afresh. Found on the
+                # intranet PC: verify_app had used all 3, so a failing review after Retry stopped without a fix.
+                p["context"]["fix_cycles"] = 0
+                self._save_ctx(pid, p["context"])
+                p = self.get(pid)
             stage = next((s for s in p["stages"] if s["key"] == key), None)
             if p.get("status") == "cancelled" and stage and stage["status"] == "running" and stage.get("task_id") \
                     and self.orch.task(stage["task_id"])["status"] not in ("queued", "running", "paused",

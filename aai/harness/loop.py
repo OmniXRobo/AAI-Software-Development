@@ -310,13 +310,20 @@ class AgentRunner:
                 done = java_scaffold.run(self, agent, task, ctx, hooks, state, verify_cmds)
                 if done is not None:
                     return done
-        if agent.id == "technical_recovery" and verify_cmds and not source_mode:
+        if agent.id in BUILD_AGENTS and verify_cmds and not source_mode:
             passed = True  # a resumed task (e.g. #57, cancelled and retried) ran its baseline before
-            if not state.get("recovery_baseline"):
+            if agent.id == "technical_recovery" and not state.get("recovery_baseline"):
                 passed = self._recovery_baseline(hooks, state, ctx, verify_cmds, gate["tools"])
             if passed and not state.get("foundation_checked"):
                 state["foundation_checked"] = True
-                done = self._foundation_only(hooks, state, ctx, task, verify_cmds)
+                done = self._foundation_only(hooks, state, ctx, task, verify_cmds, agent)
+                if done is not None:
+                    return done
+        if agent.id == "code_review" and not state.get("review_done"):
+            from . import driven_review
+            if driven_review.enabled() and driven_review.applies(Path(ctx.policy.workspace)):
+                # The review is driven by AAI; the model judges one file at a time (found on the PC: #59).
+                done = driven_review.run(self, agent, task, ctx, hooks, state)
                 if done is not None:
                     return done
         # One workspace hash per unchanged read-only sequence, never reused after a write/command.
@@ -655,16 +662,23 @@ class AgentRunner:
             switch("ten steps passed without a file written")
 
     def _foundation_only(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext, task: dict[str, Any],
-                         verify_cmds: list[list[str]]) -> "RunResult | None":
+                         verify_cmds: list[list[str]], agent: AgentSpec | None = None) -> "RunResult | None":
         """A whole-app recovery task on a scaffolded Spring Boot app whose build and tests already pass has nothing
         for the model to repair: what the app verification still asks for (run.json, sign-in, test users, pages,
         access rules) AAI writes itself. Found on the intranet PC (#57, after #56): the baseline passed, and the
         model spent its steps inventing a run.json with a jar, pages and accounts the app did not have."""
-        from . import java_app, java_scaffold
+        from . import java_app, java_rules, java_scaffold
         ws = Path(ctx.policy.workspace)
-        if java_scaffold.item_from_task(task.get("instructions") or task.get("title") or "") or \
-                not java_app.applies(ws) or java_scaffold.open_items(ws):
+        text = task.get("instructions") or task.get("title") or ""
+        if java_scaffold.item_from_task(text) or not java_app.applies(ws) or java_scaffold.open_items(ws):
             return None
+        if "Independent code review" in text and not java_rules.gaps(ws):
+            return None  # the review's own findings are for the model to fix; missing rules AAI writes itself
+        if agent is not None and agent.id != "technical_recovery" and \
+                not all(r["ok"] for r in self._verify(ctx, verify_cmds)):
+            return None  # the coding agent starts from a failing build: it fixes that first
+        # Business rules the stories state that no service checks yet (found on the PC: all blocks empty).
+        notes = java_rules.fill(self, agent, ctx, hooks, state) if java_scaffold.enabled() else []
         try:
             info = java_app.foundation(ws)
         except Exception as e:  # noqa: BLE001 - the agent loop goes on as before
@@ -676,7 +690,14 @@ class AgentRunner:
         if not all(r["ok"] for r in results):
             return None
         hooks.checkpoint(state["step"], state)
-        return RunResult("succeeded", "The build and tests pass and every plan item is built. AAI wrote the"
+        rest = java_rules.gaps(ws)
+        if rest:
+            state["messages"].append({"role": "user", "content": "AAI could not write the business rules of "
+                                      + ", ".join(sorted(rest)) + " (" + "; ".join(notes)[:600] + "). Write them in"
+                                      " the create service's AAI:RULES block, starting with the line"
+                                      " '// AAI rules for <story ids>', with a test each, then call finish."})
+            return None
+        return RunResult("succeeded", ("; ".join(notes) + ". " if notes else "") + "The build and tests pass and every plan item is built. AAI wrote the"
                          " application foundation (sign-in, a test user per role, access rules, a page per approved"
                          f" screen, docs/aai/run.json) for roles {', '.join(info['roles'])}. The verification passes;"
                          " the app verification checks the running application next.", state["step"], results,
