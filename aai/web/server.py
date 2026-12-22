@@ -1613,6 +1613,29 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.retry(pid, body.stage, user=ctx.user, note=body.note)
         return f.pipelines.get(pid)
 
+    @app.post("/api/pipelines/{pid}/local_test_target")
+    def pipeline_local_test_target(pid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        """'Use this PC as the test server' on a blocked test deployment (fix v18): an administrator defines the
+        project's test target as AAI's local deployment of the Spring Boot app (127.0.0.1 only), then it retries."""
+        from ..integrations.local_deploy import local_target
+        p = pipeline_for(ctx, pid)
+        ws = f.orchestrator.workspace(p["project_id"])
+        if not (ws / "pom.xml").is_file():
+            raise HTTPException(400, "This PC can be the test server only for a Java (Maven) application. Define a"
+                                     " test target on the Integration page.")
+        name = f"This PC (project {p['project_id']}, test)"
+        existing = [c for c in f.connections.list(p["project_id"], "deploy_target") if c["name"] == name]
+        try:
+            if not existing:
+                f.connections.create(kind="deploy_target", name=name, project_id=p["project_id"],
+                                     config=local_target(), created_by=ctx.user.username)
+        except ConnectionError_ as e:
+            raise HTTPException(400, str(e)) from e
+        f.audit.record(actor=ctx.user.username, action="deploy.local_test_target", project_id=p["project_id"],
+                       target=f"pipeline:{pid}", details={"url": local_target()["url"]})
+        f.pipelines.retry(pid, "deploy_test", user=ctx.user)
+        return f.pipelines.get(pid)
+
     @app.post("/api/pipelines/{pid}/skip")
     def pipeline_skip(pid: int, body: StageActionIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         pipeline_for(ctx, pid)
