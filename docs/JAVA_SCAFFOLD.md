@@ -97,6 +97,20 @@ because the model was left to explore hundreds of drafts, caches and quarantined
   path names the same file elsewhere in the project.
 - A person's Retry on a pipeline row starts the automatic fix cycles afresh.
 
+## Test server on this PC and the system test (fix v18)
+
+- On a blocked or failed "Deploy to the test server" row, an administrator can press "Use this PC as the test
+  server". AAI defines the project's test target (`aai/integrations/local_deploy.py`). It builds the jar, copies it
+  to `.aai_deploy/test/`, stops only the copy it started itself, and starts the new one on
+  http://127.0.0.1:18080 (this PC only) with the test accounts and the in-memory H2 database. Data is not kept
+  between deployments. It waits for /login, then the pipeline's health check and load test run. "/" answers 302
+  (to sign-in) without a session, which counts as up.
+- The system test stage ("Automated functional, UI (Playwright), API and security tests on the test server") is
+  run by AAI for scaffolded apps (`aai/quality/system_test.py`). The app verification's checks run against the
+  deployed URL (evidence under docs/aai/evidence/test_server/), and TEST_REPORT.md gives each test case its story's
+  result. The report states that test-case steps were not executed one by one; manual testing covers them.
+- A different server: define a deploy_target on the Integration page instead, and that one is used.
+
 ## Turning it off
 
 Set the environment variable `AAI_SCAFFOLD=0` before starting AAI. Without the scaffold, the agent loop builds Spring

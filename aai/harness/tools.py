@@ -131,7 +131,7 @@ def _same_name(workspace: Path, name: str) -> list[str]:
     return sorted(out)
 
 
-LISTING_NOISE = {"design_drafts", "target", "quarantine", "backups", "screenshots"}
+LISTING_NOISE = {".aai_deploy", "design_drafts", "target", "quarantine", "backups", "screenshots"}
 
 
 def _listing_noise(name: str) -> bool:

@@ -72,7 +72,8 @@ def run_deployment(connection: dict[str, Any], workspace: Path, secret: str | No
     if workspace.resolve() not in (workdir, *workdir.parents):
         raise PermissionError("Deployment workdir escapes the workspace")
     env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
-                                                                 "USERPROFILE", "HOME", "PATHEXT", "COMSPEC")}
+                                                                 "USERPROFILE", "HOME", "PATHEXT", "COMSPEC", "AAI_TOOLS_DIR",
+                                                                 "AAI_MAVEN_REPO", "JAVA_HOME", "MAVEN_OPTS")}
     env.update({"AAI_ENVIRONMENT": cfg["environment"], "AAI_TARGET_URL": cfg["url"], "AAI_WORKSPACE": str(workspace)})
     if secret:
         env["AAI_DEPLOY_SECRET"] = secret

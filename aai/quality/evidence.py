@@ -46,7 +46,7 @@ TEST_CASES = "docs/aai/test_cases.json"
 PLAN = "docs/aai/dev_plan.json"
 MOCKUPS = "docs/aai/mockups"
 
-COPY_SKIP = {".git", ".aai", "__pycache__", ".pytest_cache", "node_modules", "target", "bin", "obj", ".venv"}
+COPY_SKIP = {".git", ".aai", ".aai_deploy", "__pycache__", ".pytest_cache", "node_modules", "target", "bin", "obj", ".venv"}
 TEST_FILE = re.compile(r"(^test_.*\.py$|.*_test\.py$|.*Tests?\.java$|.*Tests?\.cs$|.*Test\.php$|.*\.(test|spec)\.[jt]sx?$)")
 CODE_EXT = {".py", ".java", ".cs", ".php", ".js", ".ts", ".jsx", ".tsx", ".html", ".cshtml", ".jsp", ".sql",
             ".twig", ".blade.php", ".vue", ".kt", ".go", ".rb", ".xml", ".json", ".css", ".yml", ".yaml"}
@@ -669,14 +669,37 @@ def _matches(rule_path: str, path: str) -> bool:
 
 
 # ---------------------------------------------------------------------------------------------- the gate
+class _Deployed:
+    """The application already running on the test server (fix v18): checked where it is, never started or stopped."""
+
+    def __init__(self, base: str) -> None:
+        self.base, self.port = base.rstrip("/"), None
+
+    def start(self, wait: float = 60.0) -> str | None:
+        import httpx
+        try:
+            httpx.get(self.base + "/", timeout=15, trust_env=False)
+            return None
+        except httpx.HTTPError as e:
+            return f"The test server at {self.base} does not answer: {e}"
+
+    def server_errors(self) -> list[str]:
+        return []
+
+    def stop(self) -> None:
+        pass
+
+
 def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | None = None, browser: bool = True,
-             start_wait: float = 60.0) -> dict[str, Any]:
-    """Collect the evidence and decide. Writes docs/aai/evidence/EVIDENCE.json and VERIFICATION_REPORT.md."""
+             start_wait: float = 60.0, base_url: str | None = None) -> dict[str, Any]:
+    """Collect the evidence and decide. Writes docs/aai/evidence/EVIDENCE.json and VERIFICATION_REPORT.md. With
+    base_url, the deployed application there is checked instead of a copy AAI starts, and the files go to
+    docs/aai/evidence/test_server/."""
     t0 = time.time()
     ws = ws.resolve()
     if language == "java":
         start_wait = max(start_wait, 180.0)  # a Spring Boot jar on an office PC can take a minute to start
-    out_dir = ws / EVIDENCE_DIR
+    out_dir = ws / EVIDENCE_DIR / ("test_server" if base_url else "")
     out_dir.mkdir(parents=True, exist_ok=True)
     stories = _load_json(ws / STORIES, [])
     cases = _load_json(ws / TEST_CASES, [])
@@ -717,7 +740,7 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
     else:
         import httpx
 
-        app = RunningApp(ws, cfg, out_dir / "server.log")
+        app = _Deployed(base_url) if base_url else RunningApp(ws, cfg, out_dir / "server.log")
         try:
             err = app.start(start_wait)
             ev["app"] = {"started": err is None, "error": err, "port": app.port}
@@ -863,8 +886,9 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
     blockers = [f for f in findings if f["severity"] == "blocker"]
     ev["verdict"] = "PASS" if not blockers else "FAIL"
     ev["seconds"] = round(time.time() - t0, 1)
-    (ws / EVIDENCE_JSON).write_text(json.dumps(ev, indent=2, ensure_ascii=False), encoding="utf-8")
-    (ws / REPORT_MD).write_text(report_markdown(ev), encoding="utf-8")
+    ev["base_url"] = base_url
+    (out_dir / Path(EVIDENCE_JSON).name).write_text(json.dumps(ev, indent=2, ensure_ascii=False), encoding="utf-8")
+    (out_dir / Path(REPORT_MD).name).write_text(report_markdown(ev), encoding="utf-8")
     return ev
 
 

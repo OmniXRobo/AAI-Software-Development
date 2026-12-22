@@ -326,6 +326,25 @@ class AgentRunner:
                 done = driven_review.run(self, agent, task, ctx, hooks, state)
                 if done is not None:
                     return done
+        if agent.id == "regression_testing" and not state.get("system_test_done"):
+            from . import driven_review
+            from ..quality import system_test
+            url = system_test.url_from(task.get("instructions") or "")
+            if driven_review.enabled() and url and driven_review.applies(Path(ctx.policy.workspace)):
+                # Tests on the test server run by AAI against the deployed app (fix v18; see quality/system_test).
+                state["system_test_done"] = True
+                hooks.emit("system_test", {"url": url})
+                try:
+                    verdict, md, ev = system_test.run(Path(ctx.policy.workspace), url)
+                except Exception as e:  # noqa: BLE001 - reported, never a pass
+                    return self._fail(hooks, state, f"The system test could not run: {e}", "")
+                saved = self.registry.execute(ctx, "save_artifact", {"kind": "test_report", "content": md})
+                if not saved.ok:
+                    return self._fail(hooks, state, "The test report could not be saved: " + saved.output[:300], "")
+                hooks.checkpoint(state["step"], state)
+                return RunResult("succeeded", f"System test by AAI on {url}: verdict {verdict}, story coverage"
+                                 f" {ev.get('coverage', {}).get('percent', 0)} %. See docs/aai/TEST_REPORT.md.",
+                                 state["step"], state=state)
         # One workspace hash per unchanged read-only sequence, never reused after a write/command.
         fp_cache = WorkspaceFingerprint(ctx.policy.workspace, fingerprint) if coding else None
         saved_plan_context = plan_context(ctx.policy.workspace) if coding else ""

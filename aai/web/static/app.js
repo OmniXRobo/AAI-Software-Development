@@ -598,6 +598,10 @@
       }
       if (s.type === "approval" && s.approval_id && s.status === "waiting") acts.push(h("div", { class: "row" },
         h("a", { class: "btn", href: `#/approvals/${s.approval_id}`, testid: `open-approval-${s.key}` }, t("open_approval"))));
+      if (s.key === "deploy_test" && ["blocked", "failed"].includes(s.status) && can("integrations.manage")) {
+        acts.push(h("p", { class: "muted" }, t("local_test_target_hint")), h("div", { class: "row" },
+          h("button", { class: "btn", testid: "local-test-target", onclick: () => post("local_test_target", {}) }, t("local_test_target"))));
+      }
       if (["failed", "blocked"].includes(s.status) || (p.status === "cancelled" && s.status === "running")) {
         const note = h("input", { placeholder: t("retry_note"), testid: `retry-note-${s.key}` });
         acts.push(note, h("div", { class: "row" },
