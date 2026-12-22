@@ -321,7 +321,25 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
 
     with pytest.raises(PipelineError):  # developers cannot sign off manual testing
         P.confirm(p, "manual_testing", user=users["developer"], ok=True)
+    # fix v20: a tester rejects with a defect; development runs again and the next sign-off shows what was done
+    P.confirm(p, "manual_testing", user=users["qa_engineer"], ok=False, note="Trip save button does nothing")
+    assert P.get(p)["context"]["defects"][0]["status"] == "open"
+    drive(f)
+    redo = f.orchestrator.task(stage(f, p, "development")["task_id"])
+    assert "[manual_testing] Manual testing by" in redo["instructions"] and "save button does nothing" in redo["instructions"]
+    if status(f, p).get("approve_test_deploy") == "waiting":
+        approve(f, p, "approve_test_deploy", users["technical_lead"])
+    drive(f)
+    assert status(f, p)["manual_testing"] == "waiting", status(f, p)
+    defect = P.get(p)["context"]["defects"][0]
+    assert defect["status"] in ("code_changed", "not_fixed") and defect["task_id"] == redo["id"]
+    msg = stage(f, p, "manual_testing")["message"]
+    assert "Defects reported earlier" in msg and "(1) Trip save button does nothing" in msg, msg
+    assert ("code changed in task" if defect["status"] == "code_changed" else "NOT FIXED") in msg
     P.confirm(p, "manual_testing", user=users["qa_engineer"], ok=True, note="Smoke-tested trip screen")
+    ctx = P.get(p)["context"]
+    assert ctx["defects"][0]["status"].startswith("reviewed_")
+    assert not [n for n in ctx["fix_notes"] if n["stage"] == "manual_testing"]
     # the end-to-end tests saved a screenshot of the trip screen (the manual shows it)
     (ws / "docs/aai/screenshots").mkdir(parents=True, exist_ok=True)
     (ws / "docs/aai/screenshots/trip-create.png").write_bytes(

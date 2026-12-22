@@ -1244,8 +1244,35 @@ class PipelineEngine:
                     self._fail_or_fix(p, stage, d, f"{d['title']}: verdict {verdict or 'missing'}. See "
                                                    f"{ARTIFACTS[d['artifact']]}:\n{content[:1500]}")
                     return False
-        self._set_stage(stage["id"], "succeeded", evidence=evidence, message=result.get("summary") or "done")
+        msg = result.get("summary") or "done"
+        if d.get("plan"):
+            worked = self._record_defects(p, task["id"])
+            if worked:
+                evidence["defects"] = worked
+                msg = f"{msg} Testers' defects: " + "; ".join(
+                    f"{x['n']} {'code changed' if x['status'] == 'code_changed' else 'NOT FIXED (no code changed)'}"
+                    for x in worked) + "."
+        self._set_stage(stage["id"], "succeeded", evidence=evidence, message=msg)
         return True
+
+    def _record_defects(self, p: dict[str, Any], task_id: int) -> list[dict[str, Any]]:
+        """fix v20: what the development stage did about each defect a tester reported. Found on the intranet PC: a
+        rejected manual-testing sign-off restarted development, the whole-app task ended without reading the
+        tester's note, and the same application came back for sign-off. Shown again at the next sign-off."""
+        ctx = p["context"]
+        defects = ctx.setdefault("defects", [])
+        last = [n for n in ctx.get("fix_notes") or [] if n.get("stage") == "manual_testing"][-1:]
+        if last and not defects:
+            # a sign-off rejected before this version: its note is only in fix_notes
+            defects.append({"n": 1, "by": "", "note": str(last[0].get("detail")), "at": now_iso(), "status": "open"})
+        open_ = [x for x in defects if x.get("status") == "open"]
+        if not open_:
+            return []
+        changed = self._wrote_code(task_id)
+        for x in open_:
+            x.update(status="code_changed" if changed else "not_fixed", task_id=task_id)
+        self._save_ctx(p["id"], ctx)
+        return open_
 
     def _run_evidence(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         """AAI verifies the application itself (aai/quality/evidence.py); no language model is involved."""
@@ -1335,7 +1362,17 @@ class PipelineEngine:
 
     def _run_confirmation(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         if stage["status"] != "waiting":
-            self._set_stage(stage["id"], "waiting", message=f"Waiting for {', '.join(sorted(CONFIRMERS[d['confirm_as']]))}")
+            msg = f"Waiting for {', '.join(sorted(CONFIRMERS[d['confirm_as']]))}"
+            earlier = [x for x in p["context"].get("defects") or [] if x.get("status") in ("code_changed", "not_fixed")]
+            if d["key"] == "manual_testing" and earlier:
+                # fix v20: the testers see what happened to each defect they reported before
+                msg += ". Defects reported earlier, check each one: " + " ".join(
+                    f"({x['n']}) {str(x.get('note'))[:300]}: " + (f"code changed in task #{x.get('task_id')}."
+                                                                if x["status"] == "code_changed" else
+                                                                f"NOT FIXED, task #{x.get('task_id')} changed no code.")
+                    for x in earlier)
+            self._set_stage(stage["id"], "waiting", message=msg,
+                            evidence={"earlier_defects": earlier} if d["key"] == "manual_testing" and earlier else None)
         return False
 
     def _run_tfs_sync(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
@@ -1661,6 +1698,20 @@ class PipelineEngine:
             if ok:
                 self._set_stage(stage["id"], "succeeded", evidence={"by": user.username, "note": note},
                                 message=f"Confirmed by {user.username}" + (f": {note}" if note else ""))
+            if key == "manual_testing":
+                for x in p["context"].get("defects") or []:
+                    if x.get("status") in ("code_changed", "not_fixed"):
+                        x["status"] = f"reviewed_{x['status']}"  # the tester has seen it at this sign-off
+                if ok:  # signed off: the testers' earlier defect notes are no longer work to do
+                    p["context"]["fix_notes"] = [n for n in p["context"].get("fix_notes") or []
+                                                 if n.get("stage") != "manual_testing"]
+                else:
+                    defects = p["context"].setdefault("defects", [])
+                    defects.append({"n": len(defects) + 1, "by": user.username, "note": note, "at": now_iso(),
+                                    "status": "open"})
+                self._save_ctx(pid, p["context"])
+            if ok:
+                pass  # signed off: the stage succeeded above
             elif key == "manual_testing":
                 # Defects found by testers go straight back to development, then every test runs again.
                 p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"Manual testing by"

@@ -152,6 +152,12 @@ def test_a_whole_app_recovery_with_a_passing_build_writes_the_foundation_and_sto
     class Failing(Me):
         def _verify(self, ctx, cmds): return [{"argv": ["mvn"], "ok": False, "output": "error"}]
     assert AgentRunner._foundation_only(Failing(), H(), state, Ctx(), {"instructions": "x"}, [["mvn"]]) is None
+    # fix v20: a tester's defect sent the work back: the foundation is written, then the model fixes the defect
+    state = {"step": 3, "messages": []}
+    task = {"instructions": "Build the application\n\nFAILURES TO FIX FROM LATER STAGES (most recent last):\n"
+                            "- [manual_testing] Manual testing by qa found: the trip list is empty after saving"}
+    assert AgentRunner._foundation_only(Me(), H(), state, Ctx(), task, [["mvn"]]) is None
+    assert "the trip list is empty after saving" in state["messages"][-1]["content"]
 
 
 def test_the_browser_check_falls_back_to_edge_when_playwrights_chromium_is_missing(monkeypatch):
