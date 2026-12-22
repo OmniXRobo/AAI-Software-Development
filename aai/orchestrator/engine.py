@@ -76,6 +76,9 @@ class Orchestrator:
         self.gateway = gateway
         # Callables (task_id) -> reason or None, asked when an agent calls finish (the pipeline registers one).
         self.finish_checks: list[Any] = []
+        # Callables (task, actor) -> new status or None, asked before a task is retried (the pipeline registers one:
+        # fix v24, a whole-app development task starts afresh instead of resuming old instructions).
+        self.retry_handlers: list[Any] = []
         self.registry = registry
         self.catalog = catalog
         self.knowledge = knowledge
@@ -253,6 +256,12 @@ class Orchestrator:
         new = transitions.get(action, {}).get(t["status"])
         if not new:
             raise OrchestratorError(f"Cannot {action} a task that is {t['status']}.")
+        if action == "retry":
+            for handler in self.retry_handlers:
+                handled = handler(t, actor)
+                if handled:
+                    self.add_event(task_id, "retry", {"by": actor, "handled": handled})
+                    return handled
         if action == "retry":
             resume_model = t["status"] == "failed" and (t.get("result") or {}).get("summary") in ("Model unavailable", "QA design incomplete")
             if t["agent_id"] == "ui_ux_design" and t["status"] == "failed":

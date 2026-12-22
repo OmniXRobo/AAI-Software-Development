@@ -1232,3 +1232,29 @@ def test_retry_starts_a_fresh_whole_app_task_instead_of_resuming_an_old_one(fact
     P.retry(p, "development", user=users["technical_lead"])
     assert o.task(old)["status"] == "cancelled"  # not resumed
     assert stage(f, p, "development")["task_id"] != old
+
+
+def test_task_page_retry_of_an_old_whole_app_task_starts_a_new_one(factory, fake_server, env):
+    """fix v24: on the intranet PC, Retry resumed #64 (first started before v23) at step 70. The task page's Retry goes
+    through the orchestrator, so the pipeline answers it there: a new whole-app task. An item task still resumes."""
+    users, fake, pid = env
+    f, P, o = factory, factory.pipelines, factory.orchestrator
+    model = Model()
+    fake_server.replies = model
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    fake_server.replies = _dev_item(model, ["D1"])
+    P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
+    old = o.create_task(project_id=pid, title="Build the application (old)", agent_id="autonomous_coding",
+                        created_by=f"pipeline:{p}")
+    f.db.execute("UPDATE tasks SET status='failed' WHERE id=?", (old,))
+    P._set_stage(stage(f, p, "development")["id"], "failed", task_id=old, evidence={"task_id": old}, message="failed")
+    (ws / "docs/aai/dev_plan.json").write_text(json.dumps([{"id": "D1", "title": "Trip rules", "status": "done",
+                                                            "files": [], "tests": []}]))
+    assert o.control(old, "retry", "technical_lead") == "restarted"
+    assert o.task(old)["status"] == "failed"  # not resumed
+    assert stage(f, p, "development")["task_id"] != old
+    item = o.create_task(project_id=pid, title="D2", agent_id="autonomous_coding", created_by=f"pipeline:{p}",
+                         instructions="THIS TASK: build only plan item D2 (Trips).")
+    f.db.execute("UPDATE tasks SET status='failed' WHERE id=?", (item,))
+    assert o.control(item, "retry", "technical_lead") != "restarted"

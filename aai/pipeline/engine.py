@@ -341,6 +341,7 @@ class PipelineEngine:
         self.manual_video: dict[str, Any] = {"required": True, "rate": 1.0}
         self.design_defaults: dict[str, Any] = {}  # settings "design": organisation, colours, fonts
         orchestrator.finish_checks.append(self._artifact_finish_check)
+        orchestrator.retry_handlers.append(self._retry_whole_app)
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -1860,6 +1861,39 @@ class PipelineEngine:
         self.audit.record(actor=actor, action="pipeline.restart", project_id=p["project_id"],
                           target=f"pipeline:{pid}", details={"from": key, "reason": reason})
 
+    @staticmethod
+    def _whole_app(task: dict[str, Any]) -> bool:
+        from ..harness.java_scaffold import item_from_task
+        return task.get("agent_id") in ("autonomous_coding", "technical_recovery") \
+            and item_from_task(task.get("instructions") or "") is None
+
+    def _retry_whole_app(self, task: dict[str, Any], actor: str) -> str | None:
+        """fix v24: Retry of a pipeline's whole-app development task, from anywhere (task page, row, an older task),
+        starts a new task with the current instructions instead of resuming the old one. Found on the intranet PC:
+        Retry resumed #64 at step 70 with instructions written before the tester's defect and two fixes."""
+        by = str(task.get("created_by") or "")
+        if not by.startswith("pipeline:") or not self._whole_app(task):
+            return None
+        try:
+            pid = int(by.split(":", 1)[1])
+            p = self.get(pid)
+        except (ValueError, KeyError, PipelineError):
+            return None
+        stage = next((s for s in p["stages"] if s["key"] == "development"), None)
+        if stage is None or stage["status"] == "succeeded" and stage.get("task_id") != task["id"]:
+            return None  # development has moved on: an old task's Retry does not reset the pipeline
+        if stage.get("task_id") and stage["task_id"] != task["id"]:
+            try:
+                if self.orch.task(stage["task_id"])["status"] in ("queued", "running", "paused", "pause_requested"):
+                    return None  # another development task is at work
+            except (OrchestratorError, KeyError):
+                pass
+        with self._lock:
+            self._restart(pid, "development", actor=actor, reason=f"retry of task #{task['id']}: a new task with the"
+                                                                  " current instructions")
+        self.advance(pid)
+        return "restarted"
+
     def stage_of_task(self, task_id: int) -> dict[str, Any] | None:
         """The pipeline stage whose current task this is (fix v23: Retry on the task page goes through the stage)."""
         return self.db.one("SELECT pipeline_id, key FROM pipeline_stages WHERE task_id=?", (task_id,))
@@ -1932,9 +1966,10 @@ class PipelineEngine:
                         track["tasks"] = []
                 self._save_ctx(pid, p["context"])
                 self._restart(pid, key, actor=user.username, reason="retry: reopened blocked plan items")
-            elif key == "development" and stage and stage.get("task_id") and not (stage.get("evidence") or {}).get("focus") \
+            elif key == "development" and stage and stage.get("task_id") \
                     and stage["status"] in ("failed", "running", "blocked") \
-                    and self.orch.task(stage["task_id"])["status"] in ("failed", "cancelled", "blocked"):
+                    and self.orch.task(stage["task_id"])["status"] in ("failed", "cancelled", "blocked") \
+                    and self._whole_app(self.orch.task(stage["task_id"])):
                 # fix v23: a whole-app development task is not resumed: its instructions (findings, testers' defects)
                 # may be out of date. Found on the intranet PC: Retry resumed #64 at step 30 with old instructions.
                 self._restart(pid, key, actor=user.username, reason=note or "retry: a new task with the current"

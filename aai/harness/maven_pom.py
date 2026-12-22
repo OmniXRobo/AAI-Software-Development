@@ -226,3 +226,58 @@ def scaffold(workspace: Path, name: str) -> bool:
     pom.parent.mkdir(parents=True, exist_ok=True)
     pom.write_text(template("com.example", artifact[:60]), encoding="utf-8")
     return True
+
+
+# -- offline build problems in pom.xml (fix v24) -------------------------------------------------------------------------
+# Found on the intranet PC (#64, after fix v23): pom.xml had gained maven-failsafe-plugin and maven-surefire-plugin
+# 3.0.0-M5, which the offline Maven repository does not hold, so `mvn -o verify` stopped before compiling.
+PLUGIN_UNRESOLVED = re.compile(r"Plugin ([\w.\-]+):([\w.\-]+):([\w.\-${}]+) or one of its dependencies could not be"
+                               r" resolved|Failed to read artifact descriptor for ([\w.\-]+):([\w.\-]+):(?:jar|pom|maven-plugin):")
+POM_PROBLEM = re.compile(r"could not be resolved|Non-resolvable|Non-parseable POM|Malformed POM|"
+                         r"'dependencies\.dependency\.version'|Unresolveable build extension|"
+                         r"Some problems were encountered while processing the POMs|The build could not read \d+ project|"
+                         r"PluginResolutionException|DependencyResolutionException|ProjectBuildingException|"
+                         r"Unknown packaging|Could not find artifact|in offline mode", re.I)
+
+
+def pom_problem(output: str) -> bool:
+    """Does Maven's output say the build stopped on pom.xml (resolution or parsing), before any code ran?"""
+    return bool(POM_PROBLEM.search(output or ""))
+
+
+def drop_plugins(text: str, output: str) -> tuple[str, list[str]]:
+    """Remove the <plugin> blocks Maven could not resolve offline (spring-boot-maven-plugin only loses its version:
+    the Spring Boot parent manages it). Maven's built-in lifecycle plugins then come from the parent."""
+    bad = set()
+    for m in PLUGIN_UNRESOLVED.finditer(output or ""):
+        g, a = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(5))
+        bad.add((g, a))
+    notes = []
+    for g, a in sorted(bad):
+        block = re.compile(r"\s*<plugin>(?:(?!</plugin>).)*?<artifactId>\s*" + re.escape(a) + r"\s*</artifactId>"
+                           r"(?:(?!</plugin>).)*?</plugin>", re.S)
+        if a == "spring-boot-maven-plugin":
+            for m in list(block.finditer(text))[::-1]:
+                inner = re.sub(r"\s*<version>[^<]*</version>", "", m.group(0), count=1)
+                text = text[:m.start()] + inner + text[m.end():]
+            notes.append(f"{g}:{a}: version removed (the Spring Boot parent manages it)")
+            continue
+        text, n = block.subn("", text)
+        if n:
+            notes.append(f"{g}:{a}: removed ({n} block(s); not in the offline Maven repository)")
+    return text, notes
+
+
+def rebuild(text: str, extra: list[tuple[str, str, str]] | None = None) -> tuple[str, list[str]]:
+    """pom.xml from AAI's template, keeping groupId, artifactId and the dependencies the template's stack manages."""
+    group, artifact, deps = _salvage(text)
+    try:
+        root = ET.fromstring(text.encode("utf-8"))  # nosec B314 - the project's own file
+        g, a = _text(_find(root, "groupId")), _text(_find(root, "artifactId"))
+        group, artifact = g or group, a or artifact
+    except ET.ParseError:
+        pass
+    kept = [d for d in deps if d[1] not in ("spring-boot-starter-parent", "spring-boot-dependencies")]
+    return template(group, artifact, None, kept + list(extra or [])), [
+        f"pom.xml rebuilt from AAI's Spring Boot {boot_version()} template (groupId {group}, artifactId {artifact},"
+        f" {len(kept)} of its dependencies kept; plugins, repositories and versions it set were dropped)"]
