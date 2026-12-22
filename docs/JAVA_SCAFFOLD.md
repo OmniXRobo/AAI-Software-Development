@@ -203,3 +203,31 @@ after being refused. Retry on the task page resumed the old task at step 30, wit
   files, the task stops (and the build is checked as above).
 - **Retry.** Retry on a whole-app development task, on its row or on its task page, starts a new task with the
   current instructions instead of resuming the old one.
+
+## Repairing pom.xml, stopping instead of guessing, and Retry from anywhere (fix v24)
+
+Found on the intranet PC (#64, after v23): pom.xml had gained maven-surefire-plugin and maven-failsafe-plugin
+3.0.0-M5. The offline Maven repository does not hold them, so `mvn -o -q verify` failed before compiling, the v23
+restore had nothing to put back, and the broken build went to the model, which failed at step 76. Retry then resumed
+the old #64 at step 70: the task page's Retry went through the orchestrator, which did not ask the pipeline.
+
+- **pom.xml repair** (`java_restore.fix_pom`, `maven_pom.drop_plugins`, `maven_pom.rebuild`). When the build output
+  shows a pom.xml problem (a plugin or dependency that can't be resolved offline, invalid XML, a missing version, a
+  wrong Spring Boot parent or Java version), AAI first removes the plugins and dependencies it can't use and corrects
+  versions. spring-boot-maven-plugin only loses its version, which the parent manages. If that is not enough, AAI
+  rebuilds pom.xml from its Spring Boot 3.5.16 template, keeping the groupId, artifactId and the dependencies the
+  parent manages. If a rebuild doesn't help either, the previous pom.xml goes back. Each change leaves a copy in
+  `docs/aai/backups/`, and the jar stays `target/app.jar`.
+- **Then the full restore** (fix v23) runs, and a scaffolded service whose AAI:RULES block no longer compiles gets an
+  empty block (the old file is kept in quarantine; the rules are written again from the stories).
+- **pom.xml is AAI's.** In a scaffolded Java app the model can't change pom.xml, in development and recovery tasks.
+- **Recovery tasks** get the same limits and put-back as development tasks (both are build agents).
+- **Stop instead of guessing.** If AAI's own repair can't get a passing build, a whole-app task stops at once with
+  "AAI stopped this task without giving the broken build to the model", and the end of the build output.
+- **Retry from anywhere.** Retry of a pipeline's whole-app development task, on the row or on the task page, and for
+  a task first started before v23, starts a new task with the current instructions. An item task still resumes.
+
+Checked with real offline Maven on a scaffolded copy: #64's combined damage (the 3.0.0-M5 plugins, the broken
+controller, four extra classes), an unknown dependency and one without a version, invalid XML, parent 2.7.99 with
+Java 1.8, compiler plugin 3.99 with a repository, spring-boot-maven-plugin 9.9.9 without finalName, and broken code
+in a business-rule block. All built and passed after AAI's repair, with target/app.jar.

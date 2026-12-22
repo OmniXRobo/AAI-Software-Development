@@ -195,43 +195,92 @@ class AgentRunner:
         result = self._run_task(agent, task, ctx, hooks, resume_state)
         return self._keep_green(agent, ctx, hooks, result)
 
-    def _green_start(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext, verify_cmds: list[list[str]]) -> None:
-        """fix v23: a development task on a scaffolded Spring Boot app starts from a passing build. If the build fails,
-        AAI first puts the scaffold back together (java_restore.restore); a passing build is then copied, so a task
-        that breaks it ends with that copy put back (_keep_green). Found on the intranet PC: #64 started green and
-        ended with a controller that did not compile and four extra classes."""
-        from . import java_app, java_restore
+    def _green_start(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext, verify_cmds: list[list[str]],
+                     task: dict[str, Any] | None = None) -> "RunResult | None":
+        """fix v23/v24: a development or recovery task on a scaffolded Spring Boot app starts from a passing build.
+        If the build fails, AAI repairs it itself: pom.xml (plugins and dependencies Maven cannot use offline, then
+        a rebuild from AAI's template), the scaffolded files from their templates, extra classes aside. A passing
+        build is copied, so a task that breaks it gets it back (_keep_green). If AAI cannot get a passing build, a
+        whole-app task stops here with the facts: the model is not given a broken build. Found on the intranet PC:
+        #64 started green and ended with a controller that did not compile, four extra classes and failsafe and
+        surefire 3.0.0-M5 plugins the offline Maven repository does not hold."""
+        from . import java_app, java_restore, java_scaffold, maven_pom
         ws = Path(ctx.policy.workspace)
         state["green_checked"] = True
         if not java_app.applies(ws):
-            return
+            return None
         hooks.emit("development_phase", {"phase": "verifying", "step": state["step"]})
         results = self._verify(ctx, verify_cmds)
-        if not all(r["ok"] for r in results):
-            fixed = java_restore.restore(ws, ctx.task_id)
-            try:
-                java_app.foundation(ws)
-            except Exception:  # noqa: BLE001 - the verification below says what is still wrong
-                pass
-            results = self._verify(ctx, verify_cmds)
-            if fixed["moved"] and not all(r["ok"] for r in results):
-                java_restore.put_back(ws, ctx.task_id, fixed["moved"])
-                fixed["moved"] = []
+
+        def out() -> str:
+            return "\n".join(str(r.get("output") or "") for r in results if not r["ok"])
+
+        def ok() -> bool:
+            return all(r["ok"] for r in results)
+        if not ok():
+            done: list[str] = []
+            if maven_pom.pom_problem(out()):
+                done += [f"pom.xml: {n}" for n in java_restore.fix_pom(ws, out())]
                 results = self._verify(ctx, verify_cmds)
-            ok = all(r["ok"] for r in results)
-            hooks.emit("scaffold_restored", {**fixed, "build": "passes" if ok else "fails"})
-            note = ("AAI put the scaffolded files back from its templates (business rules kept): "
+                if not ok() and maven_pom.pom_problem(out()):
+                    done += java_restore.rebuild_pom(ws)
+                    results = self._verify(ctx, verify_cmds)
+            fixed = {"restored": [], "moved": []}
+            if not ok():
+                fixed = java_restore.restore(ws, ctx.task_id)
+                try:
+                    java_app.foundation(ws)
+                except Exception:  # noqa: BLE001 - the verification below says what is still wrong
+                    pass
+                results = self._verify(ctx, verify_cmds)
+                if not ok() and not any("rebuilt" in d for d in done):
+                    # pom.xml is AAI's: rebuilt from the template (e.g. a starter the code needs was removed)
+                    pom = ws / "pom.xml"
+                    prev = pom.read_text(encoding="utf-8", errors="replace") if pom.is_file() else ""
+                    done += java_restore.rebuild_pom(ws)
+                    results = self._verify(ctx, verify_cmds)
+                    if not ok() and prev:
+                        pom.write_text(prev, encoding="utf-8")
+                        done[-1] += " - it did not help, so the previous pom.xml was put back"
+                        results = self._verify(ctx, verify_cmds)
+                if not ok():
+                    # A business-rule block that no longer compiles is emptied (kept in quarantine); the rules are
+                    # written again from the stories (java_rules.fill, before the model is asked anything).
+                    emptied = java_restore.clear_broken_rules(ws, out(), ctx.task_id)
+                    if emptied:
+                        fixed["rules_cleared"] = emptied
+                        results = self._verify(ctx, verify_cmds)
+                if fixed["moved"] and not ok():
+                    java_restore.put_back(ws, ctx.task_id, fixed["moved"])
+                    fixed["kept_back"] = fixed["moved"]
+                    fixed["moved"] = []
+                    results = self._verify(ctx, verify_cmds)
+            hooks.emit("scaffold_restored", {**fixed, "pom": done, "build": "passes" if ok() else "fails"})
+            note = (("AAI repaired the application itself. " if ok() else "AAI could not repair the build by itself."
+                     " What it tried: ")
+                    + ("; ".join(done) + ". " if done else "")
+                    + "Scaffolded files put back from AAI's templates (business rules kept): "
                     + (", ".join(fixed["restored"][:10]) or "none")
                     + (f"; moved {len(fixed['moved'])} extra class(es) to docs/aai/quarantine/task-{ctx.task_id}-restore: "
                        + ", ".join(fixed["moved"][:10]) if fixed["moved"] else "")
-                    + (". The build and tests pass now." if ok else ". The build still fails."))
+                    + ("; business rules that did not compile were removed from " + ", ".join(fixed["rules_cleared"])
+                       + " (they are written again from the stories)" if fixed.get("rules_cleared") else "")
+                    + (". The build and tests pass now." if ok() else ". The build still fails."))
             state["restore_note"] = note
             state["messages"].append({"role": "user", "content": note})
-            if not ok:
-                return
+            if not ok():
+                text = (task or {}).get("instructions") or (task or {}).get("title") or ""
+                if java_scaffold.item_from_task(text):
+                    return None  # an item task: the scaffold's own repair and the model go on as before
+                first = next(r for r in results if not r["ok"])
+                return self._fail(hooks, state, note + " AAI stopped this task without giving the broken build to"
+                                  " the model, which cannot repair it reliably. The build output is below; send it to"
+                                  " support.\n$ " + " ".join(map(str, first["argv"])) + "\n"
+                                  + str(first.get("output") or "")[-1500:], "", results)
         state["green_snapshot"] = java_restore.snapshot(ws, ctx.task_id) > 0
         state["green_cmds"] = verify_cmds
         hooks.emit("green_snapshot", {"task_id": ctx.task_id})
+        return None
 
     def _keep_green(self, agent: AgentSpec, ctx: ToolContext, hooks: Hooks, result: RunResult) -> RunResult:
         state = result.state or {}
@@ -380,7 +429,9 @@ class AgentRunner:
                 if done is not None:
                     return done
         if agent.id in BUILD_AGENTS and verify_cmds and not source_mode and not state.get("green_checked"):
-            self._green_start(hooks, state, ctx, verify_cmds)
+            stopped = self._green_start(hooks, state, ctx, verify_cmds, task)
+            if stopped is not None:
+                return stopped
         if agent.id in BUILD_AGENTS and verify_cmds and not source_mode:
             passed = True  # a resumed task (e.g. #57, cancelled and retried) ran its baseline before
             if agent.id == "technical_recovery" and not state.get("recovery_baseline"):

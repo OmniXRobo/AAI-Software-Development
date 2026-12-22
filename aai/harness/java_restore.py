@@ -184,7 +184,14 @@ def guard_scaffold_write(ws: Path, p: Path) -> str | None:
         rel = p.resolve().relative_to(ws.resolve()).as_posix()
     except ValueError:
         return None
-    if not rel.endswith(".java") or not java_scaffold.enabled() or not java_app.applies(ws):
+    if not java_scaffold.enabled() or not java_app.applies(ws):
+        return None
+    if rel == "pom.xml":
+        # fix v24: found on the intranet PC, pom.xml gained plugins the offline Maven repository does not hold
+        return ("Refused: pom.xml of this application is managed by AAI (Spring Boot parent, the starters it needs,"
+                " offline Maven). Nothing was changed. Do not edit it: change services and tests instead. If the build"
+                " fails on pom.xml, say so when you call finish.")
+    if not rel.endswith(".java"):
         return None
     text = _read(p)
     if MARK in text and re.search(r"/(controller|model|repository)/", rel):
@@ -196,3 +203,67 @@ def guard_scaffold_write(ws: Path, p: Path) -> str | None:
                 " hand. Nothing was written. Put the check in the existing service's AAI:RULES block, with a test in"
                 " its ServiceTest.")
     return None
+
+
+def fix_pom(ws: Path, output: str) -> list[str]:
+    """fix v24: the pom.xml problems Maven names (unresolvable plugins and dependencies, a wrong parent), fixed in
+    place. A copy of the old pom.xml is kept in docs/aai/backups."""
+    from . import maven_pom
+    from .java_scaffold import drop_broken_dependencies
+    ws = Path(ws)
+    pom = ws / "pom.xml"
+    if not pom.is_file():
+        return []
+    before = _read(pom)
+    notes = maven_pom.repair_file(ws)
+    text, dropped = maven_pom.drop_plugins(_read(pom), output)
+    if dropped:
+        pom.write_text(text, encoding="utf-8")
+        notes += ["plugin " + d for d in dropped]
+    notes += ["dependency " + d + " removed (not usable offline)" for d in drop_broken_dependencies(ws, output)]
+    if notes:
+        _backup(ws, before, "pom.xml.before-fix")
+        from . import java_app
+        java_app.ensure_pom(ws)  # sign-in starter and target/app.jar, which run.json starts
+    return notes
+
+
+def rebuild_pom(ws: Path) -> list[str]:
+    """fix v24: pom.xml from AAI's template, with what the scaffold and the application foundation need."""
+    from . import java_app, maven_pom
+    from .java_scaffold import ensure_dependencies
+    ws = Path(ws)
+    pom = ws / "pom.xml"
+    before = _read(pom)
+    text, notes = maven_pom.rebuild(before)
+    _backup(ws, before, "pom.xml.before-rebuild")
+    pom.write_text(text, encoding="utf-8")
+    ensure_dependencies(ws)
+    java_app.ensure_pom(ws)
+    return notes
+
+
+def _backup(ws: Path, text: str, name: str) -> None:
+    if text:
+        b = Path(ws) / "docs/aai/backups" / name
+        b.parent.mkdir(parents=True, exist_ok=True)
+        b.write_text(text, encoding="utf-8")
+
+
+def clear_broken_rules(ws: Path, output: str, task_id: Any) -> list[str]:
+    """fix v24: a scaffolded service whose AAI:RULES block no longer compiles gets an empty block; the old service is
+    kept in quarantine."""
+    from .java_scaffold import compile_errors, with_rules
+    ws = Path(ws)
+    out = []
+    for rel in compile_errors(output, ws):
+        p = ws / rel
+        text = _read(p)
+        if MARK not in text or RULES_BEGIN not in text or RULES_END not in text or "/service/" not in rel:
+            continue
+        keep = ws / "docs/aai/quarantine" / f"task-{task_id}-restore" / rel
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        keep.write_text(text, encoding="utf-8")
+        p.write_text(with_rules(text, ""), encoding="utf-8")
+        out.append(rel)
+    return out
