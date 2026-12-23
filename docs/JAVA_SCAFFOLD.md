@@ -298,3 +298,23 @@ runs detached, without a console, so Windows opened a new console window for eve
 (Maven through mvn.cmd, java, git, the test server). `aai/winproc.py`, loaded with the aai package, gives every
 process AAI starts the CREATE_NO_WINDOW flag, unless the caller set its own flags (the launcher's detached start
 keeps its own). Output capture, timeouts and stopping are unchanged.
+
+## Screens in AAI's enterprise design (fix v28)
+
+Found on the intranet PC: the user expected the built application to look like the UI/UX Design page's draft #26
+(an enterprise redesign draft, which was never approved). The test server still showed a page deployed before v19,
+and the v19 screens used a plain layout of their own.
+
+- The generated screens now use the draft's design system:
+  - a dark side menu with an icon for each screen, and a "Not built yet" tag on screens that aren't built;
+  - a top bar with the English/Arabic switch and Sign out, and breadcrumbs that show whether the screen is built;
+  - white cards on a light background, with the draft's colours.
+- A screen with a list shows a selected-record panel, a search box, a status filter, and the table of real saved
+  records with View and action buttons. Its form is a two-column card. A details-only screen finds a record by
+  number and shows it in the selected-record panel.
+- A screen that isn't built keeps the same layout, with a "Not built yet" banner and a link to its approved design.
+- The verification reads the parts of each built page in the browser (by data-testid) and reports, without
+  blocking, a part its approved mock-up has that the page lacks: navigation, a table, a search box, a status filter,
+  a selected-record panel or a form.
+- No approval step is needed for the look. It comes from AAI's screen template, not from which design is approved.
+  The "Approved design" link on each screen still shows the approved mock-up from docs/aai/mockups/.
