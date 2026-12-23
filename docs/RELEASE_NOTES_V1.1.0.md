@@ -24,20 +24,23 @@ What was tested and what could not be tested is in [ACCEPTANCE_REPORT_V1.1.0.md]
   no internet. Java keeps its own foundation.
 * **AAI names the error.** It checks the syntax of a file when an agent writes it, names broken files before the first
   step, and puts the first real error of a build, with file and line, on top.
-* A small model no longer copies AAI's own note about an old file into the file.
+* A small model no longer copies AAI's own note about an old file into the file. An answer that only repeats itself is
+  stopped, and the finished part is kept.
 * An unchanged file is not read again, passed checks are reused until a file changes, and a solution that failed is not
   tried again. Simple work can go to a light model and hard work to a strong one (Local LLM Manager).
 
 ## Speed
 
-The dashboard, agents, projects and scorecard pages answer 4 to 300 times faster on a large database, the task list sends
-less than 1 % of the data it sent, and five times as many people can work at the same time. See the report.
+The dashboard, agents, projects and scorecard pages answer 4 to 390 times faster on a large database, and the task list
+sends less than 1 % of the data it sent. With 8 people at the same time AAI answers 108 requests a second instead of 6. See
+the report.
 
 ## Safety and reliability
 
 * A stopped or timed-out command ends with every program it started. .NET builds leave no build servers behind.
 * Stopping a task or using the kill switch reaches a running command within about a second.
 * A backup is restored completely or not at all. The database is copied before its structure changes.
+* On PostgreSQL no task could be started. That is fixed.
 * A user could test a database connection of a project they have no access to. That is closed.
 * The size of requests is limited, and so are failed sign-ins from one address.
 

@@ -43,12 +43,13 @@ f.db.close()
 
 
 class Installed:
-    def __init__(self, package: Path, where: Path) -> None:
-        self.root = where / "AAI_Software_Factory"
+    def __init__(self, package: Path, where: Path, in_place: bool = False) -> None:
+        """``in_place``: installed in the folder it was unpacked to. The Windows installer of 1.0.26 works only so."""
         unpacked = where / "package"
         with zipfile.ZipFile(package) as z:
             z.extractall(unpacked)
         source = next(unpacked.iterdir())
+        self.root = source if in_place else where / "AAI_Software_Factory"
         env = {**os.environ, "AAI_ADMIN_PASSWORD": PASSWORD, "AAI_ADMIN_USER": "admin"}
         if WINDOWS:
             cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(source / "install.ps1"),
@@ -136,7 +137,7 @@ def main() -> int:
         expect("sign-in after the restore", fresh.sign_in()["projects"], ["Kept project"])
         fresh.aai("stop")
         if a.old:
-            old = Installed(a.old.resolve(), Path(tmp) / "old")
+            old = Installed(a.old.resolve(), Path(tmp) / "old", in_place=True)
             print("Installed", a.old.name, flush=True)
             old.seed()
             before = old.content()

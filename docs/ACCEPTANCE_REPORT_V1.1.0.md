@@ -14,7 +14,7 @@ Ubuntu. The raw results are in the repository under `docs/verification/`.
 | 4 | Agents work more efficiently | Passed | See "Speed" and "Real local model" |
 | 5 | Builds and tests give real evidence | Passed | PHP, Node.js and .NET tests are now really run |
 | 6 | Security and permission tests | Passed | Hostile requests to every route, role tests |
-| 7 | Install, backup, restore, upgrade | Passed on Linux | "Installation". On Windows only the program and its tests were run |
+| 7 | Install, backup, restore, upgrade | Passed on Linux | "Installation". @@WIN@@ |
 | 8 | Database content kept | Passed | Record counts before and after upgrade and rollback |
 | 9 | No critical or high defect open | None known | The remaining limits are below |
 | 10 | Windows and Linux | Passed for the program and tests | Automatic tests on both |
@@ -58,7 +58,18 @@ repeats it. Times are medians.
 
 | | 1.0.26, patch-035 | 1.1.0 |
 |---|---:|---:|
-@@SPEED@@
+| Dashboard | 2,210 ms | 7.9 ms |
+| Agents page | 2,122 ms | 5.4 ms |
+| Projects page | 208 ms | 4.7 ms |
+| Scorecard | 2,830 ms | 748 ms |
+| Data sent for the task list | 3,800 KB | 31 KB |
+| Data sent for the approvals | 472 KB | 12 KB |
+| 8 people at once: answers per second | 6.0 | 108.5 |
+| 8 people at once: median wait | 388 ms | 45 ms |
+| 8 people at once: 95 % wait less than | 5,970 ms | 193 ms |
+| Read the code again, nothing changed | 268 ms | 186 ms |
+| Text sent to the model for one scripted task | 179,850 characters | 134,416 characters |
+| Writing single events | 5,865/s | 5,040/s |
 
 Two values became slower, and both are small. Single events are written about 14 % slower, because of the new indexes. While 8 people use AAI
 at once, saving one step of an agent takes 10 ms instead of 0.4 ms, because AAI now answers 18 times as many requests in

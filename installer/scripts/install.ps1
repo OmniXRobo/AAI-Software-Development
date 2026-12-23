@@ -152,7 +152,8 @@ if (Test-Path -LiteralPath $existingPidFile) {
 }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 if ((Resolve-Path $Package).Path -ne (Resolve-Path $InstallDir).Path) {
-    robocopy $Package $InstallDir /E /NFL /NDL /NJH /NJS /XJ /XD home venv | Out-Null
+    # Full paths: the bare name "venv" also left out Python's own Lib\venv, and step 7 failed.
+    robocopy $Package $InstallDir /E /NFL /NDL /NJH /NJS /XJ /XD (Join-Path $Package "home") (Join-Path $Package "runtime\venv") | Out-Null
     if ($LASTEXITCODE -ge 8) { Fail "Copy failed (robocopy code $LASTEXITCODE)." }
 }
 if (Test-Path (Join-Path $InstallDir "runtime\python\python.exe")) { $py = Join-Path $InstallDir "runtime\python\python.exe" }
