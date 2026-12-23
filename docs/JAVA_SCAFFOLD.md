@@ -318,3 +318,26 @@ and the v19 screens used a plain layout of their own.
   a selected-record panel or a form.
 - No approval step is needed for the look. It comes from AAI's screen template, not from which design is approved.
   The "Approved design" link on each screen still shows the approved mock-up from docs/aai/mockups/.
+
+## One language at a time, the app's name, and real approvals (fix v29)
+
+Found on the intranet PC: in English the menu, home cards and titles were Arabic (the approved mock-ups are
+Arabic only), in Arabic the field labels, table headings, statuses and the app name ("Application") were English,
+and nothing could approve a trip: Trip Approval records all stayed DRAFT.
+
+- Every name has an English and an Arabic form (`aai/harness/app_words.py`), offline: the project's
+  `docs/aai/translations.json` (`{"app": {"en": ..., "ar": ...}, "terms": {"Trip Id": "رقم الرحلة"}}`), the
+  English/Arabic pairs of its design drafts, AAI's glossary, then word-by-word composition. An Arabic-only mock-up
+  title gives the Arabic name; the English name then comes from the screen id. Statuses (DRAFT, APPROVED, ...) and
+  action buttons are shown by name in the page's language.
+- The app is named from `translations.json`, the requirements' title or project line, or the Maven project name.
+- The app verification reports, as a major finding, every screen with a name that has no Arabic form ("language").
+- An approval screen (its id says approval or authorization, or its mock-up has Approve and Reject buttons) gets
+  `POST <api>/{id}/approve` and `/reject` (`aai/harness/java_approval.py`). Only a pending record can be decided
+  (409 otherwise). Only the roles whose stories speak of approving, and admin, may decide; with no such story, admin
+  alone. The buttons are on the record's row and in the selected-record panel.
+- An entity with an approved flag and a key the approval entity has too (approved + tripId) gets the flag from the
+  approvals when a record is created (`ApprovalLink`); the form shows it as "filled from the approval".
+- The form self-test approves the saved record on an approval screen, and gives a record that needs an approval
+  one first. A failing Approve is a blocking finding.
+- The saved records show when a screen opens (v28 loaded them only after a save).
