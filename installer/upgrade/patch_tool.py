@@ -119,7 +119,7 @@ def answering_version(url: str) -> str:
 def start_aai(root: Path, expected: str = "") -> bool:
     say("Starting AAI (the first start can take a minute) ...")
     starter = root / "START_AAI.cmd"
-    if starter.exists():
+    if os.name == "nt" and starter.exists():
         subprocess.Popen(["cmd", "/c", str(starter)], cwd=str(root), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:

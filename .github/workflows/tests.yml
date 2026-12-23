@@ -77,3 +77,39 @@ jobs:
       - name: Hostile requests to every route
         if: ${{ !cancelled() }}
         run: python tools/attack_check.py
+
+  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26 and undoes the upgrade.
+  installers:
+    name: installers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install setuptools wheel -r requirements.txt
+      - name: Build the packages
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -sSfL -o python.nupkg https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg
+            HOW="--target win_amd64 --runtime-nupkg $PWD/python.nupkg"
+          else
+            HOW="--target manylinux2014_x86_64 --no-runtime"
+          fi
+          python installer/build_installer.py $HOW --out dist/new
+          python installer/upgrade/build_upgrade.py --out dist/upgrade
+          git worktree add old ce72234
+          cp installer/build_installer.py old/installer/
+          (cd old && python installer/build_installer.py $HOW --out ../dist/old)
+      - name: Install, start, back up, restore, upgrade, undo
+        run: python tools/installer_check.py --full dist/new/*.zip --old dist/old/*.zip --upgrade dist/upgrade/AAI_V*_Upgrade_Installer/
