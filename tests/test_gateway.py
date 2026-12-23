@@ -127,7 +127,10 @@ def test_usage_summary_adds_each_call_once(factory):
 
     def same():
         for period, where in (("all", ""), ("current", marked.format("IN")), ("historical", marked.format("NOT IN"))):
-            assert sorted(g.usage_summary(period), key=lambda r: (r["model_id"], r["purpose"])) == db.query(old.format(where))
+            rows = [{k: v if v is None or isinstance(v, str) else int(v) for k, v in r.items()} for r in db.query(old.format(where))]
+            new = sorted(g.usage_summary(period), key=lambda r: (r["model_id"], r["purpose"]))
+            for a, b in zip(new, rows, strict=True):  # PostgreSQL rounds the average, SQLite cuts it
+                assert abs((a.pop("avg_latency_ms") or 0) - (b.pop("avg_latency_ms") or 0)) <= 1 and a == b
     same()
     db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens, latency_ms, ok)"
                " VALUES ('2026-01-01', 'm1', 'ep1', 'coder', 5, 6, 7, 1)")

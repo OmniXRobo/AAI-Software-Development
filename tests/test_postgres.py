@@ -15,6 +15,8 @@ from aai.storage.postgres import translate, translate_ddl
 def test_translation():
     assert translate("SELECT * FROM t WHERE a=? AND b LIKE '%?%'") == "SELECT * FROM t WHERE a=%s AND b LIKE '%%?%%'"
     assert translate("INSERT OR IGNORE INTO t (a) VALUES (?)") == "INSERT INTO t (a) VALUES (%s) ON CONFLICT DO NOTHING"
+    assert translate("UPDATE t SET n=MIN(n+1,m), k=MAX(k-1, 0) WHERE id=(SELECT MAX(id) FROM t)") == \
+        "UPDATE t SET n=LEAST(n+1,m), k=GREATEST(k-1, 0) WHERE id=(SELECT MAX(id) FROM t)"
     ddl = translate_ddl("CREATE TABLE x (id INTEGER PRIMARY KEY AUTOINCREMENT, n INTEGER, r REAL, b BLOB);"
                         " CREATE VIRTUAL TABLE code_fts USING fts5(project_id UNINDEXED, path, content)")
     assert "BIGSERIAL PRIMARY KEY" in ddl and "n BIGINT" in ddl and "DOUBLE PRECISION" in ddl and "BYTEA" in ddl

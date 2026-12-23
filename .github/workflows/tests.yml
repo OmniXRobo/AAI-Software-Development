@@ -20,7 +20,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +53,17 @@ jobs:
           python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); print('AAI_TEST_BROWSER=' + p.chromium.executable_path); p.stop()" >> "$GITHUB_ENV"
       - name: Python tests
         run: python -m pytest -q -p no:cacheprovider -ra
+      - name: Python tests with AAI's own data in PostgreSQL (server mode)
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PGPASSWORD: aai-ci
+          AAI_TEST_POSTGRES: host=127.0.0.1 port=5432 dbname=aai_test user=aai
+          AAI_TEST_PG: 127.0.0.1:5432:aai_test:aai:aai-ci
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "CREATE USER aai PASSWORD 'aai-ci'" -c "CREATE DATABASE aai_test OWNER aai"
+          psql -h 127.0.0.1 -U aai aai_test -c "CREATE TABLE buses (id int PRIMARY KEY, plate text NOT NULL)" -c "INSERT INTO buses VALUES (1, 'DXB-1001')"
+          python -m pytest -q -p no:cacheprovider -n 4 --dist loadfile
       - name: UI script test
         run: node tests/test_progress_ui.js
       - name: Every page in Firefox and WebKit (Safari)

@@ -59,6 +59,8 @@ def translate(sql: str) -> str:
         else:
             out.append(ch)
     s = "".join(out)
+    # SQLite's MIN and MAX of two values; without this no task could be started on PostgreSQL
+    s = re.sub(r"\b(MIN|MAX)\((?=[^()]*,)", lambda f: "LEAST(" if f[1] == "MIN" else "GREATEST(", s)
     m = re.match(r"\s*INSERT\s+OR\s+IGNORE\s+", s, re.I)
     if m:
         s = "INSERT " + s[m.end():] + " ON CONFLICT DO NOTHING"

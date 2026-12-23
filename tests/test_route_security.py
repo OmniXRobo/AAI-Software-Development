@@ -186,4 +186,5 @@ def test_a_number_too_large_for_the_database_is_refused(world):
     c = world["c"]
     sign_in(c, "admin")
     r = c.get("/api/reports/99999999999999999999/file")
-    assert r.status_code == 400 and "too large" in r.json()["message"]
+    # PostgreSQL can compare such a number and finds no report; SQLite refuses it
+    assert r.status_code == 400 and r.json()["message"].startswith(("Unknown report", "A number")), r.json()
