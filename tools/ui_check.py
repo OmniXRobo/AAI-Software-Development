@@ -88,7 +88,8 @@ def start(home: Path):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     server = uvicorn.Server(uvicorn.Config(create_app(f, start_workers=False), port=port, log_level="error"))
-    threading.Thread(target=server.run, daemon=True).start()
+    server.thread = threading.Thread(target=server.run, daemon=True)
+    server.thread.start()
     while not server.started:
         time.sleep(0.05)
     f.orchestrator.db.execute("UPDATE tasks SET status='running' WHERE id=3")  # recover() re-queued it
@@ -123,7 +124,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     args.out.mkdir(parents=True, exist_ok=True)
     problems, untranslated = [], {}
-    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwright() as p:
         f, server, base, ids = start(Path(tmp) / "home")
         browser = getattr(p, args.browser).launch(**({"executable_path": args.executable} if args.executable else {}))
         pages = args.only.split(",") if args.only else [*PAGES, "workflow/3", f"projects/{ids['project']}"]
@@ -181,7 +182,8 @@ def main() -> int:
                     ctx.close()
         browser.close()
         server.should_exit = True
-        time.sleep(0.3)
+        server.thread.join(20)
+        f.db.close()
     (args.out / "result.json").write_text(json.dumps({"browser": args.browser, "pages": n, "problems": problems,
                                                       "untranslated": untranslated}, indent=1, ensure_ascii=False),
                                           encoding="utf-8")
