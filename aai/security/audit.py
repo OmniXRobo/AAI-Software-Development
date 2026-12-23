@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from typing import Any
 
 from ..storage.db import Database, dumps, now_iso
@@ -26,6 +27,8 @@ class AuditLog:
     def __init__(self, db: Database) -> None:
         self.db = db
         self._lock = threading.Lock()
+        self._checked: dict[str, Any] | None = None  # last record proved by a full check, for ``status``
+        self._status_lock = threading.Lock()
 
     def record(self, *, actor: str, action: str, result: str = "ok", actor_type: str = "user",
                project_id: int | None = None, target: str | None = None,
@@ -43,14 +46,43 @@ class AuditLog:
             return int(cur.lastrowid)
 
     def verify(self) -> dict[str, Any]:
-        prev = GENESIS
-        count = 0
-        for row in self.db.query("SELECT * FROM audit ORDER BY id"):
-            if row["prev_hash"] != prev or _digest(prev, row) != row["hash"]:
-                return {"ok": False, "broken_at": row["id"], "checked": count}
-            prev = row["hash"]
-            count += 1
-        return {"ok": True, "checked": count}
+        """Check the whole chain. Read in parts, so other work is not held up while a long log is checked."""
+        result, last, prev = self._walk(0, GENESIS, 0)
+        with self._status_lock:
+            self._checked = {"id": last, "hash": prev, "count": result["checked"],
+                             "at": time.monotonic()} if result["ok"] else None
+        return result
+
+    def _walk(self, after: int, prev: str, count: int) -> tuple[dict[str, Any], int, str]:
+        while True:
+            rows = self.db.query("SELECT * FROM audit WHERE id>? ORDER BY id LIMIT 2000", (after,))
+            for row in rows:
+                if row["prev_hash"] != prev or _digest(prev, row) != row["hash"]:
+                    return {"ok": False, "broken_at": row["id"], "checked": count}, after, prev
+                prev, after = row["hash"], row["id"]
+                count += 1
+            if len(rows) < 2000:
+                return {"ok": True, "checked": count}, after, prev
+
+    def status(self, full_every: float = 600.0) -> dict[str, Any]:
+        """For the dashboard, which asks every few seconds: the records added since the last check are checked every
+        time, together with the count and the last hash of the part checked before; the whole chain is checked again
+        every ``full_every`` seconds, and always by ``verify``."""
+        with self._status_lock:
+            known = dict(self._checked) if self._checked else None
+        if not known or time.monotonic() - known["at"] > full_every:
+            return self.verify()
+        seen = self.db.one("SELECT COUNT(*) AS n FROM audit WHERE id<=?", (known["id"],))["n"]
+        edge = self.db.one("SELECT hash FROM audit WHERE id=?", (known["id"],))
+        if seen != known["count"] or (known["id"] and (not edge or edge["hash"] != known["hash"])):
+            return self.verify()
+        result, last, prev = self._walk(known["id"], known["hash"], known["count"])
+        with self._status_lock:
+            if result["ok"]:
+                self._checked = {"id": last, "hash": prev, "count": result["checked"], "at": known["at"]}
+            else:
+                self._checked = None
+        return result
 
     def list(self, *, limit: int = 200, project_id: int | None = None) -> list[dict[str, Any]]:
         if project_id is None:

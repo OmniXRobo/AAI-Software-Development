@@ -161,7 +161,7 @@ def detect_browser(p: Prereq) -> dict[str, Any]:
 def detect_one(p: Prereq) -> dict[str, Any]:
     if p.category == "browser":
         return detect_browser(p)
-    from ..harness.portable_runtime import PROBE, probe
+    from ..harness.portable_runtime import probe
     commands = {"java": ["java", "javac"], "maven": ["mvn"], "node": ["node"],
                 "npm": ["npm"], "dotnet": ["dotnet"], "php": ["php"], "composer": ["composer"],
                 "gradle": ["gradle"], "git": ["git"], "msbuild": ["msbuild"]}

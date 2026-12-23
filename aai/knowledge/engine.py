@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..harness.filehash import HASHES
 from ..storage.db import Database, dumps, loads, now_iso
 
 LANGUAGES = {
@@ -129,7 +130,7 @@ class KnowledgeEngine:
         self.use_embeddings = use_embeddings and gateway is not None
 
     # --- indexing -----------------------------------------------------------
-    def index(self, project_id: int, root: Path) -> dict[str, Any]:
+    def index(self, project_id: int, root: Path, *, embed: bool = True) -> dict[str, Any]:
         root = Path(root).resolve()
         t0 = time.monotonic()
         known = {r["path"]: r["sha256"] for r in
@@ -147,18 +148,20 @@ class KnowledgeEngine:
                 rel = full.relative_to(root).as_posix()
                 stats["scanned"] += 1
                 try:
-                    size = full.stat().st_size
+                    st = full.stat()
+                    size = st.st_size
                     if size > self.max_file_bytes:
                         stats["skipped_large"] += 1
+                        continue
+                    if rel in known and HASHES.get(full, st) == known[rel]:  # an unchanged file is not read again
+                        seen.add(rel)
+                        stats["unchanged"] += 1
                         continue
                     raw = full.read_bytes()
                 except OSError:
                     continue
                 seen.add(rel)
                 sha = hashlib.sha256(raw).hexdigest()
-                if known.get(rel) == sha:
-                    stats["unchanged"] += 1
-                    continue
                 text = raw.decode("utf-8", errors="replace")
                 batch.append((rel, sha, lang, text, size))
                 if len(batch) >= 200:
@@ -169,12 +172,13 @@ class KnowledgeEngine:
             stats["symbols"] += self._write_batch(project_id, batch, known)
             stats["indexed"] += len(batch)
         removed = [p for p in known if p not in seen]
-        with self.db.transaction() as db:
-            for p in removed:
-                self._delete_file(db, project_id, p)
+        if removed:
+            with self.db.transaction() as db:
+                for p in removed:
+                    self._delete_file(db, project_id, p)
         stats["removed"] = len(removed)
         stats["seconds"] = round(time.monotonic() - t0, 3)
-        if self.use_embeddings:
+        if embed and self.use_embeddings:
             stats["embedded"] = self._embed_changed(project_id, root)
         return stats
 

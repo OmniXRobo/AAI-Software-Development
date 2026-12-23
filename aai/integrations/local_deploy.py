@@ -30,6 +30,8 @@ from typing import Any
 
 import httpx
 
+from ..proc import run as run_tree
+
 PORT = 18080
 MARKER = "--aai.deploy=test"
 AAI_ROOT = Path(__file__).resolve().parents[2]
@@ -131,8 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     env = {**os.environ}
     env, build = _portable(env, ["mvn", "-q", "package", "-DskipTests"])
     _say("2. Building: " + " ".join(build))
-    r = subprocess.run(build, cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=1200, stdin=subprocess.DEVNULL)
+    r = run_tree(build, cwd=ws, env=env, timeout=1200)
     if r.returncode != 0:
         _say("FAILED: the build failed:\n" + (r.stdout + r.stderr)[-3000:])
         return 3

@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import urlparse
 from xml.etree import ElementTree as ET  # nosec B405 - parses the project's own plan; no entity expansion used
 
+from .. import proc
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
 from ..security.redaction import redact
 from . import deploy as deploy_mod
@@ -163,8 +164,7 @@ def _run(argv: list[str], cwd: Path, env_extra: dict[str, str], timeout: int) ->
                                                                  "USERPROFILE", "PATHEXT", "COMSPEC", "JAVA_HOME")}
     env.update(env_extra)
     try:
-        p = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, shell=False,
-                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", check=False)
+        p = proc.run(argv, cwd=cwd, env=env, timeout=timeout)
         return p.returncode, redact((p.stdout or "") + (p.stderr or ""))[-4000:]
     except FileNotFoundError:
         return None, f"not found: {argv[0]}"

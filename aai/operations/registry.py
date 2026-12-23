@@ -32,6 +32,7 @@ from urllib.parse import quote
 
 import httpx
 
+from .. import proc
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
 from ..security.redaction import redact
 from ..storage.db import Database, dumps, loads, now_iso
@@ -283,9 +284,7 @@ class FunctionRegistry:
         env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
                                                                      "USERPROFILE", "HOME", "PATHEXT", "COMSPEC")}
         try:
-            p = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, shell=False,
-                               timeout=fn["timeout_seconds"], stdin=subprocess.DEVNULL, encoding="utf-8",
-                               errors="replace", check=False)
+            p = proc.run(argv, cwd=cwd, env=env, timeout=fn["timeout_seconds"])
             return p.returncode == 0, p.returncode, redact((p.stdout or "") + (p.stderr or ""))[-4000:]
         except FileNotFoundError:
             return False, None, f"Program not found: {argv[0]}"

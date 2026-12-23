@@ -11,6 +11,7 @@ Security controls (spec sections 68-71):
 
 from __future__ import annotations
 
+import hmac
 import json
 import re
 import threading
@@ -28,20 +29,21 @@ from .. import PRODUCT_NAME, __version__
 from ..agents.catalog import IMPLEMENTED_ADAPTERS
 from ..app import Factory
 from ..approvals.engine import ApprovalError
-from ..backup import create_backup, verify_backup
+from ..backup import create_backup, list_backups, verify_backup
 from ..config import find_secret_keys
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..harness.policy import PolicyError
 from ..orchestrator.engine import OrchestratorError
 from ..llm.manager import ManagerError
 from ..prereq.detector import detect_all, gpu_status, system_resources
-from ..security.auth import AuthError, User
+from ..security.auth import AuthError, LoginThrottle, User
 from ..standup.meetings import KINDS as MEETING_KINDS
 from ..integrations.connections import ConnectionError_
 from ..integrations.email import EmailError
 from ..operations.registry import OpsError
 from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
+from .middleware import MB, BodyLimit, Compress
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "aai_session"
@@ -414,6 +416,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                   lifespan=lifespan)
     app.state.factory = f
     heartbeat = {"last": time.time()}
+    throttle = LoginThrottle(int(f.settings.get("server.login_failures_per_address", 30)))
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next: Callable) -> Response:
@@ -433,6 +436,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         response.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=(), payment=()"
         response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api") else "no-cache"
         return response
+
+    app.add_middleware(BodyLimit, limit=max(1, int(f.settings.get("server.max_request_mb", 100))) * MB)
+    app.add_middleware(Compress)
 
     @app.exception_handler(OrchestratorError)
     @app.exception_handler(ApprovalError)
@@ -456,7 +462,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if not found:
             raise HTTPException(401, "Sign in required.")
         user, csrf = found
-        if request.method not in ("GET", "HEAD") and request.headers.get("x-csrf-token") != csrf:
+        if request.method not in ("GET", "HEAD") and not hmac.compare_digest(
+                (request.headers.get("x-csrf-token") or "").encode(), csrf.encode()):
             raise HTTPException(403, "Missing or invalid CSRF token.")
         if user.must_change_password and request.url.path not in ("/api/auth/password", "/api/auth/me",
                                                                     "/api/auth/logout"):
@@ -519,9 +526,13 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.post("/api/auth/login")
     def login(body: LoginIn, response: Response, request: Request) -> dict[str, Any]:
+        address = request.client.host if request.client else "?"
+        if throttle.blocked(address):
+            raise HTTPException(429, "Too many failed sign-ins from this address. Wait five minutes and try again.")
         try:
             user = f.auth.authenticate(body.username, body.password)
         except AuthError as e:
+            throttle.failed(address)
             f.audit.record(actor=body.username[:100], action="auth.login", result="failed",
                            details={"ip": request.client.host if request.client else None})
             raise HTTPException(401, str(e)) from None
@@ -567,9 +578,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         stats["llm_performance"] = f.gateway.performance_window()
         stats["recent_tasks"] = [{k: t[k] for k in ("id", "project_id", "title", "agent_id", "status", "stage",
                                                     "created_at", "finished_at", "error")}
-                                 for t in f.orchestrator.tasks(limit=15)
+                                 for t in f.orchestrator.task_list(limit=15)
                                  if can_access_project(ctx.user.roles, ctx.user.projects, t["project_id"])]
-        stats["audit_chain"] = f.audit.verify()
+        stats["audit_chain"] = f.audit.status()
         stats["data_label"] = "live"  # the dashboard never shows demonstration data
         return stats
 
@@ -665,11 +676,12 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                 "implemented_adapters": sorted(IMPLEMENTED_ADAPTERS)}
 
     @app.get("/api/tasks")
-    def tasks(project_id: int | None = None, status: str | None = None,
+    def tasks(project_id: int | None = None, status: str | None = None, view: str = "full",
               ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
         if project_id:
             check_project(ctx, project_id)
-        return f.access.filter(ctx.user, "tasks", [t for t in f.orchestrator.tasks(project_id, status)
+        read = f.orchestrator.task_list if view == "list" else f.orchestrator.tasks
+        return f.access.filter(ctx.user, "tasks", [t for t in read(project_id, status)
                                                    if can_access_project(ctx.user.roles, ctx.user.projects, t["project_id"])])
 
     @app.post("/api/tasks")
@@ -730,8 +742,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     # --- approvals ---------------------------------------------------------------------
     @app.get("/api/approvals")
-    def approvals(status: str | None = None, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
-        return f.access.filter(ctx.user, "approvals", [a for a in f.approvals.list(status=status)
+    def approvals(status: str | None = None, limit: int | None = None,
+                  ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        return f.access.filter(ctx.user, "approvals", [a for a in f.approvals.list(status=status, limit=limit)
                                                        if can_access_project(ctx.user.roles, ctx.user.projects,
                                                                              a["project_id"])])
 
@@ -1433,9 +1446,13 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
         from starlette.concurrency import run_in_threadpool
         from ..voice.transcriber import MAX_AUDIO_BYTES
-        if int(request.headers.get("content-length") or 0) > MAX_AUDIO_BYTES:
-            raise HTTPException(413, "Recording too long.")
-        data = await request.body()
+        parts, size = [], 0
+        async for part in request.stream():  # counted while it arrives: a chunked request states no length
+            size += len(part)
+            if size > MAX_AUDIO_BYTES:
+                raise HTTPException(413, "Recording too long.")
+            parts.append(part)
+        data = b"".join(parts)
         result = await run_in_threadpool(f.voice.transcribe, data, language)
         # The audio is not kept; only the fact that a transcription happened is audited (not the text).
         f.audit.record(actor=ctx.user.username, action="voice.transcribe",
@@ -1707,8 +1724,18 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             raise HTTPException(400, str(e)) from None
         return f.connections.get(cid)
 
+    def check_connection(ctx: Ctx, cid: int) -> None:
+        """A connection belongs to a project: managing integrations is not access to every project."""
+        try:
+            project_id = f.connections.get(cid)["project_id"]
+        except ConnectionError_ as e:
+            raise HTTPException(404, str(e)) from None
+        if project_id is not None:
+            check_project(ctx, project_id)
+
     @app.patch("/api/connections/{cid}")
     def patch_connection(cid: int, body: ConnectionPatch, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_connection(ctx, cid)
         try:
             f.connections.update(cid, actor=ctx.user.username, config=body.config, secret=body.secret,
                                  enabled=body.enabled)
@@ -1718,6 +1745,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.post("/api/connections/{cid}/test")
     def test_connection(cid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_connection(ctx, cid)
         try:
             ok, message = f.connections.test(cid, actor=ctx.user.username)
         except ConnectionError_ as e:
@@ -1726,6 +1754,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.delete("/api/connections/{cid}")
     def delete_connection(cid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        check_connection(ctx, cid)
         try:
             f.connections.delete(cid, actor=ctx.user.username)
         except ConnectionError_ as e:
@@ -1760,6 +1789,20 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         path = create_backup(f)
         return {"file": path.name, "verification": verify_backup(path)}
 
+    @app.get("/api/system/backups")
+    def backups(ctx: Ctx = Depends(need("system.control"))) -> dict[str, Any]:
+        return {"backups": list_backups(f.settings), "folder": str(f.settings.path("backups")),
+                "automatic": f.settings.get("backups")}
+
+    @app.get("/api/system/database")
+    def database_health(ctx: Ctx = Depends(need("system.control"))) -> dict[str, Any]:
+        """SQLite's own check of the data file, and whether its structure matches this version."""
+        if getattr(f.db, "dialect", "") != "sqlite":
+            return {"engine": "postgresql", "ok": True, "note": "Checked by the PostgreSQL server."}
+        path = Path(f.db.path)
+        return {"engine": "sqlite", "size": path.stat().st_size if path.is_file() else 0, **f.db.integrity(),
+                "schema": f.db.schema_status()}
+
     @app.get("/api/settings")
     def get_settings(ctx: Ctx = Depends(need("settings.write"))) -> dict[str, Any]:
         return f.settings.data
@@ -1778,11 +1821,14 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         return {"users": f.users.list(), "roles": {r: sorted(p) for r, p in ROLE_PERMISSIONS.items()},
                 "permissions": PERMISSIONS, "stage_approvers": {k: sorted(v) for k, v in STAGE_APPROVERS.items()}}
 
-    @app.post("/api/users")
-    def add_user(body: UserIn, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
-        unknown = [r for r in body.roles if r not in ROLE_PERMISSIONS]
+    def known_roles(roles: list[str] | None) -> None:
+        unknown = [r for r in roles or [] if r not in ROLE_PERMISSIONS]
         if unknown:
             raise HTTPException(400, f"Unknown roles {unknown}")
+
+    @app.post("/api/users")
+    def add_user(body: UserIn, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        known_roles(body.roles)
         u = f.users.create(body.username, body.password, display_name=body.display_name, roles=body.roles,
                            projects=body.projects, email=body.email, must_change_password=True)
         f.audit.record(actor=ctx.user.username, action="user.create", target=body.username,
@@ -1791,6 +1837,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.patch("/api/users/{uid}")
     def patch_user(uid: int, body: UserPatch, ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
+        known_roles(body.roles)
         f.users.update(uid, roles=body.roles, projects=body.projects, active=body.active, email=body.email,
                        department=body.department, groups=body.groups)
         if body.temporary_password:

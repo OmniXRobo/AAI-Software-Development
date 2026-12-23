@@ -36,6 +36,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
+from .. import proc
+
 RUN_CONFIG = "docs/aai/run.json"
 ACCESS_MATRIX = "docs/aai/access_matrix.json"
 EVIDENCE_DIR = "docs/aai/evidence"
@@ -214,8 +216,8 @@ def run_python_tests(work: Path, timeout: int = 600) -> dict[str, Any]:
     """Run pytest once with a JUnit report; return the outcome per test file (real results only)."""
     junit = work / ".aai_junit.xml"
     try:
-        r = subprocess.run([_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
-                           cwd=work, capture_output=True, text=True, timeout=timeout, env=_env())
+        r = proc.run([_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
+                     cwd=work, timeout=timeout, env=_env())
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"pytest did not finish in {timeout} s", "files": {}}
     files: dict[str, dict[str, int]] = {}
@@ -252,8 +254,7 @@ def run_java_tests(work: Path, timeout: int = 1200) -> dict[str, Any]:
     """Run the Maven tests once (offline) and read the Surefire reports; the outcome per test file."""
     env, argv = _portable(_env(), ["mvn", "-q", "test"])
     try:
-        r = subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=timeout, env=env,
-                           encoding="utf-8", errors="replace")
+        r = proc.run(argv, cwd=work, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"mvn test did not finish in {timeout} s", "files": {}}
     except OSError as e:
@@ -393,8 +394,7 @@ class RunningApp:
             # ending mvn.cmd spring-boot:run would leave the server running).
             env_b, build = _portable(env, build)
             try:
-                b = subprocess.run(build, cwd=self.work, env=env_b, capture_output=True, text=True, timeout=1200,
-                                   encoding="utf-8", errors="replace")
+                b = proc.run(build, cwd=self.work, env=env_b, timeout=1200)
             except (OSError, subprocess.TimeoutExpired) as e:
                 return f"The build ({' '.join(build[:3])}) could not run: {e}"
             if b.returncode != 0:
@@ -1041,7 +1041,7 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
 
 def report_markdown(ev: dict[str, Any]) -> str:
     cov = ev.get("coverage", {})
-    lines = [f"# Verification report (evidence gate)", "",
+    lines = ["# Verification report (evidence gate)", "",
              f"VERDICT: {ev['verdict']}  ", f"Run {ev.get('started')}, {ev.get('seconds')} s. Nothing in this report"
              " comes from a language model: every line is a check AAI ran.", "",
              f"Story coverage: {cov.get('implemented', 0)} of {cov.get('stories', 0)} implemented"

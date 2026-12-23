@@ -16,6 +16,9 @@ import hashlib
 import hmac
 import re
 import secrets
+import threading
+import time
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -82,6 +85,37 @@ def password_problems(password: str, username: str = "") -> list[str]:
 
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class LoginThrottle:
+    """Failed sign-ins per client address. The account lock stops guessing one account; this stops trying one
+    password on many accounts, and keeps the slow password hash from being used to load the server."""
+
+    def __init__(self, limit: int = 30, window: float = 300.0) -> None:
+        self.limit, self.window = limit, window
+        self._failed: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, address: str, now: float) -> "deque[float]":
+        q = self._failed.setdefault(address, deque())
+        while q and now - q[0] > self.window:
+            q.popleft()
+        return q
+
+    def blocked(self, address: str) -> bool:
+        with self._lock:
+            q = self._recent(address, time.monotonic())
+            if not q:
+                self._failed.pop(address, None)
+            return bool(self.limit) and len(q) >= self.limit
+
+    def failed(self, address: str) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if len(self._failed) > 10_000:
+                for a in [a for a, q in self._failed.items() if not q or now - q[-1] > self.window]:
+                    del self._failed[a]
+            self._recent(address, now).append(now)
 
 
 class UserStore:
@@ -198,6 +232,7 @@ class UserStore:
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(24)
         now = datetime.now(timezone.utc)
+        self.db.execute("DELETE FROM sessions WHERE expires_at<?", (now.isoformat(),))
         self.db.execute("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at, csrf_token)"
                         " VALUES (?,?,?,?,?,?)",
                         (_token_hash(token), user.id, now.isoformat(),

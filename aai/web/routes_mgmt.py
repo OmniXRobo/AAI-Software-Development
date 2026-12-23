@@ -438,9 +438,11 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
             finally:
                 c.close()
             out.append(item)
+        sc = scope(ctx)
         return {"servers": out, "targets": [{"name": c["name"], "environment": c["config"].get("environment"),
                                              "url": c["config"].get("url")}
-                                            for c in f.connections.list(kind="deploy_target") if c["enabled"]]}
+                                            for c in f.connections.list(kind="deploy_target") if c["enabled"]
+                                            and (sc is None or c["project_id"] is None or c["project_id"] in sc)]}
 
     @app.post("/api/cicd/{cid}/trigger")
     def cicd_trigger(cid: int, body: CITriggerIn, ctx: Any = Depends(need("task.control"))) -> dict[str, Any]:

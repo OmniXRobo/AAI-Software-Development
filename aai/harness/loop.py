@@ -17,15 +17,18 @@ import json
 import re
 import time
 from pathlib import Path
-from .development_performance import compact_history
+from .development_performance import window as conversation_window
 from .development_progress import WorkspaceFingerprint, plan_context, read_plan
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError, ToolCall, estimate_tokens
 from ..security.redaction import redact_text
-from .tools import ToolContext, ToolRegistry, run_argv
+from .filehash import HASHES
+from .policy import PolicyError
+from .solution_memory import Tracker
+from .tools import ToolContext, ToolRegistry, ToolResult, run_argv
 from .build_recovery import fingerprint, maven_argv, failure_hint
 
 
@@ -327,7 +330,8 @@ class AgentRunner:
 
     def _run_task(self, agent: AgentSpec, task: dict[str, Any], ctx: ToolContext, hooks: Hooks,
                   resume_state: dict[str, Any] | None = None) -> RunResult:
-        model = self.gateway.model_for(agent.model_purpose) or {}
+        chain = self._tier(agent, task, resume_state, hooks)
+        model = (self.gateway.models.get(chain[0]) if chain else self.gateway.model_for(agent.model_purpose)) or {}
         native = bool(model.get("native_tools"))
         window = int(model.get("context_window", 8192))
         budget = max(512, min(int(window * 0.65), 14000))
@@ -484,6 +488,7 @@ class AgentRunner:
                 return RunResult("succeeded", f"System test by AAI on {url}: verdict {verdict}, story coverage"
                                  f" {ev.get('coverage', {}).get('percent', 0)} %. See docs/aai/TEST_REPORT.md.",
                                  state["step"], state=state)
+        solutions = Tracker(ctx.services.get("solutions"), ctx.project_id, ctx.task_id, state)
         # One workspace hash per unchanged read-only sequence, never reused after a write/command.
         fp_cache = WorkspaceFingerprint(ctx.policy.workspace, fingerprint) if coding else None
         saved_plan_context = plan_context(ctx.policy.workspace) if coding else ""
@@ -510,8 +515,10 @@ class AgentRunner:
                 # Keep the task and recent exchanges; reduce repeated older tool context.
                 history_budget = min(history_budget, 7500)
             history_messages = [ChatMessage(**m) for m in state["messages"]]
-            messages = [system] + (compact_history(history_messages, history_budget, estimate_tokens, ChatMessage) if coding else self._compress(history_messages, history_budget))
-            if coding and saved_plan_context and len(messages) < len(history_messages) + 1:
+            kept, visible_from = conversation_window(history_messages, history_budget, estimate_tokens, ChatMessage,
+                                                     state, shorten=not coding)
+            messages = [system, *kept]
+            if coding and saved_plan_context and visible_from > 1:
                 # A compact plan stays visible even when older message exchanges are omitted.
                 messages[0] = ChatMessage("system", system.content + untrusted(saved_plan_context))
             req = ChatRequest(messages, tools=tools, json_mode=not native, max_tokens=max_reply)
@@ -519,7 +526,11 @@ class AgentRunner:
                 hooks.emit("development_phase", {"phase": "model_wait", "step": state["step"], "step_limit": ceiling})
             model_start = time.monotonic()
             try:
-                resp = self.gateway.chat(agent.model_purpose, req, required=agent.required_capabilities)
+                if state.get("verify_failures", 0) >= 2 and not state.get("escalated"):
+                    state["escalated"] = True
+                    chain = self._tier(agent, task, state, hooks) or chain
+                resp = self.gateway.chat(agent.model_purpose, req, required=agent.required_capabilities,
+                                         **({"models": chain} if chain else {}))
             except LLMError as e:
                 hooks.emit("llm_error", {"error": str(e)})
                 state["step"] -= 1  # this step did not happen; it is repeated when the task resumes
@@ -638,6 +649,11 @@ class AgentRunner:
                     hooks.emit("development_phase", {"phase": "verifying", "step": state["step"]})
                     fp_cache.invalidate()
                 results = self._verify(ctx, verify_cmds)
+                advice = ""
+                if verify_cmds and results:
+                    bad = next((r for r in results if not r["ok"]), None)
+                    advice = solutions.result(bad is None, bad["output"] if bad else "",
+                                              fingerprint(ctx.policy.workspace), state["step"])
                 if agent.id == "ui_ux_design":
                     from ..pipeline.artifacts import design_paths, design_problems
                     problems = design_problems(design_paths(ctx.policy.workspace, ctx.task_id, ctx.services.get("design_draft", False)))
@@ -654,7 +670,7 @@ class AgentRunner:
                 state["messages"].append({"role": "user", "content": "VERIFICATION FAILED. The task is NOT complete."
                                           " Analyse the real output below, fix the cause, then call finish again.\n" +
                                           untrusted("\n\n".join(f"$ {' '.join(r['argv'])}\n{r['output']}"
-                                                                for r in failed))})
+                                                                for r in failed) + ("\n\n" + advice if advice else ""))})
                 hooks.checkpoint(state["step"], state)
                 continue
 
@@ -664,17 +680,18 @@ class AgentRunner:
             state["tools_used"] = state.get("tools_used", 0) + 1
             notes_path = str(call.arguments.get("path") or "").replace("\\", "/").lstrip("./")
             if source_mode and call.name == "run_command":
-                from .tools import ToolResult
                 result = ToolResult(False, "SOURCE-ONLY: command execution disabled; generate files and finish.")
             elif (agent.id == "technical_recovery" and call.name in ("write_file", "edit_file")
                   and notes_path.startswith("docs/") and state.get("notes_written")):
                 # Found on the intranet PC (#41): the recovery agent rewrote docs/aai/recovery/NOTES.md for 19 steps.
-                from .tools import ToolResult
                 result = ToolResult(False, "Refused: notes are written at most once and are not progress. Fix the"
                                     " first error of the verification output in the code or pom.xml now (read the"
                                     " file, then write_file it whole), or call finish naming the blocker.")
+            elif (seen := self._unchanged_read(state, ctx, call, visible_from)) is not None:
+                result = seen
             else:
                 result = self.registry.execute(ctx, call.name, call.arguments)
+                self._remember_read(state, ctx, call, result)
             if metrics is not None:
                 metrics["tool_seconds"] += time.monotonic() - tool_start
                 if call.name not in ("read_file", "list_files", "search_code"):
@@ -698,6 +715,17 @@ class AgentRunner:
                     output += ("\nTools cannot be installed, downloaded or unpacked from a task (no network, no"
                                " administrator, no shell). Do not try another installer or write archives/scripts:"
                                " if a build tool is missing, call finish and name it as the blocker.")
+            if agent.id in BUILD_AGENTS and result.ok and call.name in WRITE_TOOLS:
+                solutions.changed(str(call.arguments.get("path") or ""), str(result.data.get("diff") or ""))
+                again = solutions.seen_failing(fingerprint(ctx.policy.workspace))
+                if again:
+                    output += "\nNOTE FROM AAI: " + again
+                    hooks.emit("repeated_solution", {"step": state["step"], "path": call.arguments.get("path")})
+            elif agent.id in BUILD_AGENTS and call.name == "run_command" and _is_check(result):
+                advice = solutions.result(result.ok, output, fingerprint(ctx.policy.workspace), state["step"])
+                if advice:
+                    output += "\n" + advice
+                    hooks.emit("solution_advice", {"step": state["step"], "text": advice[:1500]})
             if agent.id == "ui_ux_design" and call.name == "list_files" and result.data.get("count") == 0:
                 output += "\nEmpty output folder is normal before generation. Create a screen now using save_artifact; do not list this folder again until a save succeeds."
             if coding and result.ok and call.name in ("write_file", "edit_file", "save_artifact"):
@@ -776,6 +804,49 @@ class AgentRunner:
                          f"Step budget of {agent.max_steps} exhausted.", model_used)
 
     # ------------------------------------------------------------------------
+    def _tier(self, agent: AgentSpec, task: dict[str, Any], state: dict[str, Any] | None,
+              hooks: Hooks) -> list[str] | None:
+        """The model chain for a task of this size, when the administrator set one (see llm.tiers)."""
+        choose = getattr(self.gateway, "tier_chain", None)
+        if choose is None:
+            return None
+        from ..llm.tiers import assess
+        tier, why = assess(task, agent.id, state)
+        chain = choose(agent.model_purpose, tier)
+        if chain:
+            hooks.emit("model_tier", {"tier": tier, "reason": why, "models": chain})
+        return chain
+
+    @staticmethod
+    def _read_key(ctx: ToolContext, call: ToolCall) -> tuple[str, str] | None:
+        """(which part of which file, its content hash) of a read_file call; None when it is not one."""
+        if call.name != "read_file":
+            return None
+        try:
+            path = ctx.policy.resolve(str(call.arguments.get("path") or ""))
+            return (f"{path}|{call.arguments.get('start_line')}|{call.arguments.get('end_line')}",
+                    HASHES.get(path)) if path.is_file() else None
+        except (OSError, PolicyError):
+            return None
+
+    def _unchanged_read(self, state: dict[str, Any], ctx: ToolContext, call: ToolCall, visible_from: int) -> Any:
+        """The same file, unchanged, whose content the model still has in this conversation: a pointer instead of the
+        content again. Asked a second time, the file is read again, so a model that insists is never blocked."""
+        key = self._read_key(ctx, call)
+        old = state.get("reads", {}).get(key[0]) if key else None
+        if not old or old["sha"] != key[1] or old["at"] < visible_from or old.get("told"):
+            return None
+        old["told"] = True
+        return ToolResult(True, f"{call.arguments['path']} has not changed since you read it at step {old['step']}."
+                          " Its content is above in this conversation. Use it and take the next step.",
+                          {"unchanged": True})
+
+    def _remember_read(self, state: dict[str, Any], ctx: ToolContext, call: ToolCall, result: Any) -> None:
+        key = self._read_key(ctx, call) if result.ok else None
+        if key:
+            state.setdefault("reads", {})[key[0]] = {"sha": key[1], "step": state["step"],
+                                                      "at": len(state["messages"])}
+
     @staticmethod
     def _edit_strategy(hooks: Hooks, state: dict[str, Any], ctx: ToolContext, tool: str, result: Any,
                        args: dict[str, Any] | None = None, building: bool = False) -> None:
@@ -1010,26 +1081,13 @@ class AgentRunner:
             return None, "'args' must be an object"
         return ToolCall(obj["tool"], args), ""
 
-    @staticmethod
-    def _compress(messages: list[ChatMessage], budget: int) -> list[ChatMessage]:
-        """Keep the task statement and the most recent exchanges; shorten older observations first."""
-        def total(ms: list[ChatMessage]) -> int:
-            return sum(estimate_tokens(m.content) for m in ms)
 
-        if total(messages) <= budget:
-            return messages
-        out = [ChatMessage(m.role, m.content) for m in messages]
-        for m in out[1:-2]:
-            if len(m.content) > 600:
-                m.content = m.content[:300] + "\n...[older content compressed]...\n" + m.content[-200:]
-        omitted = 0
-        body = out[1:]
-        while body and total([out[0]] + body) > budget and len(body) > 2:
-            del body[:2]
-            omitted += 2
-        note = [ChatMessage("user", f"[{omitted} earlier messages omitted to fit the context window.]")] \
-            if omitted else []
-        return [out[0]] + note + body
+def _is_check(result: Any) -> bool:
+    """A build or test that really ran to an end (not a timeout, a stopped command or some other program)."""
+    from .result_cache import reusable
+    argv = result.data.get("argv")
+    return bool(argv) and result.data.get("exit_code") is not None and (
+        reusable(argv) or Path(argv[0]).name.lower().split(".")[0] in ("mvn", "gradle", "npm", "dotnet", "phpunit"))
 
 
 def _short_args(args: dict[str, Any]) -> dict[str, Any]:

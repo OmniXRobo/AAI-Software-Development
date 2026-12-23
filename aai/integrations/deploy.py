@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .. import proc
 from ..security.redaction import redact
 
 
@@ -79,10 +80,8 @@ def run_deployment(connection: dict[str, Any], workspace: Path, secret: str | No
         env["AAI_DEPLOY_SECRET"] = secret
     started = time.time()
     try:
-        proc = subprocess.run(cfg["command"], cwd=workdir, env=env, capture_output=True, text=True, shell=False,
-                              timeout=cfg["timeout_seconds"], stdin=subprocess.DEVNULL, encoding="utf-8",
-                              errors="replace")
-        exit_code, output = proc.returncode, (proc.stdout + proc.stderr)
+        done = proc.run(cfg["command"], cwd=workdir, env=env, timeout=cfg["timeout_seconds"])
+        exit_code, output = done.returncode, (done.stdout + done.stderr)
     except FileNotFoundError:
         exit_code, output = None, f"Deployment command not found: {cfg['command'][0]}"
     except subprocess.TimeoutExpired:

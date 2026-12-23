@@ -87,7 +87,7 @@ def test_maven_test_results_are_read_per_test_file(tmp_path, monkeypatch):
     (reports / "TEST-com.example.app.service.ACreateServiceTest.xml").write_text(
         '<testsuite><testcase classname="com.example.app.service.ACreateServiceTest" name="a"/>'
         '<testcase classname="com.example.app.service.ACreateServiceTest" name="b"><failure/></testcase></testsuite>')
-    monkeypatch.setattr(evidence.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "BUILD FAILURE"))
+    monkeypatch.setattr(evidence.proc, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "BUILD FAILURE"))
     r = evidence.run_java_tests(tmp_path)
     assert r["ran"] and r["exit_code"] == 1
     assert r["files"] == {"src/test/java/com/example/app/service/ACreateServiceTest.java":

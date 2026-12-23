@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import proc
 from ..llm.types import ToolSpec
 from .policy import Policy, PolicyError
 
@@ -80,6 +81,8 @@ class ToolRegistry:
             problems = validate_args(tool.parameters, args)
             if problems:
                 return ToolResult(False, "Invalid arguments: " + "; ".join(problems))
+            if tool.mode in ("write", "execute"):
+                ctx.services["index_stale"] = True
             return tool.handler(ctx, args)
         except PolicyError as e:
             return ToolResult(False, f"BLOCKED by policy: {e}", {"blocked": True})
@@ -648,9 +651,15 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
         resolved = resolve_command(argv, env, portable)
         if name_of(argv[0]) == "composer" and len(resolved) > len(argv):
             policy.check_command(["php", *resolved[1:]])
-        proc = subprocess.run(resolved, cwd=workdir, env=env, capture_output=True, text=True,
-                              timeout=min(int(timeout or policy.command_timeout), policy.command_timeout),
-                              shell=False, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+        reused = policy.results.find(argv, workdir, resolved) if policy.results else None
+        if reused is not None:
+            return reused
+        done = proc.run(resolved, cwd=workdir, env=env, cancel=policy.interrupted,
+                        timeout=min(int(timeout or policy.command_timeout), policy.command_timeout))
+    except proc.Cancelled as e:
+        return ToolResult(False, "Command stopped: the task was cancelled or all agents were paused.\n"
+                          + e.output[-policy.max_output_chars:], {"exit_code": None, "interrupted": True,
+                                                                  "duration_ms": int((time.monotonic()-t0)*1000)})
     except (FileNotFoundError, PermissionError, ValueError, OSError) as exc:
         return ToolResult(False, f"Command unavailable: {argv[0]}: {exc}", {"exit_code": None})
     except subprocess.TimeoutExpired as e:
@@ -658,13 +667,16 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
             return x.decode("utf-8", errors="replace") if isinstance(x, bytes) else (x or "")
         partial = decode(e.stdout) + "\n" + decode(e.stderr)
         return ToolResult(False, f"Command timed out after {min(int(timeout or policy.command_timeout), policy.command_timeout)}s\n" + partial[-policy.max_output_chars:], {"exit_code": None, "duration_ms": int((time.monotonic()-t0)*1000)})
-    out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+    out = (done.stdout or "") + (("\n[stderr]\n" + done.stderr) if done.stderr else "")
     limit = policy.max_output_chars
     if len(out) > limit:
         out = out[: limit // 2] + "\n... (output truncated) ...\n" + out[-limit // 2:]
-    return ToolResult(proc.returncode == 0, f"exit code {proc.returncode}\n{out}",
-                      {"exit_code": proc.returncode, "argv": argv,
-                       "duration_ms": int((time.monotonic() - t0) * 1000)})
+    result = ToolResult(done.returncode == 0, f"exit code {done.returncode}\n{out}",
+                        {"exit_code": done.returncode, "argv": argv,
+                         "duration_ms": int((time.monotonic() - t0) * 1000)})
+    if policy.results:
+        policy.results.keep(argv, workdir, resolved, result)
+    return result
 
 
 def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -691,6 +703,8 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     source_only = ctx.services.get("source_only_generation", False)
     knowledge = ctx.services.get("knowledge")
     if not source_only and knowledge is not None and ctx.project_id is not None:
+        if ctx.services.pop("index_stale", False):  # files were written since: only those are read again
+            knowledge.index(ctx.project_id, ctx.policy.workspace, embed=False)
         hits = [h for h in knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))
                 if not _noise_path(str(h.get("path") or ""))]
         if hits:

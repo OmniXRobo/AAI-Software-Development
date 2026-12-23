@@ -113,6 +113,13 @@ class Gateway:
     def chain(self, purpose: str) -> list[str]:
         return self.routes.get(purpose) or self.routes.get("default", [])
 
+    def tier_chain(self, purpose: str, tier: str) -> list[str] | None:
+        """The models for a task of this size (see ``tiers``), with the normal route behind them; None: use the route."""
+        named = [m for m in (self.config.get("tiers") or {}).get(tier) or [] if m in self.models]
+        if not named or (purpose != "default" and self.routes.get(purpose)):
+            return None
+        return list(dict.fromkeys([*named, *self.chain(purpose)]))
+
     def model_for(self, purpose: str) -> dict[str, Any] | None:
         chain = self.chain(purpose)
         return self.models.get(chain[0]) if chain else None

@@ -277,7 +277,7 @@ def service(base: str, sh: dict[str, Any], fields: list[dict[str, Any]]) -> str:
         "details": get,
         "update": get + (f"    public {e} update(Long id, {e} changes) {{\n        {e} existing = get(id);\n{copy}"
                          f"        requireValid(existing);\n        return repository.save(existing);\n    }}\n\n"),
-        "delete": get + (f"    public void delete(Long id) {{\n        get(id);\n        repository.deleteById(id);\n"
+        "delete": get + ("    public void delete(Long id) {\n        get(id);\n        repository.deleteById(id);\n"
                          "    }\n\n"),
         "transition": get + (f"    public {e} {sh['verb']}(Long id) {{\n        {e} {var} = get(id);\n"
                              f"        {var}.setStatus(\"{sh['status']}\");\n        return repository.save({var});\n"
