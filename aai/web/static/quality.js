@@ -2,7 +2,7 @@
    Everything shown is recorded evidence: commands that ran, their exit codes and output. Text uses textContent. */
 (() => {
   "use strict";
-  const { h, api, t, pill, fmt, guarded, table, can, toast, projectPicker, PAGES } = window.AAI;
+  const { h, api, t, tr, label, confirmed, ask, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, projectPicker, PAGES } = window.AAI;
 
   Object.assign(window.I18N.en, {
     q_scan: "Run security scan", q_tools: "Scanners", q_scans: "Scans", q_findings: "Findings", q_triage: "Decide",
@@ -38,7 +38,7 @@
       const scans = table(["id", "status", "started_at", "created_by", "open"], d.scans.map((s) => ({ ...s, started_at: fmt(s.started_at),
         open: JSON.stringify((s.summary || {}).open || {}) })), (s) => guarded(() => load(s.id)), "sec-scans");
       const findings = d.findings.length ? h("div", { class: "table-wrap" }, h("table", { testid: "sec-findings" },
-        h("thead", {}, h("tr", {}, ["severity", "status", "tool", "rule", "file", "message", ""].map((c) => h("th", {}, t(c))))),
+        h("thead", {}, h("tr", {}, ["severity", "status", "tool", "rule", "file", "message", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, d.findings.map((fd) => {
           const note = h("input", { placeholder: t("q_reason"), class: "small" });
           const decide = (status) => guarded(async () => { await api("POST", `/api/security/findings/${fd.id}/triage`, { status, note: note.value }); await load(d.scan.id); });
@@ -61,11 +61,12 @@
     const load = async () => {
       const rows = await api("GET", `/api/projects/${pid}/defects`);
       const act = (d, status, needNote) => guarded(async () => {
-        const note = needNote ? (window.prompt(t("q_reason")) || "") : "";
+        const note = needNote ? await ask(t("q_reason")) : "";
+        if (needNote && !note) return;
         await api("POST", `/api/defects/${d.id}/status`, { status, note }); await load();
       });
       const list = rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "defects-table" },
-        h("thead", {}, h("tr", {}, ["id", "severity", "status", "title", "source", "created_at", "fix_task_id", ""].map((c) => h("th", {}, t(c))))),
+        h("thead", {}, h("tr", {}, ["id", "severity", "status", "title", "source", "created_at", "fix_task_id", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, rows.map((d) => h("tr", {}, h("td", {}, d.id), h("td", {}, pill(d.severity)), h("td", {}, pill(d.status)),
           h("td", {}, d.title, d.description ? h("div", { class: "muted" }, d.description.slice(0, 300)) : null), h("td", {}, d.source),
           h("td", {}, fmt(d.created_at)), h("td", {}, d.fix_task_id ? h("a", { href: `#/workflow/${d.fix_task_id}` }, `#${d.fix_task_id}`) : ""),
@@ -78,8 +79,8 @@
       const kids = [h("div", { class: "card" }, h("p", { class: "muted" }, t("q_defect_note")), list)];
       if (can("task.create")) {
         const title = h("input", { testid: "defect-title" }); const desc = h("textarea", { rows: 3 });
-        const sev = h("select", {}, ["critical", "high", "medium", "low"].map((x) => h("option", { value: x }, x))); sev.value = "medium";
-        kids.unshift(h("div", { class: "card" }, h("h3", {}, t("q_new_defect")), field(t("q_title"), title), field(t("q_description"), desc), window.AAI.voiceInput(desc, { project_id: pid }), field(t("q_severity"), sev),
+        const sev = h("select", {}, ["critical", "high", "medium", "low"].map((x) => h("option", { value: x }, label(x)))); sev.value = "medium";
+        kids.push(h("details", { class: "card", testid: "defect-new" }, h("summary", {}, t("q_new_defect")), field(t("q_title"), title), field(t("q_description"), desc), window.AAI.voiceInput(desc, { project_id: pid }), field(t("q_severity"), sev),
           h("button", { class: "btn primary", testid: "defect-create", onclick: () => guarded(async () => {
             await api("POST", `/api/projects/${pid}/defects`, { title: title.value, description: desc.value, severity: sev.value }); title.value = ""; desc.value = ""; await load();
           }) }, t("q_new_defect"))));

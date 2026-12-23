@@ -1,0 +1,196 @@
+"""Open every page of the AAI interface in a real browser and check it.
+
+    python tools/ui_check.py --out shots [--axe axe.min.js] [--browser chromium|firefox|webkit] [--lang en,ar]
+                             [--width 1440,768] [--theme light,dark] [--repo .] [--only pipeline,dashboard]
+
+For each page: script errors, failed requests, sideways scrolling of the page, untranslated labels, raw database names
+in table headings and, with axe-core, accessibility rules (WCAG 2 A and AA). Everything runs on this PC with example
+data; nothing is downloaded. Exits 1 when a check fails. The result is written to <out>/result.json.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+PW = "Str0ng!Passw0rd#1"
+PAGES = ["dashboard", "command", "scorecard", "pipeline", "workflow", "approvals", "projects", "applications", "graph",
+         "requirements", "reverse", "modernization", "rules", "matrix", "masterdata", "architecture", "uiux", "workspace",
+         "technology", "database", "integration", "sourcecontrol", "tfs", "cicd", "deployments", "testing", "security",
+         "performance", "defects", "reports", "maps", "standup", "blockers", "identities", "notifications", "agents",
+         "llm", "gpu", "voice", "support", "scheduler", "users", "roles", "audit", "settings", "health", "backup",
+         "versions", "help"]
+
+
+def seed(f) -> dict[str, int]:
+    from aai.storage.db import dumps, now_iso
+    f.users.create("admin", PW, display_name="Amina Saleh", roles=["administrator"], projects=["*"])
+    f.users.create("omar", PW, display_name="Omar Haddad", roles=["developer"], projects=[1])
+    ids = [f.orchestrator.create_project(name=n, description=d, created_by="admin", technology={"language": lang})
+           for n, d, lang in [("Bus Trip Booking", "Employees book seats on company buses.", "java"),
+                              ("Clinic Appointments", "Patients book and change appointments.", "python"),
+                              ("Fleet Maintenance", "Service plans and work orders for vehicles.", "dotnet")]]
+    ws = f.orchestrator.workspace(ids[0])
+    (ws / "src").mkdir(parents=True, exist_ok=True)
+    (ws / "src/trip.py").write_text("class Trip:\n    def seats_left(self):\n        return self.seats - self.booked\n")
+    (ws / "README.md").write_text("# Bus Trip Booking\n")
+    f.knowledge.index(ids[0], ws)
+    titles = [("Write the requirements specification", "business_requirements", "succeeded", None),
+              ("Design the booking screens", "ui_ux_design", "succeeded", None),
+              ("Build the trip module", "autonomous_coding", "running", None),
+              ("Review the booking service", "code_review", "queued", None),
+              ("Test seat limits", "test_case_generation", "failed", "Verification still failing after 3 attempts."),
+              ("Check access rules", "security_testing", "paused", None),
+              ("Prepare the user manual", "documentation", "waiting_approval", None)]
+    for n, (title, agent, status, error) in enumerate(titles * 9):
+        if agent not in f.catalog.agents:
+            agent = "backend_development"
+        tid = f.orchestrator.create_task(project_id=ids[n % 3], title=title, agent_id=agent, created_by="admin",
+                                         instructions=f"{title}. Follow the approved requirements.",
+                                         requires_approval=status == "waiting_approval")
+        res = dumps({"summary": f"{title}: done.", "steps": 6, "verified": True,
+                     "verification": [{"argv": ["pytest", "-q"], "ok": True, "exit_code": 0, "output": "14 passed"}]})
+        f.db.execute("UPDATE tasks SET status=?, error=?, result=?, started_at=?, attempts=1 WHERE id=?",
+                     ("queued" if status == "running" and n > 6 else status, error, res if status == "succeeded" else None,
+                      now_iso(), tid))
+        f.orchestrator.add_event(tid, "action", {"step": 1, "tool": "read_file", "args": {"path": "src/trip.py"}})
+        f.orchestrator.add_event(tid, "observation", {"step": 1, "tool": "read_file", "ok": True, "output": "class Trip"})
+    pipe = f.pipelines.start(project_id=ids[0], request="Build a bus trip booking application with roles and reports.",
+                             title="Bus Trip Booking", created_by="admin")
+    stages = f.db.query("SELECT id, key, type FROM pipeline_stages WHERE pipeline_id=? ORDER BY seq", (pipe,))
+    for i, s in enumerate(stages[:9]):
+        f.db.execute("UPDATE pipeline_stages SET status=?, message=? WHERE id=?",
+                     ("succeeded" if i < 7 else "failed" if i == 7 else "pending",
+                      "The tests failed: seats can go below zero." if i == 7 else None, s["id"]))
+    f.db.execute("UPDATE pipelines SET status='needs_attention' WHERE id=?", (pipe,))
+    f.knowledge.upsert_rule(ids[0], "seat-limit", "Seat limit", "A trip never has more bookings than seats.", body={},
+                            source="REQUIREMENTS.md", created_by="admin")
+    for i in range(12):
+        f.gateway._usage("coder", "local-ollama", "default", type("R", (), {
+            "prompt_tokens": 2000 + i, "completion_tokens": 300, "latency_ms": 9000 + i * 50})(), None)
+    return {"project": ids[0], "pipeline": pipe}
+
+
+def start(home: Path):
+    import uvicorn
+    from aai.app import Factory
+    from aai.config import load_settings
+    from aai.web.server import create_app
+    f = Factory(load_settings(home), password_iterations=1000)
+    ids = seed(f)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(f, start_workers=False), port=port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+    f.orchestrator.db.execute("UPDATE tasks SET status='running' WHERE id=3")  # recover() re-queued it
+    return f, server, f"http://127.0.0.1:{port}", ids
+
+
+INSPECT = r"""() => {
+  const seen = (e) => e.offsetParent !== null;
+  const heads = [...document.querySelectorAll('th')].filter(seen).map(e => e.textContent.trim());
+  const root = document.scrollingElement;
+  const words = [...document.querySelectorAll('#app-view button, #app-view label > span, #app-view h3, #app-view th, #app-view .label')]
+      .filter(seen).map(e => e.textContent.trim()).filter(Boolean);
+  return {raw: heads.filter(x => /^[a-z]+(_[a-z0-9]+)+$/.test(x)), sideways: root.scrollWidth - root.clientWidth,
+          empty: document.querySelector('#page').innerText.trim().length, words};
+}"""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--axe", type=Path)
+    ap.add_argument("--browser", default="chromium")
+    ap.add_argument("--executable", help="full path of an installed browser to use")
+    ap.add_argument("--lang", default="en")
+    ap.add_argument("--theme", default="light")
+    ap.add_argument("--width", default="1440")
+    ap.add_argument("--only", default="")
+    ap.add_argument("--no-shots", action="store_true")
+    args = ap.parse_args()
+    sys.path.insert(0, str(args.repo.resolve()))
+    from playwright.sync_api import sync_playwright
+    args.out.mkdir(parents=True, exist_ok=True)
+    problems, untranslated = [], {}
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+        f, server, base, ids = start(Path(tmp) / "home")
+        browser = getattr(p, args.browser).launch(**({"executable_path": args.executable} if args.executable else {}))
+        pages = args.only.split(",") if args.only else [*PAGES, "workflow/3", f"projects/{ids['project']}"]
+        n = 0
+        for lang in args.lang.split(","):
+            for theme in args.theme.split(","):
+                for width in map(int, args.width.split(",")):
+                    ctx = browser.new_context(viewport={"width": width, "height": 900})
+                    ctx.add_init_script(f"if (window === top) {{ localStorage.setItem('aai.lang','{lang}');localStorage.setItem('aai.theme','{theme}') }}")
+                    page = ctx.new_page()
+                    where = {"page": "login"}
+
+                    def note(kind, text, **more):
+                        problems.append({"kind": kind, "page": where["page"], "lang": lang, "theme": theme, "width": width,
+                                         "text": str(text)[:400], **more})
+                    page.on("pageerror", lambda e: note("script error", e))
+                    page.on("console", lambda m: note("console", m.text) if m.type == "error" and "/api/auth/me" not in
+                            (m.location or {}).get("url", "") else None)  # asking who is signed in answers 401 before sign-in
+                    page.on("response", lambda r: note("request", f"{r.status} {r.url}") if r.status >= 500 else None)
+                    page.goto(base)
+                    page.fill("[data-testid=login-username]", "admin")
+                    page.fill("[data-testid=login-password]", PW)
+                    page.click("[data-testid=login-submit]")
+                    page.wait_for_selector("[data-testid=dashboard-stats]")
+                    where["page"] = "dashboard"
+                    if args.axe:
+                        page.evaluate(args.axe.read_text(encoding="utf-8"))
+                    for key in pages:
+                        where["page"] = key
+                        page.evaluate("k => { location.hash = '#/' + k; }", key)
+                        try:
+                            page.wait_for_load_state("networkidle", timeout=8000)
+                        except Exception:  # noqa: BLE001 - a page that polls quickly is still drawn
+                            pass
+                        page.wait_for_timeout(120)
+                        got = page.evaluate(INSPECT)
+                        n += 1
+                        if got["raw"]:
+                            note("raw column names", got["raw"])
+                        if got["sideways"] > 1:
+                            note("page scrolls sideways", f"{got['sideways']} px")
+                        if not got["empty"]:
+                            note("empty page", "nothing is shown")
+                        if lang == "ar":
+                            latin = [w for w in got["words"] if re.search(r"[A-Za-z]{3}", w) and not re.search(r"[\u0600-\u06ff]", w)]
+                            if latin:
+                                untranslated[key] = sorted(set(latin))[:40]
+                        if args.axe:
+                            for v in page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa']})).violations"
+                                                   ".map(v => ({id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 4).map(n => n.html.slice(0, 160)), n: v.nodes.length}))"):
+                                note("accessibility", v["id"], impact=v["impact"], nodes=v["nodes"], count=v["n"])
+                        if not args.no_shots:
+                            page.screenshot(path=str(args.out / f"{key.replace('/', '-')}-{lang}-{theme}-{width}.jpg"),
+                                            type="jpeg", quality=70)
+                    ctx.close()
+        browser.close()
+        server.should_exit = True
+        time.sleep(0.3)
+    (args.out / "result.json").write_text(json.dumps({"browser": args.browser, "pages": n, "problems": problems,
+                                                      "untranslated": untranslated}, indent=1, ensure_ascii=False),
+                                          encoding="utf-8")
+    kinds: dict[str, int] = {}
+    for x in problems:
+        kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
+    print(json.dumps({"browser": args.browser, "page views": n, "problems": kinds}, ensure_ascii=False))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

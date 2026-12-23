@@ -1,62 +1,16 @@
-/* AAI Software Development dashboard. Plain JavaScript, no external libraries or CDN (offline).
-   All DOM is built with createElement/textContent, never innerHTML with data (XSS-safe).
-   Every interactive element has a stable data-testid for Playwright. */
+/* AAI Software Development: navigation, sign-in and the main pages. The shared parts are in core.js. */
 (() => {
   "use strict";
-  const S = { user: null, csrf: "", perms: new Set(), lang: localGet("aai.lang", "en"), timers: [] };
-
-  function localGet(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
-  function localSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
-  const t = (k) => (window.I18N[S.lang] && window.I18N[S.lang][k]) || window.I18N.en[k] || k;
-  const $ = (id) => document.getElementById(id);
-  const can = (p) => S.perms.has("*") || S.perms.has(p);
-
-  function h(tag, attrs, ...kids) {
-    const el = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v === undefined || v === null || v === false) continue;
-      if (k === "class") el.className = v;
-      else if (k === "testid") el.dataset.testid = v;
-      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-      else if (k === "value") el.value = v;
-      else el.setAttribute(k, v === true ? "" : v);
-    }
-    for (const kid of kids.flat()) {
-      if (kid === null || kid === undefined || kid === false) continue;
-      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-    }
-    return el;
-  }
-  const pill = (status) => h("span", { class: `pill s-${status}` }, status);
-  const fmt = (ts) => (ts ? new Date(ts).toLocaleString(S.lang === "ar" ? "ar-AE" : "en-GB") : "");
-
-  async function api(method, path, body) {
-    const opts = { method, headers: {}, credentials: "same-origin" };
-    if (body instanceof Blob) { opts.headers["Content-Type"] = body.type || "application/octet-stream"; opts.body = body; }
-    else if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-    if (method !== "GET") opts.headers["X-CSRF-Token"] = S.csrf;
-    const r = await fetch(path, opts);
-    let data = null;
-    try { data = await r.json(); } catch { data = null; }
-    if (r.status === 401 && path !== "/api/auth/login") { showLogin(); throw new Error(t("signin")); }
-    if (!r.ok) throw new Error((data && (data.detail || data.message)) || `HTTP ${r.status}`);
-    return data;
-  }
-  function toast(msg, isError) {
-    const el = $("toast");
-    el.textContent = msg;
-    el.classList.toggle("hidden", false);
-    el.style.background = isError ? "var(--bad)" : "";
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.add("hidden"), 4000);
-  }
-  async function guarded(fn) { try { await fn(); } catch (e) { toast(e.message, true); } }
+  const { S, $, h, t, tr, label, agentName, fmt, num, size, ago, api, toast, guarded, dialog, confirmed, icon, pill, skeleton, empty, show, readable, rowOpens, table, can,
+    localGet, localSet } = window.AAI;
 
   // ---------------- language / theme ----------------
   function applyLang() {
     document.documentElement.lang = S.lang;
     document.documentElement.dir = S.lang === "ar" ? "rtl" : "ltr";
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll("[data-i18n-label]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nLabel)); el.title = t(el.dataset.i18nLabel); });
+    $("nav").setAttribute("aria-label", t("menu"));
     $("lang-toggle").textContent = t("lang_toggle");
     $("login-lang").textContent = t("lang_toggle");
   }
@@ -64,184 +18,253 @@
   function applyTheme(th) { document.documentElement.dataset.theme = th; localSet("aai.theme", th); }
 
   // ---------------- navigation ----------------
-  // [route, i18n key, permission, implemented]
+  // [group, icon, [[page, permission]]]: a page shows its groups by the work people do, not by module.
   const MENU = [
-    ["g_management", [["command", "management.view", true], ["scorecard", "management.view", true]]],
-    ["g_overview", [["dashboard", "dashboard.view", true], ["pipeline", "project.read", true], ["workflow", "project.read", true], ["approvals", "project.read", true]]],
-    ["g_delivery", [["projects", "project.read", true], ["applications", "project.read", true], ["graph", "project.read", true], ["requirements", "project.read", true],
-      ["reverse", "project.read", true], ["modernization", "project.read", true], ["rules", "project.read", true],
-      ["matrix", "project.read", true], ["masterdata", "project.read", true], ["architecture", "project.read", true],
-      ["uiux", "project.read", true], ["workspace", "project.read", true], ["technology", "dashboard.view", true],
-      ["database", "project.read", true], ["integration", "project.read", true], ["sourcecontrol", "project.read", true],
-      ["tfs", "project.read", true], ["cicd", "project.read", true], ["deployments", "project.read", true]]],
-    ["g_quality", [["testing", "project.read", true], ["security", "project.read", true], ["performance", "project.read", true],
-      ["defects", "project.read", true], ["reports", "management.view", true], ["maps", "project.read", true]]],
-    ["g_meetings", [["standup", "project.read", true], ["blockers", "project.read", true], ["identities", "dashboard.view", true],
-      ["notifications", "dashboard.view", true]]],
-    ["g_ai", [["agents", "dashboard.view", true], ["llm", "dashboard.view", true], ["gpu", "dashboard.view", true],
-      ["voice", "task.create", true], ["support", "project.read", true], ["scheduler", "project.read", true]]],
-    ["g_admin", [["users", "users.manage", true], ["roles", "users.manage", true], ["audit", "audit.read", true],
-      ["settings", "settings.write", true], ["health", "dashboard.view", true], ["backup", "system.control", true],
-      ["versions", "dashboard.view", true], ["help", "dashboard.view", true]]],
+    ["g_overview", "overview", [["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
+    ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"]]],
+    ["g_design", "design", [["requirements", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["matrix", "project.read"],
+      ["masterdata", "project.read"], ["applications", "project.read"], ["reverse", "project.read"], ["modernization", "project.read"], ["graph", "project.read"], ["maps", "project.read"]]],
+    ["g_quality", "quality", [["testing", "project.read"], ["defects", "project.read"], ["security", "project.read"], ["performance", "project.read"], ["cicd", "project.read"],
+      ["deployments", "project.read"], ["support", "project.read"]]],
+    ["g_connect", "connect", [["integration", "project.read"], ["tfs", "project.read"], ["database", "project.read"]]],
+    ["g_meetings", "meet", [["standup", "project.read"], ["blockers", "project.read"], ["identities", "dashboard.view"], ["notifications", "dashboard.view"]]],
+    ["g_ai", "ai", [["agents", "dashboard.view"], ["llm", "dashboard.view"], ["gpu", "dashboard.view"], ["voice", "task.create"], ["scheduler", "project.read"]]],
+    ["g_admin", "admin", [["health", "dashboard.view"], ["backup", "system.control"], ["technology", "dashboard.view"], ["versions", "dashboard.view"], ["users", "users.manage"],
+      ["roles", "users.manage"], ["audit", "audit.read"], ["settings", "settings.write"], ["help", "dashboard.view"]]],
   ];
+  const pagesAllowed = () => MENU.flatMap(([group, , items]) => items.filter(([, perm]) => can(perm)).map(([key]) => ({ key, group })));
+  const openGroups = new Set(localGet("aai.menu", "g_overview,g_delivery").split(","));
   function buildNav() {
     const nav = $("nav");
     nav.replaceChildren();
-    for (const [group, items] of MENU) {
+    for (const [group, sign, items] of MENU) {
       const visible = items.filter(([, perm]) => can(perm));
       if (!visible.length) continue;
-      nav.append(h("div", { class: "nav-group" }, t(group)));
-      for (const [key, , impl] of visible) {
-        nav.append(h("a", { href: `#/${key}`, testid: `nav-${key}`, "data-route": key },
-          h("span", {}, t(key)), impl ? null : h("span", { class: "planned" }, t("planned"))));
-      }
+      const list = h("div", { class: "nav-items", id: `nav-${group}`, hidden: !openGroups.has(group) }, visible.map(([key]) =>
+        h("a", { href: `#/${key}`, testid: `nav-${key}`, "data-route": key }, h("span", {}, t(key)), h("span", { class: "nav-count hidden", "data-count": key }))));
+      const head = h("button", { class: "nav-group", type: "button", testid: `nav-group-${group}`, title: t(group), "aria-expanded": String(openGroups.has(group)), "aria-controls": `nav-${group}`,
+        onclick: () => {
+          if ($("app-view").classList.contains("collapsed") && window.innerWidth > 900) { $("app-view").classList.remove("collapsed"); openGroups.add(group); } else if (list.hidden) openGroups.add(group); else openGroups.delete(group);
+          localSet("aai.menu", [...openGroups].join(",")); list.hidden = !openGroups.has(group); head.setAttribute("aria-expanded", String(!list.hidden));
+        } }, icon(sign), h("span", {}, t(group)), icon("chevron", "turn"));
+      nav.append(h("div", { class: "nav-section" }, head, list));
     }
+    markNav();
+  }
+  function markNav() {
+    const [key] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
+    document.querySelectorAll("#nav a").forEach((a) => {
+      const on = a.dataset.route === key;
+      a.classList.toggle("active", on);
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    // The group of the open page shows; the others stay as the person left them.
+    document.querySelectorAll("#nav .nav-items").forEach((box) => {
+      const here = box.querySelector(".active");
+      box.hidden = !here && !openGroups.has(box.id.slice(4));
+      box.previousElementSibling.setAttribute("aria-expanded", String(!box.hidden));
+      if (here) here.scrollIntoView({ block: "nearest" });
+    });
+  }
+  function navCount(key, n) {
+    const el = document.querySelector(`[data-count="${key}"]`);
+    if (!el) return;
+    el.textContent = n ? num(n) : ""; el.classList.toggle("hidden", !n);
+  }
+
+  // ---------------- go to anything (Ctrl+K) ----------------
+  function goTo() {
+    if (document.querySelector("[data-testid=go-dialog]")) return;
+    const input = h("input", { type: "search", testid: "go-input", placeholder: t("go_hint"), "aria-label": t("go_hint"), autocomplete: "off", role: "combobox", "aria-expanded": "true", "aria-controls": "go-list" });
+    const list = h("ul", { class: "go-list", id: "go-list", role: "listbox", testid: "go-list", "aria-label": t("results") });
+    let items = pagesAllowed().map(({ key, group }) => ({ text: t(key), note: t(group), href: `#/${key}` })), at = 0, shown = [];
+    const box = dialog(t("go_to"), [input, list], "go-dialog");
+    const pick = (x) => { box.close(); location.hash = x.href; };
+    const draw = () => {
+      const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      shown = items.filter((x) => words.every((w) => `${x.text} ${x.note} ${x.href}`.toLowerCase().includes(w))).slice(0, 12);
+      at = Math.min(at, Math.max(0, shown.length - 1));
+      list.replaceChildren(...(shown.length ? shown.map((x, i) => h("li", { role: "option", id: `go-${i}`, "aria-selected": String(i === at), testid: `go-item-${i}`, onclick: () => pick(x) },
+        h("span", { dir: "auto" }, x.text), h("span", { class: "muted small", dir: "auto" }, x.note))) : [h("li", { class: "muted", role: "option", "aria-disabled": "true" }, t("no_match"))]));
+      input.setAttribute("aria-activedescendant", `go-${at}`);
+    };
+    input.addEventListener("input", () => { at = 0; draw(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") at = Math.min(at + 1, shown.length - 1); else if (e.key === "ArrowUp") at = Math.max(at - 1, 0);
+      else if (e.key === "Enter" && shown[at]) { e.preventDefault(); pick(shown[at]); return; } else return;
+      e.preventDefault(); draw();
+    });
+    draw(); input.focus();
+    if (can("project.read")) Promise.all([api("GET", "/api/projects"), api("GET", "/api/tasks?view=list")]).then(([projects, tasks]) => {
+      items = [...items, ...projects.map((p) => ({ text: p.name, note: t("project"), href: `#/projects/${p.id}` })),
+        ...tasks.slice(0, 300).map((x) => ({ text: `#${x.id} ${x.title}`, note: `${t("task")} · ${label(x.status)}`, href: `#/workflow/${x.id}` }))];
+      if (list.isConnected) draw();
+    }).catch(() => {});
   }
 
   const PAGES = {};
+  let visit = 0;
+  /* Opens the page in the address. Every visit draws into its own element, so a slow page that the person already left
+     cannot write into the next one. */
   function route() {
     S.timers.forEach(clearInterval); S.timers = [];
     const [key, arg] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
-    document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === key));
+    const mine = ++visit;
+    markNav();
+    const group = MENU.find(([, , items]) => items.some(([k]) => k === key));
     $("page-title").textContent = t(key);
-    const page = $("page");
-    page.replaceChildren();
+    $("page-group").textContent = group ? t(group[0]) : "";
+    document.title = `${t(key)} · ${t("product")}`;
     $("app-view").classList.remove("open");
-    const fn = PAGES[key] || plannedPage;
-    guarded(() => fn(page, arg, key));
+    const page = h("div", { class: `page page-${key}` }), wait = skeleton();
+    const drawn = new MutationObserver(() => wait.remove());
+    drawn.observe(page, { childList: true });
+    $("page").replaceChildren(wait, page);
+    const fn = PAGES[key] || unknownPage;
+    (async () => {
+      try { await fn(page, arg, key); } catch (e) {
+        if (mine === visit) page.append(h("div", { class: "card error-state", role: "alert", testid: "page-error" }, icon("alert"), h("div", {}, h("h3", {}, t("page_failed")), h("p", { dir: "auto" }, e.message)),
+          h("button", { class: "btn", testid: "page-retry", onclick: route }, t("try_again"))));
+      } finally { wait.remove(); drawn.disconnect(); }
+    })();
   }
   function every(ms, fn) {
-    let running = false;
+    let running = false, down = false;
     S.timers.push(setInterval(async () => {
-      if (running) return;
-      running = true; try { await guarded(fn); } finally { running = false; }
+      if (running || document.hidden) return;
+      running = true;
+      // A server that is away for a moment is reported once, not at every refresh.
+      try { await fn(); down = false; } catch (e) { if (!down) toast(e.message, true); down = true; } finally { running = false; }
     }, ms));
   }
-
-  function plannedPage(page, _arg, key) {
-    page.append(h("div", { class: "card", testid: `planned-${key}` }, h("h3", {}, t("planned_title")),
-      h("p", { class: "muted" }, t("planned_body"))));
+  function unknownPage(page) {
+    page.append(h("div", { class: "card", testid: "unknown-page" }, empty(t("no_such_page"), h("a", { class: "btn", href: "#/dashboard" }, t("dashboard")))));
   }
 
   // ---------------- dashboard ----------------
   PAGES.dashboard = async (page) => {
-    let dp = null, dpId = null, lastDashboard = "";
+    let dp = null, dpId = null, last = "";
     const render = async () => {
-      const d = await api("GET", "/api/dashboard");
+      const [d, approvals, pipelines] = await Promise.all([api("GET", "/api/dashboard"),
+        can("project.read") ? api("GET", "/api/approvals?status=pending&limit=20") : [], can("project.read") ? api("GET", "/api/pipelines") : []]);
       $("kill-indicator").classList.toggle("hidden", !d.kill_switch);
-      const candidate = can("project.read") && (d.recent_tasks || []).filter(x => x.agent_id === "autonomous_coding")
-        .sort((a,b) => Number(["running","paused","queued"].includes(b.status))-Number(["running","paused","queued"].includes(a.status)) || b.id-a.id)[0];
+      navCount("approvals", d.approvals_pending);
+      const candidate = can("project.read") && (d.recent_tasks || []).filter((x) => x.agent_id === "autonomous_coding")
+        .sort((a, b) => Number(["running", "paused", "queued"].includes(b.status)) - Number(["running", "paused", "queued"].includes(a.status)) || b.id - a.id)[0];
       if (candidate && candidate.id !== dpId) {
-        dpId = candidate.id; dp = window.AAI.developmentProgress.panel("/api/tasks/"+dpId+"/development-progress");
+        dpId = candidate.id; dp = window.AAI.developmentProgress.panel(`/api/tasks/${dpId}/development-progress`);
       } else if (!candidate) { dp = null; dpId = null; }
-      const signature = JSON.stringify(d);
-      if (signature === lastDashboard) { if (dp) await dp.update(); return; }
-      lastDashboard = signature;
+      const signature = JSON.stringify([d, approvals, pipelines]);
+      if (signature === last) { if (dp) await dp.update(); return; }
+      last = signature;
       const st = d.tasks_by_status || {};
-      const stats = [
-        ["total_projects", d.projects_total], ["active_projects", d.projects_active], ["running_agents", d.agents_running],
-        ["pending_approvals", d.approvals_pending], ["queued", st.queued || 0], ["succeeded", st.succeeded || 0],
-        ["failed", st.failed || 0], ["blocked", st.blocked || 0],
-        ["agents_available", `${d.agents_available} / ${d.agents_total}`],
-        ["audit_ok", d.audit_chain.ok ? `✔ ${d.audit_chain.checked}` : `✖ #${d.audit_chain.broken_at}`],
+      const tile = (key, value, href, tone) => h(href ? "a" : "div", { class: `card stat ${tone || ""}`, href, testid: `stat-${key}` }, h("div", { class: "label" }, t(key)), h("div", { class: "value", dir: "ltr" }, typeof value === "number" ? num(value) : value));
+      const stats = h("div", { class: "grid stats", testid: "dashboard-stats" },
+        tile("pending_approvals", d.approvals_pending, "#/approvals", d.approvals_pending ? "warn" : ""), tile("failed", st.failed || 0, "#/workflow", st.failed ? "bad" : ""),
+        tile("blocked", st.blocked || 0, "#/workflow", st.blocked ? "bad" : ""), tile("running_agents", d.agents_running, "#/workflow", d.agents_running ? "info" : ""),
+        tile("queued", st.queued || 0, "#/workflow"), tile("succeeded", st.succeeded || 0, "#/workflow"),
+        tile("active_projects", `${num(d.projects_active)} / ${num(d.projects_total)}`, "#/projects"), tile("total_projects", d.projects_total, "#/projects"),
+        tile("agents_available", `${num(d.agents_available)} / ${num(d.agents_total)}`, "#/agents"),
+        tile("audit_ok", d.audit_chain.ok ? `✔ ${num(d.audit_chain.checked)}` : `✖ #${d.audit_chain.broken_at}`, can("audit.read") ? "#/audit" : null, d.audit_chain.ok ? "" : "bad"));
+      // What waits for a person comes first: approvals, then pipelines that stopped, then failed work.
+      const attention = [
+        ...approvals.map((a) => ({ href: `#/approvals/${a.id}`, title: a.title, note: `${t("approval_wanted")} · ${ago(a.requested_at)}`, status: "pending" })),
+        ...pipelines.filter((p) => ["needs_attention", "waiting", "blocked", "failed"].includes(p.status)).map((p) => ({ href: `#/pipeline/${p.id}`, title: p.title, note: `${t("pipeline")} #${p.id}`, status: p.status })),
+        ...(d.recent_tasks || []).filter((x) => ["failed", "blocked"].includes(x.status)).slice(0, 5).map((x) => ({ href: `#/workflow/${x.id}`, title: `#${x.id} ${x.title}`, note: (x.error || label(x.stage)).slice(0, 140), status: x.status })),
       ];
-      const grid = h("div", { class: "grid", testid: "dashboard-stats" },
-        stats.map(([k, v]) => h("div", { class: "card stat", testid: `stat-${k}` }, h("div", { class: "value", dir: "ltr" }, v), h("div", { class: "label" }, t(k)))));
-      const recent = h("div", { class: "card" }, h("h3", {}, t("recent_tasks")), taskTable(d.recent_tasks));
-      const usage = h("div", { class: "card" }, h("h3", {}, t("llm_usage")),
-        d.llm_usage.length ? table(["model_id", "purpose", "calls", "ok_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"], d.llm_usage)
-          : h("p", { class: "empty" }, t("no_data")));
-      const perf = d.llm_performance;
-      const cols = ["model_id", "purpose", "calls", "ok_calls", "failed_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"];
-      const performance = perf ? h("div", { class: "card", testid: "performance-v102" },
-        h("h3", {}, "Model performance since usage tracking began (V" + perf.version + ")"),
-        h("p", {}, "Activation: " + (perf.started_at || "not recorded") + " (UTC). Latency averages successful calls only."),
-        table(cols, perf.current), h("h3", {}, "Historical / other-version usage (untagged)"),
-        table(cols, perf.historical), h("h3", {}, "Inference queues"),
-        table(["endpoint", "in_flight", "waiting", "max_concurrency", "configured_max_concurrency"],
-              Object.entries(perf.queues || {}).map(([endpoint, q]) => ({endpoint, ...q})))) : null;
-      page.replaceChildren(grid, ...(dp ? [dp.el] : []), h("div", { class: "two" }, recent, usage), ...(performance ? [performance] : []));
+      const seen = new Set(), todo = attention.filter((x) => !seen.has(x.href) && seen.add(x.href)).slice(0, 8);
+      const needs = h("div", { class: "card", testid: "needs-you" }, h("h3", {}, t("needs_you")), todo.length
+        ? h("ul", { class: "todo" }, todo.map((x) => h("li", {}, h("a", { href: x.href }, h("span", { class: "todo-text" }, h("b", { dir: "auto" }, x.title), h("span", { class: "muted small", dir: "auto" }, x.note)), pill(x.status)))))
+        : h("p", { class: "all-good" }, icon("check"), t("nothing_waits")));
+      const recent = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("recent_tasks")), h("a", { href: "#/workflow" }, t("open_board"))), taskTable(d.recent_tasks));
+      const usage = h("div", { class: "card" }, h("h3", {}, t("llm_usage")), table(["model_id", "purpose", "calls", "avg_latency_ms"], d.llm_usage));
+      const perf = d.llm_performance, cols = ["model_id", "purpose", "calls", "ok_calls", "failed_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"];
+      const wasOpen = !!page.querySelector("[data-testid=performance-v102][open]");
+      const performance = perf ? h("details", { class: "card", testid: "performance-v102", open: wasOpen }, h("summary", {}, t("model_details")),
+        h("p", { class: "muted small" }, `${t("measured_since")}: ${perf.started_at ? fmt(perf.started_at) : "—"}. ${t("latency_note")}`), table(cols, perf.current),
+        h("h4", {}, t("older_usage")), table(cols, perf.historical), h("h4", {}, t("model_queues")),
+        table(["endpoint", "in_flight", "waiting", "max_concurrency", "configured_max_concurrency"], Object.entries(perf.queues || {}).map(([endpoint, q]) => ({ endpoint, ...q })))) : null;
+      page.replaceChildren(stats, h("div", { class: "split" }, h("div", {}, needs, dp ? dp.el : null, recent), h("div", {}, shortcuts(), usage)), ...(performance ? [performance] : []));
       if (dp) await dp.update();
     };
     await render();
     every(5000, render);
   };
+  const shortcuts = () => h("div", { class: "card", testid: "shortcuts" }, h("h3", {}, t("shortcuts")), h("div", { class: "row" },
+    can("project.create") ? h("a", { class: "btn primary", href: "#/projects/new" }, t("new_project")) : null, can("project.read") ? h("a", { class: "btn", href: "#/pipeline" }, t("pipeline")) : null,
+    can("project.read") ? h("a", { class: "btn", href: "#/workspace" }, t("workspace")) : null, h("button", { class: "btn", onclick: goTo }, t("go_to"))));
 
-  function table(cols, rows, onClick, testid) {
-    if (!rows || !rows.length) return h("p", { class: "empty" }, t("no_data"));
-    return h("div", { class: "table-wrap" }, h("table", { testid },
-      h("thead", {}, h("tr", {}, cols.map((c) => h("th", {}, c)))),
-      h("tbody", {}, rows.map((r, i) => h("tr", { class: onClick ? "clickable" : "", onclick: onClick ? () => onClick(r) : null, testid: testid ? `${testid}-row-${i}` : null },
-        cols.map((c) => h("td", {}, c === "status" ? pill(r[c]) : (typeof r[c] === "object" && r[c] !== null ? JSON.stringify(r[c]) : (r[c] ?? "")))))))));
-  }
   function taskTable(rows) {
     return table(["id", "title", "agent_id", "stage", "status", "error"], rows, (r) => { location.hash = `#/workflow/${r.id}`; }, "tasks-table");
   }
 
   // ---------------- projects ----------------
   PAGES.projects = async (page, arg) => {
-    if (arg) return projectDetail(page, Number(arg));
+    if (arg && arg !== "new") return projectDetail(page, Number(arg));
     const projects = await api("GET", "/api/projects");
-    if (can("project.create")) {
-      const f = h("form", { class: "card", testid: "project-form" }, h("h3", {}, t("new_project")),
-        h("div", { class: "two" },
-          h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "project-name" })),
-          h("label", {}, h("span", {}, t("scenario")), h("select", { name: "scenario", testid: "project-scenario" },
-            ["new_application", "maintenance", "integration", "modernization"].map((s) => h("option", { value: s }, s)))),
-          h("label", {}, h("span", {}, t("language")), h("select", { name: "language", testid: "project-language" },
-            ["java", "dotnet", "php", "python", "javascript", "typescript", "other"].map((s) => h("option", { value: s }, s)))),
-          h("label", {}, h("span", {}, t("mode")), h("select", { name: "automation_mode", testid: "project-mode" },
-            ["semi_automatic", "fully_automatic"].map((s) => h("option", { value: s }, s))))),
-        (() => { const ta = h("textarea", { name: "description", testid: "project-description" }); return h("div", { class: "field" }, h("label", {}, h("span", {}, t("description")), ta), voiceInput(ta)); })(),
-        h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path" })),
-        h("label", {}, h("span", {}, t("department")), h("input", { name: "department", testid: "project-department" })),
-        h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create")));
-      f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
-        const fd = new FormData(f);
-        const p = await api("POST", "/api/projects", { name: fd.get("name"), scenario: fd.get("scenario"), description: fd.get("description"),
-          automation_mode: fd.get("automation_mode"), technology: { language: fd.get("language") }, source_path: fd.get("source_path") || null,
-          department: fd.get("department") || null });
-        location.hash = `#/projects/${p.id}`;
-      }); });
-      page.append(f);
-    }
-    page.append(h("div", { class: "card" }, h("h3", {}, t("projects")),
-      table(["id", "name", "scenario", "automation_mode", "tasks", "open_tasks", "created_at"], projects, (p) => { location.hash = `#/projects/${p.id}`; }, "projects-table")));
+    const add = can("project.create") ? h("button", { class: "btn primary", testid: "project-new-button", onclick: newProject }, t("new_project")) : null;
+    page.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("projects")), add),
+      projects.length ? table(["name", "scenario", "automation_mode", "tasks", "open_tasks", "created_at"], projects, (p) => { location.hash = `#/projects/${p.id}`; }, "projects-table")
+        : empty(t("first_project"))));
+    if (arg === "new" && add) { history.replaceState(null, "", "#/projects"); newProject(); }
   };
+  function newProject() {
+    const choice = (name, values, testid) => h("select", { name, testid }, values.map((s) => h("option", { value: s }, label(s))));
+    const about = h("textarea", { name: "description", testid: "project-description" });
+    const f = h("form", { testid: "project-form" },
+      h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "project-name" })),
+      h("div", { class: "field" }, h("label", {}, h("span", {}, t("description")), about), voiceInput(about)),
+      h("div", { class: "two" },
+        h("label", {}, h("span", {}, t("scenario")), choice("scenario", ["new_application", "maintenance", "integration", "modernization"], "project-scenario")),
+        h("label", {}, h("span", {}, t("program_language")), choice("language", ["java", "dotnet", "php", "python", "javascript", "typescript", "other"], "project-language")),
+        h("label", {}, h("span", {}, t("mode")), choice("automation_mode", ["semi_automatic", "fully_automatic"], "project-mode")),
+        h("label", {}, h("span", {}, t("department")), h("input", { name: "department", testid: "project-department" }))),
+      h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path", dir: "ltr" })),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create"))));
+    const box = dialog(t("new_project"), f, "project-dialog");
+    f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+      const fd = new FormData(f);
+      const p = await api("POST", "/api/projects", { name: fd.get("name"), scenario: fd.get("scenario"), description: fd.get("description"),
+        automation_mode: fd.get("automation_mode"), technology: { language: fd.get("language") }, source_path: fd.get("source_path") || null,
+        department: fd.get("department") || null });
+      useProject(p.id); box.close(); location.hash = `#/projects/${p.id}`;
+    }); });
+  }
 
   async function projectDetail(page, pid) {
-    const p = await api("GET", `/api/projects/${pid}`);
-    const k = p.knowledge;
-    page.append(h("div", { class: "card" }, h("h3", {}, `${p.name}`),
-      h("p", { class: "muted" }, `${p.scenario} · ${p.automation_mode} · ${JSON.stringify(p.technology)}`),
-      h("p", {}, p.description),
-      h("p", { class: "muted" }, `Workspace: ${p.workspace}`),
-      h("p", {}, `${k.files} files · ${k.lines} lines · ${k.symbols} symbols`),
-      can("knowledge.index") ? h("button", { class: "btn", testid: "project-index-button", onclick: () => guarded(async () => {
-        const s = await api("POST", `/api/projects/${pid}/index`); toast(JSON.stringify(s)); route(); }) }, t("index_code")) : null));
+    const [p, tasks, pipelines] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/tasks?project_id=${pid}&view=list`), api("GET", `/api/pipelines?project_id=${pid}`)]);
+    useProject(pid);
+    const k = p.knowledge, go = (key) => h("a", { class: "btn", href: `#/${key}` }, t(key));
+    const fact = (name, value) => h("div", {}, h("dt", {}, name), h("dd", { dir: "auto" }, value || "—"));
+    page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status)),
+      p.description ? h("p", { dir: "auto" }, p.description) : null,
+      h("dl", { class: "facts-grid" }, fact(t("scenario"), label(p.scenario)), fact(t("mode"), label(p.automation_mode)), fact(t("technology_word"), show(p.technology)),
+        fact(t("source_code"), `${num(k.files)} ${t("files_word")} · ${num(k.lines)} ${t("lines_word")} · ${num(k.symbols)} ${t("symbols_word")}`), fact(t("folder"), h("code", { dir: "ltr" }, p.workspace))),
+      h("div", { class: "row" }, go("pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"),
+        can("knowledge.index") ? h("button", { class: "btn", testid: "project-index-button", onclick: () => guarded(async () => {
+          const s = await api("POST", `/api/projects/${pid}/index`); toast(show(s)); route(); }) }, t("index_code")) : null)));
+    if (pipelines.length) page.append(h("div", { class: "card" }, h("h3", {}, t("pipeline")),
+      table(["id", "title", "status", "cycle", "created_at"], pipelines, (x) => { location.hash = `#/pipeline/${x.id}`; }, "project-pipelines")));
+    page.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("tasks_word")), can("task.create") ? h("button", { class: "btn primary", testid: "task-new-button", onclick: () => guarded(async () => {
+      dialog(t("new_task"), await taskForm(pid), "task-dialog"); }) }, t("new_task")) : null), taskTable(tasks)));
 
-    const results = h("div");
-    const q = h("input", { placeholder: t("search"), testid: "knowledge-search-input" });
-    page.append(h("div", { class: "card" }, h("h3", {}, t("search")),
-      h("div", { class: "row" }, q,
-        h("button", { class: "btn", testid: "knowledge-search-button", onclick: () => guarded(async () => {
-          results.replaceChildren(table(["path", "snippet"], await api("GET", `/api/projects/${pid}/search?q=${encodeURIComponent(q.value)}`)));
-        }) }, t("search")),
+    const results = h("div", { testid: "knowledge-results" });
+    const q = h("input", { type: "search", placeholder: t("search_code_hint"), testid: "knowledge-search-input", "aria-label": t("search_code_hint") });
+    const find = () => guarded(async () => results.replaceChildren(table(["path", "snippet"], await api("GET", `/api/projects/${pid}/search?q=${encodeURIComponent(q.value)}`))));
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") find(); });
+    page.append(h("div", { class: "card" }, h("h3", {}, t("search_code")),
+      h("div", { class: "row" }, q, h("button", { class: "btn", testid: "knowledge-search-button", onclick: find }, t("search")),
         h("button", { class: "btn", testid: "impact-button", onclick: () => guarded(async () => {
-          results.replaceChildren(h("pre", {}, JSON.stringify(await api("GET", `/api/projects/${pid}/impact?symbol=${encodeURIComponent(q.value)}`), null, 2)));
-        }) }, t("impact"))), results));
-
-    if (can("task.create")) page.append(await taskForm(pid));
-    page.append(h("div", { class: "card" }, h("h3", {}, t("recent_tasks")), taskTable(await api("GET", `/api/tasks?project_id=${pid}`))));
+          results.replaceChildren(readable(await api("GET", `/api/projects/${pid}/impact?symbol=${encodeURIComponent(q.value)}`))); }) }, t("impact"))), results));
   }
 
   async function taskForm(pid) {
     const { agents } = await api("GET", "/api/agents");
-    const f = h("form", { class: "card", testid: "task-form" }, h("h3", {}, t("new_task")),
+    const f = h("form", { testid: "task-form" },
       h("div", { class: "two" },
         h("label", {}, h("span", {}, t("title")), h("input", { name: "title", required: true, testid: "task-title" })),
         h("label", {}, h("span", {}, t("agent")), h("select", { name: "agent_id", testid: "task-agent" },
-          agents.map((a) => h("option", { value: a.id, disabled: !a.available }, `${a.name}${a.available ? "" : " (needs " + a.missing_adapters.join(", ") + ")"}`))))),
+          agents.map((a) => h("option", { value: a.id, disabled: !a.available }, a.available ? agentName(a) : `${agentName(a)} (${t("needs_word")}: ${a.missing_adapters.map(label).join(", ")})`))))),
       (() => { const ta = h("textarea", { name: "instructions", testid: "task-instructions" }); return h("div", { class: "field" }, h("label", {}, h("span", {}, t("instructions")), ta), voiceInput(ta)); })(),
       h("label", {}, h("span", {}, t("verify")), h("textarea", { name: "verify", testid: "task-verify" })),
       h("button", { class: "btn primary", type: "submit", testid: "task-create-button" }, t("create")));
@@ -250,6 +273,7 @@
       const verify = String(fd.get("verify") || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split(/\s+/));
       const task = await api("POST", "/api/tasks", { project_id: pid, title: fd.get("title"), agent_id: fd.get("agent_id"),
         instructions: fd.get("instructions"), verify_commands: verify });
+      const box = f.closest("dialog"); if (box) box.close();
       location.hash = `#/workflow/${task.id}`;
     }); });
     return f;
@@ -264,17 +288,17 @@
     let lastEvent = 0, lastLaneSignature = "", lastTaskSignature = "", progress = null, lanesDrawn = false;
     const lanesEl = h("div", { class: "lanes", testid: "workflow-lanes" });
     const laneParts = Object.fromEntries(LANES.map((lane) => [lane, {
-      head: h("h3", { id: `lane-head-${lane}` }, lane),
+      head: h("h3", { id: `lane-head-${lane}` }, label(lane)),
       list: h("div", { class: "lane-list", testid: `lane-list-${lane}`, tabindex: "0", role: "group", "aria-labelledby": `lane-head-${lane}`,
         onscroll: (e) => { if (e.target.isConnected) boardScroll.lanes[lane] = e.target.scrollTop; } }) }]));
     lanesEl.append(...LANES.map((lane) => h("div", { class: "lane", testid: `lane-${lane}` }, laneParts[lane].head, laneParts[lane].list)));
     lanesEl.addEventListener("scroll", () => { if (lanesEl.isConnected) boardScroll.left = lanesEl.scrollLeft; });
-    const detail = h("div", { class: "card", testid: "task-detail" }, h("p", { class: "empty" }, t("no_data")));
+    const detail = h("div", { class: "card", testid: "task-detail" }, empty(t("pick_task")));
     const timeline = h("ul", { class: "timeline", testid: "task-timeline" });
     page.append(h("div", { class: "card board" }, lanesEl), detail);
 
     const renderLanes = async () => {
-      const tasks = await api("GET", "/api/tasks");
+      const tasks = await api("GET", "/api/tasks?view=list");
       const sig = JSON.stringify(tasks.map(x=>[x.id,x.status,x.title,x.error]));
       if(sig===lastLaneSignature)return;
       lastLaneSignature=sig;
@@ -283,10 +307,11 @@
       for (const lane of LANES) {
         const items = tasks.filter((x) => x.status === lane || (lane === "running" && /requested$/.test(x.status)));
         // Only the cards are replaced, so a refresh leaves each column where the user scrolled it.
-        laneParts[lane].head.textContent = `${lane} (${items.length})`;
-        laneParts[lane].list.replaceChildren(...items.map((x) => h("div", { class: `task-card${x.id === selected ? " selected" : ""}`, testid: `task-card-${x.id}`,
-          onclick: () => { location.hash = `#/workflow/${x.id}`; } },
-          h("div", { class: "t" }, `#${x.id} ${x.title}`), h("div", { class: "muted" }, `${x.agent_id} · ${x.stage}`),
+        laneParts[lane].head.textContent = `${label(lane)} (${num(items.length)})`;
+        lanesEl.children[LANES.indexOf(lane)].classList.toggle("lane-empty", !items.length);
+        laneParts[lane].list.replaceChildren(...items.map((x) => h("a", { class: `task-card s-line-${lane}${x.id === selected ? " selected" : ""}`, testid: `task-card-${x.id}`,
+          href: `#/workflow/${x.id}`, "aria-current": x.id === selected ? "true" : null },
+          h("div", { class: "t", dir: "auto" }, `#${x.id} ${x.title}`), h("div", { class: "muted small" }, `${label(x.agent_id)} · ${label(x.stage)}`),
           x.error ? h("div", { class: "error" }, x.error.slice(0, 120)) : null)));
       }
       if (first) {
@@ -314,7 +339,9 @@
       lastTaskSignature=taskSig;
       const instructionsOpen=!!detail.querySelector("[data-testid=task-instructions][open]");
       const actions = [];
-      const ctl = (a) => h("button", { class: "btn small", testid: `task-${a}-button`, onclick: () => guarded(async () => { await api("POST", `/api/tasks/${selected}/control`, { action: a }); await renderDetail(); }) }, t(a));
+      const ctl = (a) => h("button", { class: "btn small", testid: `task-${a}-button`, onclick: () => guarded(async () => {
+        if (a === "cancel" && !await confirmed(t("cancel_task_question").replace("{n}", selected), t("cancel_task"))) return;
+        await api("POST", `/api/tasks/${selected}/control`, { action: a }); await renderDetail(); }) }, t(a));
       if (can("task.control")) {
         if (["queued", "running"].includes(task.status)) actions.push(ctl("pause"));
         if (task.status === "paused") actions.push(ctl("resume"));
@@ -324,15 +351,15 @@
       const verification = task.result && task.result.verification ? task.result.verification.map((v) =>
         h("div", {}, h("strong", {}, `$ ${v.argv.join(" ")} → exit ${v.exit_code}`), h("pre", {}, v.output))) : [];
       detail.replaceChildren(...[
-        h("div", { class: "row" }, h("h3", {}, `#${task.id} ${task.title}`), pill(task.status), ...actions),
-        h("p", { class: "muted" }, `${task.agent_id} · ${task.stage} · attempts ${task.attempts}/${task.max_attempts} · model ${task.model_used || "-"}` +
-          (task.checkpoint ? ` · checkpoint step ${task.checkpoint.step}` : "")),
+        h("div", { class: "card-head" }, h("h3", { dir: "auto" }, `#${task.id} ${task.title}`), pill(task.status), h("span", { class: "spacer" }), ...actions),
+        h("p", { class: "muted" }, [label(task.agent_id), label(task.stage), `${t("attempts")} ${task.attempts}/${task.max_attempts}`, `${label("model")}: ${task.model_used || "—"}`,
+          task.checkpoint ? `${t("saved_step")} ${task.checkpoint.step}` : null].filter(Boolean).join(" · ")),
         progress ? progress.el : null,
         task.instructions ? h("details", {testid:"task-instructions",open:instructionsOpen}, h("summary", {}, t("instructions")), h("pre", {}, task.instructions)) : null,
-        task.result ? h("p", {}, h("strong", {}, "Summary: "), task.result.summary || "", task.result.verified === false ? h("span", { class: "pill danger" }, " not verified") : null) : null,
+        task.result ? h("p", {}, h("strong", {}, `${label("summary")}: `), task.result.summary || "", " ", task.result.verified === false ? h("span", { class: "pill danger" }, t("not_verified")) : null) : null,
         task.error ? h("p", { class: "error" }, task.error) : null,
         ...verification,
-        h("h3", {}, t("events"), " · " + (S.lang === "ar" ? "الأحدث أولاً" : "Newest first")), timeline].filter(Boolean));
+        h("h3", {}, `${t("events")} · ${t("newest_first")}`), timeline].filter(Boolean));
       }
       if(progress)await progress.update();
       const events = await api("GET", `/api/tasks/${selected}/events?after=${lastEvent}`);
@@ -341,22 +368,22 @@
         timeline.prepend(eventItem(ev));
       }
     };
-    await renderLanes(); await renderDetail();
+    await Promise.all([renderLanes(), renderDetail()]);
     every(4000, renderLanes);
     every(3000, renderDetail);
   };
 
   function eventItem(ev) {
     const d = ev.data || {};
-    const parts = [h("span", { class: "kind" }, ev.kind), " ", h("span", { class: "muted" }, fmt(ev.ts))];
-    if (ev.kind === "action") parts.push(h("pre", {}, `${d.tool} ${JSON.stringify(d.args)}`));
+    const parts = [h("span", { class: "kind" }, label(ev.kind)), " ", h("time", { class: "muted small", title: fmt(ev.ts) }, ago(ev.ts))];
+    if (ev.kind === "action") parts.push(" ", h("code", {}, d.tool), readable(d.args || {}));
     else if (ev.kind === "observation") {
-      parts.push(" ", pill(d.ok ? "succeeded" : "failed"), h("pre", {}, d.output || ""));
+      parts.push(" ", pill(d.ok ? "succeeded" : "failed"), d.output ? h("pre", {}, d.output) : null);
       if (d.data && d.data.diff) parts.push(diffView(d.data.diff));
     } else if (ev.kind === "verification") {
       for (const r of d.results || []) parts.push(h("pre", {}, `$ ${r.argv.join(" ")} → exit ${r.exit_code}\n${r.output}`));
-      if (!(d.results || []).length) parts.push(h("span", { class: "pill danger" }, " no verification commands"));
-    } else if (Object.keys(d).length) parts.push(h("pre", {}, JSON.stringify(d, null, 1)));
+      if (!(d.results || []).length) parts.push(h("span", { class: "pill danger" }, t("no_checks")));
+    } else if (Object.keys(d).length) parts.push(readable(d));
     return h("li", { testid: `event-${ev.id}` }, ...parts);
   }
   function diffView(diff) {
@@ -367,8 +394,11 @@
   PAGES.approvals = async (page, arg) => {
     if (arg) return approvalDetail(page, Number(arg));
     const rows = await api("GET", "/api/approvals");
-    page.append(h("div", { class: "card" }, table(["id", "title", "stage", "status", "requested_by", "requested_at"], rows,
-      (a) => { location.hash = `#/approvals/${a.id}`; }, "approvals-table")));
+    const cols = ["id", "title", "stage", "status", "requested_by", "requested_at"], open = (a) => { location.hash = `#/approvals/${a.id}`; };
+    const wait = rows.filter((a) => a.status === "pending"), done = rows.filter((a) => a.status !== "pending");
+    page.append(h("div", { class: "card" }, h("h3", {}, `${t("waiting_decision")} (${num(wait.length)})`),
+      wait.length ? table(cols, wait, open, "approvals-table") : h("p", { class: "all-good" }, icon("check"), t("nothing_waits"))),
+      done.length ? h("div", { class: "card" }, h("h3", {}, t("decided")), table(cols, done, open, "approvals-decided")) : "");
   };
   // User story -> acceptance criteria -> test cases (pipeline page and approvals)
   function criteriaTree(tr) {
@@ -392,41 +422,54 @@
     const comment = h("textarea", { testid: "approval-comment" });
     const decide = (d) => guarded(async () => {
       const r = await api("POST", `/api/approvals/${aid}/decide`, { decision: d, artifact_sha: a.artifact_hash, comment: comment.value });
-      toast(`${d}: ${r.status}`); route();
+      toast(`${label("decision")}: ${label(r.status)}`); route();
     });
-    page.append(h("div", { class: "card" }, h("div", { class: "row" }, h("h3", {}, a.title), pill(a.status)),
-      h("p", { class: "muted" }, `stage ${a.stage} · requested by ${a.requested_by} · ${fmt(a.requested_at)}`),
-      h("p", { class: "muted" }, `artifact ${a.artifact_ref} · sha256 ${a.artifact_hash.slice(0, 16)}…` +
-        (a.current_sha && a.current_sha !== a.artifact_hash ? " · CHANGED since request" : "")),
-      a.artifact ? h("pre", {}, JSON.stringify(a.artifact, null, 2)) : null,
+    page.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, a.title), pill(a.status)),
+      h("p", { class: "muted" }, `${label("stage")}: ${label(a.stage)} · ${label("requested_by")}: ${a.requested_by} · ${fmt(a.requested_at)}`),
+      h("p", { class: "muted small" }, `${t("document")}: `, h("code", {}, a.artifact_ref), ` · ${label("sha")} `, h("code", { title: a.artifact_hash }, `${a.artifact_hash.slice(0, 16)}…`)),
+      a.current_sha && a.current_sha !== a.artifact_hash ? h("div", { class: "notice", role: "alert" }, t("changed_since")) : null,
+      a.artifact ? readable(a.artifact) : null,
       a.criteria_tree && a.criteria_tree.stories.length ? h("div", {}, h("h4", {}, t("ac_title")), criteriaTree(a.criteria_tree)) : null,
       (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), h("pre", {}, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
-      table(["username", "role", "decision", "comment", "ts"], a.decisions),
+      a.decisions.length ? table(["username", "role", "decision", "comment", "ts"], a.decisions) : null,
       a.status === "pending" && can("approval.decide") ? h("div", {},
         h("label", {}, h("span", {}, t("comment")), comment),
         h("div", { class: "row" }, h("button", { class: "btn primary", testid: "approve-button", onclick: () => decide("approve") }, t("approve")),
           h("button", { class: "btn danger", testid: "reject-button", onclick: () => decide("reject") }, t("reject")))) : null,
       a.status === "pending" && can("task.create") ? h("button", { class: "btn small", testid: "approval-remind", onclick: () => guarded(async () => {
-        const r = await api("POST", `/api/approvals/${aid}/remind`); toast(`Reminder ${r.status}: ${r.recipients.join(", ")}`); }) }, "E-mail reminder to approvers") : null));
+        const r = await api("POST", `/api/approvals/${aid}/remind`); toast(`${t("remind")}: ${label(r.status)} ${r.recipients.join(", ")}`); }) }, t("remind")) : null));
   }
 
   // ---------------- business rules / data matrix / workspace ----------------
-  async function projectPicker(page, onPick) {
+  /* The project the person works on is remembered, so every screen opens on it. */
+  function useProject(id) { S.project = id; localSet("aai.project", id); }
+  async function projectPicker(page, onPick, wanted) {
     const projects = await api("GET", "/api/projects");
+    if (!projects.length) {
+      page.append(h("div", { class: "card" }, empty(t("first_project"), can("project.create") ? h("button", { class: "btn primary", onclick: newProject }, t("new_project")) : null)));
+      return;
+    }
+    const last = Number(wanted || S.project || localGet("aai.project", 0));
+    const start = projects.find((p) => p.id === last) || [...projects].sort((a, b) => (b.open_tasks || 0) - (a.open_tasks || 0) || b.id - a.id)[0];
     const sel = h("select", { testid: "project-picker" }, projects.map((p) => h("option", { value: p.id }, p.name)));
+    sel.value = String(start.id);
     const body = h("div");
-    sel.addEventListener("change", () => guarded(() => onPick(Number(sel.value), body)));
-    page.append(h("div", { class: "card row" }, h("span", {}, t("projects")), sel), body);
-    if (projects.length) await onPick(Number(sel.value), body);
-    else body.append(h("p", { class: "empty" }, t("no_data")));
+    const open = async () => { useProject(Number(sel.value)); await onPick(Number(sel.value), body); };
+    sel.addEventListener("change", () => {
+      // An address that names a pipeline of the other project no longer fits.
+      const [key, arg] = location.hash.replace(/^#\//, "").split("/");
+      if (arg) { useProject(Number(sel.value)); location.hash = `#/${key}`; } else { S.timers.forEach(clearInterval); S.timers = []; body.replaceChildren(skeleton()); guarded(open); }
+    });
+    page.append(h("div", { class: "picker" }, h("label", { class: "inline" }, h("span", {}, t("project")), sel)), body);
+    await open();
   }
   PAGES.rules = (page) => projectPicker(page, async (pid, body) => {
     const { rules, conflicts } = await api("GET", `/api/projects/${pid}/rules`);
     body.replaceChildren(
-      conflicts.length ? h("div", { class: "notice" }, `Possible duplicates: ${JSON.stringify(conflicts)}`) : "",
+      conflicts.length ? h("div", { class: "notice" }, h("b", {}, t("possible_duplicates")), readable(conflicts)) : "",
       h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", { testid: "rules-table" },
-        h("thead", {}, h("tr", {}, ["rule_key", "version", "name", "description", "source", "status", ""].map((c) => h("th", {}, c)))),
+        h("thead", {}, h("tr", {}, ["rule_key", "version", "name", "description", "source", "status", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, rules.map((r) => h("tr", {}, h("td", {}, r.rule_key), h("td", {}, r.version), h("td", {}, r.name), h("td", {}, r.description),
           h("td", {}, r.source), h("td", {}, pill(r.status)),
           h("td", {}, r.status === "draft" ? h("button", { class: "btn small", testid: `rule-approve-${r.id}`, onclick: () => guarded(async () => {
@@ -434,7 +477,7 @@
   });
   PAGES.matrix = (page) => projectPicker(page, async (pid, body) => {
     const m = await api("GET", `/api/projects/${pid}/matrix`);
-    body.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Cascade order"), h("pre", {}, JSON.stringify(m.order, null, 2)),
+    body.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("cascade_order")), readable(m.order),
       table(["screen", "field", "parent_fields", "body", "status"], m.rows, null, "matrix-table")));
   });
   PAGES.workspace = (page) => projectPicker(page, async (pid, body) => {
@@ -446,13 +489,13 @@
     const parts = [];
     if (can("task.create")) {
       const { agents } = await api("GET", "/api/agents");
-      const f = h("form", { class: "card", testid: "schedule-form" }, h("h3", {}, t("new_schedule")),
+      const f = h("form", { testid: "schedule-form" },
         h("div", { class: "two" },
           h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "schedule-name" })),
           h("label", {}, h("span", {}, t("interval_minutes")), h("input", { name: "interval", type: "number", min: "5", value: "1440", required: true, testid: "schedule-interval" })),
           h("label", {}, h("span", {}, t("title")), h("input", { name: "title", required: true, testid: "schedule-title" })),
           h("label", {}, h("span", {}, t("agent")), h("select", { name: "agent_id", testid: "schedule-agent" },
-            agents.map((a) => h("option", { value: a.id, disabled: !a.available }, a.name))))),
+            agents.map((a) => h("option", { value: a.id, disabled: !a.available }, agentName(a)))))),
         h("label", {}, h("span", {}, t("instructions")), h("textarea", { name: "instructions", testid: "schedule-instructions" })),
         h("label", {}, h("span", {}, t("verify")), h("textarea", { name: "verify", testid: "schedule-verify" })),
         h("button", { class: "btn primary", type: "submit", testid: "schedule-create-button" }, t("create")));
@@ -463,10 +506,10 @@
           template: { title: fd.get("title"), agent_id: fd.get("agent_id"), instructions: fd.get("instructions"), verify_commands: verify } });
         route();
       }); });
-      parts.push(f);
+      parts.push(h("details", { class: "card", testid: "schedule-new", open: !rows.length }, h("summary", {}, t("new_schedule")), f));
     }
     const list = rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "schedules-table" },
-      h("thead", {}, h("tr", {}, ["id", "name", "interval_minutes", "agent", "next_run_at", "last_run_at", "last_task", ""].map((c) => h("th", {}, c)))),
+      h("thead", {}, h("tr", {}, ["id", "name", "interval_minutes", "agent", "next_run_at", "last_run_at", "last_task", ""].map((c) => h("th", {}, label(c))))),
       h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, r.id), h("td", {}, r.name), h("td", {}, r.interval_minutes),
         h("td", {}, r.task_template.agent_id), h("td", {}, fmt(r.next_run_at)), h("td", {}, fmt(r.last_run_at)),
         h("td", {}, r.last_task_id ? h("a", { href: `#/workflow/${r.last_task_id}` }, `#${r.last_task_id} `, pill(r.last_task_status || "")) : ""),
@@ -520,7 +563,7 @@
     const manage = can("support.manage");
     parts.push(h("div", { class: "card", testid: "support-tickets" }, h("h3", {}, t("tickets")),
       data.tickets.length ? h("div", { class: "table-wrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["id", "summary", "contact", "status", "created_by", "created_at", ""].map((c) => h("th", {}, c)))),
+        h("thead", {}, h("tr", {}, ["id", "summary", "contact", "status", "created_by", "created_at", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, data.tickets.map((tk) => h("tr", {}, h("td", {}, tk.id), h("td", {}, tk.summary), h("td", {}, tk.contact || ""),
           h("td", {}, pill(tk.status), tk.change_request_id ? ` CR-${tk.change_request_id}` : ""), h("td", {}, tk.created_by), h("td", {}, fmt(tk.created_at)),
           h("td", {}, manage && tk.status === "open" ? h("div", { class: "row" },
@@ -548,7 +591,7 @@
   });
 
   // ---------------- delivery pipeline (request -> production) ----------------
-  PAGES.pipeline = (page, arg) => projectPicker(page, async (pid, body) => {
+  PAGES.pipeline = async (page, arg) => projectPicker(page, async (pid, body) => {
     const list = await api("GET", `/api/pipelines?project_id=${pid}`);
     const parts = [];
     const active = list.find((p) => !["completed", "cancelled"].includes(p.status));
@@ -565,10 +608,22 @@
       table(["id", "title", "status", "cycle", "created_at"], list, (p) => { location.hash = `#/pipeline/${p.id}`; }, "pipelines-table")));
     body.replaceChildren(...parts);
     if (chosen && !["completed", "cancelled"].includes(chosen.status)) {
-      every(5000, async () => { const fresh = await pipelineView(chosen.id); const old = document.querySelector("[data-testid=pipeline-view]");
-        if (old && !old.contains(document.activeElement)) old.replaceWith(fresh); });
+      let last = "";
+      every(5000, async () => {
+        const old = document.querySelector("[data-testid=pipeline-view]");
+        // Someone who is typing an answer or reading a part they opened must not lose it to a refresh.
+        if (!old || (old.contains(document.activeElement) && document.activeElement.matches("input,select,textarea")) || [...old.querySelectorAll("textarea,input[type=text],input:not([type])")].some((x) => x.value)) return;
+        const now = JSON.stringify(await api("GET", `/api/pipelines/${chosen.id}`));
+        if (now === last) return;
+        const first = !last; last = now;
+        if (first) return;
+        const open = new Set([...old.querySelectorAll("details[open]")].map((x) => x.dataset.testid || x.querySelector("summary").textContent));
+        const fresh = await pipelineView(chosen.id);
+        fresh.querySelectorAll("details").forEach((x) => { if (open.has(x.dataset.testid || x.querySelector("summary").textContent)) x.open = true; });
+        old.replaceWith(fresh);
+      });
     }
-  });
+  }, arg ? (await api("GET", `/api/pipelines/${arg}`)).project_id : null);
 
   async function pipelineView(id) {
     const p = await api("GET", `/api/pipelines/${id}`);
@@ -661,12 +716,23 @@
       if (ev.url) facts.push(h("a", { href: ev.url, target: "_blank", rel: "noopener" }, ev.url));
       if (ev.p95_ms !== undefined) facts.push(`p95 ${ev.p95_ms} ms · ${ev.throughput_rps} req/s · errors ${(ev.error_rate * 100).toFixed(1)}%`);
       if (ev.verdict) facts.push(`verdict ${ev.verdict}`);
-      return h("li", { class: s === firstOpen ? "current" : "", testid: `stage-${s.key}` },
-        h("div", { class: "head" }, h("span", { class: "n" }, s.seq + 1), h("strong", {}, s.title), pill(s.status), facts.length ? h("span", { class: "muted" }, ...facts.flatMap((x, i) => (i ? [" · ", x] : [x]))) : null),
-        s.message ? h("p", { class: "msg" }, s.message) : null, acts.length ? h("div", { class: "act" }, ...acts) : null);
+      const done = ["succeeded", "skipped"].includes(s.status);
+      const more = [s.message ? h("p", { class: "msg", dir: "auto" }, s.message) : null, acts.length ? h("div", { class: "act" }, ...acts) : null];
+      const head = [h("span", { class: `n s-mark-${s.status}` }, done ? icon("check") : num(s.seq + 1)), h("strong", { dir: "auto" }, s.title), pill(s.status),
+        facts.length ? h("span", { class: "muted small" }, ...facts.flatMap((x, i) => (i ? [" · ", x] : [x]))) : null];
+      return h("li", { class: s === firstOpen ? "current" : done ? "done" : "", id: `stage-${s.key}`, testid: `stage-${s.key}`, "aria-current": s === firstOpen ? "step" : null }, h("div", { class: "head" }, ...head), ...more);
     };
-    const acTree = await api("GET", `/api/pipelines/${id}/criteria`);
-    const screens = await api("GET", `/api/pipelines/${id}/screens`);
+    // The whole path on one line: how far it is, where it stopped, and one press to any stage.
+    const finished = p.stages.filter((s) => ["succeeded", "skipped"].includes(s.status)).length;
+    const jump = (s) => { const el = document.getElementById(`stage-${s.key}`); if (el) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
+    const needsPerson = firstOpen && ["waiting", "failed", "blocked"].includes(firstOpen.status);
+    const overview = h("div", { class: "card", testid: "pipeline-overview" },
+      h("div", { class: "card-head" }, h("h3", {}, `${num(finished)} / ${num(p.stages.length)} ${t("stages_done")}`), h("span", { class: "spacer" }), h("b", { dir: "ltr" }, `${Math.round((finished / Math.max(1, p.stages.length)) * 100)}%`)),
+      h("div", { class: "track", role: "group", "aria-label": t("all_stages") }, p.stages.map((s) => h("button", { class: `step s-step-${s.status}${s === firstOpen ? " now" : ""}`, type: "button", title: `${s.seq + 1}. ${s.title}: ${label(s.status)}`,
+        "aria-label": `${s.seq + 1}. ${s.title}: ${label(s.status)}`, onclick: () => jump(s) }))),
+      firstOpen ? h("div", { class: `next-step ${needsPerson ? "needs" : ""}`, testid: "next-step" }, h("div", {}, h("b", {}, needsPerson ? t("your_turn") : t("working_now")), h("div", { dir: "auto" }, `${firstOpen.seq + 1}. ${firstOpen.title}`),
+        firstOpen.message ? h("div", { class: "muted small", dir: "auto" }, firstOpen.message.slice(0, 240)) : null), h("button", { class: `btn ${needsPerson ? "primary" : ""}`, onclick: () => jump(firstOpen) }, t("show_stage"))) : h("p", { class: "all-good" }, icon("check"), t("pipeline_finished")));
+    const [acTree, screens, ver] = await Promise.all(["criteria", "screens", "verification"].map((x) => api("GET", `/api/pipelines/${id}/${x}`)));
     const preview = h("iframe", { class: "mock-frame", sandbox: "", title: t("screen_preview"), testid: "mockup-frame" });
     const showMock = (n) => { preview.src = `/api/pipelines/${id}/mockups/${encodeURIComponent(n)}`; };
     if (screens.mockups.length) showMock(screens.mockups[0]);
@@ -684,7 +750,6 @@
           screens.manual.pdf[lg] ? [" · ", h("a", { href: `/api/pipelines/${id}/help/${lg}/USER_MANUAL.pdf`, target: "_blank", rel: "noopener", testid: `manual-pdf-${lg}` }, "PDF")] : null,
           screens.manual.video[lg] ? [" · ", h("a", { href: `/api/pipelines/${id}/help/${lg}/${screens.manual.video[lg]}`, target: "_blank", rel: "noopener", testid: `manual-video-${lg}` }, t("manual_video"))]
             : [" · ", h("span", { class: "muted" }, t("manual_no_video"))]))) : null) : null;
-    const ver = await api("GET", `/api/pipelines/${id}/verification`);
     const verCard = ver.available ? h("div", { class: "card", testid: "pipeline-verification" },
       h("h3", {}, t("verification_title")),
       h("p", {}, pill(ver.verdict === "PASS" ? "succeeded" : "failed"), " ",
@@ -704,9 +769,9 @@
         h("img", { src: `/api/pipelines/${id}/evidence-shots/${x.file}`, alt: x.page, class: "shot" })))) : null) : null;
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
-    return h("div", { testid: "pipeline-view" },
-      h("div", { class: "card" }, h("div", { class: "row" }, h("h3", {}, `#${p.id} ${p.title}`), pill(p.status), h("span", { class: "muted" }, `${t("cycle")} ${p.cycle}`),
-        !["completed", "cancelled"].includes(p.status) ? h("button", { class: "btn small", testid: "pipeline-cancel", onclick: () => post("cancel", {}) }, t("cancel_pipeline")) : null),
+    return h("div", { testid: "pipeline-view" }, overview,
+      h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, `#${p.id} ${p.title}`), pill(p.status), h("span", { class: "muted" }, `${t("cycle")} ${p.cycle}`), h("span", { class: "spacer" }),
+        !["completed", "cancelled"].includes(p.status) ? h("button", { class: "btn small", testid: "pipeline-cancel", onclick: () => guarded(async () => { if (await confirmed(t("cancel_pipeline_question"), t("cancel_pipeline_yes"))) await post("cancel", {}); }) }, t("cancel_pipeline")) : null),
         h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
@@ -757,21 +822,21 @@
     const rows = data.connections.filter((c) => !fixedKind || c.kind === fixedKind);
     page.append(h("div", { class: "card", testid: "adapter-status" }, h("h3", {}, t("adapters")),
       Object.entries(data.adapters).filter(([k]) => !fixedKind || KIND_ADAPTER[fixedKind] === k).map(([k, v]) =>
-        h("p", {}, h("strong", {}, k), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
+        h("p", {}, h("strong", {}, label(k)), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
       h("p", { class: "muted" }, `${t("secret_backend")}: ${data.secret_backend}`)));
     if (can("integrations.manage")) {
-      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target", "smtp", "ci_server", "message_broker"]).map((k) => h("option", { value: k }, k)));
+      const kindSel = h("select", { name: "kind", testid: "conn-kind" }, (fixedKind ? [fixedKind] : ["web_app", "tfs", "database", "deploy_target", "smtp", "ci_server", "message_broker"]).map((k) => h("option", { value: k }, label(k))));
       const fields = h("div", { class: "two" });
       const renderFields = () => {
-        fields.replaceChildren(...CONN_FIELDS[kindSel.value].map(([name, type, hint]) => h("label", {}, h("span", {}, name),
-          Array.isArray(type) ? h("select", { name: `cfg_${name}`, testid: `conn-${name}`, title: hint || "" }, type.map((o) => h("option", { value: o }, o || "default")))
+        fields.replaceChildren(...CONN_FIELDS[kindSel.value].map(([name, type, hint]) => h("label", { class: type === "checkbox" ? "check" : null }, h("span", {}, label(name)),
+          Array.isArray(type) ? h("select", { name: `cfg_${name}`, testid: `conn-${name}`, title: hint || "" }, type.map((o) => h("option", { value: o }, label(o === "true" ? "yes" : o === "false" ? "no" : o || "default"))))
             : type === "checkbox" ? h("input", { type: "checkbox", name: `cfg_${name}`, checked: hint === true, testid: `conn-${name}` })
               : h("input", { name: `cfg_${name}`, placeholder: hint, testid: `conn-${name}` }))));
       };
       kindSel.addEventListener("change", renderFields); renderFields();
-      const f = h("form", { class: "card", testid: "connection-form" }, h("h3", {}, t("new_connection")),
+      const f = h("form", { testid: "connection-form" },
         h("div", { class: "two" },
-          h("label", {}, h("span", {}, "kind"), kindSel),
+          h("label", {}, h("span", {}, label("kind")), kindSel),
           h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "conn-name" })),
           h("label", {}, h("span", {}, t("projects")), h("select", { name: "project_id", testid: "conn-project" },
             h("option", { value: "" }, t("all_projects")), projects.map((p) => h("option", { value: p.id }, p.name)))),
@@ -793,12 +858,12 @@
           secret: fd.get("secret") || null, config });
         toast(t("saved")); route();
       }); });
-      page.append(f);
+      page.append(h("details", { class: "card", testid: "connection-new", open: !rows.length && !!fixedKind }, h("summary", {}, t("new_connection")), f));
     }
     const pname = (id) => (id ? (projects.find((p) => p.id === id) || {}).name || `#${id}` : t("all_projects"));
     page.append(h("div", { class: "card" }, h("h3", {}, t("connections")), rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "connections-table" },
-      h("thead", {}, h("tr", {}, ["id", "kind", "name", "project", "target", "secret", "last_test", ""].map((c) => h("th", {}, c)))),
-      h("tbody", {}, rows.map((c) => h("tr", { testid: `conn-row-${c.id}` }, h("td", {}, c.id), h("td", {}, c.kind), h("td", {}, c.name), h("td", {}, pname(c.project_id)),
+      h("thead", {}, h("tr", {}, ["id", "kind", "name", "project", "target", "secret", "last_test", ""].map((c) => h("th", {}, label(c))))),
+      h("tbody", {}, rows.map((c) => h("tr", { testid: `conn-row-${c.id}` }, h("td", {}, c.id), h("td", {}, label(c.kind)), h("td", {}, c.name), h("td", {}, pname(c.project_id)),
         h("td", {}, c.kind === "smtp" ? `${c.config.host}:${c.config.port} (${c.config.security}) from ${c.config.from_address}` :
           c.kind === "ci_server" ? `${c.config.type} ${c.config.url}: ${(c.config.jobs || c.config.definitions || []).join(", ")}${c.config.allow_trigger ? " (may start builds)" : ""}` : c.kind === "database" ? `${c.config.engine}: ${c.config.path || `${c.config.host}:${c.config.port}/${c.config.database || c.config.service_name}`}${c.config.allow_data_read ? "" : " (schema only)"}${c.config.allow_write ? " (writes allowed)" : ""}`
           : c.kind === "message_broker" ? `${c.config.product}: ${c.config.host ? `${c.config.host}:${c.config.port} ${(c.config.destinations || []).join(", ")}` : ""}${c.config.management_url ? ` Jolokia ${c.config.management_url}` : ""}${c.config.allow_send ? " (may send)" : ""}`
@@ -811,15 +876,15 @@
           h("button", { class: "btn small", testid: `conn-toggle-${c.id}`, onclick: () => guarded(async () => {
             await api("PATCH", `/api/connections/${c.id}`, { enabled: !c.enabled }); route(); }) }, c.enabled ? t("disable") : t("enable")),
           h("button", { class: "btn small", testid: `conn-delete-${c.id}`, onclick: () => guarded(async () => {
-            await api("DELETE", `/api/connections/${c.id}`); route(); }) }, t("delete"))] : null)))))) : h("p", { class: "empty" }, t("no_data"))));
+            if (!await confirmed(`${t("delete")}: ${c.name}?`, t("delete"))) return; await api("DELETE", `/api/connections/${c.id}`); route(); }) }, t("delete"))] : null)))))) : h("p", { class: "empty" }, t("no_data"))));
   }
   async function emailPanel(page) {
     const to = h("input", { placeholder: "you@company.local", testid: "email-test-to" });
     const log = await api("GET", "/api/email/log").catch(() => []);
-    page.append(h("div", { class: "card", testid: "email-panel" }, h("h3", {}, "E-mail"),
-      h("p", { class: "muted small" }, "Internal e-mail through the SMTP connection: approval requests go to the authorised approvers, and notifications are copied to users who have an e-mail address (Users page). Links need sign-in; an e-mail can never approve by itself."),
+    page.append(h("div", { class: "card", testid: "email-panel" }, h("h3", {}, tr("E-mail")),
+      h("p", { class: "muted small" }, tr("Internal e-mail through the SMTP connection: approval requests go to the authorised approvers, and notifications are copied to users who have an e-mail address (Users page). Links need sign-in; an e-mail can never approve by itself.")),
       h("div", { class: "row" }, to, h("button", { class: "btn", testid: "email-test-send", onclick: () => guarded(async () => {
-        const r = await api("POST", "/api/email/test", { to: to.value }); toast(`E-mail ${r.status}`); route(); }) }, "Send test e-mail")),
+        const r = await api("POST", "/api/email/test", { to: to.value }); toast(`E-mail ${r.status}`); route(); }) }, tr("Send test e-mail"))),
       table(["ts", "kind", "recipients", "subject", "status", "error", "actor"], log.map((r) => ({ ...r, ts: fmt(r.ts) })), null, "email-log")));
   }
   const FN_EXAMPLE = { name: "driver_trips", description: "Trips of a driver", risk: "read", kind: "http", connection: "fleet-app",
@@ -834,20 +899,20 @@
       const d = await api("GET", `/api/projects/${sel.value}/functions`);
       body.replaceChildren(
         d.functions.length ? h("div", { class: "table-wrap" }, h("table", { testid: "fn-table" },
-          h("thead", {}, h("tr", {}, ["name", "risk", "kind", "target", "enabled", ""].map((c) => h("th", {}, c)))),
+          h("thead", {}, h("tr", {}, ["name", "risk", "kind", "target", "enabled", ""].map((c) => h("th", {}, label(c))))),
           h("tbody", {}, d.functions.map((fn) => h("tr", {}, h("td", {}, h("b", {}, fn.name), h("div", { class: "small muted" }, fn.description)),
             h("td", {}, pill(fn.risk === "change" ? "needs approval" : "read")), h("td", {}, fn.kind),
             h("td", { class: "small" }, fn.kind === "http" ? `${fn.method} ${fn.connection}${fn.path}` : (fn.command || []).join(" ")),
-            h("td", {}, fn.enabled ? "yes" : "no"),
+            h("td", {}, label(fn.enabled ? "yes" : "no")),
             h("td", {}, h("button", { class: "btn small", onclick: () => guarded(async () => { await api("PATCH", `/api/functions/${fn.id}`, { enabled: !fn.enabled }); render(); }) }, fn.enabled ? t("disable") : t("enable")),
-              h("button", { class: "btn small", onclick: () => guarded(async () => { await api("DELETE", `/api/functions/${fn.id}`); render(); }) }, t("delete")))))))) : h("p", { class: "empty" }, t("no_data")),
-        h("details", {}, h("summary", {}, "Recent calls"), table(["ts", "name", "params", "actor", "status", "code", "approval_id"], d.calls.map((c) => ({ ...c, ts: fmt(c.ts) })), null, "fn-calls")));
+              h("button", { class: "btn small", onclick: () => guarded(async () => { if (!await confirmed(`${t("delete")}: ${fn.name}?`, t("delete"))) return; await api("DELETE", `/api/functions/${fn.id}`); render(); }) }, t("delete")))))))) : h("p", { class: "empty" }, t("no_data")),
+        h("details", {}, h("summary", {}, tr("Recent calls")), table(["ts", "name", "params", "actor", "status", "code", "approval_id"], d.calls.map((c) => ({ ...c, ts: fmt(c.ts) })), null, "fn-calls")));
     });
     sel.addEventListener("change", render);
-    page.append(h("div", { class: "card", testid: "functions-panel" }, h("h3", {}, "Business functions (AI Application Operations Agent)"),
-      h("p", { class: "muted small" }, "The only operations the agent may run on a delivered application. Read functions run directly; change functions run only after another person approves that exact call. Parameters are checked against the types, patterns and lists below and are never passed to a shell."),
+    page.append(h("div", { class: "card", testid: "functions-panel" }, h("h3", {}, tr("Business functions (AI Application Operations Agent)")),
+      h("p", { class: "muted small" }, tr("The only operations the agent may run on a delivered application. Read functions run directly; change functions run only after another person approves that exact call. Parameters are checked against the types, patterns and lists below and are never passed to a shell.")),
       h("div", { class: "row" }, h("span", {}, t("projects")), sel), body,
-      h("details", {}, h("summary", { testid: "fn-new" }, "Register a function"), editor,
+      h("details", {}, h("summary", { testid: "fn-new" }, tr("Register a function")), editor,
         h("button", { class: "btn primary", testid: "fn-save", onclick: () => guarded(async () => {
           await api("POST", `/api/projects/${sel.value}/functions`, JSON.parse(editor.value)); toast(t("saved")); render(); }) }, t("save")))));
     render();
@@ -875,117 +940,143 @@
     const [{ agents, tools }, conns] = await Promise.all([api("GET", "/api/agents"), api("GET", "/api/connections").catch(() => ({ adapters: {} }))]);
     const off = agents.filter((a) => !a.available);
     page.append(h("div", { class: "card", testid: "agents-setup" },
-      h("h3", {}, `${agents.length - off.length} of ${agents.length} agents available`),
-      off.length ? [h("p", { class: "muted small" }, "These agents need a connection to a real system before they can work. AAI does not pretend to have one."),
+      h("h3", {}, `${t("agents_available")}: ${num(agents.length - off.length)} / ${num(agents.length)}`),
+      off.length ? [h("p", { class: "muted small" }, tr("These agents need a connection to a real system before they can work. AAI does not pretend to have one.")),
         h("div", { class: "table-wrap" }, h("table", { testid: "agents-unavailable" },
-          h("thead", {}, h("tr", {}, ["Agent", "Needs", "Status", ""].map((c) => h("th", {}, c)))),
-          h("tbody", {}, off.map((a) => h("tr", {}, h("td", {}, a.name),
-            h("td", {}, a.missing_adapters.map((m) => (ADAPTER_SETUP[m] || [m])[0]).join("; ")),
+          h("thead", {}, h("tr", {}, ["agent", "needs", "status", ""].map((c) => h("th", {}, label(c))))),
+          h("tbody", {}, off.map((a) => h("tr", {}, h("td", {}, agentName(a)),
+            h("td", {}, a.missing_adapters.map((m) => tr((ADAPTER_SETUP[m] || [label(m)])[0])).join("; ")),
             h("td", { class: "small muted" }, a.missing_adapters.map((m) => (conns.adapters[m] || {}).reason || "not built in this version").join("; ")),
             h("td", {}, (() => { const link = (ADAPTER_SETUP[a.missing_adapters[0]] || [])[1];
-              return link && can("integrations.manage") ? h("a", { class: "btn small", href: link, testid: `agent-setup-${a.id}` }, "Set up") : ""; })()))))))]
-        : h("p", {}, "Every agent has what it needs.")));
-    page.append(h("div", { class: "card" }, table(["id", "name", "stage", "profile", "model_purpose", "available", "missing_adapters", "version"], agents, null, "agents-table")),
-      h("div", { class: "card" }, h("h3", {}, "Tools"), table(["name", "mode", "description"], tools)));
+              return link && can("integrations.manage") ? h("a", { class: "btn small", href: link, testid: `agent-setup-${a.id}` }, tr("Set up")) : ""; })()))))))]
+        : h("p", {}, tr("Every agent has what it needs."))));
+    page.append(h("div", { class: "card" }, table(["name", "stage", "profile", "model_purpose", "available", "missing_adapters", "version"], agents.map((a) => ({ ...a, name: agentName(a), missing_adapters: (a.missing_adapters || []).map(label) })), null, "agents-table")),
+      h("div", { class: "card" }, h("h3", {}, tr("Tools")), table(["name", "mode", "description"], tools)));
   };
-  PAGES.llm = async (page) => {
-    const d = await api("GET", "/api/llm");
-    page.append(h("div", { class: "card" }, h("h3", {}, "Endpoints"),
-      table(["endpoint", "kind", "base_url", "ok", "models", "missing_models", "error", "latency_ms"], d.health, null, "llm-health")));
-    page.append(h("div", { class: "card" }, h("h3", {}, t("llm_usage")), table(["model_id", "purpose", "calls", "ok_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"], d.usage)));
-    if (can("llm.manage")) {
-      const purpose = h("input", { value: "default", testid: "llm-test-purpose" });
-      const out = h("pre", { testid: "llm-test-output" });
-      const cfg = h("textarea", { testid: "llm-config-editor", rows: 18 }, JSON.stringify(d.config, null, 2));
-      page.append(h("div", { class: "card" }, h("h3", {}, t("test_model")), h("div", { class: "row" }, purpose,
-        h("button", { class: "btn", testid: "llm-test-button", onclick: () => guarded(async () => {
-          out.textContent = JSON.stringify(await api("POST", "/api/llm/test", { purpose: purpose.value }), null, 2); }) }, t("test_model"))), out),
-        h("div", { class: "card" }, h("h3", {}, "Configuration (endpoints, models, routes)"), cfg,
-          h("button", { class: "btn primary", testid: "llm-config-save", onclick: () => guarded(async () => {
-            await api("PUT", "/api/llm", JSON.parse(cfg.value)); toast("Saved"); route(); }) }, t("save"))));
-    }
-  };
+  const meter = (name, pct, note) => h("div", { class: "meter" }, h("div", { class: "meter-head" }, h("span", {}, name), h("b", { dir: "ltr" }, pct === null || pct === undefined ? "—" : `${num(Math.round(pct))}%`)),
+    h("progress", { max: 100, value: pct || 0, "aria-label": name, class: pct >= 90 ? "bad" : pct >= 75 ? "warn" : "" }), note ? h("span", { class: "muted small", dir: "auto" }, note) : null);
+  const flat = (o, before) => Object.entries(o || {}).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, before ? `${before} · ${label(k)}` : label(k)) : [{ setting: before ? `${before} · ${label(k)}` : label(k), value: v }]));
+  const resourceMeters = (r) => [
+    r.disk ? meter(t("disk_used"), (1 - r.disk.free_gb / r.disk.total_gb) * 100, `${num(r.disk.free_gb)} GB ${t("free_of")} ${num(r.disk.total_gb)} GB`) : null,
+    r.memory ? meter(t("memory_used"), (1 - r.memory.free_gb / r.memory.total_gb) * 100, `${num(r.memory.free_gb)} GB ${t("free_of")} ${num(r.memory.total_gb)} GB`) : null,
+    r.cpu_count ? h("div", {}, `${t("processors")}: ${num(r.cpu_count)}`) : null];
   PAGES.gpu = async (page) => {
+    let last = "";
     const render = async () => {
-      const d = await api("GET", "/api/system/health");
-      page.replaceChildren(h("div", { class: "card" }, h("h3", {}, "GPU"),
-        d.gpu.available ? table(["name", "utilization_pct", "memory_used_mb", "memory_total_mb", "temperature_c"], d.gpu.gpus, null, "gpu-table") : h("p", { class: "muted" }, d.gpu.note)),
-        h("div", { class: "card" }, h("h3", {}, "Resources"), h("pre", {}, JSON.stringify(d.resources, null, 2))));
+      const d = await api("GET", "/api/system/health"), sig = JSON.stringify([d.gpu, d.resources]);
+      if (sig === last) return;
+      last = sig;
+      page.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("gpu")),
+        d.gpu.available ? [h("div", { class: "grid" }, d.gpu.gpus.map((g) => meter(`${g.name} · ${label("memory_used_mb")}`, (g.memory_used_mb / g.memory_total_mb) * 100, `${num(g.memory_used_mb)} / ${num(g.memory_total_mb)} MB`))),
+          table(["name", "utilization_pct", "memory_used_mb", "memory_total_mb", "temperature_c"], d.gpu.gpus, null, "gpu-table")] : empty(d.gpu.note)),
+        h("div", { class: "card" }, h("h3", {}, t("computer")), h("div", { class: "grid" }, resourceMeters(d.resources)), table(["setting", "value"], flat(d.resources))));
     };
     await render(); every(5000, render);
   };
   PAGES.technology = async (page) => {
-    page.append(h("p", { class: "muted" }, "Detecting installed tools by running them…"));
     const d = await api("GET", "/api/system/prerequisites");
-    page.replaceChildren(h("div", { class: "card" }, h("h3", {}, "System"), h("pre", {}, JSON.stringify(d.system))),
-      h("div", { class: "card" }, h("h3", {}, "Prerequisites"), table(["name", "category", "status", "version", "path", "reason", "resolution"], d.items, null, "prereq-table"),
+    page.append(h("div", { class: "card" }, h("h3", {}, t("computer")), table(["setting", "value"], flat(d.system))),
+      h("div", { class: "card" }, h("h3", {}, t("prereqs")), table(["name", "category", "status", "version", "path", "reason", "resolution"], d.items, null, "prereq-table"),
         h("button", { class: "btn", testid: "prereq-recheck", onclick: () => route() }, t("refresh"))),
-      h("div", { class: "card" }, h("h3", {}, "LLM endpoints"), table(["id", "url", "reachable", "error"], d.llm_endpoints)),
-      h("div", { class: "card", testid: "prereq-voice" }, h("h3", {}, "Offline voice components"),
+      h("div", { class: "card" }, h("h3", {}, t("model_servers")), table(["id", "url", "reachable", "error"], d.llm_endpoints)),
+      h("div", { class: "card", testid: "prereq-voice" }, h("h3", {}, t("voice_parts")),
         table(["name", "kind", "status", "required_version", "installed_version", "license", "install"], d.voice || [], null, "prereq-voice-table"),
-        h("p", { class: "muted small" }, "Voice resource packages (models too large for the core installer) are imported on the Voice Command Center page or with: aai voice-import <file.zip>")));
+        h("p", { class: "muted small" }, t("voice_parts_note"))));
   };
 
   // ---------------- admin ----------------
   PAGES.health = async (page) => {
-    const d = await api("GET", "/api/system/health");
-    page.append(h("div", { class: "card" }, h("pre", { testid: "health-json" }, JSON.stringify(d, null, 2))));
-    if (can("system.control")) page.append(h("div", { class: "card row" },
-      h("button", { class: d.kill_switch ? "btn primary" : "btn danger", testid: "kill-switch-button", onclick: () => guarded(async () => {
-        await api("POST", "/api/system/kill-switch", { on: !d.kill_switch }); route(); }) }, d.kill_switch ? t("kill_off") : t("kill_on"))));
+    let last = "";
+    const render = async () => {
+      const d = await api("GET", "/api/system/health"), sig = JSON.stringify(d);
+      if (sig === last) return;
+      const open = !!page.querySelector("[data-testid=health-details][open]");
+      last = sig;
+      const check = (name, state, note) => h("li", {}, h("b", {}, name), h("span", { class: "muted small", dir: "auto" }, note), pill(state));
+      const v = d.voice || {};
+      page.replaceChildren(
+        h("div", { class: "split" }, h("div", { class: "card" }, h("h3", {}, t("health")), h("ul", { class: "checks", testid: "health-checks" },
+          check(t("product"), "healthy", `${label("version")} ${d.version} · ${label(d.deployment_mode)}`),
+          check(t("agent_work"), d.kill_switch ? "paused" : "ready", d.kill_switch ? t("agents_paused") : `${num(d.workers)} ${t("workers_word")}`),
+          check(t("voice"), (v.stt_ready || []).length ? "ready" : "unavailable", (v.stt_ready || []).length ? "" : t("voice_unavailable")),
+          check(t("secret_backend"), "ready", d.secret_backend),
+          check(t("gpu"), d.gpu.available ? "ready" : "unavailable", d.gpu.available ? d.gpu.gpus.map((g) => g.name).join(", ") : d.gpu.note),
+          check(t("signed_in"), "info", num(d.active_sessions)))),
+        h("div", { class: "card" }, h("h3", {}, t("computer")), h("div", { class: "meters" }, resourceMeters(d.resources)),
+          can("system.control") ? h("div", { class: "row" }, h("button", { class: d.kill_switch ? "btn primary" : "btn danger", testid: "kill-switch-button", onclick: () => guarded(async () => {
+            if (!d.kill_switch && !await confirmed(t("pause_all_question"), t("kill_on"))) return;
+            await api("POST", "/api/system/kill-switch", { on: !d.kill_switch }); $("kill-indicator").classList.toggle("hidden", d.kill_switch); await render(); }) }, d.kill_switch ? t("kill_off") : t("kill_on"))) : null)),
+        (d.tasks || []).length ? h("div", { class: "card" }, h("h3", {}, t("agent_work")), taskTable(d.tasks)) : "",
+        h("details", { class: "card", testid: "health-details", open }, h("summary", {}, t("all_details")), h("div", { testid: "health-json" }, table(["setting", "value"], flat(d)))));
+    };
+    await render(); every(10000, render);
   };
   PAGES.backup = async (page) => {
-    const out = h("pre");
-    page.append(h("div", { class: "card" }, h("button", { class: "btn primary", testid: "backup-button", onclick: () => guarded(async () => {
-      out.textContent = JSON.stringify(await api("POST", "/api/system/backup"), null, 2); }) }, t("backup_now")), out,
-      h("p", { class: "muted" }, "Restore runs offline with the service stopped: aai restore <file>")));
+    const [d, db] = await Promise.all([api("GET", "/api/system/backups"), api("GET", "/api/system/database")]);
+    const auto = d.automatic || {};
+    page.append(h("div", { class: "split" }, h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("backups_word")), h("button", { class: "btn primary", testid: "backup-button", onclick: () => guarded(async () => {
+      const r = await api("POST", "/api/system/backup"); toast(`${t("backup_made")}: ${r.file}`); route(); }) }, t("backup_now"))),
+    h("p", { class: "muted" }, auto.automatic ? t("backup_auto").replace("{h}", num(auto.every_hours)).replace("{k}", num(auto.keep)) : t("backup_auto_off")),
+    table(["file", "created_at", "size_label", "kind"], d.backups.map((b) => ({ file: b.file || b.name, created_at: b.created_at || b.modified_at, size_label: size(b.size), kind: b.automatic ? "automatic" : b.kind || t("by_hand") })), null, "backups-table"),
+    h("p", { class: "muted small" }, `${t("folder")}: `, h("code", { dir: "ltr" }, d.folder))),
+    h("div", {}, h("div", { class: "card", testid: "database-card" }, h("div", { class: "card-head" }, h("h3", {}, t("data_file")), pill(db.ok === false ? "failed" : "healthy")), table(["setting", "value"], flat({ ...db, size: db.size ? size(db.size) : undefined }).filter((x) => x.value !== undefined && x.value !== null))),
+      h("div", { class: "card" }, h("h3", {}, t("restore_title")), h("ol", {}, h("li", {}, t("restore_1")), h("li", {}, t("restore_2"), " ", h("code", { dir: "ltr" }, "aai restore <file>")), h("li", {}, t("restore_3")))))));
   };
   PAGES.users = async (page) => {
-    const d = await api("GET", "/api/users");
-    const f = h("form", { class: "card", testid: "user-form" }, h("h3", {}, t("users")),
-      h("div", { class: "two" }, h("label", {}, h("span", {}, t("username")), h("input", { name: "username", required: true, testid: "user-username" })),
-        h("label", {}, h("span", {}, "Temporary password"), h("input", { name: "password", type: "password", required: true, testid: "user-password" })),
-        h("label", {}, h("span", {}, "Roles"), h("select", { name: "roles", multiple: true, testid: "user-roles" }, Object.keys(d.roles).map((r) => h("option", { value: r }, r)))),
-        h("label", {}, h("span", {}, "Project ids (comma separated)"), h("input", { name: "projects", testid: "user-projects" })),
-        h("label", {}, h("span", {}, "E-mail"), h("input", { name: "email", type: "email", testid: "user-email" }))),
-      h("button", { class: "btn primary", type: "submit", testid: "user-create-button" }, t("create")));
-    f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
-      const fd = new FormData(f);
-      await api("POST", "/api/users", { username: fd.get("username"), password: fd.get("password"), roles: fd.getAll("roles"), email: fd.get("email") || null,
-        projects: String(fd.get("projects") || "").split(",").map((x) => x.trim()).filter(Boolean).map(Number) });
-      route();
-    }); });
-    const emailIn = h("input", { type: "email", testid: "user-email-edit", placeholder: "name@company.local" });
-    const deptIn = h("input", { testid: "user-department-edit", placeholder: t("department") });
-    const groupsIn = h("input", { testid: "user-groups-edit", placeholder: t("groups_hint") });
-    let picked = null;
-    const who = h("b", {}, "—");
-    const setEmail = (u) => { picked = u; who.textContent = u.username; emailIn.value = u.email || ""; deptIn.value = u.department || "";
-      groupsIn.value = (u.groups || []).join(", "); emailIn.focus(); };
-    page.append(f, h("div", { class: "card" }, h("p", { class: "muted small" }, t("user_edit_hint")),
-      h("div", { class: "row" }, who, emailIn, deptIn, groupsIn, h("button", { class: "btn small", testid: "user-email-save", onclick: () => guarded(async () => {
-        if (!picked) return; await api("PATCH", `/api/users/${picked.id}`, { email: emailIn.value, department: deptIn.value,
-          groups: groupsIn.value.split(",").map((x) => x.trim()).filter(Boolean) }); toast(t("saved")); route(); }) }, t("save"))),
-      table(["id", "username", "email", "roles", "department", "groups", "projects", "active", "last_login_at", "locked_until"], d.users, setEmail, "users-table")));
+    const [d, projects] = await Promise.all([api("GET", "/api/users"), api("GET", "/api/projects")]);
+    const names = new Map(projects.map((p) => [p.id, p.name]));
+    const add = () => {
+      const f = h("form", { testid: "user-form" }, h("div", { class: "two" },
+        h("label", {}, h("span", {}, t("username")), h("input", { name: "username", required: true, autocomplete: "off", testid: "user-username" })),
+        h("label", {}, h("span", {}, t("first_password")), h("input", { name: "password", type: "password", required: true, autocomplete: "new-password", testid: "user-password" })),
+        h("label", {}, h("span", {}, label("email")), h("input", { name: "email", type: "email", testid: "user-email" }))),
+      h("div", { class: "two" }, h("fieldset", { class: "picks", testid: "user-roles" }, h("legend", {}, label("roles")), Object.keys(d.roles).map((r) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "roles", value: r, testid: `user-role-${r}` }), h("span", {}, label(r))))),
+        h("fieldset", { class: "picks", testid: "user-projects" }, h("legend", {}, t("projects")), projects.length ? projects.map((p) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "projects", value: p.id }), h("span", {}, p.name))) : h("p", { class: "muted" }, t("no_data")))),
+      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", testid: "user-create-button" }, t("create"))));
+      const box = dialog(t("new_user"), f, "user-dialog");
+      f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
+        const fd = new FormData(f);
+        await api("POST", "/api/users", { username: fd.get("username"), password: fd.get("password"), roles: fd.getAll("roles"), email: fd.get("email") || null, projects: fd.getAll("projects").map(Number) });
+        box.close(); route();
+      }); });
+    };
+    const edit = (u) => {
+      const field = (name, value, testid, type) => h("label", {}, h("span", {}, label(name)), h("input", { value, type: type || "text", testid }));
+      const email = field("email", u.email || "", "user-email-edit", "email"), dept = field("department", u.department || "", "user-department-edit"), groups = field("groups", (u.groups || []).join(", "), "user-groups-edit");
+      const read = (el) => el.querySelector("input").value;
+      const box = dialog(u.username, [h("p", { class: "muted small" }, t("user_edit_hint")), email, dept, groups, h("div", { class: "row end" }, h("button", { class: "btn primary", testid: "user-email-save", onclick: () => guarded(async () => {
+        await api("PATCH", `/api/users/${u.id}`, { email: read(email), department: read(dept), groups: read(groups).split(",").map((x) => x.trim()).filter(Boolean) });
+        toast(t("saved")); box.close(); route(); }) }, t("save")))], "user-edit-dialog");
+    };
+    page.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("users")), h("button", { class: "btn primary", testid: "user-new-button", onclick: add }, t("new_user"))),
+      table(["username", "email", "roles", "department", "groups", "projects", "active", "last_login_at", "locked_until"],
+        d.users.map((u) => ({ ...u, raw: u, roles: (u.roles || []).map(label), projects: (u.projects || []).map((x) => (x === "*" ? t("all_projects") : names.get(x) || `#${x}`)), active: !!u.active })), (r) => edit(r.raw), "users-table")));
   };
+  /* Which role may do what: one line for each permission, one column for each role. */
+  function permissionMatrix(roles) {
+    const names = Object.keys(roles), all = [...new Set(Object.values(roles).flat())].filter((x) => x !== "*").sort();
+    return h("div", { class: "table-wrap" }, h("table", { testid: "permission-matrix", class: "matrix" }, h("thead", {}, h("tr", {}, h("th", {}, t("permission")), names.map((r) => h("th", {}, label(r))))),
+      h("tbody", {}, all.map((perm) => h("tr", {}, h("td", {}, h("code", {}, perm)), names.map((r) => { const yes = roles[r].includes("*") || roles[r].includes(perm);
+        return h("td", { class: yes ? "yes" : "no", "data-sort": yes ? 1 : 0 }, h("span", { "aria-hidden": "true" }, yes ? "✓" : "·"), h("span", { class: "sr-only" }, label(yes ? "yes" : "no"))); }))))));
+  }
   PAGES.roles = async (page) => {
     const d = await api("GET", "/api/users");
-    page.append(h("div", { class: "card" }, h("h3", {}, "Permission matrix"),
-      table(["role", "permissions"], Object.entries(d.roles).map(([role, perms]) => ({ role, permissions: perms.join(", ") })), null, "permission-matrix")),
-      h("div", { class: "card" }, h("h3", {}, "Approvers per stage"),
-        table(["stage", "roles"], Object.entries(d.stage_approvers).map(([stage, roles]) => ({ stage, roles: roles.join(", ") })))));
+    page.append(h("div", { class: "card" }, h("h3", {}, t("permission_matrix")),
+      permissionMatrix(d.roles)),
+      h("div", { class: "card" }, h("h3", {}, t("approvers_per_stage")),
+        table(["stage", "roles"], Object.entries(d.stage_approvers).map(([stage, roles]) => ({ stage, roles: roles.map(label).join(", ") })))));
     if (can("users.manage")) page.append(await accessPoliciesCard(Object.keys(d.roles)));
   };
   // record-level and field-level access policies
   async function accessPoliciesCard(roles) {
     const d = await api("GET", "/api/access-policies");
-    const res = h("select", { testid: "policy-resource" }, Object.keys(d.resources).map((r) => h("option", { value: r }, r)));
-    const roleSel = h("select", { multiple: true, testid: "policy-roles" }, roles.filter((r) => r !== "administrator").map((r) => h("option", { value: r }, r)));
+    const res = h("select", { testid: "policy-resource" }, Object.keys(d.resources).map((r) => h("option", { value: r }, label(r))));
+    const roleSel = h("select", { multiple: true, testid: "policy-roles" }, roles.filter((r) => r !== "administrator").map((r) => h("option", { value: r }, label(r))));
     const field = h("select", { testid: "policy-field" });
     const value = h("input", { testid: "policy-value", list: "policy-refs", placeholder: "$user.groups, $user.department, $user.username or a value" });
     const hidden = h("input", { testid: "policy-hidden", placeholder: t("policy_hidden_hint") });
     const desc = h("input", { testid: "policy-description", placeholder: t("description") });
-    const fill = () => field.replaceChildren(h("option", { value: "" }, t("policy_no_condition")), ...d.resources[res.value].map((x) => h("option", { value: x }, x)));
+    const fill = () => field.replaceChildren(h("option", { value: "" }, t("policy_no_condition")), ...d.resources[res.value].map((x) => h("option", { value: x }, label(x))));
     res.addEventListener("change", fill); fill();
     const rows = d.policies.map((p) => ({ ...p, roles: p.roles.join(", ") || "all", condition: JSON.stringify(p.condition), hidden_fields: p.hidden_fields.join(", ") }));
     return h("div", { class: "card", testid: "access-policies" }, h("h3", {}, t("access_policies")), h("p", { class: "muted small" }, t("access_policies_intro")),
@@ -998,40 +1089,72 @@
         await api("POST", "/api/access-policies", { resource: res.value, roles: [...roleSel.selectedOptions].map((o) => o.value), condition,
           hidden_fields: hidden.value.split(",").map((x) => x.trim()).filter(Boolean), description: desc.value });
         toast(t("saved")); route(); }) }, t("create")),
-      d.policies.length ? h("table", { class: "table", testid: "policies-table" }, h("thead", {}, h("tr", {}, ["id", "resource", "roles", "condition", "hidden_fields", "description", "enabled", ""].map((c) => h("th", {}, c)))),
+      d.policies.length ? h("table", { class: "table", testid: "policies-table" }, h("thead", {}, h("tr", {}, ["id", "resource", "roles", "condition", "hidden_fields", "description", "enabled", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, rows.map((p) => h("tr", {}, h("td", {}, p.id), h("td", {}, p.resource), h("td", {}, p.roles), h("td", {}, p.condition), h("td", {}, p.hidden_fields),
           h("td", {}, p.description), h("td", {}, p.enabled ? "\u2714" : "\u2014"),
           h("td", {}, h("button", { class: "btn small", testid: `policy-toggle-${p.id}`, onclick: () => guarded(async () => {
             await api("POST", `/api/access-policies/${p.id}/enabled`, { enabled: !p.enabled }); route(); }) }, p.enabled ? t("disable") : t("enable")),
             h("button", { class: "btn small", testid: `policy-delete-${p.id}`, onclick: () => guarded(async () => {
-              await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete"))))))) : h("p", { class: "muted" }, t("no_data")));
+              if (!await confirmed(`${t("delete")}: ${p.description || label(p.resource)}?`, t("delete"))) return; await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete"))))))) : h("p", { class: "muted" }, t("no_data")));
   }
   PAGES.audit = async (page) => {
     const d = await api("GET", "/api/audit");
-    page.append(h("div", { class: d.chain.ok ? "card" : "card notice" }, d.chain.ok ? `${t("audit_ok")} (${d.chain.checked})` : `Audit chain broken at record ${d.chain.broken_at}`),
+    page.append(h("div", { class: d.chain.ok ? "card" : "card notice" }, d.chain.ok ? h("p", { class: "all-good" }, icon("check"), `${t("audit_ok")} (${num(d.chain.checked)})`) : `${t("audit_broken")} ${d.chain.broken_at}`),
       h("div", { class: "card" }, table(["id", "ts", "actor", "actor_type", "action", "target", "result", "details"], d.records, null, "audit-table")));
   };
   PAGES.settings = async (page) => {
     const d = await api("GET", "/api/settings");
-    const ed = h("textarea", { rows: 24, testid: "settings-editor" }, JSON.stringify(d, null, 2));
-    page.append(h("div", { class: "card" }, h("p", { class: "muted" }, "Secrets are not stored here; values with secret-like keys are rejected."), ed,
-      h("button", { class: "btn primary", testid: "settings-save", onclick: () => guarded(async () => {
-        await api("PATCH", "/api/settings", JSON.parse(ed.value)); toast("Saved"); }) }, t("save"))));
+    const readers = [];
+    // Simple values get a field of their own; lists and tables of values are edited as JSON.
+    const field = (path, v) => {
+      const name = label(path.at(-1)), testid = `setting-${path.join("-")}`;
+      if (typeof v === "boolean") { const el = h("input", { type: "checkbox", checked: v, testid }); readers.push([path, v, () => el.checked]); return h("label", { class: "check" }, el, h("span", {}, name)); }
+      if (typeof v === "number") { const el = h("input", { type: "number", step: "any", value: v, testid }); readers.push([path, v, () => (el.value === "" ? v : Number(el.value))]); return h("label", {}, h("span", {}, name), el); }
+      if (v !== null && typeof v === "object") {
+        const el = h("textarea", { rows: Math.min(10, JSON.stringify(v, null, 2).split("\n").length), dir: "ltr", testid }, JSON.stringify(v, null, 2));
+        readers.push([path, v, () => { try { return JSON.parse(el.value); } catch (e) { throw new Error(`${name}: ${e.message}`); } }]);
+        return h("label", { class: "wide" }, h("span", {}, name), el);
+      }
+      const el = h("input", { value: v ?? "", dir: "auto", testid }); readers.push([path, v, () => (el.value === "" && v === null ? null : el.value)]);
+      return h("label", {}, h("span", {}, name), el);
+    };
+    const section = (path, v) => Object.entries(v).flatMap(([k, x]) => (x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).length && path.length < 2
+      ? [h("fieldset", { class: "wide" }, h("legend", {}, label(k)), h("div", { class: "fields" }, section([...path, k], x)))] : [field([...path, k], x)]));
+    const loose = Object.entries(d).filter(([, v]) => v === null || typeof v !== "object"), groups = Object.entries(d).filter(([, v]) => v && typeof v === "object");
+    const save = h("button", { class: "btn primary", testid: "settings-save", onclick: () => guarded(async () => {
+      const change = {};
+      for (const [path, old, read] of readers) {
+        const now = read();
+        if (JSON.stringify(now) === JSON.stringify(old)) continue;
+        path.reduce((o, k, i) => (o[k] = i === path.length - 1 ? now : o[k] || {}), change);
+      }
+      if (!Object.keys(change).length) { toast(t("nothing_changed")); return; }
+      await api("PATCH", "/api/settings", change); toast(t("saved")); route(); }) }, t("save"));
+    page.append(h("div", { class: "card sticky-bar" }, h("p", { class: "muted" }, t("settings_note")), h("span", { class: "spacer" }), save),
+      h("div", { testid: "settings-form" }, loose.length ? h("div", { class: "card" }, h("div", { class: "fields" }, loose.map(([k, v]) => field([k], v)))) : null,
+        groups.map(([k, v]) => h("details", { class: "card", testid: `settings-${k}` }, h("summary", {}, label(k)), h("div", { class: "fields" }, section([k], v))))));
   };
   PAGES.help = async (page) => {
-    page.append(h("div", { class: "card" }, h("h3", {}, t("help")),
-      h("p", {}, "Documentation is installed with AAI in the docs folder: INSTALLATION_GUIDE.md, ARCHITECTURE.md, IMPLEMENTATION_STATUS.md, KNOWN_LIMITATIONS.md."),
-      h("p", {}, "Workflow: create a project → index its source → create agent tasks with verification commands → approve gated stages → watch execution evidence on Agent Workflow.")));
+    const steps = ["help_1", "help_2", "help_3", "help_4", "help_5"];
+    page.append(h("div", { class: "split" }, h("div", { class: "card" }, h("h3", {}, t("help_start")), h("ol", { class: "steps" }, steps.map((k) => h("li", {}, t(k))))),
+      h("div", {}, h("div", { class: "card" }, h("h3", {}, t("help_keys")), h("p", {}, h("kbd", {}, "Ctrl"), " + ", h("kbd", {}, "K"), ` ${t("go_hint")}`)),
+        h("div", { class: "card" }, h("h3", {}, t("help_docs")), h("p", { class: "muted" }, t("help_docs_note")), h("ul", {}, ["INSTALLATION_GUIDE.md", "ARCHITECTURE.md", "IMPLEMENTATION_STATUS.md", "KNOWN_LIMITATIONS.md"].map((x) => h("li", {}, h("code", {}, `docs/${x}`))))))),
+      h("div", { class: "card" }, h("h3", {}, t("all_pages")), h("div", { class: "grid" }, MENU.map(([g, sign, items]) => { const seen = items.filter(([, perm]) => can(perm));
+        return seen.length ? h("div", {}, h("h4", {}, icon(sign), " ", t(g)), h("ul", { class: "plain" }, seen.map(([k]) => h("li", {}, h("a", { href: `#/${k}` }, t(k)))))) : null; }))));
   };
 
   // ---------------- session ----------------
+  S.onSignedOut = showLogin;
   function showLogin() {
+    S.user = null;
+    S.timers.forEach(clearInterval); S.timers = [];
+    document.querySelectorAll("dialog").forEach((x) => x.close());
     $("app-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
     api("GET", "/api/health").then((d) => {
       $("setup-hint").classList.toggle("hidden", !d.setup_required);
       const sso = $("login-sso");
-      if (sso && d.sign_in) { sso.classList.toggle("hidden", !d.sign_in.sso); sso.textContent = d.sign_in.sso_label || "Single sign-on"; }
+      if (sso && d.sign_in) { sso.classList.toggle("hidden", !d.sign_in.sso); sso.textContent = d.sign_in.sso_label || t("sso"); }
     }).catch(() => {});
   }
   async function enter(me) {
@@ -1046,21 +1169,25 @@
   function changePassword() {
     const page = $("page");
     const cur = h("input", { type: "password", testid: "pw-current" }), nw = h("input", { type: "password", testid: "pw-new" });
-    page.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Choose a new password"),
-      h("label", {}, h("span", {}, "Current"), cur), h("label", {}, h("span", {}, "New (12+ characters, mixed)"), nw),
+    page.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("new_password_title")),
+      h("label", {}, h("span", {}, t("current_password")), cur), h("label", {}, h("span", {}, t("new_password")), nw),
       h("button", { class: "btn primary", testid: "pw-save", onclick: () => guarded(async () => {
         await api("POST", "/api/auth/password", { current_password: cur.value, new_password: nw.value }); showLogin(); }) }, t("save"))));
   }
 
   // Shared helpers for feature modules loaded after this file (standup.js).
-  window.AAI = { h, api, t, pill, fmt, toast, guarded, table, projectPicker, voiceInput, can, every, route, PAGES, S, taskForm, taskTable };
+  Object.assign(window.AAI, { projectPicker, voiceInput, every, route, PAGES, taskForm, taskTable });
 
   document.addEventListener("DOMContentLoaded", () => {
     applyTheme(localGet("aai.theme", window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
     applyLang();
     $("lang-toggle").addEventListener("click", toggleLang);
     $("login-lang").addEventListener("click", toggleLang);
+    $("theme-toggle").replaceChildren(icon("theme"));
     $("theme-toggle").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+    $("go-button").addEventListener("click", goTo);
+    document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && S.user) { e.preventDefault(); goTo(); } if (e.key === "Escape") $("app-view").classList.remove("open"); });
+    $("scrim").addEventListener("click", () => $("app-view").classList.remove("open"));
     $("sidebar-toggle").addEventListener("click", () => {
       const shell = $("app-view");
       if (window.innerWidth <= 900) shell.classList.toggle("open"); else shell.classList.toggle("collapsed");
@@ -1072,6 +1199,7 @@
         await enter(await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value }));
       } catch (err) { $("login-error").textContent = err.message; }
     }); });
+    $("skip-link").addEventListener("click", (e) => { e.preventDefault(); $("page").focus(); });
     window.addEventListener("hashchange", () => { if (S.user) route(); });
     setInterval(() => { if (S.user) api("GET", "/api/heartbeat").catch(() => {}); }, 60000);
     api("GET", "/api/auth/me").then(enter).catch(showLogin);

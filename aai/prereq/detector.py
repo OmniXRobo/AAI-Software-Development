@@ -239,8 +239,32 @@ def gpu_status() -> dict[str, Any]:
     return {"available": bool(gpus), "gpus": gpus}
 
 
+def _memory() -> tuple[int, int] | None:
+    """(total, available) bytes of main memory, or None when the system does not say."""
+    if sys.platform == "win32":
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                (name, ctypes.c_ulonglong) for name in ("total", "free", "page_total", "page_free", "virtual_total",
+                                                        "virtual_free", "extended_free")]
+
+        st = Status()
+        st.length = ctypes.sizeof(Status)
+        return (st.total, st.free) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)) else None
+    try:
+        with open("/proc/meminfo", encoding="ascii") as f:
+            info = {k: int(v.split()[0]) * 1024 for k, v in (line.split(":", 1) for line in f)}
+        return info["MemTotal"], info["MemAvailable"]
+    except (OSError, KeyError, ValueError):
+        return None
+
+
 def system_resources() -> dict[str, Any]:
     out: dict[str, Any] = {}
+    mem = _memory()
+    if mem:
+        out["memory"] = {"total_gb": round(mem[0] / 2**30, 1), "free_gb": round(mem[1] / 2**30, 1)}
     try:
         total, used, free = shutil.disk_usage(".")
         out["disk"] = {"total_gb": round(total / 2**30, 1), "free_gb": round(free / 2**30, 1)}

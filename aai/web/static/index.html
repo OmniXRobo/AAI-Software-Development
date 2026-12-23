@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/development_progress.css">
 </head>
 <body>
+  <a class="skip-link" href="#page" id="skip-link" data-i18n="skip_link">Skip to the content</a>
   <div id="login-view" class="login hidden">
     <form id="login-form" class="card login-card" data-testid="login-form">
       <img src="/static/icon.svg" alt="" class="login-logo">
@@ -33,22 +34,26 @@
       <div class="brand"><img src="/static/icon.svg" alt=""><span data-i18n="product">AAI Software Development</span></div>
       <nav id="nav" aria-label="Main"></nav>
     </aside>
+    <div id="scrim" class="scrim"></div>
     <div class="main">
       <header class="topbar">
-        <button class="btn ghost" id="sidebar-toggle" data-testid="sidebar-toggle" aria-label="Toggle menu">☰</button>
-        <h2 id="page-title"></h2>
+        <button class="btn ghost square" id="sidebar-toggle" data-testid="sidebar-toggle" data-i18n-label="menu" aria-label="Menu">☰</button>
+        <div class="page-name"><span id="page-group" class="muted small"></span><h1 id="page-title"></h1></div>
         <div class="spacer"></div>
         <span id="kill-indicator" class="pill danger hidden" data-i18n="agents_paused">Agents paused</span>
+        <button class="btn go" id="go-button" data-testid="go-button"><span data-i18n="go_to">Go to…</span> <kbd>Ctrl K</kbd></button>
         <button class="btn ghost" id="lang-toggle" data-testid="lang-toggle">العربية</button>
-        <button class="btn ghost" id="theme-toggle" data-testid="theme-toggle" aria-label="Theme">◐</button>
-        <span id="user-name" class="muted"></span>
+        <button class="btn ghost square" id="theme-toggle" data-testid="theme-toggle" data-i18n-label="theme" aria-label="Light or dark">◐</button>
+        <span id="user-name" class="muted small user-name"></span>
         <button class="btn ghost" id="logout" data-testid="logout-button" data-i18n="signout">Sign out</button>
       </header>
       <main id="page" tabindex="-1"></main>
     </div>
   </div>
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toasts" role="status" aria-live="polite"></div>
   <script src="/static/i18n.js"></script>
+  <script src="/static/labels.js"></script>
+  <script src="/static/core.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/development_progress.js"></script>
   <script src="/static/voice.js"></script>

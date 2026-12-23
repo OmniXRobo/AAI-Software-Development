@@ -1,7 +1,7 @@
 /* Management: AI Command Center and Agent Performance Scorecard. All text is inserted with textContent. */
 (() => {
   "use strict";
-  const { h, api, t, pill, fmt, guarded, table, voiceInput, PAGES, can, toast } = window.AAI;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, voiceInput, PAGES, can, toast } = window.AAI;
 
   Object.assign(window.I18N.en, {
     g_management: "Management", command: "AI Command Center", scorecard: "Agent Scorecard",
@@ -137,7 +137,7 @@
     const scheds = h("div");
     const download = (r) => h("a", { class: "btn", href: `/api/reports/${r.id}/file`, testid: `rp-download-${r.id}` }, t("rp_download"));
     const renderRuns = (rows) => runs.replaceChildren(h("h3", {}, t("rp_runs")), rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "rp-runs" },
-      h("thead", {}, h("tr", {}, ["id", "rp_kind", "rp_format", "rp_language", "status", "created_by", "created_at", "sha256", ""].map((c) => h("th", {}, t(c))))),
+      h("thead", {}, h("tr", {}, ["id", "rp_kind", "rp_format", "rp_language", "status", "created_by", "created_at", "sha256", ""].map((c) => h("th", {}, label(c))))),
       h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, r.id), h("td", {}, t(`rp_${r.kind}`)), h("td", {}, r.format.toUpperCase()),
         h("td", {}, t(`rp_${r.language}`)), h("td", {}, pill(r.status), r.error ? h("div", { class: "muted" }, r.error) : null), h("td", {}, r.created_by),
         h("td", {}, fmt(r.created_at)), h("td", { dir: "ltr", class: "muted" }, (r.sha256 || "").slice(0, 12)),
@@ -159,7 +159,7 @@
         rows.forEach((s) => kids.push(h("div", { class: "row" }, h("span", {}, `#${s.id}`),
           h("button", { class: "btn", onclick: () => guarded(async () => { const r = await api("POST", `/api/report-schedules/${s.id}/run`); toast(r.email ? `${r.email.status}: ${r.email.recipients.join(", ")}` : (r.run.error || "ok")); await reload(); }) }, t("rp_run_now")),
           h("button", { class: "btn", onclick: () => guarded(async () => { await api("PATCH", `/api/report-schedules/${s.id}`, { enabled: !s.enabled }); await reload(); }) }, s.enabled ? t("disable") : t("enable")),
-          h("button", { class: "btn danger", onclick: () => guarded(async () => { await api("DELETE", `/api/report-schedules/${s.id}`); await reload(); }) }, t("delete")))));
+          h("button", { class: "btn danger", onclick: () => guarded(async () => { if (!await confirmed(`${t("delete")}: ${s.name || s.id}?`, t("delete"))) return; await api("DELETE", `/api/report-schedules/${s.id}`); await reload(); }) }, t("delete")))));
         const sk = h("select", {}, opts(d.kinds, "rp_")); const sf = h("select", {}, d.formats.map((x) => h("option", { value: x }, x.toUpperCase())));
         const sl = h("select", {}, opts(d.languages, "rp_")); const sp = projSel(); const fr = h("select", { testid: "rp-frequency" }, opts(d.frequencies, "rp_"));
         fr.value = "weekly";

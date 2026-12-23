@@ -35,7 +35,7 @@ _MAVEN = {"validate", "compile", "test-compile", "test"}
 def reusable(argv: list[str]) -> bool:
     exe = re.sub(r"\.(exe|cmd|bat)$", "", Path(argv[0]).name.lower())
     rest = [a for a in argv[1:]]
-    if exe in ("python", "python3"):
+    if re.fullmatch(r"python(3(\.\d+)?)?w?", exe):
         if rest[:1] != ["-m"] or len(rest) < 2:
             return False
         exe, rest = rest[1], rest[2:]
