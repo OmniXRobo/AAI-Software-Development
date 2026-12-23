@@ -24,9 +24,9 @@ def test_java_sample_values_become_form_values():
 
 def _with_rule(ws: Path, rule: str, extra_sample: str = "") -> None:
     svc = next((ws / B / "service").glob("DriverCreateService.java"))
-    svc.write_text(svc.read_text().replace("        // AAI:RULES-END", rule + "        // AAI:RULES-END"))
+    svc.write_text(svc.read_text(encoding="utf-8").replace("        // AAI:RULES-END", rule + "        // AAI:RULES-END"))
     test = next((ws / T / "service").glob("DriverCreateServiceTest.java"))
-    text = test.read_text()
+    text = test.read_text(encoding="utf-8")
     if extra_sample:
         text = re.sub(r"(private static Driver sample\(\) \{\n(?:.*\n)*?)(        return)", r"\1" + extra_sample + r"\2",
                       text, count=1)
@@ -50,5 +50,5 @@ def test_a_valid_record_that_needs_a_status_the_form_cannot_set_is_named(tmp_pat
                    '        }\n', '        driver.setStatus("APPROVED");\n')
     assert java_ui.entity_ops(ws)["Driver"]["sample_status"] == "APPROVED"
     java_app.foundation(ws)
-    js = (ws / "src/main/resources/static/aai/app.js").read_text()
+    js = (ws / "src/main/resources/static/aai/app.js").read_text(encoding="utf-8")
     assert "needs_status" in js and "f.rule && f.sample !== undefined" in js
