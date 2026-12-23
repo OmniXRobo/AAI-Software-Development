@@ -250,3 +250,22 @@ duplicate decisions and refused edits to that file.
   succeeds; if the model broke it, AAI puts back the passing copy and reports NOT FIXED.
 - **Tester defects are unchanged.** With a "[manual_testing]" defect the model must look first, gets the usual 25
   steps, and the defect is marked code changed or NOT FIXED at the next sign-off.
+
+## The application starts as well as builds (fix v26)
+
+Found on the intranet PC: after v24 rebuilt pom.xml from AAI's template, row 14 (Platform verification) failed with
+"The application exited with code 1 while starting", after 3 fix cycles. In the template, H2 was test-only. The
+tests passed, but run.json starts target/app.jar on H2, and the jar had no H2 driver ("Cannot load driver class:
+org.h2.Driver"). The row showed only the exit code, and the model could not change pom.xml anyway.
+
+- **H2 is in the jar.** The template uses scope runtime. `java_app.ensure_pom` moves H2 out of test or provided
+  scope, and adds spring-boot-starter-web, -data-jpa and -validation when they are missing. Without the web
+  starter, the jar builds and its tests pass, but the application exits at once. ensure_pom runs at the start of
+  every development or recovery task on a scaffolded app, after each pom.xml repair, and before each platform
+  verification.
+- **The real cause is shown.** When the application stops or doesn't answer while starting, the finding (the row,
+  the report and the fix cycle) carries the cause from docs/aai/evidence/server.log: Spring Boot's "APPLICATION
+  FAILED TO START" description, or the last "Caused by:" line.
+
+Checked with real offline Maven: the 8 damaged copies (fix v24) were repaired, and each one's target/app.jar was
+started with run.json's settings. All 8 started; before this fix, 4 of them stopped.

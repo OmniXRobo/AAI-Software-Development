@@ -29,7 +29,7 @@ DEFAULT_DEPS = [("org.springframework.boot", "spring-boot-starter-web", ""),
                 ("org.springframework.boot", "spring-boot-starter-data-jpa", ""),
                 ("org.springframework.boot", "spring-boot-starter-validation", ""),
                 ("com.microsoft.sqlserver", "mssql-jdbc", "runtime"),
-                ("com.h2database", "h2", "test"),
+                ("com.h2database", "h2", "runtime"),  # fix v26: run.json starts app.jar on H2
                 ("org.springframework.boot", "spring-boot-starter-test", "test")]
 # Group ids whose versions spring-boot-dependencies manages (enough for the stack AAI generates).
 MANAGED = ("org.springframework", "com.microsoft.sqlserver", "com.h2database", "org.flywaydb", "org.hibernate",

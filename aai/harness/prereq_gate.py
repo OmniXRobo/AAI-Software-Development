@@ -30,7 +30,7 @@ PREFIX = "Missing or incompatible build prerequisites"
 MANIFEST = "TRANSFER_MANIFEST.json"
 # Folder names the portable runtime ZIP is published under (AAI_Portable_Runtime_Windows_x64 in V1.0.25).
 BUNDLE_NAME = re.compile(r"(?i)portable[_ -]?runtime|runtime[_ -]?bundle")
-VERSION = "patch-026"  # shown by the patch installer, so a PC can be checked for the code it really runs
+VERSION = "patch-027"  # shown by the patch installer, so a PC can be checked for the code it really runs
 _lock = threading.Lock()
 _tried: dict[str, str] = {}  # bundle folder -> outcome, so a broken bundle is not re-verified on every task
 

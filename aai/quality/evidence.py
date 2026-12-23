@@ -340,6 +340,32 @@ def _env() -> dict[str, str]:
     return env
 
 
+def start_cause(log: Path) -> str:
+    """fix v26: why the application stopped, from its own log, for the row, the report and the fix cycle. Found on
+    the intranet PC: the row said only "exited with code 1", and three fix cycles could not see the cause
+    ("Cannot load driver class: org.h2.Driver") that was in docs/aai/evidence/server.log."""
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    found = []
+    m = re.search(r"APPLICATION FAILED TO START\s*\*+\s*(.*?)(?:\n\s*\n\s*\n|\Z)", text, re.S)
+    if m:
+        found.append(re.sub(r"\s+", " ", m.group(1)).strip()[:500])
+    causes = re.findall(r"^Caused by: ([^\n]+)", text, re.M)
+    if causes:
+        found.append("Cause: " + causes[-1].strip()[:400])
+    if not found:
+        errs = re.findall(r"^(?:.*\bERROR\b.*|Error: .*|Exception in thread .*)$", text, re.M)
+        if errs:
+            found.append(errs[-1].strip()[:400])
+    if not found:
+        tail = [ln for ln in text.splitlines() if ln.strip()][-3:]
+        if tail:
+            found.append(" | ".join(t.strip() for t in tail)[:400])
+    return (". " + " ".join(found) + f" (full log: {EVIDENCE_DIR}/server.log)") if found else ""
+
+
 class RunningApp:
     def __init__(self, ws: Path, cfg: dict[str, Any], log: Path) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="aai-verify-"))
@@ -383,13 +409,16 @@ class RunningApp:
         deadline = time.time() + wait
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                return f"The application exited with code {self.proc.returncode} while starting"
+                out.flush()
+                return (f"The application exited with code {self.proc.returncode} while starting"
+                        + start_cause(self.log))
             try:
                 httpx.get(self.base + str(self.cfg.get("health") or "/"), timeout=3)
                 return None
             except httpx.HTTPError:
                 time.sleep(0.5)
-        return f"The application did not answer on {self.cfg.get('health') or '/'} within {int(wait)} s"
+        return (f"The application did not answer on {self.cfg.get('health') or '/'} within {int(wait)} s"
+                + start_cause(self.log))
 
     def server_errors(self) -> list[str]:
         try:

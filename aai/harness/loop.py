@@ -213,6 +213,9 @@ class AgentRunner:
         state["green_checked"] = True
         if not java_app.applies(ws):
             return None
+        pom_fixed = java_app.ensure_pom(ws) if (ws / "pom.xml").is_file() else []
+        if pom_fixed:  # fix v26: what the jar needs to start (web starter, H2 for the test start, app.jar)
+            hooks.emit("pom_ensured", {"added": pom_fixed})
         hooks.emit("development_phase", {"phase": "verifying", "step": state["step"]})
         results = self._verify(ctx, verify_cmds)
 
