@@ -131,14 +131,20 @@ def _same_name(workspace: Path, name: str) -> list[str]:
     return sorted(out)
 
 
-LISTING_NOISE = {".aai_deploy", "design_drafts", "target", "quarantine", "backups", "screenshots"}
+LISTING_NOISE = {".aai_deploy", ".aai_green", "design_drafts", "target", "quarantine", "backups", "screenshots"}
 
 
 def _listing_noise(name: str) -> bool:
     """Folders a listing of the project leaves out (they can still be listed by path): earlier design drafts,
     design caches, build output, files AAI set aside. Found on the intranet PC (#59): the reviewer's listing was
     hundreds of draft mock-ups and cache files, cut off before any source file."""
-    return name in LISTING_NOISE or name.startswith(".design_cache")
+    return name in LISTING_NOISE or name.startswith((".design_cache", ".aai_"))
+
+
+def _noise_path(rel: str) -> bool:
+    """A path inside a folder searches leave out (fix v30: found on the intranet PC, #88's search for data-help-id
+    answered with AAI's saved copy of the app in .aai_green/task-68 instead of the project's own files)."""
+    return any(_listing_noise(part) for part in Path(rel).parts[:-1])
 
 
 def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -685,7 +691,8 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     source_only = ctx.services.get("source_only_generation", False)
     knowledge = ctx.services.get("knowledge")
     if not source_only and knowledge is not None and ctx.project_id is not None:
-        hits = knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))
+        hits = [h for h in knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))
+                if not _noise_path(str(h.get("path") or ""))]
         if hits:
             return ToolResult(True, "\n".join(f"{h['path']}: {h['snippet']}" for h in hits), {"hits": len(hits)})
     # Fallback: plain substring scan of the workspace.
@@ -693,6 +700,7 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     hits = []
     for dirpath, dirnames, filenames in os.walk(ctx.policy.workspace):
         dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", ".venv"}
+                        and not _listing_noise(d)
                         and (not source_only or not excluded(Path(dirpath,d).relative_to(ctx.policy.workspace).as_posix()))]
         for f in filenames:
             p = Path(dirpath, f)
