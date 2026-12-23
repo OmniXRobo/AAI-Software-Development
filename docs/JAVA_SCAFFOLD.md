@@ -341,3 +341,26 @@ and nothing could approve a trip: Trip Approval records all stayed DRAFT.
 - The form self-test approves the saved record on an approval screen, and gives a record that needs an approval
   one first. A failing Approve is a blocking finding.
 - The saved records show when a screen opens (v28 loaded them only after a save).
+
+## The user manual and the support runbook are written by AAI (fix v30)
+
+Found on the intranet PC (#88, "Write the user manual"):
+- the model sent its own shortened history ("[955 chars; read the saved file if needed]") as the Arabic manual three
+  times and looped on list_files;
+- on its second attempt it wrote docs/aai/user_manual.md, which on Windows is USER_MANUAL.md, so the 151-line manual
+  became 40 lines about one screen;
+- both versions described things the application does not have ("maximum 10 trips", a "Number of Seats" field,
+  archiving and rescheduling);
+- its search for data-help-id answered with AAI's saved copy in .aai_green.
+
+Now, for a scaffolded Spring Boot application:
+- rows "Write the user manual" and "Production support runbook" are written by AAI from the application
+  (`aai/pipeline/manual_writer.py`), with no model;
+- the manual has one section per approved screen (anchor = data-help-id), with the screen's names, fields, buttons,
+  search and filter, the business rules' own messages, the screen's messages, the roles allowed (access_matrix.json)
+  and steps, in English and Arabic; a screen that is not built says so; the screenshots are the verification's;
+- the runbook lists the technology, how to start and stop, the configuration (secrets not shown), the API and its
+  roles, monitoring, common incidents and the last verification's findings;
+- for any other application the documentation agent writes them as before;
+- every agent: searches and listings leave out .aai_green, .aai_deploy and other AAI folders, and a write to a name
+  that differs only in capital letters from an existing file is refused.

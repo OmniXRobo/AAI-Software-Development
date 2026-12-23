@@ -1098,6 +1098,9 @@ class PipelineEngine:
         return tid
 
     def _run_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        if stage["status"] == "pending" and stage["key"] in ("user_manual", "support_handover") \
+                and self._write_document(p, stage):
+            return True
         if stage["status"] == "pending" and d.get("prepare") == "design":
             folder = self._workspace(p) / "docs/aai/design_inputs"
             folder.mkdir(parents=True, exist_ok=True)
@@ -1504,6 +1507,40 @@ class PipelineEngine:
         self._set_stage(stage["id"], "succeeded", evidence=evidence,
                         message=f"Scan #{scan['id']}: no open {' or '.join(d.get('block_on', []))} findings"
                                 f" ({sum(open_.values())} lower-severity open)")
+        return True
+
+    def _write_document(self, p: dict[str, Any], stage: dict[str, Any]) -> bool:
+        """fix v30: AAI writes the user manual (English and Arabic) and the support runbook of a scaffolded Spring Boot
+        application from the application itself (manual_writer.py), with no model. Found on the intranet PC (#88): the
+        model looped, saved its shortened history as the Arabic manual, overwrote USER_MANUAL.md through
+        user_manual.md, and described features the application does not have. False: not such an application, or the
+        documents fail their checks (then the documentation agent writes them as before)."""
+        from . import manual_writer
+        ws = self._workspace(p)
+        if not manual_writer.applies(ws):
+            return False
+        try:
+            if stage["key"] == "user_manual":
+                problems = manual_writer.write(ws)
+                files = [ARTIFACTS["user_manual"], ARTIFACTS["user_manual_ar"]]
+            else:
+                url = (p["context"].get("deployments") or {}).get("production", {}).get("url", "")
+                text = manual_writer.runbook(ws, url)
+                problems = validate("support_runbook", text)
+                if not problems:
+                    (ws / ARTIFACTS["support_runbook"]).write_text(text, encoding="utf-8")
+                files = [ARTIFACTS["support_runbook"]]
+        except Exception as e:  # noqa: BLE001 - the agent is the fallback
+            log.exception("Writing %s from the application failed", stage["key"])
+            problems = [f"{type(e).__name__}: {str(e)[:200]}"]
+        if problems:
+            log.warning("AAI could not write %s from the application (%s); the agent writes it", stage["key"],
+                        "; ".join(problems[:3]))
+            return False
+        evidence = {"written_by": "AAI from the application", "artifact": files[0],
+                    "artifacts": {f: hashlib.sha256((ws / f).read_bytes()).hexdigest() for f in files}}
+        self._set_stage(stage["id"], "succeeded", evidence=evidence,
+                        message="Written by AAI from the delivered application: " + ", ".join(files))
         return True
 
     def _run_manual(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
