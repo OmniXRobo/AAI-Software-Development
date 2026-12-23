@@ -31,9 +31,10 @@ def test_a_screen_with_an_api_gets_a_form_and_a_list_and_one_without_is_not_buil
     home = (static / "index.html").read_text(encoding="utf-8")
     assert "/api/" not in home.split("AAI_NAV")[0] and '"home": true' in home
     assert "aaiSelfTest" in (static / "aai/app.js").read_text(encoding="utf-8")
-    # the approved design stays for reference, with UTF-8 declared
-    design = (static / "screens/design/driver-list.html").read_text(encoding="utf-8")
-    assert '<meta charset="utf-8">' in design and "help/f1-help.js" not in design
+    # fix v34: no copy of the approved design in the app, and no link to one
+    assert not (static / "screens/design").exists()
+    app_js = (static / "aai/app.js").read_text(encoding="utf-8")
+    assert "/screens/design/" not in app_js and "Approved design" not in app_js and "التصميم المعتمد\"" not in app_js
 
 
 def test_utf8_is_forced_and_the_session_cookie_is_same_site_strict_once(tmp_path):
@@ -79,3 +80,17 @@ def test_the_system_test_report_lists_the_forms_and_the_screens_not_built():
     _, md = system_test.report(ev, [], "http://127.0.0.1:18080")
     assert "/screens/driver-list.html: PASS" in md and "FAIL, HTTP 400 (dates overlap)" in md
     assert "Not built yet" in md
+
+
+def test_v34_copies_of_the_mockups_from_earlier_versions_are_removed(tmp_path):
+    ws = _project(tmp_path)
+    old = ws / "src/main/resources/static/screens/design"
+    old.mkdir(parents=True)
+    (old / "driver-list.html").write_text('<html><body data-help-id="driver-list-design"></body></html>')
+    (old / "gone-screen.html").write_text('<html><body data-help-id="gone-screen-design"></body></html>')
+    (old / "own.html").write_text("<html><body>a page someone else put here</body></html>")
+    java_app.foundation(ws)
+    assert sorted(p.name for p in old.iterdir()) == ["own.html"]
+    (old / "own.html").unlink()
+    java_app.foundation(ws)
+    assert not old.exists()
