@@ -136,7 +136,7 @@ backend looked the same as built ones. AAI now generates the screens from the co
   system test report each one as a major finding, which does not block.
 - **Shared layout.** There is a header, navigation with the mock-ups' titles, a home page of screen cards with no
   API list, and English (the default) or Arabic with a switch. The Arabic names come from the `-ar` mock-ups. The
-  approved design stays at `/screens/design/<id>.html`.
+  approved mock-ups stay in `docs/aai/mockups` (from v34 the app has no copies of them and no link to them).
 - **UTF-8.** Every page declares `<meta charset="utf-8">`. application.properties gets
   `server.servlet.encoding.charset=UTF-8` and `force=true`. The verification fails a page whose text is UTF-8 read
   as another encoding.
@@ -406,3 +406,11 @@ with a recording record is finished. The rules are the ones the user chose on 23
 AAI also writes stories US-LC1 to US-LC5 with detailed acceptance criteria and test cases TC-LC*-* (v32 format), a
 done plan item `<subject>-lifecycle`, and a JPA test that names them. These stories are not sent to Azure DevOps.
 The files carry the application foundation's mark, so the model cannot edit them and AAI rewrites them.
+
+## v34: no "Approved design" link in the app
+
+The user asked for the "Approved design" link (Arabic: التصميم المعتمد) at the bottom of every page to be removed.
+The pages no longer show it, and the app no longer ships copies of the mock-ups under `/screens/design/`: a
+redeploy deletes the copies earlier versions wrote. The approved mock-ups stay in `docs/aai/mockups`, where the
+design check of the app verification, the manual and the UI/UX pages read them. A screen that is not built says so,
+and that its approved design is kept with the project's documents.
