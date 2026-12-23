@@ -170,9 +170,9 @@ def _start_failure(code: int, log: Path, start: int) -> str:
     code32 = code & 0xFFFFFFFF
     msg = [f"The service stopped during start-up (exit code {code} / 0x{code32:08X})."]
     if code32 == 0xC0000005:
-        msg.append("0xC0000005 is a native crash. The usual cause is an old Microsoft Visual C++ runtime: install the "
-                   "Microsoft Visual C++ 2015-2022 Redistributable (x64) 14.40 or later, or use the AAI package that "
-                   "bundles it, then start AAI again.")
+        msg.append("0xC0000005 is a native crash. The usual cause is an old Microsoft Visual C++ runtime: run AAI's "
+                   "patch installer (v31 or later), which puts AAI's own C++ runtime 14.51 into runtime\\python "
+                   "without administrator rights, then start AAI again.")
     if tail:
         msg.append("Last lines of " + str(log) + ":")
         msg += ["  " + line for line in tail]

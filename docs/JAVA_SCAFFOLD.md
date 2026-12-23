@@ -364,3 +364,21 @@ Now, for a scaffolded Spring Boot application:
 - for any other application the documentation agent writes them as before;
 - every agent: searches and listings leave out .aai_green, .aai_deploy and other AAI folders, and a write to a name
   that differs only in capital letters from an existing file is refused.
+
+## v31: narrated videos are a warning; the voice engine's crash names its cause
+
+Found on the intranet PC (row 24): the help site and both PDFs (62 sections each) were published, but the row failed
+because Piper crashed while loading (0xC0000005) in both languages, and the message always blamed an old Microsoft
+Visual C++ runtime and told the user to install the Redistributable, which needs an administrator.
+
+Now:
+- a missing video is a warning on "Publish the user manual"; a missing help site or PDF still fails it
+  (`pipeline.manual_video.fail_without_video: true` restores the old stop);
+- the native-library check (`aai/native_probe.py`) imports numpy, onnxruntime, piper.espeakbridge and piper one by
+  one in a child process that first reports whether the processor offers AVX2 and which msvcp140.dll it loaded; a
+  crash names the library that crashed and the cause: no AVX2, a runtime older than 14.40 (with its path and
+  version), or neither (the library itself, for example a damaged or blocked file);
+- a failed check is repeated after 30 seconds, and at once when the row is retried, so no restart is needed;
+- the patch installer copies AAI's own C++ runtime 14.51 into runtime\python when a file there is missing or older
+  (`aai/prereq/vc_runtime.py`). Windows loads that copy before System32's, so no administrator and no
+  Redistributable are needed; the messages now say so.

@@ -644,7 +644,7 @@ class BenchmarkEngine:
 
     def _one(self, rid: int, mid: str, task: Task, ask: Callable, grader: Grader) -> None:
         msgs = [ChatMessage("system", task.system), ChatMessage("user", task.prompt)]
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         try:
             text, resp = ask(msgs, task.max_tokens)
         except LLMError as e:
@@ -652,7 +652,7 @@ class BenchmarkEngine:
                             " measures, detail, output, ts) VALUES (?,?,?,?,?, 'error', '{}', ?, '', ?)",
                             (rid, mid, task.id, task.category, 0.0, f"model call failed: {e}"[:1000], now_iso()))
             return
-        wall_s = time.monotonic() - t0
+        wall_s = time.perf_counter() - t0
         wall = int(wall_s * 1000)
         try:
             g = grader.grade(task, text, msgs)
@@ -664,7 +664,7 @@ class BenchmarkEngine:
         measures.update(latency_ms=latency, completion_tokens=resp.completion_tokens,
                         prompt_tokens=resp.prompt_tokens,
                         tokens_per_s=round(resp.completion_tokens / secs, 1) if secs > 0 else None,
-                        total_ms=int((time.monotonic() - t0) * 1000))
+                        total_ms=int((time.perf_counter() - t0) * 1000))
         self.db.execute("INSERT INTO llm_bench_results (run_id, model_id, task_id, category, score, status, measures,"
                         " detail, output, ts) VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (rid, mid, task.id, task.category, g.get("score"), g.get("status", "graded"), dumps(measures),
