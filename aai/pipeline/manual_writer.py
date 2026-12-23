@@ -302,6 +302,17 @@ def build(ws: Path) -> dict[str, str]:
                 continue
             if s["id"] in shots:
                 md += [f"![{name}]({shots[s['id']]})", ""]
+            if s.get("lifecycle"):  # fix v33: cancel, reschedule, archive, history, statistics, notifications
+                from ..harness import java_lifecycle
+                md += java_lifecycle.manual(ws, s, lang, name, rn, every)
+                for r in every:
+                    if r == "admin" and s["lifecycle"] in ("change", "archive"):
+                        can.setdefault(r, []).append(t["can_decide"].format(
+                            verb=("cancel or reschedule" if s["lifecycle"] == "change" else "archive") if lang == "en"
+                            else ("الإلغاء أو إعادة الجدولة" if s["lifecycle"] == "change" else "الأرشفة"), s=name))
+                    else:
+                        can.setdefault(r, []).append(t["can_list"].format(s=name))
+                continue
             ops, verbs, fields = s.get("ops") or [], s.get("verbs") or [], s.get("fields") or []
             purpose = []
             if lang == "en" and (p := _purpose(ws, s["id"])):

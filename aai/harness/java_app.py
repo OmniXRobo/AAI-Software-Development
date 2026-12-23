@@ -234,7 +234,9 @@ def foundation(ws: Path) -> dict[str, Any]:
     pom = ensure_pom(ws)
     from . import java_approval
     written += java_approval.ensure(ws)  # fix v29: Approve and Reject on the approval screens
-    eps = endpoints(ws)
+    from . import java_lifecycle
+    written += java_lifecycle.ensure(ws)  # fix v33: cancel, reschedule, archive, history, statistics, notifications
+    eps = endpoints(ws) + java_lifecycle.endpoints(ws)
     cfg = ws / "src/main/java" / base.replace(".", "/") / "config" / "SecurityConfig.java"
     if not cfg.is_file() or SECURITY_MARK in cfg.read_text(encoding="utf-8", errors="replace"):
         cfg.parent.mkdir(parents=True, exist_ok=True)
