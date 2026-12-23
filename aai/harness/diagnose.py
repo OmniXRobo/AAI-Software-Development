@@ -10,6 +10,7 @@ came after a page of import machinery. Small models act on what is first and exp
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import os
@@ -125,23 +126,74 @@ def undefined_names(content: str) -> list[str]:
     return sorted(used - known)
 
 
+def _top_names(content: str) -> set[str]:
+    """What another file can import from this Python file (empty when that cannot be known)."""
+    import symtable
+    try:
+        top = symtable.symtable(content, "file", "exec")
+    except (SyntaxError, ValueError):
+        return set()
+    names = {x.get_name() for x in top.get_symbols() if x.is_assigned() or x.is_imported() or x.is_namespace()}
+    return set() if "__getattr__" in names or re.search(r"^\s*from\s+\S+\s+import\s+\*", content, re.M) else names
+
+
+def _plain(name: str) -> str:
+    return name.replace("_", "").lower()
+
+
 def _import_line(name: str, path: str, workspace: Path) -> str:
-    """The import that brings in a name which exactly one other Python file of the project defines ('' if unsure)."""
-    found = []
-    for i, f in enumerate(f for f in source_files(workspace, 400).splitlines() if f.endswith(".py")):
-        if i >= 200 or f == Path(path).as_posix() or Path(f).name.startswith("test_"):
+    """The import that brings in a name which exactly one other Python file of the project defines, or a name that is
+    written almost the same ('' if unsure)."""
+    same, alike = [], []
+    files = [f for f in source_files(workspace, 400).splitlines()
+             if f.endswith(".py") and f != Path(path).as_posix() and not Path(f).name.startswith("test_")]
+    for f in files[:200]:
+        module = f[:-3].removesuffix("/__init__").replace("/", ".")
+        if not all(part.isidentifier() for part in module.split(".")):
             continue
         with contextlib.suppress(OSError, UnicodeDecodeError):
-            if re.search(rf"^(?:(?:async )?def|class) {re.escape(name)}\b|^{re.escape(name)}\s*=[^=]",
-                         (workspace / f).read_text(encoding="utf-8"), re.M):
-                found.append(f[:-3].removesuffix("/__init__").replace("/", "."))
-    return f"from {found[0]} import {name}" if len(found) == 1 and found[0].replace(".", "").isidentifier() else ""
+            text = (workspace / f).read_text(encoding="utf-8")
+            for found in re.findall(r"^(?:(?:async )?def|class) (\w+)|^(\w+)\s*=[^=]", text, re.M):
+                other = found[0] or found[1]
+                if other == name:
+                    same.append((module, other))
+                elif _plain(other) == _plain(name):
+                    alike.append((module, other))
+    found = same or alike
+    if len(found) != 1:
+        return ""
+    module, other = found[0]
+    return f"from {module} import {other}" + ("" if other == name else f" (it is written {other}, not {name})")
+
+
+def missing_imports(path: str, content: str, workspace: Path) -> list[str]:
+    """Names imported from a file of this project that does not have them."""
+    out = []
+    with contextlib.suppress(SyntaxError, ValueError, OSError, UnicodeDecodeError):
+        for node in ast.walk(ast.parse(content)):
+            if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+                continue
+            target = workspace.joinpath(*node.module.split("."))
+            file = target.with_suffix(".py")
+            if not file.is_file() or file == workspace / path:
+                continue
+            has = _top_names(file.read_text(encoding="utf-8"))
+            for alias in node.names:
+                if has and alias.name != "*" and alias.name not in has:
+                    near = [n for n in sorted(has) if _plain(n) == _plain(alias.name)]
+                    out.append(f"{file.relative_to(workspace).as_posix()} has no {alias.name}" + (
+                        f"; it has {near[0]}. Import and use {near[0]}." if near else
+                        "; it has: " + ", ".join(sorted(n for n in has if not n.startswith("__"))[:12]) + "."))
+    return out
 
 
 def syntax_note(path: str, content: str, workspace: Path | None = None) -> str:
     """What to add to the answer of read_file and write_file ('' when the file is fine)."""
     problem = syntax_problem(path, content)
     if not problem and path.endswith(".py"):
+        gone = missing_imports(path, content, workspace) if workspace else []
+        if gone:
+            return "\nWRONG IMPORT in " + path + ": " + " ".join(gone[:4])
         names = undefined_names(content)
         if names:
             lines = [ln for n in names[:4] if workspace and (ln := _import_line(n, path, workspace))]

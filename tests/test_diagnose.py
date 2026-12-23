@@ -103,7 +103,10 @@ with open("a") as fh:
 def test_no_false_alarm_in_real_code():
     from pathlib import Path
     root = Path(diagnose.__file__).parents[1]
-    assert {f.name: n for f in root.rglob("*.py") if (n := diagnose.undefined_names(f.read_text(encoding="utf-8")))} == {}
+    texts = {f: f.read_text(encoding="utf-8") for f in root.rglob("*.py")}
+    assert {f.name: n for f, text in texts.items() if (n := diagnose.undefined_names(text))} == {}
+    repo = root.parent
+    assert {f.name: n for f, text in texts.items() if (n := diagnose.missing_imports(str(f.relative_to(repo)), text, repo))} == {}
 
 
 def test_pytest_in_the_wrong_folder(ctx):
@@ -132,3 +135,16 @@ def test_a_module_of_the_project_is_not_found_from_a_subfolder(ctx):
     (ws / "app" / "x.py").write_text("")
     out = run_argv(ctx.policy, ["python", "-m", "pytest", "-q"], cwd="tests").output
     assert "'app' is in the project folder, and the command ran in the folder tests" in out
+
+
+def test_a_name_that_is_written_almost_the_same(ctx):
+    ws = ctx.policy.workspace
+    (ws / "app").mkdir()
+    (ws / "app" / "util.py").write_text("def round_2(x):\n    return round(x, 2)\n")
+    body = "def total(items):\n    return round2(sum(items))\n"
+    r = _write_file(ctx, {"path": "app/a.py", "content": "from app.util import round2\n\n" + body})
+    assert "WRONG IMPORT in app/a.py: app/util.py has no round2; it has round_2" in r.output
+    r = _write_file(ctx, {"path": "app/b.py", "content": body})
+    assert "from app.util import round_2 (it is written round_2, not round2)" in r.output
+    r = _write_file(ctx, {"path": "app/c.py", "content": "from app import util\nfrom app.util import round_2\nprint(util, round_2)\n"})
+    assert "WRONG" not in r.output and "NOT DEFINED" not in r.output

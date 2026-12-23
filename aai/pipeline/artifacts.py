@@ -403,7 +403,9 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                                     .removesuffix(" has no test case") for x in uncovered[:15]) + ".")
     if problems:
         return ToolResult(False, f"{kind} not saved. Fix these problems and call save_artifact again:\n- "
-                          + "\n- ".join(problems[:20]))
+                          + "\n- ".join(problems[:20]) + (
+                              "\nThe plan is only a note: when the tests pass and the task is done, call finish instead."
+                              if kind == "dev_plan" else ""), {"soft": True} if kind == "dev_plan" else {})
     if ARTIFACTS[kind].endswith(".json"):
         content = json.dumps(json.loads(content), indent=2, ensure_ascii=False)
     if kind in ("mockup", "ui_ux_design") and path.is_file() and previous != content:

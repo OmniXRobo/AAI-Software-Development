@@ -737,6 +737,8 @@ class AgentRunner:
                     output += "\nNOTE FROM AAI: " + again
                     hooks.emit("repeated_solution", {"step": state["step"], "path": call.arguments.get("path")})
             elif agent.id in BUILD_AGENTS and call.name == "run_command" and _is_check(result):
+                if result.ok and re.search(r"\b[1-9]\d* passed|Tests run: [1-9]|# pass [1-9]|OK \(\d+ test", output):
+                    output += "\nThe tests pass. If every part of the task is done, call finish now."
                 advice = solutions.result(result.ok, output, fingerprint(ctx.policy.workspace), state["step"])
                 if advice:
                     output += "\n" + advice
