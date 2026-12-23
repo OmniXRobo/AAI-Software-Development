@@ -1,0 +1,78 @@
+"""Build the double-click upgrade installer.
+
+    python installer/upgrade/build_upgrade.py --out dist
+
+Every bundled patch number holds the same files: everything under aai/, docs/ and installer/scripts/ that changed since the
+1.0.26 release (commit ce72234). So the upgrade fits every 1.0.26 PC, whatever patches it has; patch_tool.py picks the number
+that follows the PC's own history. The build needs the full git history and internet (one Microsoft runtime package)."""
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "installer")]
+
+from aai import __version__  # noqa: E402
+from aai.patches.manager import ALLOWED_ROOTS, build_patch  # noqa: E402
+from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E402
+
+RELEASE = "ce72234"
+COMPONENTS = [
+    {"type": "platform", "description": "New interface: menu by work, search, shared tables and dialogs, complete Arabic, accessible pages"},
+    {"type": "feature", "description": "Starters for Python, PHP, Node.js and .NET; verification, system test and test deployment for every language"},
+    {"type": "agent", "description": "AAI names the first real error, checks syntax on every write, reuses passed checks and avoids failed solutions"},
+    {"type": "platform", "description": "Faster pages, database, indexing and agent prompts"},
+    {"type": "security", "description": "Access check of database connections, request size limit, sign-in limit for one address"},
+    {"type": "bugfix", "description": "Whole process trees end on stop and timeout; restore is all or nothing; automatic backups; tasks start on PostgreSQL"},
+    {"type": "migration", "description": "Database version 19: two tables and indexes are added, nothing is removed"},
+]
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", type=Path, default=ROOT / "dist")
+    ap.add_argument("--numbers", type=int, default=40, help="highest patch number to bundle (patch_tool.py expects 40)")
+    args = ap.parse_args()
+    if git("status", "--porcelain", "aai", "docs", "installer"):
+        raise SystemExit("Commit first: the installer must match a commit.")
+    changed = [ln.split("\t")[:2] for ln in git("diff", "--no-renames", "--name-status", RELEASE, "HEAD").splitlines()]
+    inside = [(s, f) for s, f in changed if f.startswith(ALLOWED_ROOTS) and not f.startswith("docs/verification/")]
+    files, gone = [f for s, f in inside if s != "D"], [f for s, f in inside if s == "D"]
+
+    name = f"AAI_V{__version__}_Upgrade_Installer"
+    stage = args.out / name
+    shutil.rmtree(stage, ignore_errors=True)
+    (stage / "vcruntime").mkdir(parents=True)
+    for f in ("APPLY_PATCH.cmd", "ROLLBACK_PATCH.cmd", "README.txt"):
+        (stage / f).write_bytes(windows_text(HERE / f))
+    (stage / "RUNTIME_MANAGER.cmd").write_bytes(windows_text(ROOT / "installer" / "scripts" / "RUNTIME_MANAGER.cmd"))
+    for f in ("apply.sh", "rollback.sh", "patch_tool.py"):
+        shutil.copy2(HERE / f, stage / f)
+    bundle_vc_runtime(stage / "vcruntime", "3.12", "win_amd64", args.out)
+    shutil.rmtree(args.out / "vcruntime")
+    for n in range(1, args.numbers + 1):
+        build_patch(n, ROOT, files, stage / "patches" / f"{n:03d}", title=f"AAI Software Factory {__version__}: engineering upgrade",
+                    components=COMPONENTS, requires={"min_version": "1.0.26", "max_version": __version__},
+                    sets_version=__version__, delete=gone)
+    target = args.out / f"{name}.zip"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(stage.rglob("*")):
+            if p.is_file():
+                z.write(p, f"{name}/{p.relative_to(stage).as_posix()}")
+    (args.out / f"{name}.zip.sha256").write_text(f"{sha256(target)}  {target.name}\n")
+    print(f"Built {target} ({target.stat().st_size // 1024} KB; {len(files)} files in each patch, {len(gone)} deleted)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

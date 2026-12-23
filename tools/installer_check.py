@@ -1,0 +1,156 @@
+"""Install, start, back up, restore, upgrade and undo the real packages in an empty folder.
+
+    python tools/installer_check.py --full NEW.zip [--old OLD.zip --upgrade UPGRADE_FOLDER]
+
+--full     the full installer of this version: it is installed, started and stopped.
+--old      the full installer of version 1.0.26: it is installed, gets a project, a pipeline and a file, then the upgrade
+           is applied, checked, undone, and the content is compared after each step.
+
+Works on Windows (install.ps1) and Linux (install.sh). Nothing outside the temporary folder is changed, except the
+Windows desktop and start menu entries that the installer always makes. Exits with 1 on the first difference."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zipfile
+from http.cookiejar import CookieJar
+from pathlib import Path
+
+PASSWORD = "Install-Check-2026!"
+WINDOWS = os.name == "nt"
+KEPT = ("projects", "pipelines", "pipeline_stages", "users", "approvals")
+SEED = r"""
+import sys
+from pathlib import Path
+from aai.app import Factory
+from aai.config import load_settings
+f = Factory(load_settings(Path(sys.argv[1])))
+pid = f.orchestrator.create_project(name="Kept project", created_by="admin", automation_mode="fully_automatic")
+f.pipelines.start(project_id=pid, request="A bus trip application", title="Kept pipeline", created_by="admin")
+f.db.execute("UPDATE pipeline_stages SET status='succeeded', message='signed off' WHERE seq<=5")
+f.db.execute("UPDATE pipelines SET status='paused'")
+f.db.execute("UPDATE tasks SET status='succeeded'")
+(f.orchestrator.workspace(pid) / "kept.txt").write_text("kept")
+f.db.close()
+"""
+
+
+class Installed:
+    def __init__(self, package: Path, where: Path) -> None:
+        self.root = where / "AAI_Software_Factory"
+        unpacked = where / "package"
+        with zipfile.ZipFile(package) as z:
+            z.extractall(unpacked)
+        source = next(unpacked.iterdir())
+        env = {**os.environ, "AAI_ADMIN_PASSWORD": PASSWORD, "AAI_ADMIN_USER": "admin"}
+        if WINDOWS:
+            cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(source / "install.ps1"),
+                   "-InstallDir", str(self.root), "-NoLaunch", "-AdminUser", "admin"]
+        else:
+            cmd = ["bash", str(source / "install.sh"), str(self.root)]
+        done = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+        if done.returncode:
+            raise SystemExit(f"Installation failed:\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
+        self.python = self.root / ("runtime/venv/Scripts/python.exe" if WINDOWS else "runtime/venv/bin/python")
+
+    def aai(self, *args: str) -> str:
+        done = subprocess.run([str(self.python), "-m", "aai", "--home", str(self.root / "home"), *args], cwd=self.root,
+                              capture_output=True, text=True, errors="replace", timeout=600)
+        if done.returncode:
+            raise SystemExit(f"aai {' '.join(args)} failed:\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+        return done.stdout
+
+    def seed(self) -> None:
+        subprocess.run([str(self.python), "-c", SEED, str(self.root / "home")], cwd=self.root, check=True)
+
+    def start(self) -> str:
+        subprocess.Popen([str(self.python), "-m", "aai", "--home", str(self.root / "home"), "launch", "--no-browser"],
+                         cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(90):
+            time.sleep(1)
+            state = json.loads(self.aai("status"))
+            if state.get("healthy"):
+                return state["url"]
+        raise SystemExit("AAI did not start")
+
+    def sign_in(self) -> dict:
+        """Sign in over HTTP like a browser; returns the version and the projects."""
+        url = json.loads(self.aai("status"))["url"].rstrip("/")
+        web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(CookieJar()))
+        login = urllib.request.Request(url + "/api/auth/login", json.dumps({"username": "admin", "password": PASSWORD}).encode(),
+                                       {"Content-Type": "application/json"})
+        web.open(login, timeout=30).read()
+        return {"version": json.loads(web.open(url + "/api/health", timeout=30).read())["version"],
+                "projects": [p["name"] for p in json.loads(web.open(url + "/api/projects", timeout=30).read())],
+                "page": "<title>" in web.open(url + "/", timeout=30).read().decode()}
+
+    def content(self) -> dict:
+        con = sqlite3.connect(f"{(self.root / 'home/data/aai.db').as_uri()}?mode=ro", uri=True)
+        try:
+            out: dict = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in KEPT}
+            out["signed off"] = con.execute("SELECT COUNT(*) FROM pipeline_stages WHERE message='signed off' AND status='succeeded'").fetchone()[0]
+            out["database"] = con.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            con.close()
+        out["file"] = [p.read_text() for p in (self.root / "home").rglob("kept.txt") if "backups" not in p.parts]
+        return out
+
+
+def expect(what: str, found: object, wanted: object) -> None:
+    print(("OK      " if found == wanted else "WRONG   ") + what + ("" if found == wanted else f": {found!r}, not {wanted!r}"), flush=True)
+    if found != wanted:
+        raise SystemExit(1)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--full", type=Path, required=True)
+    ap.add_argument("--old", type=Path)
+    ap.add_argument("--upgrade", type=Path)
+    a = ap.parse_args()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from aai import __version__ as new
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        fresh = Installed(a.full.resolve(), Path(tmp) / "fresh")
+        print("Installed", a.full.name, flush=True)
+        fresh.seed()
+        fresh.start()
+        expect("new installation: sign-in, version, project", fresh.sign_in(), {"version": new, "projects": ["Kept project"], "page": True})
+        before = fresh.content()
+        backup = next(w for w in fresh.aai("backup").replace('"', " ").replace(",", " ").split() if w.endswith(".zip")).replace("\\\\", "\\")
+        fresh.aai("stop")
+        con = sqlite3.connect(fresh.root / "home/data/aai.db")
+        con.execute("DELETE FROM pipeline_stages")
+        con.commit()
+        con.close()
+        fresh.aai("restore", backup)
+        expect("backup and restore bring everything back", fresh.content(), before)
+        fresh.start()
+        expect("sign-in after the restore", fresh.sign_in()["projects"], ["Kept project"])
+        fresh.aai("stop")
+        if a.old:
+            old = Installed(a.old.resolve(), Path(tmp) / "old")
+            print("Installed", a.old.name, flush=True)
+            old.seed()
+            before = old.content()
+            tool = [str(old.python), "-I", str(a.upgrade.resolve() / "patch_tool.py")]
+            for step, version in (("apply", new), ("apply", new), ("rollback", "1.0.26"), ("apply", new)):
+                done = subprocess.run([*tool, step, str(old.root)], capture_output=True, text=True, errors="replace", timeout=1200)
+                print("\n".join("        " + ln for ln in done.stdout.splitlines()), flush=True)
+                expect(f"{step}: exit code", done.returncode, 0)
+                expect(f"{step}: sign-in, version, project", old.sign_in(), {"version": version, "projects": ["Kept project"], "page": True})
+                expect(f"{step}: content kept", old.content(), before)
+            old.aai("stop")
+    print("ALL CHECKS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

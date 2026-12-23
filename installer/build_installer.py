@@ -132,6 +132,12 @@ def bundle_vc_runtime(dest: Path, python_version: str, target: str, out: Path) -
     return f"Microsoft C++ runtime {VC_RUNTIME.split('==')[1]} from {wheel.name} (sha256 {sha256(wheel)})"
 
 
+def windows_text(path: Path) -> bytes:
+    """A .cmd or .txt file with Windows line ends, whatever computer builds the package. cmd.exe can miss a label in a
+    file with Linux line ends."""
+    return path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+
 def make_ico(path: Path) -> None:
     """Write a 64x64 product icon (.ico with embedded PNG) without third-party libraries."""
     import struct
@@ -216,7 +222,10 @@ def main() -> int:
                                                       args.out)
     # 4. scripts, config, docs
     for item in (ROOT / "installer" / "scripts").iterdir():
-        shutil.copy2(item, stage / item.name)
+        if item.suffix == ".cmd":
+            (stage / item.name).write_bytes(windows_text(item))
+        else:
+            shutil.copy2(item, stage / item.name)
     (stage / "config").mkdir()
     shutil.copy2(ROOT / "config" / "aai.example.json", stage / "config" / "aai.example.json")
     # Screenshots stay in the repository; the package carries the text documents and reports only.
