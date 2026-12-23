@@ -73,10 +73,12 @@ class Policy:
         if for_write and any(part in PROTECTED_PARTS for part in rel.parts):
             raise PolicyError(f"Writing into '{rel.parts[0]}' is not allowed.")
         if for_write:
-            clash = _case_clash(self.workspace, rel)
+            # the path as asked, not as resolved: on Windows resolve() returns an existing file's own capitals
+            asked = Path(os.path.normpath(path.replace("\\", "/")))
+            clash = _case_clash(self.workspace, asked if not asked.is_absolute() and ".." not in asked.parts else rel)
             if clash:
                 # fix v30: found on the intranet PC (#88), docs/aai/user_manual.md replaced USER_MANUAL.md on Windows
-                raise PolicyError(f"'{rel.as_posix()}' differs only in capital letters from the existing"
+                raise PolicyError(f"'{asked.as_posix()}' differs only in capital letters from the existing"
                                   f" '{clash}': on Windows they are the same file, so writing it would replace"
                                   f" '{clash}'. Nothing was written. To change that file, use its exact name"
                                   " (for a delivery document, save_artifact with its kind).")
