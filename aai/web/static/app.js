@@ -370,6 +370,23 @@
     page.append(h("div", { class: "card" }, table(["id", "title", "stage", "status", "requested_by", "requested_at"], rows,
       (a) => { location.hash = `#/approvals/${a.id}`; }, "approvals-table")));
   };
+  // User story -> acceptance criteria -> test cases (pipeline page and approvals)
+  function criteriaTree(tr) {
+    const tfs = (x) => (x.tfs_id ? h("span", { class: "muted" }, ` TFS ${x.tfs_id}`) : null);
+    const tests = (list) => h("ul", { class: "ac-tests" }, list.map((c) => h("li", { testid: `tree-test-${c.id}` }, h("b", {}, c.id), " ", c.title,
+      h("span", { class: "muted" }, ` (${[c.type, c.scenario].filter(Boolean).join(", ")})`), tfs(c))));
+    const gaps = tr.criteria_without_tests.length;
+    return h("div", { class: "ac-tree", testid: "criteria-tree", dir: "auto" },
+      h("p", { class: "muted" }, `${tr.counts.stories} ${t("ac_stories")} · ${tr.counts.criteria} ${t("ac_criteria")} · ${tr.counts.test_cases} ${t("ac_tests")}`),
+      gaps ? h("p", { class: "ac-gap", testid: "criteria-gaps" }, `${t("ac_without_tests")}: ${tr.criteria_without_tests.join(", ")}`) : null,
+      tr.stories.map((s) => h("details", { class: "ac-story", testid: `tree-story-${s.id}`, open: tr.stories.length <= 3 },
+        h("summary", {}, h("b", {}, s.id), " ", s.title, tfs(s), h("span", { class: "muted" }, ` · ${s.criteria.length} ${t("ac_criteria")}`)),
+        h("p", { dir: "auto" }, t("ac_story_line").replace("{a}", () => s.as_a || "?").replace("{b}", () => s.i_want || "?").replace("{c}", () => s.so_that || "?")),
+        s.criteria.map((c) => h("div", { class: "ac-item", testid: `tree-criterion-${s.id}-${c.id.replace(" ", "-")}`, dir: "auto" },
+          h("h5", {}, `${c.id} ${c.title}`, tfs(c)), c.description ? h("p", {}, c.description) : null,
+          c.tests.length ? tests(c.tests) : tr.counts.test_cases ? h("p", { class: "ac-gap" }, t("ac_no_test")) : null)),
+        s.unlinked_tests.length ? h("div", { class: "ac-item" }, h("h5", {}, t("ac_unlinked")), tests(s.unlinked_tests)) : null)));
+  }
   async function approvalDetail(page, aid) {
     const a = await api("GET", `/api/approvals/${aid}`);
     const comment = h("textarea", { testid: "approval-comment" });
@@ -382,6 +399,7 @@
       h("p", { class: "muted" }, `artifact ${a.artifact_ref} · sha256 ${a.artifact_hash.slice(0, 16)}…` +
         (a.current_sha && a.current_sha !== a.artifact_hash ? " · CHANGED since request" : "")),
       a.artifact ? h("pre", {}, JSON.stringify(a.artifact, null, 2)) : null,
+      a.criteria_tree && a.criteria_tree.stories.length ? h("div", {}, h("h4", {}, t("ac_title")), criteriaTree(a.criteria_tree)) : null,
       (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), h("pre", {}, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
       table(["username", "role", "decision", "comment", "ts"], a.decisions),
@@ -647,6 +665,7 @@
         h("div", { class: "head" }, h("span", { class: "n" }, s.seq + 1), h("strong", {}, s.title), pill(s.status), facts.length ? h("span", { class: "muted" }, ...facts.flatMap((x, i) => (i ? [" · ", x] : [x]))) : null),
         s.message ? h("p", { class: "msg" }, s.message) : null, acts.length ? h("div", { class: "act" }, ...acts) : null);
     };
+    const acTree = await api("GET", `/api/pipelines/${id}/criteria`);
     const screens = await api("GET", `/api/pipelines/${id}/screens`);
     const preview = h("iframe", { class: "mock-frame", sandbox: "", title: t("screen_preview"), testid: "mockup-frame" });
     const showMock = (n) => { preview.src = `/api/pipelines/${id}/mockups/${encodeURIComponent(n)}`; };
@@ -692,6 +711,7 @@
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
       verCard,
+      acTree.stories.length ? h("div", { class: "card", testid: "pipeline-criteria" }, h("h3", {}, t("ac_title")), criteriaTree(acTree)) : null,
       screensCard,
       h("div", { class: "card", testid: "change-requests" }, h("h3", {}, t("change_requests")),
         table(["id", "title", "status", "message", "created_by"], p.change_requests, null, "cr-table"),
@@ -704,7 +724,7 @@
     web_app: [["base_url", "text", "https://legacy-app.local/"], ["environment", ["test", "uat", "development", "production"]],
       ["browser", ["auto", "msedge", "chrome", "chromium"]], ["executable_path", "text", "optional: full path to msedge.exe / chrome.exe"], ["username", "text", ""], ["allowed_hosts", "text", "other.host.local (comma separated)"]],
     tfs: [["collection_url", "text", "https://tfs.local/tfs/DefaultCollection"], ["project", "text", "Fleet"],
-      ["api_version", "text", "5.0"], ["allow_write", "checkbox"], ["verify_tls", "checkbox", true]],
+      ["api_version", "text", "5.0"], ["criteria_type", "text", "optional: work item type for acceptance criteria (empty = detect, none = off)"], ["allow_write", "checkbox"], ["verify_tls", "checkbox", true]],
     database: [["engine", ["sqlserver", "oracle", "postgresql", "mysql", "db2", "sqlite"]], ["environment", ["test", "development", "uat", "production"]],
       ["host", "text", "db01.company.local"], ["port", "text", "default for the engine"], ["database", "text", "FleetDB"],
       ["service_name", "text", "Oracle only: service name"], ["username", "text", "read-only login"], ["schema", "text", "optional"],

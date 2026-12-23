@@ -9,6 +9,7 @@ import tempfile
 
 from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError
+from ..pipeline import criteria as ac
 from ..pipeline.artifacts import validate, cross_check, ARTIFACTS
 from .loop import RunResult, untrusted
 
@@ -91,7 +92,7 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
             state = resume
             hooks.emit("resumed", {"step": state["step"], "qa_batches": len(state["completed"])})
         hooks.emit("qa_phase", {"phase": "test_plan", "status": "running"})
-        scope_plan = [{"story_id": story["id"], "criteria": list(enumerate(story["acceptance_criteria"], 1))}
+        scope_plan = [{"story_id": story["id"], "criteria": list(enumerate(ac.lines(story), 1))}
                       for story in stories]
         state["plan_scope"] = scope_plan
         hooks.checkpoint(state["step"], state)
@@ -108,7 +109,8 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                 hooks.checkpoint(state["step"], state)
                 return RunResult("cancelled" if control == "cancel" else "paused", control,
                                  state["step"], state=state, model_used=state["model_used"])
-            criteria = {str(i): story["acceptance_criteria"][i-1] for i in indices}
+            statements = ac.lines(story)
+            criteria = {str(i): statements[i-1] for i in indices}
             scope = {k: v for k,v in story.items() if k != "acceptance_criteria"}
             scope["criteria"] = criteria
             excerpt = _requirements_excerpt(requirements, story, max(500, min(8000, model_window * 2 - len(_json(scope))-3500)))
@@ -147,6 +149,7 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
         cases = [dict(case) for batch in state["completed"] for case in batch]
         for i, case in enumerate(cases, 1):
             case["id"] = f"TC-{i:03d}"
+        ac.link_cases(cases, stories)
         problems = validate("test_cases", _json(cases)) + cross_check(cases, stories)
         if problems:
             raise ValueError("; ".join(problems))
@@ -164,15 +167,15 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                 "", "## Traceability"]
         for story in stories:
             plan.append(f"### {story['id']} — {story['title']}")
-            for n, criterion in enumerate(story["acceptance_criteria"], 1):
+            for n, criterion in enumerate(ac.lines(story), 1):
                 ids = [c["id"] for c in cases if c["story_id"] == story["id"] and c["criterion"] == n]
                 scenarios = sorted({c["scenario"] for c in cases if c["story_id"] == story["id"] and c["criterion"] == n})
                 missing = sorted({"positive", "negative", "boundary"} - set(scenarios))
-                plan.append(f"- AC {n}: {criterion} → {', '.join(ids)} ({', '.join(scenarios)})."
+                plan.append(f"- {criterion} → {', '.join(ids)} ({', '.join(scenarios)})."
                             + (f" Review applicability of missing scenarios: {', '.join(missing)}." if missing else ""))
         hooks.emit("qa_phase", {"phase": "test_cases", "status": "completed", "cases": len(cases)})
         hooks.emit("qa_phase", {"phase": "test_data", "status": "running"})
-        data = [{"test_case_id": c["id"], "story_id": c["story_id"], "test_data": c["test_data"]} for c in cases]
+        data = [{"test_case_id": c["id"], "story_id": c["story_id"], "criterion_id": c["criterion_id"], "test_data": c["test_data"]} for c in cases]
         # Deterministic extraction: no second LLM call and no fabricated business data.
         state["phase"] = "publish"
         hooks.checkpoint(state["step"], state)

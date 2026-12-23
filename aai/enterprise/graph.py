@@ -21,6 +21,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
+from ..pipeline import criteria
 from ..storage.db import Database
 
 MAX_FILES = 3000
@@ -153,10 +154,17 @@ class KnowledgeGraph:
             if isinstance(s, dict) and s.get("id"):
                 sid = node(f"story:{s['id']}", "requirement", f"{s['id']} {s.get('title', '')}")
                 edge(root, sid, "has_requirement", True, "docs/aai/user_stories.json")
+                for c in criteria.of(s):
+                    cid = node(f"criterion:{criteria.ref(s['id'], c['id'])}", "acceptance_criterion",
+                               f"{s['id']} {c['id']} {c['title']}")
+                    edge(sid, cid, "has_criterion", True, "docs/aai/user_stories.json")
         for t in tests if isinstance(tests, list) else []:
             if isinstance(t, dict) and t.get("id"):
                 tid = node(f"test:{t['id']}", "test_case", f"{t['id']} {t.get('title', '')}")
                 edge(f"story:{t.get('story_id')}", tid, "tested_by", True, "docs/aai/test_cases.json")
+                if t.get("criterion_id"):
+                    edge(f"criterion:{criteria.ref(t.get('story_id'), t['criterion_id'])}", tid, "tested_by", True,
+                         "docs/aai/test_cases.json")
 
     def neighbourhood(self, pid: int, focus: str | None, depth: int = 1, limit: int = 300) -> dict[str, Any]:
         g = self.build(pid)

@@ -4,6 +4,7 @@ import json
 import time
 from ..llm.types import ChatMessage, ChatRequest, LLMError, estimate_tokens
 from ..llm.json_repair import parse_lenient
+from ..pipeline import criteria
 from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, ScreenParser, validate, quality_checks, design_paths, design_problems
 from ..security.redaction import redact_text
 from .loop import RunResult, untrusted
@@ -196,7 +197,7 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
         doc.append("## Approved story and test reference (review proposed mappings)")
         for s in stories:
             sid=str(s["id"]); doc.append(f"- {sid}: {s.get('title','')} — "+("proposed mapping exists" if sid in mapped else "UNMAPPED: requires human review"))
-            doc.extend("  - "+str(c) for c in s.get("acceptance_criteria",[]))
+            doc.extend("  - "+c for c in criteria.lines(s))
             doc.append("  Test cases: "+", ".join(str(c.get("id")) for c in cases if isinstance(c,dict) and str(c.get("story_id"))==sid))
         control=hooks.control()
         if control in ("pause","cancel"):

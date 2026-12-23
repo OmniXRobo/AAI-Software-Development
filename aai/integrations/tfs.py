@@ -58,6 +58,19 @@ def html_list(items: list[str]) -> str:
     return "<ul>" + "".join(f"<li>{_esc(i)}</li>" for i in items) + "</ul>"
 
 
+def html_criteria(story: dict[str, Any]) -> str:
+    """The story's Acceptance Criteria field: each criterion's id and title, then its description."""
+    from ..pipeline import criteria
+    if not criteria.detailed(story):
+        return html_list(criteria.titles(story))
+    return "".join(f"<p><b>{_esc(c['id'])} {_esc(c['title'])}</b><br>{html_text(c['description'])}</p>"
+                   for c in criteria.of(story))
+
+
+def html_text(text: str) -> str:
+    return "<br>".join(_esc(line) for line in str(text).splitlines() if line.strip())
+
+
 def html_data(data: Any) -> str:
     if isinstance(data, dict):
         rows = "".join(f"<tr><td>{_esc(k)}</td><td>{_esc(v)}</td></tr>" for k, v in data.items())
@@ -114,6 +127,21 @@ class TfsClient:
         data = self._req("GET", f"{self.base}/_apis/projects/{self.project}")
         return f"Connected to project '{data.get('name', self.project)}' (id {data.get('id', '?')})"
 
+    def criteria_type(self) -> str | None:
+        """The work item type for acceptance criteria: the configured one, else the project's own "Acceptance
+        Criteria" type (it is not a standard type, so many projects have none), else None."""
+        wanted = str(self.cfg.get("criteria_type") or "").strip()
+        if wanted.lower() == "none":
+            return None
+        data = self._req("GET", f"{self.base}/{self.project}/_apis/wit/workitemtypes")
+        names = {str(t.get("name")).lower(): str(t.get("name")) for t in data.get("value", []) if t.get("name")}
+        if wanted:
+            if wanted.lower() not in names:
+                raise TfsError(f"The project has no work item type '{wanted}' (criteria_type of the TFS connection)."
+                               " Correct it, or leave it empty to detect the type.")
+            return names[wanted.lower()]
+        return next((names[n] for n in ("acceptance criteria", "acceptance criterion") if n in names), None)
+
     def query(self, wiql: str, top: int = 50) -> list[dict[str, Any]]:
         data = self._req("POST", f"{self.base}/{self.project}/_apis/wit/wiql", params={"$top": top},
                          json={"query": wiql})
@@ -142,7 +170,7 @@ class TfsClient:
     def create_item(self, item_type: str, title: str, *, description: str = "", tags: str = "",
                     parent_id: int | None = None, fields: dict[str, Any] | None = None,
                     relations: list[tuple[str, int]] | None = None) -> dict[str, Any]:
-        ops = [{"op": "add", "path": "/fields/System.Title", "value": title}]
+        ops = [{"op": "add", "path": "/fields/System.Title", "value": title[:255]}]
         for name, value in (fields or {}).items():
             ops.append({"op": "add", "path": f"/fields/{name}", "value": value})
         for rel, target in relations or []:

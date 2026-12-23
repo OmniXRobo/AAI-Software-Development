@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..pipeline import criteria
 from .java_scaffold import MARK, base_package, controller, controller_test, service, service_test, shape
 
 DECISIONS = ("approve", "reject")
@@ -62,7 +63,7 @@ def approver_roles(ws: Path) -> list[str]:
         if not isinstance(s, dict):
             continue
         text = " ".join(str(s.get(k) or "") for k in ("title", "i_want", "so_that", "description"))
-        text += " " + " ".join(map(str, s.get("acceptance_criteria") or []))
+        text += " " + " ".join(criteria.titles(s))
         r = role_id(s.get("as_a") or "")
         if r in every and DECIDE_WORDS.search(text):
             found.add(r)

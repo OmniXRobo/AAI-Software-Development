@@ -47,6 +47,9 @@ def _validate_tfs(cfg: dict[str, Any]) -> dict[str, Any]:
            "ca_bundle": cfg.get("ca_bundle") or None,
            "story_type": str(cfg.get("story_type", "User Story")),  # "Product Backlog Item" for Scrum
            "test_case_type": str(cfg.get("test_case_type", "Test Case")),
+           # Work item type for one acceptance criterion under its story. Empty: use the project's own "Acceptance
+           # Criteria" type when it has one. "none": keep the criteria in the story only.
+           "criteria_type": str(cfg.get("criteria_type") or "").strip(),
            "area_path": str(cfg.get("area_path", "")), "iteration_path": str(cfg.get("iteration_path", ""))}
     if not out["project"]:
         raise ConnectionError_("'project' is required")

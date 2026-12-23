@@ -35,6 +35,7 @@ from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
 from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS
 from ..storage.db import Database, dumps, loads, now_iso
+from . import criteria
 from . import recovery as recovery_mod
 from ..harness import prereq_gate
 from ..harness.loop import BUILD_AGENTS
@@ -182,12 +183,14 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
                instructions="Read docs/aai/REQUIREMENTS.md and break it down into epics (business areas), features"
                             " (capabilities inside an epic) and user stories. Save the stories with save_artifact kind"
                             " 'user_stories' as a JSON array of {{id (e.g. US-001), epic (epic title), feature (feature"
-                            " title), title, as_a, i_want, so_that, acceptance_criteria: [testable statements],"
+                            " title), title, as_a, i_want, so_that, acceptance_criteria: [short testable"
+                            " statements, one per behaviour, specific to this story; AAI asks you for the title and"
+                            " detailed description of each one afterwards],"
                             " priority (1-4), screen (screen id, optional)}}. Stories of the same feature use exactly"
                             " the same epic and feature titles. Cover every requirement."),
         _stage("approve_stories", "approval", "Approve the epics, features and user stories",
                approval_stage="requirements", artifacts=["user_stories"]),
-        _stage("tfs_stories", "tfs_sync", "Create epics, features and user stories in TFS (linked)",
+        _stage("tfs_stories", "tfs_sync", "Create epics, features, user stories and acceptance criteria in TFS (linked)",
                what="user_stories"),
         # --- after the business analyst's approval: test design and UI/UX design side by side
         _stage("test_design", "agent", "Write the test plan, test cases and test data", agent="test_case_generation",
@@ -196,11 +199,12 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
                             " every acceptance criterion, including negative cases and boundary values. Save them with"
                             " save_artifact kind 'test_cases' as a JSON array of {{id (TC-001), story_id, title, type"
                             " (functional|ui|api|integration|performance|security|regression), preconditions, steps:"
-                            " [{{action, expected}}], test_data: {{field: value}} or [rows]}}. Every story needs at"
+                            " [{{action, expected}}], test_data: {{field: value}} or [rows], criterion_id (the id of"
+                            " the acceptance criterion it checks, e.g. AC 01)}}. Every acceptance criterion needs at"
                             " least one test case."),
         _stage("approve_tests", "approval", "Approve the test cases and test data", approval_stage="test_cases",
                artifacts=["test_cases"], group="design", track="tests"),
-        _stage("tfs_tests", "tfs_sync", "Create the test cases in TFS (Tested By links)", what="test_cases",
+        _stage("tfs_tests", "tfs_sync", "Create the test cases in TFS (linked to their acceptance criteria)", what="test_cases",
                group="design", track="tests"),
         _stage("tfs_test_plan", "tfs_sync", "Create the test plan and suites in TFS", what="test_plan",
                group="design", track="tests"),
@@ -1242,6 +1246,8 @@ class PipelineEngine:
                 sf = self._workspace(p) / ARTIFACTS["user_stories"]
                 if sf.exists():
                     problems = cross_check(json.loads(content), json.loads(sf.read_text(encoding="utf-8")))
+            if not problems and d["artifact"] == "user_stories":
+                problems = [f"story {s['id']}: {x}" for s in json.loads(content) for x in criteria.detail_problems(s)]
             if problems:
                 self._set_stage(stage["id"], "failed", evidence=evidence, message="Invalid artifact: " + "; ".join(problems[:5]))
                 return False
@@ -1425,13 +1431,18 @@ class PipelineEngine:
         client = tfs_mod.TfsClient(cfg, self.connections.secret(conn["id"]), transport=self.tfs_transport)
         common = {k: v for k, v in (("System.AreaPath", cfg.get("area_path")),
                                     ("System.IterationPath", cfg.get("iteration_path"))) if v}
-        created = 0
+        created, note = 0, ""
+        story_criteria: dict[str, list[dict[str, str]]] = {}
         try:
             if d["what"] == "test_plan":
                 created = self._tfs_test_plan(p, ctx, client, cfg, mapping)
                 items = []
             else:
                 items = json.loads((ws / ARTIFACTS[d["what"]]).read_text(encoding="utf-8"))
+            if d["what"] == "test_cases":
+                stories = json.loads((ws / ARTIFACTS["user_stories"]).read_text(encoding="utf-8"))
+                criteria.link_cases(items, stories)
+                story_criteria = {s["id"]: criteria.of(s) for s in stories}
             if d["what"] == "user_stories":
                 created += self._tfs_epics_features(p, ctx, client, cfg, common, items)
             for it in items:
@@ -1445,12 +1456,19 @@ class PipelineEngine:
                                              tags=f"AAI; pipeline-{p['id']}",
                                              parent_id=ctx["tfs"].get("features", {}).get(_feature_key(it)),
                                              fields={**common, "Microsoft.VSTS.Common.AcceptanceCriteria":
-                                                     tfs_mod.html_list(it["acceptance_criteria"]),
+                                                     tfs_mod.html_criteria(it),
                                                      **({"Microsoft.VSTS.Common.Priority": int(it["priority"])}
                                                         if str(it.get("priority", "")).isdigit() else {})})
                 else:
                     story_tfs = ctx["tfs"].get("user_stories", {}).get(it["story_id"])
-                    desc = (f"<p><b>Type:</b> {tfs_mod._esc(it.get('type', 'functional'))}</p>"
+                    # Linked to the criterion it checks; to the story when TFS holds no item for that criterion.
+                    tested = ctx["tfs"].get("acceptance_criteria", {}).get(
+                        criteria.ref(it["story_id"], it.get("criterion_id")), story_tfs)
+                    checks = next((c for c in story_criteria.get(it["story_id"], [])
+                                   if c["id"] == it.get("criterion_id")), None)
+                    desc = ((f"<p><b>Acceptance criterion:</b> {tfs_mod._esc(it['story_id'])} {tfs_mod._esc(checks['id'])}"
+                             f" {tfs_mod._esc(checks['title'])}</p>" if checks else "")
+                            + f"<p><b>Type:</b> {tfs_mod._esc(it.get('type', 'functional'))}</p>"
                             + (f"<p><b>Preconditions:</b> {tfs_mod._esc(it['preconditions'])}</p>"
                                if it.get("preconditions") else "")
                             + ("<p><b>Test data</b></p>" + tfs_mod.html_data(it["test_data"])
@@ -1459,11 +1477,14 @@ class PipelineEngine:
                                              description=desc, tags=f"AAI; pipeline-{p['id']}",
                                              fields={**common, "Microsoft.VSTS.TCM.Steps":
                                                      tfs_mod.test_steps_xml(it["steps"])},
-                                             relations=[("Microsoft.VSTS.Common.TestedBy-Reverse", story_tfs)]
-                                             if story_tfs else None)
+                                             relations=[("Microsoft.VSTS.Common.TestedBy-Reverse", tested)]
+                                             if tested else None)
                 mapping[it["id"]] = res["id"]
                 created += 1
                 self._save_ctx(p["id"], ctx)  # persist after each item: a retry never duplicates
+            if d["what"] == "user_stories":
+                n, note = self._tfs_criteria(p, ctx, client, common, items)
+                created += n
         except (tfs_mod.TfsError, OSError, KeyError, ValueError) as e:
             self._save_ctx(p["id"], ctx)
             self._set_stage(stage["id"], "failed", message=f"TFS sync stopped after {created} new items: {e}. Retry"
@@ -1477,7 +1498,7 @@ class PipelineEngine:
         self._set_stage(stage["id"], "succeeded", evidence={"connection": conn["name"], "created": created,
                                                              "mapping": mapping, "test_management": client.diagnostics,
                                                              **({"verified_case_ids": sorted({i for ids in ctx["tfs"].get("test_plan_membership", {}).values() for i in ids})} if d["what"] == "test_plan" else {})},
-                        message=f"{len(mapping)} {d['what'].replace('_', ' ')} in TFS ({created} created now)")
+                        message=f"{len(mapping)} {d['what'].replace('_', ' ')} in TFS ({created} items created now).{note}")
         return True
 
     def _run_design_review(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
@@ -1620,6 +1641,35 @@ class PipelineEngine:
                 created += 1
                 self._save_ctx(p["id"], ctx)
         return created
+
+    def _tfs_criteria(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, common: dict[str, Any],
+                      stories: list[dict[str, Any]]) -> tuple[int, str]:
+        """One work item per acceptance criterion, child of its story. Returns (created now, sentence for the row).
+        Stories written before criteria had titles and descriptions get none."""
+        stories = [s for s in stories if criteria.detailed(s)]
+        if not stories:
+            return 0, ""
+        type_ = client.criteria_type()
+        if type_ is None:
+            why = ("The TFS connection keeps acceptance criteria in the story"
+                   if str(client.cfg.get("criteria_type") or "").strip().lower() == "none" else
+                   "This TFS project has no 'Acceptance Criteria' work item type, so the criteria are in each story's"
+                   " Acceptance Criteria field")
+            return 0, f" {why}; test cases will be linked to the story and name their criterion."
+        done: dict[str, int] = ctx["tfs"].setdefault("acceptance_criteria", {})
+        created = 0
+        for s in stories:
+            for c in criteria.of(s):
+                key = criteria.ref(s["id"], c["id"])
+                if key in done:
+                    continue
+                done[key] = client.create_item(type_, f"{c['id']} {c['title']}",
+                                               description=f"<p>{tfs_mod.html_text(c['description'])}</p>",
+                                               tags=f"AAI; pipeline-{p['id']}; {s['id']}", fields=common,
+                                               parent_id=ctx["tfs"]["user_stories"][s["id"]])["id"]
+                created += 1
+                self._save_ctx(p["id"], ctx)
+        return created, f" {len(done)} acceptance criteria are children of their stories."
 
     def _tfs_test_plan(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, cfg: dict[str, Any],
                        mapping: dict[str, Any]) -> int:
@@ -2029,6 +2079,12 @@ class PipelineEngine:
                 # may be out of date. Found on the intranet PC: Retry resumed #64 at step 30 with old instructions.
                 self._restart(pid, key, actor=user.username, reason=note or "retry: a new task with the current"
                                                                             " instructions")
+            elif not note and key == "user_stories" and stage and stage["status"] == "failed" and stage.get("task_id") \
+                    and self._criteria_open(stage["task_id"]):
+                # The stories are saved; only some acceptance criteria still lack their detail: continue with those.
+                self.orch.control(stage["task_id"], "retry", user.username)
+                self._set_stage(stage["id"], "running", message=f"Resuming task #{stage['task_id']}")
+                self._save_ctx(pid, p["context"], "running")
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
                 if t["status"] in ("failed", "cancelled", "blocked"):
@@ -2041,6 +2097,12 @@ class PipelineEngine:
             else:
                 self._restart(pid, key, actor=user.username, reason=note or "manual retry")
         self.advance(pid)
+
+    def _criteria_open(self, task_id: int) -> bool:
+        t = self.orch.task(task_id)
+        cp = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (task_id,))
+        return bool(t["status"] == "failed" and cp and (loads(cp["state"], {}) or {}).get("criteria_phase")
+                    and (t.get("result") or {}).get("summary") in ("Model unavailable", "Acceptance criteria incomplete"))
 
     def skip(self, pid: int, key: str, *, user: Any, reason: str) -> None:
         """Skip a blocked TFS stage (e.g. no TFS yet). Recorded; other stage types cannot be skipped."""

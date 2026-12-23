@@ -25,12 +25,16 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..pipeline import criteria
 from .java_scaffold import (MARK, RULES_BEGIN, RULES_END, base_package, clean_rules, scaffolded_fields, shape,
                             _chat)
 
 RULE_WORDS = re.compile(r"\b(prevents?|preventing|duplicates?|unique|conflicts?|conflicting|overlaps?|overlapping|"
                         r"must not|cannot|can't|not allowed|at most|at least|maximum|minimum|no more than|"
                         r"double[- ]book\w*)\b", re.I)
+# In a criterion's long description only these count: "cannot" or "at least" is in nearly every description, and would
+# make every story one that states a business rule.
+DETAIL_WORDS = re.compile(r"\b(duplicates?|conflicts?|conflicting|overlaps?|overlapping|double[- ]book\w*)\b", re.I)
 NAMED = re.compile(r"// AAI rules for ([A-Za-z0-9_, -]+)")
 
 
@@ -50,8 +54,10 @@ def rule_stories(ws: Path) -> dict[str, dict[str, Any]]:
     out = {}
     for s in _load(ws, "docs/aai/user_stories.json") or []:
         if isinstance(s, dict) and s.get("id"):
-            text = " ".join(str(v) for k, v in s.items() if k not in ("id", "epic", "priority"))
-            m = RULE_WORDS.search(text)
+            text = " ".join(str(v) for k, v in s.items() if k not in ("id", "epic", "priority", "acceptance_criteria"))
+            items = criteria.of(s)
+            m = (RULE_WORDS.search(" ".join([text, *(c["title"] for c in items)]))
+                 or DETAIL_WORDS.search(" ".join(c["description"] for c in items)))
             if m:
                 out[str(s["id"])] = {**s, "rule_word": m.group(0)}
     return out
@@ -183,7 +189,7 @@ def _ask(runner: Any, agent: Any, state: dict[str, Any], hooks: Any, var: str, f
 
 
 def _stories_text(stated: dict[str, dict[str, Any]], sids: list[str]) -> str:
-    return "\n".join(f"- {sid} {stated[sid].get('title')}: " + " | ".join(map(str, stated[sid].get("acceptance_criteria") or []))
+    return "\n".join(f"- {sid} {stated[sid].get('title')}: " + " | ".join(criteria.lines(stated[sid]))
                      for sid in sids if sid in stated)[:3000]
 
 
