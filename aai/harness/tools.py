@@ -343,6 +343,15 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     guarded = guard_scaffold_write(ctx.policy.workspace, p)
     if guarded:
         return ToolResult(False, guarded, {"soft": True, "blocked": "aai_owned"})
+    written = [ln for ln in str(args["content"]).splitlines() if ln.strip()]
+    if written and all(re.match(r" *\d+\| ?", ln) for ln in written) and p.suffix not in (".md", ".txt", ".csv"):
+        # A small model copied the line numbers of read_file into the file, and only the lines it had read.
+        first = int(written[0].split("|")[0])
+        if first > 1:
+            shown = p.read_text(encoding="utf-8", errors="replace")[:6000] if p.is_file() else ""
+            return ToolResult(False, f"Refused: this is only a part of the file, from line {first}. Nothing was written."
+                              f" Send the whole file, without line numbers.\nIt is now:\n{shown}", {"soft": True})
+        args = {**args, "content": _unnumber(args["content"])}
     refusal = _toolchain_refusal(args["path"], args["content"])
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})

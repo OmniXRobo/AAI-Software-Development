@@ -161,3 +161,9 @@ from the **Users** page. Server mode was not tested in this build.
 
 `aai init | create-admin | serve | launch | stop | status | prereq | index | backup | restore | verify-audit`
 (run with the installed runtime: `%USERPROFILE%\AAI_Software_Factory\runtime\venv\Scripts\aai.exe`).
+
+## Upgrade and undo
+
+Unpack the upgrade installer and double-click `APPLY_PATCH.cmd` (Linux: `bash apply.sh /path/to/AAI`). It checks its own
+files and the database, takes a backup, installs, starts AAI and says SUCCESS or FAILED. `ROLLBACK_PATCH.cmd` (Linux:
+`rollback.sh`) puts the earlier program files back and keeps the data.

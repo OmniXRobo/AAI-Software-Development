@@ -323,3 +323,13 @@ def test_tool_error_stop_ends_with_the_build(factory, fake_server):
     failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
     assert failed and "consecutive tool errors" in failed[0] and "Verification fails" in failed[0]
     assert "verification" in [e["kind"] for e in o.events(tid)]
+
+
+def test_line_numbers_of_read_file_never_reach_a_file(tmp_path):
+    ctx, reg, ws = _ctx(tmp_path)
+    before = (ws / "Trip.java").read_text()
+    r = reg.execute(ctx, "write_file", {"path": "Trip.java", "content": "    4|     public String details() {\n", "replace_whole_file": True})
+    assert not r.ok and "from line 4" in r.output and "public class Trip" in r.output
+    assert (ws / "Trip.java").read_text() == before
+    r = reg.execute(ctx, "write_file", {"path": "a.py", "content": "    1| def f():\n    2|     return 1\n"})
+    assert r.ok and (ws / "a.py").read_text() == "def f():\n    return 1\n"
