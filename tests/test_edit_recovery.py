@@ -333,3 +333,15 @@ def test_line_numbers_of_read_file_never_reach_a_file(tmp_path):
     assert (ws / "Trip.java").read_text() == before
     r = reg.execute(ctx, "write_file", {"path": "a.py", "content": "    1| def f():\n    2|     return 1\n"})
     assert r.ok and (ws / "a.py").read_text() == "def f():\n    return 1\n"
+
+
+def test_an_edit_without_old_text(tmp_path):
+    ctx, reg, ws = _ctx(tmp_path)
+    code = "def total(items):\n    return round2(sum(items))\n"
+    line = "from app.util import round2"
+    for new_text in (line, f"{line}\n\n{code}"):
+        (ws / "a.py").write_text(code)
+        r = reg.execute(ctx, "edit_file", {"path": "a.py", "old_text": "", "new_text": new_text})
+        assert r.ok and (ws / "a.py").read_text().startswith(line) and (ws / "a.py").read_text().endswith(code), r.output
+    r = reg.execute(ctx, "edit_file", {"path": "Trip.java", "old_text": " ", "new_text": "int x;"})
+    assert not r.ok and "old_text is empty" in r.output and (ws / "Trip.java").read_text() == JAVA

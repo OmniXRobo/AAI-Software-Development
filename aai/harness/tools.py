@@ -542,6 +542,18 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, "old_text and new_text are identical, so nothing would change. Decide what the code"
                           " should become and put that in new_text, or write the whole file with write_file.",
                           {"soft": True})
+    if not args["old_text"].strip():
+        # Small models send an empty old_text for "put this at the top" or together with the whole new file.
+        new_text = str(args.get("new_text", ""))
+        imports = [ln for ln in new_text.splitlines() if ln.strip()]
+        if text.strip() and text.strip() in new_text:
+            args = {**args, "old_text": text, "new_text": new_text.rstrip("\n") + "\n"}
+        elif imports and p.suffix == ".py" and all(re.match(r"(?:from \S+ )?import \S", ln) for ln in imports) \
+                and re.match(r"(?:from (?!__future__)|import |def |class |@|#)", text):
+            args = {**args, "old_text": text, "new_text": "\n".join(imports) + "\n" + text}
+        else:
+            return ToolResult(False, "old_text is empty, so it is not clear where new_text belongs. Copy the lines to replace"
+                              " into old_text, or send the whole file with write_file (replace_whole_file: true).", {"soft": True})
     count = text.count(args["old_text"])
     if count == 0 and _NUMBERED.match(args["old_text"] or ""):
         # Found in the Bus Trip acceptance test: the agent copied read_file's "    1| " line numbers into its edit.
