@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from aai.harness.loop import _only_empty_lines_repeat
 from aai.llm.adapters import OllamaAdapter, OpenAICompatibleAdapter, repeats
 from aai.llm.types import ChatMessage, ChatRequest, LLMError
 from conftest import act
@@ -86,3 +87,18 @@ def test_the_agent_is_told_and_goes_on(factory, fake_server):
     _, _, status, seen = _run(factory, fake_server, script)
     told = [m for m in seen if "repeated the same text again and again" in m]
     assert status == "succeeded" and told and all(len(m) < 1000 for m in told)
+
+
+def test_code_followed_by_endless_empty_lines_is_kept(factory, fake_server):
+    script = ['{"tool": "write_file", "args": {"path": "trip.py", "content": "def details():\\n    return \'new\'' + "\\n" * 900,
+              act("finish", summary="done")]
+    _, _, status, seen = _run(factory, fake_server, script)
+    assert status == "succeeded" and not any("again and again" in m for m in seen)
+
+
+def test_only_a_complete_write_is_kept():
+    ok = _only_empty_lines_repeat('{"tool": "write_file", "args": {"path": "a", "content": "x' + "\\n" * 400)
+    assert ok and ok.arguments == {"path": "a", "content": "x\n"}
+    for bad in ('{"tool": "run_command", "args": {"argv": ["a' + "\\n" * 400, '{"tool": "write_file", "args": {"path": "a' + "\\n" * 400,
+                '{"tool": "write_file", "args": {"path": "a", "content": "' + "x = 1;" * 300, "\n" * 900):
+        assert _only_empty_lines_repeat(bad) is None

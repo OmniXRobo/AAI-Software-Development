@@ -27,6 +27,10 @@ def repeats(text: str, *, tail: int = 1600, longest: int = 320) -> bool:
     """True when the end of an answer is one short piece again and again. Small models can fall into this and then
     write until the token limit, which takes minutes on a PC without a graphics card."""
     end = text[-tail:]
+    if len(end) < tail // 2:
+        return False
+    if any(end[-800 + n:] == end[-800:-n] for n in (1, 2, 4)):
+        return True  # only empty lines, spaces or one sign
     if len(end) < tail:
         return False
     # The distance between the last 40 characters and their previous place is the length of the piece.
@@ -48,7 +52,7 @@ class _Answer:
         self.parts.append(piece)
         self._tail = (self._tail + piece)[-1600:]
         self._since += len(piece)
-        if self._since >= 400:
+        if self._since >= 200:
             self._since = 0
             self.looped = repeats(self._tail)
         return self.looped

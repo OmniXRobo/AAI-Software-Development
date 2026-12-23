@@ -532,6 +532,8 @@ class AgentRunner:
                 # A compact plan stays visible even when older message exchanges are omitted.
                 messages[0] = ChatMessage("system", system.content + untrusted(saved_plan_context))
             req = ChatRequest(messages, tools=tools, json_mode=not native, max_tokens=max_reply)
+            if state.pop("looped", False):
+                req.temperature = 0.7  # the same question at the same temperature tends to end in the same repetition
             if coding:
                 hooks.emit("development_phase", {"phase": "model_wait", "step": state["step"], "step_limit": ceiling})
             model_start = time.monotonic()
@@ -557,7 +559,7 @@ class AgentRunner:
             model_used = resp.model_id
             call, parse_error = self._parse(resp, native)
             if resp.looped:
-                call, parse_error = None, "it repeated the same text again and again, so AAI stopped it"
+                call, parse_error = _only_empty_lines_repeat(resp.content), "it repeated the same text again and again, so AAI stopped it"
             if call is not None and "_unparsed" in call.arguments:
                 # Found in the Bus Trip acceptance test: a native tool call whose arguments were cut off at the
                 # reply limit reached the tool as "_unparsed", and the agent was told only "missing 'content'".
@@ -573,6 +575,7 @@ class AgentRunner:
             if call is None:
                 state["consecutive_errors"] += 1
                 hooks.emit("invalid_reply", {"error": parse_error, "reply": redact_text(resp.content[:2000])})
+                state["looped"] = resp.looped
                 cut = resp.completion_tokens >= max_reply
                 hint = (f" Your reply was cut off at the limit of {max_reply} tokens: write less per"
                         " action, e.g. save a large document in several save_artifact calls with mode 'append'."
@@ -1092,6 +1095,21 @@ class AgentRunner:
         if not isinstance(args, dict):
             return None, "'args' must be an object"
         return ToolCall(obj["tool"], args), ""
+
+
+def _only_empty_lines_repeat(content: str) -> ToolCall | None:
+    """The action of an answer that was complete but then went on with empty lines until AAI stopped it."""
+    text = re.sub(r"(?:\\[nrt]|\s)+$", "", content)
+    if len(content) - len(text) < 400:
+        return None
+    try:
+        obj = json.loads(text + '\\n"}}')  # the end that the model did not write
+    except ValueError:
+        return None
+    if isinstance(obj, dict) and obj.get("tool") == "write_file" and isinstance(obj.get("args"), dict) \
+            and obj["args"].get("path") and obj["args"].get("content"):
+        return ToolCall("write_file", obj["args"])
+    return None
 
 
 def _is_check(result: Any) -> bool:
