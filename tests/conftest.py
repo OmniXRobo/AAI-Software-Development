@@ -67,6 +67,8 @@ class FakeModelServer:
             text = reply if isinstance(reply, str) else ""
             parts = [text[i:i + 7] for i in range(0, len(text), 7)]
             sse = "".join("data: " + json.dumps({"choices": [{"delta": {"content": p}}]}) + "\n\n" for p in parts)
+            if (body.get("stream_options") or {}).get("include_usage"):
+                sse += "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 20}}) + "\n\n"
             return httpx.Response(200, text=sse + "data: [DONE]\n\n", headers={"Content-Type": "text/event-stream"})
         if path == "/v1/chat/completions":
             msg: dict[str, Any] = {"role": "assistant", "content": reply if isinstance(reply, str) else ""}

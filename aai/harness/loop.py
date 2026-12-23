@@ -556,12 +556,14 @@ class AgentRunner:
                 hooks.emit("development_performance", {**metrics, "step": state["step"], "step_limit": ceiling, "session_seconds": round(time.monotonic()-started, 2)})
             model_used = resp.model_id
             call, parse_error = self._parse(resp, native)
+            if resp.looped:
+                call, parse_error = None, "it repeated the same text again and again, so AAI stopped it"
             if call is not None and "_unparsed" in call.arguments:
                 # Found in the Bus Trip acceptance test: a native tool call whose arguments were cut off at the
                 # reply limit reached the tool as "_unparsed", and the agent was told only "missing 'content'".
                 parse_error = f"the arguments of your {call.name} call are not valid JSON"
                 call = None
-            history = resp.content or json.dumps({"tool": call.name, "args": call.arguments} if call else {})
+            history = (resp.content[:300] if resp.looped else resp.content) or json.dumps({"tool": call.name, "args": call.arguments} if call else {})
             # Tool output remains available in the workspace. Do not re-send huge
             # generated source/HTML/JSON on every following inference.
             if call and call.name in ("save_artifact", "write_file", "edit_file"):
