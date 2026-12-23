@@ -10,6 +10,7 @@ came after a page of import machinery. Small models act on what is first and exp
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -124,14 +125,29 @@ def undefined_names(content: str) -> list[str]:
     return sorted(used - known)
 
 
-def syntax_note(path: str, content: str) -> str:
+def _import_line(name: str, path: str, workspace: Path) -> str:
+    """The import that brings in a name which exactly one other Python file of the project defines ('' if unsure)."""
+    found = []
+    for i, f in enumerate(f for f in source_files(workspace, 400).splitlines() if f.endswith(".py")):
+        if i >= 200 or f == Path(path).as_posix() or Path(f).name.startswith("test_"):
+            continue
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            if re.search(rf"^(?:(?:async )?def|class) {re.escape(name)}\b|^{re.escape(name)}\s*=[^=]",
+                         (workspace / f).read_text(encoding="utf-8"), re.M):
+                found.append(f[:-3].removesuffix("/__init__").replace("/", "."))
+    return f"from {found[0]} import {name}" if len(found) == 1 and found[0].replace(".", "").isidentifier() else ""
+
+
+def syntax_note(path: str, content: str, workspace: Path | None = None) -> str:
     """What to add to the answer of read_file and write_file ('' when the file is fine)."""
     problem = syntax_problem(path, content)
     if not problem and path.endswith(".py"):
         names = undefined_names(content)
         if names:
+            lines = [ln for n in names[:4] if workspace and (ln := _import_line(n, path, workspace))]
+            hint = f" Add this at the top of {path}: {'; '.join(lines)}" if lines else ""
             return (f"\nNOT DEFINED in {path}: {', '.join(names[:8])}. The file uses them but does not import or define"
-                    " them, so it fails when it runs. Add the missing import or definition.")
+                    " them, so it fails when it runs." + (hint or " Add the missing import or definition."))
     return f"\nSYNTAX ERROR in {path}, {problem}. The program cannot run until this is fixed: fix it now." if problem else ""
 
 

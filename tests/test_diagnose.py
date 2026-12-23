@@ -110,3 +110,25 @@ def test_pytest_in_the_wrong_folder(ctx):
     (ctx.policy.workspace / "app").mkdir()
     out = run_argv(ctx.policy, ["python", "-m", "pytest", "-q"], cwd="app").output
     assert "FIRST ERROR: pytest found no tests in the folder app. Run it in the project folder" in out
+
+
+def test_the_missing_import_is_named(ctx):
+    ws = ctx.policy.workspace
+    (ws / "app").mkdir()
+    (ws / "app" / "util.py").write_text("def round2(x):\n    return round(x, 2)\n")
+    code = "def total(items):\n    return round2(sum(items))\n"
+    r = _write_file(ctx, {"path": "app/pricing.py", "content": code})
+    assert "Add this at the top of app/pricing.py: from app.util import round2" in r.output
+    (ws / "other.py").write_text("round2 = None\n")  # two candidates: no guess
+    r = _write_file(ctx, {"path": "app/pricing2.py", "content": code})
+    assert "Add the missing import or definition" in r.output
+
+
+def test_a_module_of_the_project_is_not_found_from_a_subfolder(ctx):
+    ws = ctx.policy.workspace
+    (ws / "app").mkdir()
+    (ws / "tests").mkdir()
+    (ws / "tests" / "test_a.py").write_text("import app.x\n")
+    (ws / "app" / "x.py").write_text("")
+    out = run_argv(ctx.policy, ["python", "-m", "pytest", "-q"], cwd="tests").output
+    assert "'app' is in the project folder, and the command ran in the folder tests" in out

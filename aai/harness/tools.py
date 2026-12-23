@@ -205,7 +205,7 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     body = "\n".join(f"{i:>5}| {lines[i - 1]}" for i in range(start, end + 1))
     more = f"\n... ({len(lines) - end} more lines)" if end < len(lines) else ""
     if p.suffix == ".py":
-        more += diagnose.syntax_note(args["path"], "\n".join(lines) + "\n")
+        more += diagnose.syntax_note(args["path"], "\n".join(lines) + "\n", ctx.policy.workspace)
     return ToolResult(True, body + more, {"lines": len(lines)})
 
 
@@ -329,7 +329,7 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         p = ctx.policy.resolve(args["path"])
         if p.is_file() and p.stat().st_size <= 4000:
             text = p.read_text(encoding="utf-8", errors="replace")
-            now = f" The file is now:\n{text}" + diagnose.syntax_note(args["path"], text)
+            now = f" The file is now:\n{text}" + diagnose.syntax_note(args["path"], text, ctx.policy.workspace)
         return ToolResult(False, "Refused: 'content' is a note about older text, not source code. Send the complete real"
                           f" text of {args['path']} in 'content'.{now}")
     kind = _artifact_kind(ctx, args["path"])
@@ -392,7 +392,7 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if missing:
         extra += ("\nThese project classes it imports do not exist: " + ", ".join(missing[:8]) + ". Create each one"
                   " with write_file, or import the class that does exist, before running the build.")
-    extra += diagnose.syntax_note(args["path"], args["content"])
+    extra += diagnose.syntax_note(args["path"], args["content"], ctx.policy.workspace)
     changed = not (before and same_code(before, args["content"]))
     if not changed:
         extra += ("\nNothing changed: the content is the same as before apart from spaces or line endings. This"
@@ -580,7 +580,7 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if not changed:
         extra += ("\nNothing changed: the file is the same as before apart from spaces or line endings. This is not"
                   " progress; change the code that the problem is in.")
-    extra += diagnose.syntax_note(args["path"], new)
+    extra += diagnose.syntax_note(args["path"], new, ctx.policy.workspace)
     return ToolResult(True, f"Edited {args['path']}.{extra}", {"diff": _diff(args["path"], text, new),
                                                                "changed": changed})
 
@@ -683,7 +683,11 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
     if len(out) > limit:
         out = out[: limit // 2] + "\n... (output truncated) ...\n" + out[-limit // 2:]
     first = diagnose.first_error(out, policy.workspace) if done.returncode else ""
-    if done.returncode == 5 and "pytest" in argv and workdir != policy.workspace.resolve():
+    root = policy.workspace.resolve()
+    lost = re.search(r"No module named '(\w+)", first)
+    if done.returncode and lost and workdir != root and ((root / lost[1]).is_dir() or (root / f"{lost[1]}.py").is_file()):
+        first += f"\n'{lost[1]}' is in the project folder, and the command ran in the folder {cwd}. Run it with cwd \".\"."
+    if done.returncode == 5 and "pytest" in argv and workdir != root:
         first = f"pytest found no tests in the folder {cwd}. Run it in the project folder: cwd \".\"."
     result = ToolResult(done.returncode == 0, f"exit code {done.returncode}\n" + (f"FIRST ERROR: {first}\n" if first else "") + out,
                         {"exit_code": done.returncode, "argv": argv,
