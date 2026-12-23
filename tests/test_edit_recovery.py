@@ -281,7 +281,10 @@ def test_a_second_java_class_of_the_same_name_is_refused(tmp_path):
 def test_history_keeps_writes_in_the_action_shape():
     from aai.harness.loop import _history_record, _upgrade_history
     rec = json.loads(_history_record("write_file", {"path": "A.java", "content": "x" * 50}))
-    assert rec == {"tool": "write_file", "args": {"path": "A.java", "content": "[50 chars; read the saved file if needed]"}}
+    assert rec == {"tool": "write_file", "args": {"path": "A.java", "content": "x" * 50}}
+    # Large content is left out: a note in its place was copied by a real 3B model as the content of the file.
+    rec = json.loads(_history_record("write_file", {"path": "A.java", "content": "x" * 5000}))
+    assert rec == {"tool": "write_file", "args": {"path": "A.java"}}
     msgs = [{"role": "assistant", "content": json.dumps({"completed_action_candidate": "write_file", "path": "A.java",
                                                          "kind": None, "name": None, "note": "omitted"})}]
     _upgrade_history(msgs)

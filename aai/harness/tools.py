@@ -325,7 +325,13 @@ def same_code(before: str, after: str) -> bool:
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     from ..pipeline.artifacts import placeholder
     if placeholder(args["content"]):
-        return ToolResult(False, "Refusing context placeholder as file content; read the actual file.")
+        now = ""
+        p = ctx.policy.resolve(args["path"])
+        if p.is_file() and p.stat().st_size <= 4000:
+            text = p.read_text(encoding="utf-8", errors="replace")
+            now = f" The file is now:\n{text}" + diagnose.syntax_note(args["path"], text)
+        return ToolResult(False, "Refused: 'content' is a note about older text, not source code. Send the complete real"
+                          f" text of {args['path']} in 'content'.{now}")
     kind = _artifact_kind(ctx, args["path"])
     if kind:
         return _as_artifact(ctx, kind, args["content"], f"Wrote {args['path']}")

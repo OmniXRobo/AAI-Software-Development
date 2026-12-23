@@ -157,14 +157,19 @@ def _action_key(call: ToolCall) -> str:
     return hashlib.sha256((call.name + json.dumps(call.arguments, sort_keys=True)).encode()).hexdigest()[:16]
 
 
+HISTORY_CONTENT = 2000  # characters of a write that stay in the conversation
+
+
 def _history_record(tool: str, args: dict[str, Any]) -> str:
-    """What an earlier write looked like, without its content: in the same shape as a real action, so a model that
-    copies it sends a valid call. Found on the intranet PC (#39, step 88): the old record
-    {"completed_action_candidate": ...} was copied as a reply and rejected as invalid JSON."""
+    """What an earlier write looked like, in the same shape as a real action, because small models copy the shape of
+    their earlier replies. Found on the intranet PC (#39, step 88): {"completed_action_candidate": ...} was copied and
+    rejected. Found with a real 3B model: so was "[100 chars; read the saved file if needed]" in the place of the
+    content, in 6 of 13 steps. Small content therefore stays as it is, and large content is left out, not replaced by
+    words that look like content."""
     kept = {k: args[k] for k in ("path", "kind", "name", "mode", "replace_whole_file") if args.get(k) is not None}
-    for big in ("content", "old_text", "new_text"):
-        if isinstance(args.get(big), str):
-            kept[big] = f"[{len(args[big])} chars; read the saved file if needed]"
+    texts = {k: args[k] for k in ("content", "old_text", "new_text") if isinstance(args.get(k), str)}
+    if sum(map(len, texts.values())) <= HISTORY_CONTENT:
+        kept.update(texts)
     return json.dumps({"tool": tool, "args": kept}, ensure_ascii=False)
 
 
