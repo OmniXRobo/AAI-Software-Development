@@ -24,6 +24,7 @@ import json
 import os
 import platform
 import statistics
+import subprocess
 import sys
 import tempfile
 import threading
@@ -146,29 +147,35 @@ def bench_api(srv: Server, rounds: int) -> dict:
     return out
 
 
+USER = """
+import http.client, json, sys, time
+port, cookie, seconds = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
+conn, times, stop = http.client.HTTPConnection("127.0.0.1", port), [], time.perf_counter() + seconds
+while time.perf_counter() < stop:
+    for path in ("/api/dashboard", "/api/tasks?view=list", "/api/notifications"):
+        t0 = time.perf_counter()
+        conn.request("GET", path, headers={"Cookie": cookie, "Accept-Encoding": "gzip"})
+        conn.getresponse().read()
+        times.append(time.perf_counter() - t0)
+print(json.dumps(times))
+"""
+
+
 def bench_load(f, srv: Server, users: int = 8, seconds: float = 6.0) -> dict:
-    stop, times, writes = time.perf_counter() + seconds, [], [0]
-    lock = threading.Lock()
-
-    def user() -> None:
-        conn = http.client.HTTPConnection("127.0.0.1", srv.port)
-        mine = []
-        while time.perf_counter() < stop:
-            for p in ("/api/dashboard", "/api/tasks", "/api/notifications"):
-                mine.append(srv.get(conn, p)[0])
-        with lock:
-            times.extend(mine)
-
-    def agent() -> None:
-        while time.perf_counter() < stop:
-            f.orchestrator.add_event(1, "observation", {"tool": "read_file", "output": "x" * 500})
-            writes[0] += 1
-            time.sleep(0.002)
-    ths = [threading.Thread(target=user) for _ in range(users)] + [threading.Thread(target=agent)]
-    [t.start() for t in ths]
-    [t.join() for t in ths]
+    """Every user is a program of its own, so the users do not take computing time from inside AAI.
+    They ask for what the pages ask for; versions before 1.1.0 ignore "view" and answer with the full list."""
+    writes = []
+    procs = [subprocess.Popen([sys.executable, "-c", USER, str(srv.port), srv.cookie, str(seconds)], text=True,
+                              stdout=subprocess.PIPE) for _ in range(users)]
+    stop = time.perf_counter() + seconds
+    while time.perf_counter() < stop:
+        t0 = time.perf_counter()
+        f.orchestrator.add_event(1, "observation", {"tool": "read_file", "output": "x" * 500})
+        writes.append(time.perf_counter() - t0)
+        time.sleep(0.002)
+    times = [t for p in procs for t in json.loads(p.communicate(timeout=120)[0])]
     return {"users": users, "requests_per_second": round(len(times) / seconds, 1), **ms(times),
-            "agent_events_written": writes[0]}
+            "agent_events_written": len(writes), "agent_write": ms(writes)}
 
 
 def bench_db(f, rounds: int) -> dict:

@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 from aai.llm.gateway import Gateway
-from aai.llm.types import ChatMessage, ChatRequest, LLMError
+from aai.llm.types import ChatMessage, ChatRequest, ChatResponse, LLMError
 from conftest import FakeModelServer, llm_config
 
 
@@ -115,3 +115,24 @@ def test_health_and_embeddings(fake_server):
     assert h["ok"] and h["missing_models"] == ["embedder"]
     mid, vecs = gw.embed(["abc", "de"])
     assert mid == "e" and vecs == [[3.0, 1.0], [2.0, 1.0]]
+
+
+def test_usage_summary_adds_each_call_once(factory):
+    g, db = factory.gateway, factory.db
+    old = ("SELECT model_id, purpose, COUNT(*) AS calls, SUM(ok) AS ok_calls, COUNT(*)-SUM(ok) AS failed_calls,"
+           " SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,"
+           " CAST(AVG(CASE WHEN ok=1 THEN latency_ms END) AS INTEGER) AS avg_latency_ms FROM llm_usage"
+           " {} GROUP BY model_id, purpose ORDER BY model_id, purpose")
+    marked = "WHERE id {} (SELECT usage_id FROM llm_usage_patch_versions)"
+
+    def same():
+        for period, where in (("all", ""), ("current", marked.format("IN")), ("historical", marked.format("NOT IN"))):
+            assert sorted(g.usage_summary(period), key=lambda r: (r["model_id"], r["purpose"])) == db.query(old.format(where))
+    same()
+    db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens, latency_ms, ok)"
+               " VALUES ('2026-01-01', 'm1', 'ep1', 'coder', 5, 6, 7, 1)")
+    for i in range(3):
+        g._usage("m1", "ep1", "coder", ChatResponse("x", prompt_tokens=10, completion_tokens=i, latency_ms=11 * i + 1), None)
+        g._usage("m2", "ep1", "default", None, "down", failure_ms=3)
+        same()
+    assert g.usage_summary()[0]["calls"] == 4

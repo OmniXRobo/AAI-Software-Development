@@ -1,0 +1,127 @@
+{
+  "version": "patch-036",
+  "python": "3.12.3",
+  "cpus": 4,
+  "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+  "data": {
+    "projects": 60,
+    "tasks": 3000,
+    "events": 60000,
+    "audit": 20000,
+    "llm_usage": 30000
+  },
+  "api": {
+    "/api/dashboard": {
+      "median_ms": 7.9,
+      "p95_ms": 14.2,
+      "wire_bytes": 848,
+      "status": 200
+    },
+    "/api/tasks": {
+      "median_ms": 44.3,
+      "p95_ms": 75.9,
+      "wire_bytes": 31628,
+      "status": 200
+    },
+    "/api/projects": {
+      "median_ms": 4.7,
+      "p95_ms": 6.6,
+      "wire_bytes": 643,
+      "status": 200
+    },
+    "/api/approvals": {
+      "median_ms": 22.2,
+      "p95_ms": 112.6,
+      "wire_bytes": 12589,
+      "status": 200
+    },
+    "/api/pipelines": {
+      "median_ms": 3.7,
+      "p95_ms": 4.7,
+      "wire_bytes": 28,
+      "status": 200
+    },
+    "/api/audit": {
+      "median_ms": 239.0,
+      "p95_ms": 403.8,
+      "wire_bytes": 10023,
+      "status": 200
+    },
+    "/api/scorecard": {
+      "median_ms": 748.3,
+      "p95_ms": 971.1,
+      "wire_bytes": 668,
+      "status": 200
+    },
+    "/api/notifications": {
+      "median_ms": 4.4,
+      "p95_ms": 6.6,
+      "wire_bytes": 441,
+      "status": 200
+    },
+    "/api/agents": {
+      "median_ms": 5.4,
+      "p95_ms": 6.1,
+      "wire_bytes": 7298,
+      "status": 200
+    },
+    "/api/llm/monitor": {
+      "median_ms": 225.6,
+      "p95_ms": 233.3,
+      "wire_bytes": 465,
+      "status": 200
+    },
+    "/static/app.js": {
+      "median_ms": 7.7,
+      "p95_ms": 11.6,
+      "wire_bytes": 28904,
+      "status": 200
+    },
+    "/static/voice.js": {
+      "median_ms": 5.9,
+      "p95_ms": 10.2,
+      "wire_bytes": 16461,
+      "status": 200
+    },
+    "/static/app.css": {
+      "median_ms": 4.9,
+      "p95_ms": 6.3,
+      "wire_bytes": 9334,
+      "status": 200
+    }
+  },
+  "load": {
+    "users": 8,
+    "requests_per_second": 108.5,
+    "median_ms": 44.7,
+    "p95_ms": 192.8,
+    "agent_events_written": 413,
+    "agent_write": {
+      "median_ms": 9.6,
+      "p95_ms": 30.4
+    }
+  },
+  "database": {
+    "events_per_second": 5040,
+    "claim": {
+      "median_ms": 0.1,
+      "p95_ms": 0.4
+    }
+  },
+  "index": {
+    "first_seconds": 2.096,
+    "nothing_changed_seconds": 0.186,
+    "one_changed_seconds": 0.264,
+    "search": {
+      "median_ms": 8.5,
+      "p95_ms": 11.7
+    }
+  },
+  "agent": {
+    "status": "succeeded",
+    "model_calls": 11,
+    "prompt_chars": 134416,
+    "test_suite_runs": 4,
+    "seconds": 10.26
+  }
+}

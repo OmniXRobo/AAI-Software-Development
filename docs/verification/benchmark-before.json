@@ -12,79 +12,79 @@
   },
   "api": {
     "/api/dashboard": {
-      "median_ms": 2172.2,
-      "p95_ms": 2324.1,
+      "median_ms": 2210.5,
+      "p95_ms": 2520.0,
       "wire_bytes": 5353,
       "status": 200
     },
     "/api/tasks": {
-      "median_ms": 23.8,
-      "p95_ms": 81.5,
+      "median_ms": 27.3,
+      "p95_ms": 95.1,
       "wire_bytes": 3891579,
       "status": 200
     },
     "/api/projects": {
-      "median_ms": 189.0,
-      "p95_ms": 223.1,
+      "median_ms": 207.7,
+      "p95_ms": 326.1,
       "wire_bytes": 17754,
       "status": 200
     },
     "/api/approvals": {
-      "median_ms": 14.3,
-      "p95_ms": 18.3,
+      "median_ms": 16.1,
+      "p95_ms": 21.6,
       "wire_bytes": 483259,
       "status": 200
     },
     "/api/pipelines": {
-      "median_ms": 3.7,
-      "p95_ms": 16.8,
+      "median_ms": 4.6,
+      "p95_ms": 7.1,
       "wire_bytes": 2,
       "status": 200
     },
     "/api/audit": {
-      "median_ms": 198.1,
-      "p95_ms": 355.5,
+      "median_ms": 211.8,
+      "p95_ms": 301.7,
       "wire_bytes": 64868,
       "status": 200
     },
     "/api/scorecard": {
-      "median_ms": 2453.9,
-      "p95_ms": 2622.5,
+      "median_ms": 2830.3,
+      "p95_ms": 3020.6,
       "wire_bytes": 4523,
       "status": 200
     },
     "/api/notifications": {
-      "median_ms": 4.5,
-      "p95_ms": 5.0,
+      "median_ms": 4.9,
+      "p95_ms": 5.9,
       "wire_bytes": 9401,
       "status": 200
     },
     "/api/agents": {
-      "median_ms": 1946.1,
-      "p95_ms": 2024.1,
+      "median_ms": 2122.3,
+      "p95_ms": 2402.0,
       "wire_bytes": 46284,
       "status": 200
     },
     "/api/llm/monitor": {
-      "median_ms": 219.1,
-      "p95_ms": 225.1,
-      "wire_bytes": 824,
+      "median_ms": 222.3,
+      "p95_ms": 286.3,
+      "wire_bytes": 825,
       "status": 200
     },
     "/static/app.js": {
-      "median_ms": 4.1,
-      "p95_ms": 5.9,
+      "median_ms": 4.7,
+      "p95_ms": 8.2,
       "wire_bytes": 88729,
       "status": 200
     },
     "/static/voice.js": {
-      "median_ms": 3.3,
-      "p95_ms": 3.9,
+      "median_ms": 3.8,
+      "p95_ms": 4.6,
       "wire_bytes": 53813,
       "status": 200
     },
     "/static/app.css": {
-      "median_ms": 3.6,
+      "median_ms": 3.2,
       "p95_ms": 4.2,
       "wire_bytes": 24375,
       "status": 200
@@ -92,25 +92,29 @@
   },
   "load": {
     "users": 8,
-    "requests_per_second": 7.5,
-    "median_ms": 608.6,
-    "p95_ms": 5258.6,
-    "agent_events_written": 1138
+    "requests_per_second": 6.0,
+    "median_ms": 387.8,
+    "p95_ms": 5969.6,
+    "agent_events_written": 1196,
+    "agent_write": {
+      "median_ms": 0.4,
+      "p95_ms": 4.1
+    }
   },
   "database": {
-    "events_per_second": 7697,
+    "events_per_second": 5865,
     "claim": {
       "median_ms": 0.1,
-      "p95_ms": 0.4
+      "p95_ms": 1.7
     }
   },
   "index": {
-    "first_seconds": 1.656,
-    "nothing_changed_seconds": 0.168,
-    "one_changed_seconds": 0.233,
+    "first_seconds": 2.037,
+    "nothing_changed_seconds": 0.268,
+    "one_changed_seconds": 0.328,
     "search": {
-      "median_ms": 7.3,
-      "p95_ms": 9.2
+      "median_ms": 10.7,
+      "p95_ms": 13.2
     }
   },
   "agent": {
@@ -118,6 +122,6 @@
     "model_calls": 11,
     "prompt_chars": 179850,
     "test_suite_runs": 4,
-    "seconds": 9.43
+    "seconds": 10.33
   }
 }

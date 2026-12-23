@@ -250,7 +250,9 @@ class UserStore:
         if datetime.fromisoformat(row["expires_at"]) <= now:
             self.db.execute("DELETE FROM sessions WHERE token_hash=?", (row["token_hash"],))
             return None
-        self.db.execute("UPDATE sessions SET last_seen_at=? WHERE token_hash=?", (now.isoformat(), row["token_hash"]))
+        if now - datetime.fromisoformat(row["last_seen_at"]) >= timedelta(seconds=30):
+            # Not on every request: an open page asks every few seconds, and each write makes the agents' writes wait.
+            self.db.execute("UPDATE sessions SET last_seen_at=? WHERE token_hash=?", (now.isoformat(), row["token_hash"]))
         return self.get(row["user_id"]), row["csrf_token"]
 
     def end_session(self, token: str) -> None:
