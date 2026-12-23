@@ -57,7 +57,7 @@ def test_the_foundation_writes_security_pages_rules_and_run_config(tmp_path):
     cfg = (ws / "src/main/java/com/example/bustripwebapp/config/SecurityConfig.java").read_text()
     assert '.requestMatchers(HttpMethod.POST, "/api/drivers").hasAnyRole("ADMIN", "DISPATCHER")' in cfg
     assert "AAI_TEST_USERS:false" in cfg and 'withUsername("fleet_manager.test")' in cfg
-    page = (ws / "src/main/resources/static/screens/driver-list.html").read_text()
+    page = (ws / "src/main/resources/static/screens/driver-list.html").read_text(encoding="utf-8")
     assert 'data-help-id="driver-list"' in page and "f1-help.js" not in page
     assert not (ws / "src/main/resources/static/screens/driver-list-ar.html").exists()
     run = json.loads((ws / "docs/aai/run.json").read_text())
