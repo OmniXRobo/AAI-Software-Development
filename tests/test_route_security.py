@@ -180,3 +180,10 @@ def test_task_list_view_is_small(world):
     t = c.get("/api/tasks?view=list").json()[-1]
     assert "instructions" not in t and t["title"] == MARK and t["verified"] is False
     assert "instructions" in c.get("/api/tasks").json()[0]
+
+
+def test_a_number_too_large_for_the_database_is_refused(world):
+    c = world["c"]
+    sign_in(c, "admin")
+    r = c.get("/api/reports/99999999999999999999/file")
+    assert r.status_code == 400 and "too large" in r.json()["message"]

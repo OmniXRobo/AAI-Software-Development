@@ -1,0 +1,27 @@
+{
+ "requests": 456,
+ "answers": {
+  "200": 142,
+  "404": 58,
+  "302": 2,
+  "401": 2,
+  "400": 233,
+  "422": 16,
+  "403": 3
+ },
+ "problems": [],
+ "left_out": [
+  "/api/auth/logout",
+  "/api/auth/password",
+  "/api/llm/benchmarks",
+  "/api/llm/benchmarks/recommendations",
+  "/api/llm/benchmarks/{rid}",
+  "/api/llm/benchmarks/{rid}/cancel",
+  "/api/voice/transcribe",
+  "/api/voice/speak",
+  "/api/users/{uid}",
+  "/api/voice/sessions/{token}/meeting-speak",
+  "/api/voice/sessions/{token}/transcript",
+  "/api/voice/benchmarks"
+ ]
+}

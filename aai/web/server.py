@@ -452,6 +452,11 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     async def not_found_error(_request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=404)
 
+    @app.exception_handler(OverflowError)
+    async def number_too_large(_request: Request, _exc: Exception) -> JSONResponse:
+        """A number that no database column can hold, for example an id with twenty digits in the address."""
+        return JSONResponse({"ok": False, "message": "A number in the request is too large"}, status_code=400)
+
     @app.exception_handler(PermissionError)
     async def forbidden_error(_request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=403)
