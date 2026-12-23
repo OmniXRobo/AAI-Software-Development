@@ -735,6 +735,17 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                                        if can_access_project(ctx.user.roles, ctx.user.projects,
                                                                              a["project_id"])])
 
+    def _criteria_tree(ws: Path, tfs: dict[str, Any] | None = None, tests: bool = True) -> dict[str, Any]:
+        """User story -> acceptance criteria -> test cases, read from the project's documents."""
+        from ..pipeline import criteria
+
+        def load(name: str) -> Any:
+            try:
+                return json.loads((ws / "docs/aai" / name).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+        return criteria.tree(load("user_stories.json"), load("test_cases.json") if tests else [], tfs)
+
     @app.get("/api/approvals/{aid}")
     def approval(aid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         a = f.approvals.get(aid)
@@ -763,6 +774,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                     text = path.read_text(encoding="utf-8", errors="replace")
                     docs.append({"path": ref, "content": text[:50000], "truncated": len(text) > 50000})
             a["documents"] = docs
+            if any(x["path"] in ("docs/aai/user_stories.json", "docs/aai/test_cases.json") for x in docs):
+                a["criteria_tree"] = _criteria_tree(ws, tests=any(x["path"] == "docs/aai/test_cases.json" for x in docs))
         return a
 
     @app.post("/api/approvals/{aid}/decide")
@@ -1513,6 +1526,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                            "pdf": {lg: (ws / f"help/{lg}/USER_MANUAL.pdf").is_file() for lg in ("en", "ar")},
                            "video": {lg: next((n for n in ("manual.mp4", "manual.webm")
                                                if (ws / f"help/{lg}/{n}").is_file()), None) for lg in ("en", "ar")}}}
+
+    @app.get("/api/pipelines/{pid}/criteria")
+    def pipeline_criteria(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        return _criteria_tree(_pipeline_ws(ctx, pid), (pipeline_for(ctx, pid).get("context") or {}).get("tfs"))
 
     @app.get("/api/pipelines/{pid}/verification")
     def pipeline_verification(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:

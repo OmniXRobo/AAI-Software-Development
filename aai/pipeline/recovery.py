@@ -22,6 +22,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from . import criteria
+
 SYMBOL = {
     ".py": re.compile(r"^(?:async\s+)?(?:def|class)\s+(\w+)|^@(?:app|router)\.(get|post|put|patch|delete)\(\s*[\"']([^\"']+)", re.M),
     ".java": re.compile(r"^\s*public\s+(?:(?:static|final|abstract)\s+)*(?:class|interface|record|enum|[\w<>\[\],]+)\s+(\w+)\s*[({<]", re.M),
@@ -89,12 +91,12 @@ def context_pack(ws: Path, item: dict[str, Any], *, history: list[str] | None = 
             s = stories.get(sid)
             if s:
                 st.append(f"- {sid} {s.get('title')}: as {s.get('as_a')}, {s.get('i_want')}.\n  Acceptance: "
-                          + " | ".join(str(a) for a in s.get("acceptance_criteria") or []))
+                          + " | ".join(criteria.lines(s, 200)))
         parts.append("STORIES OF THIS ITEM (each acceptance criterion needs code and a test):\n" + "\n".join(st))
         tc = [c for c in cases if str(c.get("story_id")) in sids][:8]
         if tc:
             parts.append("TEST CASES TO AUTOMATE (put the id, e.g. TC-001, in the test's name or docstring):\n" + "\n".join(
-                f"- {c.get('id')} ({c.get('story_id')}) {c.get('title')}; data: {json.dumps(c.get('test_data'), ensure_ascii=False)[:200]}"
+                f"- {c.get('id')} ({c.get('story_id')}{' ' + c['criterion_id'] if c.get('criterion_id') else ''}) {c.get('title')}; data: {json.dumps(c.get('test_data'), ensure_ascii=False)[:200]}"
                 for c in tc))
     else:
         parts.append("This item lists no stories: add 'stories' (story ids it implements) when you mark it done.")

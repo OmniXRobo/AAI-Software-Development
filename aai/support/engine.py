@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ..llm.types import ChatMessage, ChatRequest, LLMError
+from ..pipeline import criteria
 from ..security.redaction import redact_text
 from ..storage.db import Database, dumps, now_iso
 
@@ -82,9 +83,9 @@ def _json_doc_text(path: Path, data: Any) -> str:
         for k in ("as_a", "i_want", "so_that"):
             if it.get(k):
                 body.append(f"{k.replace('_', ' ')}: {it[k]}")
-        for k in ("acceptance_criteria", "steps"):
-            for x in it.get(k) or []:
-                body.append("- " + (f"{x.get('action')} -> {x.get('expected')}" if isinstance(x, dict) else str(x)))
+        body += ["- " + line for line in criteria.lines(it)]
+        for x in it.get("steps") or []:
+            body.append("- " + (f"{x.get('action')} -> {x.get('expected')}" if isinstance(x, dict) else str(x)))
         out.append(head + "\n" + "\n".join(body))
     return "\n\n".join(out) if out else json.dumps(data, ensure_ascii=False)[:20000]
 

@@ -196,7 +196,13 @@ class AgentRunner:
     def run(self, agent: AgentSpec, task: dict[str, Any], ctx: ToolContext, hooks: Hooks | None = None,
             resume_state: dict[str, Any] | None = None) -> RunResult:
         hooks = hooks or NullHooks()
+        from . import criteria_batches
+        detail = criteria_batches.applies(agent, task)
+        if detail and (resume_state or {}).get("criteria_phase"):
+            return criteria_batches.run(self, agent, task, ctx, hooks, resume_state)
         result = self._run_task(agent, task, ctx, hooks, resume_state)
+        if detail and result.status == "succeeded":
+            return criteria_batches.run(self, agent, task, ctx, hooks, result.state or {"step": result.steps})
         return self._keep_green(agent, ctx, hooks, result)
 
     def _green_start(self, hooks: Hooks, state: dict[str, Any], ctx: ToolContext, verify_cmds: list[list[str]],

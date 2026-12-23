@@ -41,6 +41,10 @@ class OrchestratorError(Exception):
     pass
 
 
+# Failures of work done in saved batches: another attempt would start over, so a person's Retry continues instead.
+RESUMABLE = ("Model unavailable", "QA design incomplete", "Acceptance criteria incomplete")
+
+
 class _TaskHooks:
     def __init__(self, orch: "Orchestrator", task_id: int) -> None:
         self.orch, self.task_id = orch, task_id
@@ -263,7 +267,7 @@ class Orchestrator:
                     self.add_event(task_id, "retry", {"by": actor, "handled": handled})
                     return handled
         if action == "retry":
-            resume_model = t["status"] == "failed" and (t.get("result") or {}).get("summary") in ("Model unavailable", "QA design incomplete")
+            resume_model = t["status"] == "failed" and (t.get("result") or {}).get("summary") in RESUMABLE
             if t["agent_id"] == "ui_ux_design" and t["status"] == "failed":
                 resume_model = True
                 cp = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (task_id,))
@@ -471,7 +475,7 @@ class Orchestrator:
             # it, so no retry; Retry after RUNTIME_MANAGER.cmd install-bundle.
             return self._finish(task, "blocked", result=payload, error=result.error, retry=False)
         return self._finish(task, "failed", result=payload, error=result.error,
-                            retry=agent.id not in ("autonomous_coding", "ui_ux_design") and result.summary not in ("Model unavailable", "QA design incomplete"))
+                            retry=agent.id not in ("autonomous_coding", "ui_ux_design") and result.summary not in RESUMABLE)
 
     def _finish(self, task: dict[str, Any], status: str, *, result: dict[str, Any] | None = None,
                 error: str | None = None, retry: bool = True) -> str:

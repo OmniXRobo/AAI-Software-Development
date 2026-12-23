@@ -330,3 +330,10 @@ label.inline input { width: auto; }
 .vc-ptt.danger { animation: vd-blink 1s infinite; }
 .vd-recover textarea { min-height: 3rem; }
 @media (max-width: 700px) { .vc-grid { grid-template-columns: 1fr; } }
+.ac-story { border: 1px solid var(--border); border-radius: var(--radius); margin: .5rem 0; padding: .5rem .8rem; }
+.ac-story summary { cursor: pointer; }
+.ac-item { border-inline-start: 3px solid var(--accent); margin: .6rem 0; padding-inline-start: .8rem; }
+.ac-item h5 { margin: 0 0 .2rem; font-size: .95rem; }
+.ac-item p { margin: .2rem 0; overflow-wrap: anywhere; }
+.ac-tests { margin: .3rem 0; padding-inline-start: 1.2rem; }
+.ac-gap { color: var(--warn); }

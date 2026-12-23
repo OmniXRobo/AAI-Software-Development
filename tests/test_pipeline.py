@@ -133,6 +133,17 @@ def qa_batch_reply(prompt):
     return json.dumps({"cases": cases})
 
 
+def criteria_reply(prompt):
+    """One detailed criterion for every short statement the prompt names."""
+    from aai.harness.criteria_batches import PROMPT
+    assert prompt.startswith(PROMPT)
+    statements = re.search(r'"short_statements": \{(.*?)\n  \}', prompt, re.S).group(1)
+    return json.dumps({"criteria": [
+        {"covers": [int(n)], "title": text, "description": f"Given a signed-in user on the screen, when the user saves,"
+         f" AAI checks this rule: {text}. When it is not met the record is not saved and the field shows the reason."}
+        for n, text in re.findall(r'"(\d+)": "([^"]*)"', statements)]})
+
+
 class Model:
     """Scripted model: picks the script by the task title, the step by the number of earlier replies."""
 
@@ -183,6 +194,8 @@ class Model:
         msgs = body.get("messages", [])
         task = next((m["content"] for m in msgs if m["role"] == "user"), "")
         step = sum(1 for m in msgs if m["role"] == "assistant")
+        if task.startswith("Write the detailed acceptance criteria"):
+            return criteria_reply(task)
         if task.startswith(QA_BATCH_PROMPT):  # pipeline test design asks for one JSON batch per story slice
             if "Write the test plan" not in self.seen:
                 self.seen.append("Write the test plan")
@@ -239,6 +252,9 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     # TFS: Epic -> Features -> Stories, each linked to its parent, stories with acceptance criteria
     titles = [next(o["value"] for o in ops if o["path"] == "/fields/System.Title") for ops in fake.ops]
     assert titles[:5] == ["Operations", "Trip planning", "Trip search", "US-001 Plan a trip", "US-002 Search trips"]
+    # each acceptance criterion is a child item of its story, with its own title and description
+    assert titles[5:8] == ["AC 01 Driver must have valid medical clearance", "AC 02 Bus must not be in maintenance",
+                           "AC 01 Results filter by date range"]
     tfs = P.get(p)["context"]["tfs"]
     epic_id, feat_id = tfs["epics"]["Operations"], tfs["features"]["Operations/Trip planning"]
     parent = lambda ops: next(o["value"]["url"] for o in ops if o["path"] == "/relations/-"
@@ -277,7 +293,10 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     tc_ops = next(ops for ops in fake.ops if any(o["path"] == "/fields/Microsoft.VSTS.TCM.Steps" for o in ops))
     rel = next(o for o in tc_ops if o["path"] == "/relations/-")
     assert rel["value"]["rel"] == "Microsoft.VSTS.Common.TestedBy-Reverse"
-    assert rel["value"]["url"].endswith(f"/{tfs['user_stories']['US-001']}")
+    # the test case is linked to the criterion it checks, not to the story
+    assert tfs["acceptance_criteria"].keys() == {"US-001/AC 01", "US-001/AC 02", "US-002/AC 01"}
+    assert parent(fake.ops[5]).endswith(f"/{tfs['user_stories']['US-001']}")
+    assert rel["value"]["url"].endswith(f"/{tfs['acceptance_criteria']['US-001/AC 01']}")
     # test plan -> static suite per feature -> static suite per story holding that story's TFS test cases
     assert fake.plans[0]["name"].startswith("Fleet")
     assert [s["name"] for s in fake.suites] == ["Trip planning", "US-001 Plan a trip", "Trip search", "US-002 Search trips"]

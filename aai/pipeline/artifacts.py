@@ -17,6 +17,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from . import criteria
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
 
 ARTIFACTS: dict[str, str] = {
@@ -219,9 +220,7 @@ def validate(kind: str, content: str) -> list[str]:
             for f in ("title", "as_a", "i_want", "so_that", "epic", "feature"):
                 if not _str(item.get(f)):
                     problems.append(f"{where}: '{f}' is required")
-            ac = item.get("acceptance_criteria")
-            if not isinstance(ac, list) or not ac or not all(_str(a) for a in ac):
-                problems.append(f"{where}: 'acceptance_criteria' must be a non-empty list of strings")
+            problems += [f"{where}: {x}" for x in criteria.format_problems(item.get("acceptance_criteria"))]
         elif kind == "test_cases":
             for f in ("story_id", "title"):
                 if not _str(item.get(f)):
@@ -277,13 +276,15 @@ def validate_run_config(content: str) -> list[str]:
 
 
 def cross_check(test_cases: list[dict[str, Any]], stories: list[dict[str, Any]]) -> list[str]:
-    """Every story needs at least one test case and every test case must reference a known story."""
+    """Every story needs at least one test case and every test case must reference a known story. The same goes for
+    each acceptance criterion of the stories that have titled criteria (see criteria.py)."""
     story_ids = {s["id"] for s in stories}
     covered = {t["story_id"] for t in test_cases}
     problems = [f"test case {t['id']} references unknown story {t['story_id']}" for t in test_cases
                 if t["story_id"] not in story_ids]
     problems += [f"story {sid} has no test case" for sid in sorted(story_ids - covered)]
-    return problems
+    wrong, uncovered = criteria.case_problems(test_cases, stories)
+    return problems + wrong + uncovered
 
 
 def _trim_closers(content: str) -> str:
@@ -374,6 +375,15 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                               f" ({', '.join(lost[:15])}{'...' if len(lost) > 15 else ''}). To add items use mode"
                               " 'append' with new ids. To really delete items, list every id to delete in remove_ids.")
     problems = validate(kind, content)
+    if not problems and kind in ("user_stories", "test_cases"):
+        data = json.loads(content)
+        if kind == "user_stories":
+            criteria.number(data)
+        else:
+            stories_file = ctx.policy.workspace / ARTIFACTS["user_stories"]
+            if stories_file.exists():
+                criteria.link_cases(data, json.loads(stories_file.read_text(encoding="utf-8")))
+        content = json.dumps(data, ensure_ascii=False)
     if not problems and kind == "dev_plan":
         problems = _unproven_done(ctx.policy.workspace, args["content"], content)
     if kind == "mockup" and ctx.services.get("design_quality"):
@@ -388,8 +398,9 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             uncovered = [x for x in problems if x.endswith("has no test case")]
             problems = [x for x in problems if x not in uncovered]
             if not problems and uncovered:
-                note = (f" Stories still without a test case ({len(uncovered)}): "
-                        + ", ".join(x.split()[1] for x in uncovered[:15]) + ".")
+                note = (f" Still without a test case ({len(uncovered)}): "
+                        + ", ".join(x.removeprefix("acceptance criterion ").removeprefix("story ")
+                                    .removesuffix(" has no test case") for x in uncovered[:15]) + ".")
     if problems:
         return ToolResult(False, f"{kind} not saved. Fix these problems and call save_artifact again:\n- "
                           + "\n- ".join(problems[:20]))

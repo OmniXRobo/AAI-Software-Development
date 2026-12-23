@@ -142,7 +142,7 @@
     return el;
   }
   const COLORS = { application: "#0b3d91", module: "#5b6675", file: "#2f6fb3", class: "#7b3fa0", function: "#8a6d00", business_rule: "#b35c00",
-    screen: "#00796b", field: "#26a69a", task: "#555", defect: "#c62828", security_finding: "#e53935", requirement: "#1565c0", test_case: "#2e7d32",
+    screen: "#00796b", field: "#26a69a", task: "#555", defect: "#c62828", security_finding: "#e53935", requirement: "#1565c0", acceptance_criterion: "#42a5f5", test_case: "#2e7d32",
     approval: "#6d4c41", tfs_work_item: "#455a64" };
   function drawGraph(g, focus, onPick) {
     const W = 900, H = 560, cx = W / 2, cy = H / 2;

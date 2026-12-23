@@ -12,11 +12,11 @@ The user manual is written in English and Arabic and comes with a narrated video
 |---|---|---|---|
 | 1 | Requirements | User (voice or text), requirements agent | The request (spoken in English or Arabic, or typed) becomes `docs/aai/REQUIREMENTS.md`. |
 | 2 | Approve the requirements | Business analyst | Approval is bound to the SHA-256 of the document; a later change invalidates it. |
-| 3 | Epics, features and user stories | Requirements agent | `docs/aai/user_stories.json`: every story has an epic, a feature, "as a / I want / so that" and acceptance criteria. Validation tells a small model exactly what to fix. |
+| 3 | Epics, features and user stories | Requirements agent | `docs/aai/user_stories.json`: every story has an epic, a feature, "as a / I want / so that" and acceptance criteria. The model first lists short criteria; AAI then asks for the detail of one story at a time, so each criterion is an item (`AC 01`, `AC 02` ...) with a title and a full description (starting situation, action, exact result, what is refused). A description that is missing, too short, repeated or only repeats the title is sent back; stories still open after 3 tries fail the row by name, and Retry continues with only those. |
 | 4 | Approve the stories | Business analyst | |
-| 5 | Create them in TFS | AAI (no model) | Epic → Feature → User Story, each linked to its parent (Hierarchy links), acceptance criteria in the TFS field. Ids are recorded; a retry never creates duplicates. |
-| 6a | Test plan, test cases and test data | Test design agent, **in parallel with 6b** | `docs/aai/test_cases.json` (steps, expected results, test data, type). Every story must have a test case. |
-| 6a | Approve, create in TFS | QA lead, AAI | Test cases with "Tested By" links; a test plan with a suite per feature and a requirement-based suite per story. |
+| 5 | Create them in TFS | AAI (no model) | Epic → Feature → User Story, each linked to its parent (Hierarchy links), then each acceptance criterion as a child item of its story when the project has an "Acceptance Criteria" work item type (found by name; `criteria_type` on the TFS connection names another type, `none` turns it off). The story's own Acceptance Criteria field lists them as well, and is the only place when there is no such type (the row says so). Ids are recorded; a retry never creates duplicates. |
+| 6a | Test plan, test cases and test data | Test design agent, **in parallel with 6b** | `docs/aai/test_cases.json` (steps, expected results, test data, type). Every test case names the acceptance criterion it checks (`criterion_id`), and every criterion must have a test case. |
+| 6a | Approve, create in TFS | QA lead, AAI | Test cases with a "Tested By" link to their acceptance criterion (to the story when TFS has no item for it); a test plan with a suite per feature and a requirement-based suite per story. |
 | 6b | Screen mock-ups | UI/UX agent, **in parallel with 6a** | One self-contained HTML mock-up per screen (`docs/aai/mockups/<screen>.html`) in the organisation's theme (Settings → `design`: organisation, colours, font, logo, style notes). Scripts, external resources and event handlers are refused, so a mock-up is safe to preview. |
 | 6b | Approve the design, or ask for a redesign | UI/UX designer or product owner | Not happy: type or speak the change, and/or upload your own mock-up images (PNG, JPEG, WebP, GIF; up to 5). The UI/UX agent redesigns and the design comes back for review. Uploaded images are described to the agent only when a vision-capable local model is configured; otherwise AAI says so and the agent works from the text. |
 | 7 | Technology | Developer | Choose .NET, Java, PHP, Node.js, Python or a custom stack. Then a detail form for that technology: framework, version, data access, build tool; and for every technology: architecture, coding style, database (SQL Server, Oracle, PostgreSQL, MySQL, IBM DB2, SQLite), integrations (REST/OpenAPI, SOAP, Red Hat Fuse / Camel, ActiveMQ / JMS, Kafka, transactional outbox, file exchange), sign-in, test types. The developer can paste the APIs to integrate (URLs, OpenAPI/WSDL locations, queue names) and anything else. |
@@ -80,3 +80,9 @@ speed.
 - Not verified: a run with a real local model (quality of stories, mock-ups, code and manuals), a real test server,
   and applications of 300 to 700 pages. These need the target PC or server and are listed as awaiting external
   verification.
+
+## User story, acceptance criteria, test cases (v32)
+
+The pipeline page and the approval pages show the hierarchy: story, its criteria with their descriptions, and under each
+criterion its test cases, with TFS ids and a list of criteria that have no test case. Stories and test cases made before
+v32 are shown the same way (their criteria have a title only) and are not rewritten, in AAI or in TFS.

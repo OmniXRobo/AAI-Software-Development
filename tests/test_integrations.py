@@ -194,6 +194,7 @@ class FakeTfs:
         self.ops = []
         self.plans = []
         self.suites = []
+        self.types = ["Epic", "Feature", "User Story", "Test Case", "Acceptance Criteria"]
         self.members: dict[int, list[int]] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -209,6 +210,8 @@ class FakeTfs:
         if path.endswith("/Fleet/_apis/wit/wiql"):
             assert "SELECT" in json.loads(request.content)["query"]
             return httpx.Response(200, json={"workItems": [{"id": i} for i in self.items]})
+        if path.endswith("/Fleet/_apis/wit/workitemtypes"):
+            return httpx.Response(200, json={"value": [{"name": n} for n in self.types]})
         if path.endswith("/_apis/wit/workitems") and request.method == "GET":
             ids = [int(i) for i in request.url.params["ids"].split(",")]
             return httpx.Response(200, json={"value": [{"id": i, "fields": self.items[i]} for i in ids if i in self.items]})
