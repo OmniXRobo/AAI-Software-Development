@@ -1,0 +1,70 @@
+"""AAI names the decisive error itself. Found with a real 3B model: a missing bracket took 13 calls and stayed."""
+import shutil
+import subprocess
+
+import pytest
+
+from aai.harness import diagnose
+from aai.harness.policy import Policy
+from aai.harness.tools import ToolContext, _git_diff, _read_file, _write_file, run_argv
+
+BROKEN = "from app.util import round2\n\ndef total(items):\n    return round2(sum(i for i in items)\n"
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    tools = {"read_file", "write_file", "edit_file", "run_command", "git_diff"}
+    return ToolContext(Policy(tmp_path, tools, {"python", "git"}, 60, 4000))
+
+
+def test_a_broken_file_is_named_when_written_when_read_and_at_the_start(ctx):
+    r = _write_file(ctx, {"path": "app/pricing.py", "content": BROKEN})
+    assert r.ok and "SYNTAX ERROR in app/pricing.py, line 4: '(' was never closed" in r.output
+    assert "SYNTAX ERROR" in _read_file(ctx, {"path": "app/pricing.py"}).output
+    assert diagnose.broken_sources(ctx.policy.workspace)[0].startswith("app/pricing.py: line 4: '(' was never closed")
+    fixed = BROKEN.replace("items)\n", "items))\n")
+    assert "SYNTAX" not in _write_file(ctx, {"path": "app/pricing.py", "content": fixed}).output
+    assert diagnose.broken_sources(ctx.policy.workspace) == []
+    assert diagnose.source_files(ctx.policy.workspace) == "app/pricing.py"
+
+
+def test_the_first_error_of_a_failed_test_run_is_on_top(ctx):
+    ws = ctx.policy.workspace
+    (ws / "app").mkdir()
+    (ws / "app/pricing.py").write_text(BROKEN)
+    (ws / "test_a.py").write_text("from app.pricing import total\ndef test(): assert total([]) == 0\n")
+    out = run_argv(ctx.policy, ["python", "-m", "pytest", "-q"]).output
+    assert out.splitlines()[1] == "FIRST ERROR: app/pricing.py line 4: SyntaxError: '(' was never closed"
+    (ws / "app/pricing.py").write_text("def total(items):\n    return 1\n")
+    out = run_argv(ctx.policy, ["python", "-m", "pytest", "-q"]).output
+    assert out.splitlines()[1].startswith("FIRST ERROR: test_a.py line 2: assert 1 == 0")
+
+
+@pytest.mark.parametrize("output,want", [
+    ("[INFO] x\n[ERROR] /w/src/A.java:[12,5] cannot find symbol\n[ERROR] /w/src/B.java:[1,1] other", "/w/src/A.java line 12: cannot find symbol"),
+    ("src/Items.cs(7,9): error CS1002: ; expected [/w/src/App.csproj]", "src/Items.cs line 7: CS1002: ; expected"),
+    ("PHP Parse error:  syntax error, unexpected token \"}\" in /w/a.php on line 3", "/w/a.php line 3: Parse error:  syntax error, unexpected token \"}\""),
+    ("/w/src/a.js:2\nconst x = ;\n          ^\n\nSyntaxError: Unexpected token ';'\n    at x", "/w/src/a.js line 2: SyntaxError: Unexpected token ';'"),
+    ("Traceback (most recent call last):\n  File \"main.py\", line 3, in <module>\n    x()\nNameError: name 'x' is not defined", "main.py line 3: NameError: name 'x' is not defined"),
+    ("everything is fine", "")])
+def test_errors_of_every_language(output, want):
+    assert diagnose.first_error(output) == want
+
+
+def test_syntax_of_other_languages():
+    assert diagnose.syntax_problem("a.json", '{"a": 1,}') and not diagnose.syntax_problem("tsconfig.json", '{\n // note\n "a": 1}')
+    assert diagnose.syntax_problem("a.txt", "((") == ""
+    if shutil.which("node"):
+        assert diagnose.syntax_problem("a.js", "const x = 1;\nconst y = (;\n").startswith("line 2: Unexpected token")
+        assert diagnose.syntax_problem("a.js", "import x from 'node:fs';\nexport default x;\n") == ""
+        assert diagnose.syntax_problem("a.js", "const fs = require('fs');\nmodule.exports = fs;\n") == ""
+    if shutil.which("php"):
+        assert diagnose.syntax_problem("a.php", "<?php\n$a = (1;\n").startswith("line 2:")
+        assert diagnose.syntax_problem("a.php", "<?php\necho 1;\n") == ""
+
+
+def test_a_project_without_git_is_not_an_error(ctx):
+    r = _git_diff(ctx, {})
+    assert r.ok and "no git history" in r.output
+    subprocess.run(["git", "init", "-q", str(ctx.policy.workspace)], check=True)
+    assert "no git history" not in _git_diff(ctx, {}).output

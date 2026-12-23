@@ -25,6 +25,7 @@ from typing import Any, Protocol
 from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError, ToolCall, estimate_tokens
 from ..security.redaction import redact_text
+from . import diagnose
 from .filehash import HASHES
 from .policy import PolicyError
 from .solution_memory import Tracker
@@ -355,6 +356,9 @@ class AgentRunner:
             if verify_cmds:
                 task_text += "\n\nVERIFICATION (run by the harness after finish): " + \
                     "; ".join(" ".join(c) for c in verify_cmds)
+            if agent.id in BUILD_AGENTS:
+                files = diagnose.source_files(ctx.policy.workspace)
+                task_text += ("\n\nFILES IN THE WORKSPACE\n" + untrusted(files)) if files else ""
             state = {"step": 0, "messages": [{"role": "user", "content": task_text}], "action_counts": {},
                      "consecutive_errors": 0, "verify_failures": 0, "strategy_warnings": 0}
         system = ChatMessage("system", self.system_prompt(agent, native))
@@ -391,7 +395,7 @@ class AgentRunner:
                                           + "; ".join(fixed) + ". Do not remove the spring-boot-starter-parent or"
                                           " change its version. The old file is in docs/aai/backups."})
                 hooks.emit("pom_repaired", {"changes": fixed})
-            broken = broken_build_files(ctx.policy.workspace)
+            broken = broken_build_files(ctx.policy.workspace) + diagnose.broken_sources(ctx.policy.workspace)
             if broken and not state.get("broken_notice") == broken:
                 # Found in #39: an earlier edit had left pom.xml invalid ("<version>2.7.5</version>2.7.5</version>"),
                 # and every build failed on it. Name it first, so the agent repairs it before anything else.

@@ -236,8 +236,7 @@ def test_file_hashes_never_trust_a_fresh_file(tmp_path):
     assert h.get(p) != first
     old = time.time() - 60
     os.utime(p, (old, old))
-    if os.name != "nt":
-        time.sleep(2.1)  # the change time must settle too
+    time.sleep(2.1)  # the change time (on Windows: the creation time) must settle too
     h.get(p)
     reads = h.reads
     h.get(p)

@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 from .. import proc
 from ..llm.types import ToolSpec
+from . import diagnose
 from .policy import Policy, PolicyError
 
 
@@ -203,6 +204,8 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     end = min(len(lines), int(args.get("end_line", start + 399)))
     body = "\n".join(f"{i:>5}| {lines[i - 1]}" for i in range(start, end + 1))
     more = f"\n... ({len(lines) - end} more lines)" if end < len(lines) else ""
+    if p.suffix == ".py":
+        more += diagnose.syntax_note(args["path"], "\n".join(lines) + "\n")
     return ToolResult(True, body + more, {"lines": len(lines)})
 
 
@@ -383,6 +386,7 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if missing:
         extra += ("\nThese project classes it imports do not exist: " + ", ".join(missing[:8]) + ". Create each one"
                   " with write_file, or import the class that does exist, before running the build.")
+    extra += diagnose.syntax_note(args["path"], args["content"])
     changed = not (before and same_code(before, args["content"]))
     if not changed:
         extra += ("\nNothing changed: the content is the same as before apart from spaces or line endings. This"
@@ -570,6 +574,7 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if not changed:
         extra += ("\nNothing changed: the file is the same as before apart from spaces or line endings. This is not"
                   " progress; change the code that the problem is in.")
+    extra += diagnose.syntax_note(args["path"], new)
     return ToolResult(True, f"Edited {args['path']}.{extra}", {"diff": _diff(args["path"], text, new),
                                                                "changed": changed})
 
@@ -671,7 +676,8 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
     limit = policy.max_output_chars
     if len(out) > limit:
         out = out[: limit // 2] + "\n... (output truncated) ...\n" + out[-limit // 2:]
-    result = ToolResult(done.returncode == 0, f"exit code {done.returncode}\n{out}",
+    first = diagnose.first_error(out, policy.workspace) if done.returncode else ""
+    result = ToolResult(done.returncode == 0, f"exit code {done.returncode}\n" + (f"FIRST ERROR: {first}\n" if first else "") + out,
                         {"exit_code": done.returncode, "argv": argv,
                          "duration_ms": int((time.monotonic() - t0) * 1000)})
     if policy.results:
@@ -732,6 +738,9 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 
 def _git_diff(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    if not any((d / ".git").exists() for d in (ctx.policy.workspace, *ctx.policy.workspace.parents)):
+        return ToolResult(True, "This project has no git history, so there is nothing to compare. Use list_files and"
+                                " read_file to see the code.")
     policy = Policy(ctx.policy.workspace, {"git_diff"}, {"git"}, ctx.policy.command_timeout,
                     ctx.policy.max_output_chars)
     return run_argv(policy, ["git", "diff", "--stat", "--patch"] if args.get("patch", True) else ["git", "status",
