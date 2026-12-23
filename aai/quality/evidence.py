@@ -840,6 +840,16 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                         # A browser asks for /favicon.ico by itself (Edge does; Playwright's headless shell does
                         # not): its 404 is not an error of the application. Found on the intranet PC with fix v15.
                         real = [f for f in failed if not _favicon(f)]
+                        st0 = r.get("selftest") if isinstance(r.get("selftest"), dict) else {}
+                        if 400 <= int(st0.get("status") or 0) < 500 and st0.get("path"):
+                            # fix v27: the refusal of AAI's own form test is judged by the form check below (a
+                            # business rule may refuse it correctly), not counted again as a page error
+                            api = str(st0["path"]).rstrip("/")
+                            own = re.compile(r"\b4\d\d\b.*" + re.escape(api) + r"/?\)?$")
+                            real = [f for f in real if not own.search(f)]
+                            failed = [f for f in failed if not own.search(f)]
+                            r = {**r, "console": [c for c in r.get("console") or []
+                                                  if not ("Failed to load resource" in c and own.search(c))]}
                         console = [c for c in r.get("console") or [] if not ("Failed to load resource" in c and (
                             _favicon(c.rstrip(")")) or (failed and not real)))]
                         bad = r.get("errors") or console or [f for f in real if f.startswith("5")]
@@ -874,10 +884,25 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                         if st.get("ok"):
                             findings.append(_finding("form", r["path"], f"The form on {r['path']} said the record was"
                                                      f" saved, but {st.get('path')} does not return it."))
+                        elif st.get("status") == 400 and st.get("problems") and st.get("needs_status"):
+                            findings.append(_finding("form", r["path"], f"No user can save a record through"
+                                                     f" {r['path']}: the record the service's own tests call valid needs"
+                                                     f" status {st['needs_status']}, which the form cannot set, and the"
+                                                     f" form's record was refused ({st['problems'][:200]}). A new record"
+                                                     " starts as DRAFT: the rule must accept a new record, or the"
+                                                     " approval must happen on its own screen first."))
+                        elif st.get("status") == 400 and st.get("problems") and st.get("sample"):
+                            # fix v27: filled as the service's tests fill a valid record, it was still refused
+                            findings.append(_finding("form", r["path"], f"The form on {r['path']} refused a record that"
+                                                     f" the service's own tests call valid (filled the same way):"
+                                                     f" {st['problems'][:200]}. A user cannot save such a record through"
+                                                     " this screen."))
                         elif st.get("status") == 400 and st.get("problems"):
                             findings.append(_finding("form", r["path"], f"The form on {r['path']} refused AAI's sample"
-                                                     f" record: {st['problems'][:200]}. Check that a valid record can be"
-                                                     " saved through this screen.", severity="major"))
+                                                     f" record: {st['problems'][:200]}. AAI could not tell which values"
+                                                     " the business rules accept, so this is reported, not blocking;"
+                                                     " check that a valid record can be saved through this screen.",
+                                                     severity="major"))
                         else:
                             findings.append(_finding("form", r["path"], f"The form on {r['path']} does not save: HTTP"
                                                      f" {st.get('status')}" + (f" ({st['problems'][:200]})" if st.get("problems")

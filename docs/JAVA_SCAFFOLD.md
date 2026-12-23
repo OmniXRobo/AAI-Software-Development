@@ -269,3 +269,32 @@ org.h2.Driver"). The row showed only the exit code, and the model could not chan
 
 Checked with real offline Maven: the 8 damaged copies (fix v24) were repaired, and each one's target/app.jar was
 started with run.json's settings. All 8 started; before this fix, 4 of them stopped.
+
+## The form test meets the business rules (fix v27)
+
+Found on the intranet PC: platform verification failed on /screens/trip-recording.html. The form test set every
+Boolean to false, and the rule "Trip must be approved" refused that record, correctly. AAI's own refused request
+was then counted again as a blocking browser error, and three fix cycles were spent on a rule that was right.
+
+- **Valid values.** For each field a business rule reads, the form test uses the value of the record that the
+  service's own tests call valid (`sample()` in the create service test). That includes Booleans such as
+  "approved". Its marker goes only into text fields that no rule reads. Other fields are filled as before.
+- **A real refusal still fails, with its cause.** If the form refuses that valid record, the finding is blocking:
+  "a record the service's own tests call valid". If the valid record needs a status the form cannot set (a new
+  record starts as DRAFT), the finding says that no user can save a record through the screen. If AAI cannot tell
+  which values the rules accept, the refusal is reported but doesn't block.
+- **No double count.** The failed request of AAI's own form test is judged by the form check only, not also as a
+  browser error on the page.
+- The system test (row 19) runs the same checks, so it gets the same fix. The load test (row 20) only reads pages.
+
+Checked with a real browser and offline Maven on a copy whose TripApproval rule needs approved = true. Before this
+fix, it produced exactly the PC's findings (a blocking browser error plus the form refusal). Now the record is saved
+and the gate passes. A copy whose valid record needs status APPROVED fails with the "no user can save" finding.
+
+## No console windows on Windows (fix v27)
+
+Found on the intranet PC: a black cmd.exe window kept blinking over the browser while AAI worked. The AAI service
+runs detached, without a console, so Windows opened a new console window for every console program it started
+(Maven through mvn.cmd, java, git, the test server). `aai/winproc.py`, loaded with the aai package, gives every
+process AAI starts the CREATE_NO_WINDOW flag, unless the caller set its own flags (the launcher's detached start
+keeps its own). Output capture, timeouts and stopping are unchanged.
