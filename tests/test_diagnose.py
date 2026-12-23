@@ -68,3 +68,45 @@ def test_a_project_without_git_is_not_an_error(ctx):
     assert r.ok and "no git history" in r.output
     subprocess.run(["git", "init", "-q", str(ctx.policy.workspace)], check=True)
     assert "no git history" not in _git_diff(ctx, {}).output
+
+
+def test_names_that_are_not_defined(ctx):
+    r = _write_file(ctx, {"path": "app/pricing.py", "content": "def total(items):\n    return round2(sum(items))\n"})
+    assert r.ok and "NOT DEFINED in app/pricing.py: round2." in r.output
+    good = """from __future__ import annotations
+import os.path as osp
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from x import Y
+COUNT = 0
+class A:
+    size = 3
+    def f(self, n: Y) -> A:
+        global LATER
+        LATER = [k for k in range(n) if (m := k)]
+        def g():
+            nonlocal n
+            n += 1
+            return __file__, __class__, LATER
+        return osp, g, COUNT, lambda q: q
+try:
+    import json
+except ImportError as e:
+    print(e)
+with open("a") as fh:
+    print(fh, json)
+"""
+    assert diagnose.undefined_names(good) == []
+    assert diagnose.undefined_names("from x import *\nprint(y)\n") == []
+
+
+def test_no_false_alarm_in_real_code():
+    from pathlib import Path
+    root = Path(diagnose.__file__).parents[1]
+    assert {f.name: n for f in root.rglob("*.py") if (n := diagnose.undefined_names(f.read_text(encoding="utf-8")))} == {}
+
+
+def test_pytest_in_the_wrong_folder(ctx):
+    (ctx.policy.workspace / "app").mkdir()
+    out = run_argv(ctx.policy, ["python", "-m", "pytest", "-q"], cwd="app").output
+    assert "FIRST ERROR: pytest found no tests in the folder app. Run it in the project folder" in out

@@ -683,6 +683,8 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
     if len(out) > limit:
         out = out[: limit // 2] + "\n... (output truncated) ...\n" + out[-limit // 2:]
     first = diagnose.first_error(out, policy.workspace) if done.returncode else ""
+    if done.returncode == 5 and "pytest" in argv and workdir != policy.workspace.resolve():
+        first = f"pytest found no tests in the folder {cwd}. Run it in the project folder: cwd \".\"."
     result = ToolResult(done.returncode == 0, f"exit code {done.returncode}\n" + (f"FIRST ERROR: {first}\n" if first else "") + out,
                         {"exit_code": done.returncode, "argv": argv,
                          "duration_ms": int((time.monotonic() - t0) * 1000)})

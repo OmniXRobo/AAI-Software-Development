@@ -98,9 +98,40 @@ def syntax_problem(path: str, content: str) -> str:
         return found
 
 
+def undefined_names(content: str) -> list[str]:
+    """Names that a Python file uses but neither defines nor imports. Small models drop the import lines when they write
+    a file again."""
+    import builtins
+    import symtable
+    try:
+        top = symtable.symtable(content, "file", "exec")
+    except (SyntaxError, ValueError):
+        return []
+    if re.search(r"^\s*from\s+\S+\s+import\s+\*|\b(?:globals|exec|__getattr__)\b", content, re.M):
+        return []  # names can come from anywhere
+    known = {s.get_name() for s in top.get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()}
+    known |= set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__path__", "__annotations__", "__class__", "WindowsError"}
+    used: set[str] = set()
+    scopes = [top]
+    while scopes:
+        scope = scopes.pop()
+        scopes += scope.get_children()
+        for s in scope.get_symbols():
+            if s.is_global() and s.is_assigned():
+                known.add(s.get_name())  # "global x" in a function
+            elif s.is_referenced() and (s.is_global() or scope is top):
+                used.add(s.get_name())
+    return sorted(used - known)
+
+
 def syntax_note(path: str, content: str) -> str:
     """What to add to the answer of read_file and write_file ('' when the file is fine)."""
     problem = syntax_problem(path, content)
+    if not problem and path.endswith(".py"):
+        names = undefined_names(content)
+        if names:
+            return (f"\nNOT DEFINED in {path}: {', '.join(names[:8])}. The file uses them but does not import or define"
+                    " them, so it fails when it runs. Add the missing import or definition.")
     return f"\nSYNTAX ERROR in {path}, {problem}. The program cannot run until this is fixed: fix it now." if problem else ""
 
 
