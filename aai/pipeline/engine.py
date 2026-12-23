@@ -338,7 +338,7 @@ class PipelineEngine:
         self.pdf: Any = None               # callable(html) -> bytes, for the user manual PDF
         self.render_png: Any = None        # callable([html]) -> [png], slides of the manual videos
         self.speech: Any = None            # SpeechService (Piper), narration of the manual videos
-        self.manual_video: dict[str, Any] = {"required": True, "rate": 1.0}
+        self.manual_video: dict[str, Any] = {"fail_without_video": False, "rate": 1.0}
         self.design_defaults: dict[str, Any] = {}  # settings "design": organisation, colours, fonts
         orchestrator.finish_checks.append(self._artifact_finish_check)
         orchestrator.retry_handlers.append(self._retry_whole_app)
@@ -1551,6 +1551,8 @@ class PipelineEngine:
             return False
         project = self.orch.project(p["project_id"])
         cfg = self.manual_video or {}
+        from ..native_probe import forget
+        forget("piper")  # a Retry after a fix checks the voice engine again, without restarting AAI
         video = None
         if self.speech is not None and self.render_png is not None:
             from .manual_video import make_video
@@ -1579,10 +1581,21 @@ class PipelineEngine:
             msg += ". Missing manual: " + ", ".join(names[lg] for lg in missing)
         if no_video:
             msg += ". Video not made: " + "; ".join(f"{names[lg]}: {why}" for lg, why in no_video.items())
-        if cfg.get("required", True) and (missing or no_video):
+        no_pdf = [lg for lg in res["languages"] if not res["manuals"][lg]["pdf"]]
+        # The help site and the PDFs are the manual: without them the row fails. The narrated videos are extra: a
+        # missing video is a warning unless "pipeline.manual_video.fail_without_video" is true. ("required" was
+        # written into every aai.json with its old default, so it no longer decides this.)
+        if missing or no_pdf:
+            self._set_stage(stage["id"], "failed", evidence=res, message=msg + ". Fix this and retry the stage.")
+            return False
+        if no_video and cfg.get("fail_without_video", False):
             self._set_stage(stage["id"], "failed", evidence=res, message=msg + ". Fix this (for a voice: copy the"
                             " Piper voice of the language into models/piper) and retry the stage.")
             return False
+        if no_video:
+            res = dict(res, warnings=[f"No narrated video in {names[lg]}" for lg in no_video])
+            msg += (". Warning: only the narrated video is missing; the help site and the PDFs are published and the"
+                    " release goes on")
         self._set_stage(stage["id"], "succeeded", evidence=res, message=msg)
         return True
 

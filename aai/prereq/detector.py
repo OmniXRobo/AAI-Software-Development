@@ -137,14 +137,15 @@ def vc_runtime_status() -> dict[str, Any]:
                 if not ok:
                     res |= {"reason": "Older than 14.40: speech (Piper, Whisper) cannot load and the service may "
                                       "crash.",
-                            "resolution": "Use the AAI package with the bundled runtime, or install the Microsoft "
-                                          "Visual C++ 2015-2022 Redistributable (x64) 14.40 or later. For llama.cpp, "
+                            "resolution": "Run AAI's patch installer (v31 or later): it copies AAI's own C++ "
+                                          "runtime 14.51 into runtime\\python, no administrator needed. For llama.cpp, "
                                           "copy msvcp140*.dll, vcruntime140*.dll and concrt140.dll from AAI's "
                                           "runtime\\python folder next to llama-server.exe."}
                 return item | res
     return item | {"status": "missing", "version": None, "path": None,
                    "reason": "msvcp140.dll not found.",
-                   "resolution": "Install the Microsoft Visual C++ 2015-2022 Redistributable (x64) 14.40 or later."}
+                   "resolution": "Run AAI's patch installer (v31 or later): it copies AAI's own C++ runtime "
+                                 "14.51 into runtime\\python, no administrator needed."}
 
 
 def detect_browser(p: Prereq) -> dict[str, Any]:

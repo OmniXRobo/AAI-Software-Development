@@ -345,6 +345,7 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     (ws / "docs/aai/screenshots/trip-create.png").write_bytes(
         (Path(__file__).parents[1] / "docs/verification/ui_access_policies.png").read_bytes())
     P.confirm(p, "po_acceptance", user=users["product_owner"], ok=True)
+    P.manual_video = {"fail_without_video": True, "rate": 1.0}  # a missing video is only a warning by default (v31)
     drive(f)
     # user manual in English and Arabic -> help site, PDFs and narrated videos, before the production approval.
     # Only the English voice is installed at first: the release waits, and says which voice is missing.

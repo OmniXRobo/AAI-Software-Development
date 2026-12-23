@@ -149,8 +149,8 @@ Stated plainly so nobody relies on something that has not been proven.
 50. The narrated manual videos (one English, one Arabic) are slides with spoken narration: each slide is a section's
     screenshot (or its key points) and the offline Piper voice reads the section. They are not screen recordings of
     the application being used. A video is made only when the Piper voice of that language is in `models/piper`;
-    without it the "Publish the user manual" stage stops and says which voice to copy (set
-    `pipeline.manual_video.required` to `false` to publish without videos). Verified with synthetic test voices;
+    without it the "Publish the user manual" stage succeeds with a warning that says which voice is missing (set
+    `pipeline.manual_video.fail_without_video` to `true` to make it stop instead). Verified with synthetic test voices;
     the sound of the real English and Arabic voices has to be checked on the target PC.
 
 ## Voice orchestrator (added 2026-12-05)

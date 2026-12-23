@@ -64,9 +64,10 @@ The help page shows the video at the top, and a "▶ Play this part" link under 
 that section. The language is remembered: the next F1 opens the manual directly in the language chosen last.
 
 Needed on the PC: the English and Arabic Piper voices in `models/piper` (for example `en_US-lessac-medium` and
-`ar_JO-kareem-medium`, each `.onnx` with its `.onnx.json`). Without a voice the stage stops and names the missing
-language; after copying the voice, retry the stage. To publish without videos, set
-`"pipeline": {"manual_video": {"required": false}}` in `config/aai.json`. `rate` (default 1.0) changes the speaking
+`ar_JO-kareem-medium`, each `.onnx` with its `.onnx.json`). Since v31 a missing video is a warning: the stage
+succeeds when the help site and the PDFs of both languages are published, and names the language and the cause of
+each missing video. A missing help site or PDF still fails the stage. To make the release wait for both videos, set
+`"pipeline": {"manual_video": {"fail_without_video": true}}` in `config/aai.json` (`required` is no longer read). `rate` (default 1.0) changes the speaking
 speed.
 
 ## What is verified, and what is not
