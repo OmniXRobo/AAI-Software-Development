@@ -27,7 +27,8 @@ Stated plainly so nobody relies on something that has not been proven. Brought u
    The platform corrections are in this build; the repeat run needs the GPU server
    (`docs/GPU_SERVER_RECOMMENDATION.md`). Agent quality with stronger models is unmeasured until then.
 2. The program and its test suite run on Windows Server in the automatic tests, and version 1.0.26 runs on a user's
-   Windows PC. The full installer, Windows Credential Manager and the service scripts are not part of the automatic tests.
+   Windows PC. The full installer and the upgrade are installed and tested there too. Windows Credential Manager and a
+   double-click on the `.cmd` files are not part of the automatic tests.
 3. Prerequisite detection of installed programs (registry, `Program Files`, `vswhere`) was not tested on a PC that has
    all of them.
 4. Arabic UI strings were written by the developer and need review by a native speaker.

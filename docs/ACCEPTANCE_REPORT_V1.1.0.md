@@ -11,13 +11,13 @@ Ubuntu. The raw results are in the repository under `docs/verification/`.
 | 1 | Existing functions still work | Passed | Full test suite on Linux, Windows and PostgreSQL |
 | 2 | Interface redesigned and consistent | Passed | Every page opened in four browsers, English and Arabic |
 | 3 | Critical workflows work | Passed with a scripted model | Pipeline, approval, deployment and restore tests |
-| 4 | Agents work more efficiently | Passed | See "Speed" and "Real local model" |
+| 4 | Agents work more efficiently | Partly | Less text for the model and faster pages are measured. A better result with a real model is not proven: see "Real local model" |
 | 5 | Builds and tests give real evidence | Passed | PHP, Node.js and .NET tests are now really run |
 | 6 | Security and permission tests | Passed | Hostile requests to every route, role tests |
-| 7 | Install, backup, restore, upgrade | Passed on Linux | "Installation". @@WIN@@ |
+| 7 | Install, backup, restore, upgrade | Passed on Windows and Linux | "Installation" |
 | 8 | Database content kept | Passed | Record counts before and after upgrade and rollback |
 | 9 | No critical or high defect open | None known | The remaining limits are below |
-| 10 | Windows and Linux | Passed for the program and tests | Automatic tests on both |
+| 10 | Windows and Linux | Passed for the program and tests | Automatic tests and installers on both |
 | 11 | Installer and documents | Delivered | This folder and the installer |
 | 12 | Acceptance report | This document | |
 
@@ -39,6 +39,7 @@ environment can run only a very small model, and that model did not finish the p
 | The agent saw the real error late, below pages of output | Small models repaired the wrong thing | First real error, file and line on top |
 | AAI's own shortened notes were copied into source files | Broken files and endless loops | Small files stay in the conversation, notes are never accepted as content |
 | A small model could write the same text until its limit | Minutes lost for each answer | Stopped, and the finished part is kept |
+| The Windows installer left out a part of Python when it installed into another folder than its own | Installation stopped at step 7 | Fixed, and tested on Windows with every change |
 | Four versions of tables, dialogs and messages | Inconsistent pages, missing Arabic | One set of parts for all pages |
 
 ## Architecture changes
@@ -80,25 +81,48 @@ The scripted model gives the same answers in both versions, so its number of cal
 
 ## Real local model
 
-Qwen2.5 3B (4 bit) with llama.cpp on 4 processors, six programming tasks with hidden tests, at most 15 steps and 10 minutes
-each. Three of the tasks were also used to find the defects above, so they are not an independent measure.
+Qwen2.5 3B (4 bit) with llama.cpp on 4 processors, six programming tasks with hidden tests, at most 15 steps for each. Three of the tasks were also used to find the defects above, so they are not an independent measure.
 
-@@MODEL@@
+| | patch-035 | 1.1.0, first run | 1.1.0, second run |
+|---|---:|---:|---:|
+| Tasks finished (hidden tests pass) | 0 of 6 | 0 of 6 | 1 of 6 |
+| Code compiles at the end | 5 of 6 | 5 of 6 | 5 of 6 |
+| Said it was done although it was not | 1 | 1 | 0 |
+| Wrong tool calls | 57 % | 25 % | 32 % |
+| Model calls | 63 | 69 | 75 |
+| Total time | 14 minutes | 34 minutes | 49 minutes |
+| Speed of the model during the run | 7.0 tokens/s | 3.9 tokens/s | 5.2 tokens/s |
+
+What this shows, plainly:
+
+* **A model of this size cannot do this work alone, with either version.** One task of six finished in one of two runs. That can
+  be chance.
+* Wrong tool calls fell by almost half or more. AAI now tells the model where the error is and accepts more ways of writing an edit.
+* **The tasks took longer with 1.1.0.** The old version often gave up early after four errors in a row; the new one goes on.
+  Other tests ran on the same computer during the first run, and the model itself was slower in both runs, so the times cannot
+  be compared exactly.
+* Whether a stronger model finishes more tasks was not measured. `python -m aai.llm.agentic_bench` runs the same tasks on any PC.
 
 ## Tests
 
 | Test | Result |
 |---|---|
-@@TESTS@@
+| Whole suite on Ubuntu (unit, integration, API, database, browser) | 607 passed, 0 failed, 6 skipped |
+| Whole suite on Windows Server 2025 | 596 passed, 0 failed, 17 skipped |
+| Whole suite with AAI's data in PostgreSQL | 606 passed, 0 failed, 7 skipped |
+| Every page, English and Arabic, in Edge, Firefox and WebKit (Safari's engine) | 102 page views in each, no script error, no server error, no missing text |
+| Every page in Chromium with the accessibility rules WCAG 2.1 A and AA, light and dark, desktop and tablet | 204 page views, 0 violations |
+| Hostile requests on Windows and Linux | 456 requests, 0 problems |
+| Baseline before the upgrade, for comparison | 512 passed, 6 skipped |
 
-Skipped tests need something that is not there: real voice models (3) and, on one system each, a PostgreSQL server or
+Skipped tests need something that is not there: real voice models (3), and on one system each a PostgreSQL server or
 programs of the other operating system.
 
 ## Security review
 
 * Sign-in, sessions, CSRF, roles, project access, file paths, commands and SQL were read and tested. 456 hostile requests went to
   every route except 12 that start long work or end the session: no server error, no foreign data, no script accepted.
-* `bandit` reports no high finding. Its 20 medium findings were read one by one: fixed SQL parts with placeholders (16),
+* `bandit` reports no high finding. Its 19 medium findings were read one by one: fixed SQL parts with placeholders (15),
   comparisons with an address (2) and AAI's own test reports as XML (2).
 * `pip-audit` finds no known vulnerable package.
 * Production still needs a person's approval. No security control was weakened.
@@ -108,12 +132,27 @@ AAI. For untrusted code, run AAI under its own low-privilege account or in a vir
 
 ## Installation
 
-@@INSTALL@@
+The real packages were installed and used by a program (`tools/installer_check.py`) on Windows Server 2025 and on Linux. It runs
+again with every change of the program.
+
+| Step | Checked | Windows | Linux |
+|---|---|---|---|
+| New installation of 1.1.0, start | Sign-in over HTTP, version, project, page | Passed | Passed |
+| Backup, all pipeline stages deleted, restore | Every count as before, sign-in | Passed | Passed |
+| Upgrade of an installed 1.0.26 | Version 1.1.0 answers; projects, pipeline, sign-offs, users and files as before | Passed | Passed |
+| Upgrade started a second time | Changes nothing | Passed | Passed |
+| Undo | Version 1.0.26 answers, content as before | Passed | Passed |
+| Upgrade again after the undo | As the first time | Passed | Passed |
+| Upgrade from `patch-028` and from `patch-035` | Content as before; undo returns to the same patch | Not run | Passed |
+| Damaged package, damaged database | Refused with the reason, nothing changed | Not run | Passed |
+
+The packages carry SHA-256 values for every file and a list of all components (`SBOM.json`). Nothing is downloaded during
+the installation.
 
 ## What was not tested
 
-* The upgrade by double-click on a real Windows PC. The same program was run on Linux, and AAI's test suite on Windows.
-* The user's own PC, a graphics card, and models that are larger than 3 billion parameters.
+* A double-click on `APPLY_PATCH.cmd`. The program that it starts was run on Windows, but not the click itself.
+* The user's own PC with its real pipeline, a graphics card, and models that are larger than 3 billion parameters.
 * Real TFS, Active Directory, Exchange, SQL Server and Oracle systems (test doubles were used), and real microphones.
 * The Arabic texts by a native speaker.
 
