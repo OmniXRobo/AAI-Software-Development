@@ -3,6 +3,7 @@
 Set AAI_TEST_BROWSER to the full path of a browser to use that one; without it Playwright's own Chromium is used."""
 import importlib.util
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -21,8 +22,8 @@ def app(tmp_path_factory):
     server.should_exit = True
 
 
-@pytest.fixture(scope="module")
-def browser():
+@contextmanager
+def browser_or_skip():
     with sync_api.sync_playwright() as p:
         path = os.environ.get("AAI_TEST_BROWSER") or next((x for x in ("/opt/pw-browsers/chromium",) if Path(x).is_file()), None)
         try:
@@ -31,6 +32,12 @@ def browser():
             pytest.skip(f"no browser to test with: {str(e).splitlines()[0]}")
         yield b
         b.close()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with browser_or_skip() as b:
+        yield b
 
 
 @pytest.fixture

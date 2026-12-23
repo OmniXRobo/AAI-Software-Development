@@ -3,8 +3,6 @@
 Found on the intranet PC: Java 1.8, no javac, no Maven. The recovery agent then looped on sudo, apt-get, wget, curl,
 tar, 7z and sh, wrote a text file named apache-maven-3.8.4-bin.tar.gz and extract_maven.sh, and used up its attempts.
 """
-import json
-import os
 import shutil
 import sys
 from pathlib import Path

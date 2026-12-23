@@ -106,7 +106,7 @@ def test_a_story_the_model_cannot_detail_does_not_lose_the_others(tmp_path):
     assert res.status == "succeeded" and "4 detailed" in res.summary and len(gw.prompts) == 1  # only the open story
 
 
-def test_retry_of_the_row_continues_with_the_open_stories(factory, fake_server, env):
+def test_retry_of_the_row_continues_with_the_open_stories(factory, fake_server, env):  # noqa: F811
     users, fake, pid = env
     model, bad = Model(), [True]
 
@@ -130,7 +130,7 @@ def test_retry_of_the_row_continues_with_the_open_stories(factory, fake_server, 
 
 @pytest.mark.parametrize("types,cfg,said", [(["User Story"], {}, "no 'Acceptance Criteria' work item type"),
                                            (["User Story", "Acceptance Criteria"], {"criteria_type": "none"}, "keeps acceptance criteria")])
-def test_without_the_type_test_cases_link_to_the_story(factory, fake_server, env, types, cfg, said):
+def test_without_the_type_test_cases_link_to_the_story(factory, fake_server, env, types, cfg, said):  # noqa: F811
     users, fake, pid = env
     fake.types = types
     c = factory.connections

@@ -1,9 +1,7 @@
 """Offline regression tests for V1.0.22; run with Python 3.11+."""
-import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest

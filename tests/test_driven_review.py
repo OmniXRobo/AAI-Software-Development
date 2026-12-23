@@ -1,5 +1,4 @@
 """Code review driven by AAI (fix v17): found on the intranet PC, #59 never produced a review."""
-import json
 import sys
 from pathlib import Path
 

@@ -1,0 +1,6 @@
+data/
+bin/
+obj/
+publish/
+node_modules/
+__pycache__/

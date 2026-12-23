@@ -1126,7 +1126,7 @@ def test_retry_after_a_person_cancelled_the_running_development_task(factory, fa
     model = Model()
     fake_server.replies = model
     p = P.start(project_id=pid, request="Transport app", created_by="admin")
-    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
     fake_server.replies = _dev_item(model, ["D1"])
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
     tid = o.create_task(project_id=pid, title="[Pipeline] Build the application", agent_id="autonomous_coding",
@@ -1202,7 +1202,7 @@ def test_retry_is_accepted_on_the_running_row_of_a_cancelled_pipeline(factory, f
     model = Model()
     fake_server.replies = model
     p = P.start(project_id=pid, request="Transport app", created_by="admin")
-    ws = _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
+    _to_development(f, users, model, fake_server, p, [{"id": "D1", "title": "Trip rules", "status": "todo"}])
     fake_server.replies = _dev_item(model, ["D1"])
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
     tid = o.create_task(project_id=pid, title="[Pipeline] Build the application", agent_id="autonomous_coding",

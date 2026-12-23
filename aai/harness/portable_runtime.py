@@ -101,6 +101,9 @@ def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[
     env["npm_config_offline"] = "true"
     env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
     env["DOTNET_NOLOGO"] = "1"
+    # Without these, every .NET build leaves build servers running for minutes, which hold the project's files open.
+    env["MSBUILDDISABLENODEREUSE"] = "1"
+    env["UseSharedCompilation"] = "false"
     env["COMPOSER_DISABLE_NETWORK"] = "1"
     caches = folder / "caches"
     if (caches / CACHES["maven"]).is_dir():

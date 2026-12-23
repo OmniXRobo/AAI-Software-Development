@@ -473,12 +473,13 @@ class AgentRunner:
             from . import driven_review
             from ..quality import system_test
             url = system_test.url_from(task.get("instructions") or "")
-            if driven_review.enabled() and url and driven_review.applies(Path(ctx.policy.workspace)):
+            ws = Path(ctx.policy.workspace)
+            if driven_review.enabled() and url and (driven_review.applies(ws) or system_test.applies(ws)):
                 # Tests on the test server run by AAI against the deployed app (fix v18; see quality/system_test).
                 state["system_test_done"] = True
                 hooks.emit("system_test", {"url": url})
                 try:
-                    verdict, md, ev = system_test.run(Path(ctx.policy.workspace), url)
+                    verdict, md, ev = system_test.run(ws, url, commands=verify_cmds or None)
                 except Exception as e:  # noqa: BLE001 - reported, never a pass
                     return self._fail(hooks, state, f"The system test could not run: {e}", "")
                 saved = self.registry.execute(ctx, "save_artifact", {"kind": "test_report", "content": md})

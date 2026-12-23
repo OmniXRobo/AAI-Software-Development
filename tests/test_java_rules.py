@@ -66,7 +66,7 @@ def test_fill_writes_unique_and_overlap_checks_with_tests_into_the_create_servic
     monkeypatch.setattr("aai.harness.tools.run_argv", fake_run)
     notes = java_rules.fill(None, None, Ctx(ws), Hooks(), {"step": 0})
     assert notes and "US-003, US-004" in notes[0]
-    svc = (ws / f"src/main/java/com/example/bustripwebapp/service/TripCreateService.java").read_text()
+    svc = (ws / "src/main/java/com/example/bustripwebapp/service/TripCreateService.java").read_text()
     assert "// AAI rules for US-003, US-004" in svc and "already exists" in svc and "overlaps another one" in svc
     assert "isBefore" in svc and "repository.findAll()" in svc
     test = (ws / "src/test/java/com/example/bustripwebapp/service/TripCreateServiceTest.java").read_text()

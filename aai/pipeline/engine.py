@@ -39,7 +39,7 @@ from . import criteria
 from . import recovery as recovery_mod
 from ..harness import prereq_gate
 from ..harness.loop import BUILD_AGENTS
-from .. import kits
+from .. import kits, starters
 from .artifacts import ARTIFACTS, validate
 
 log = logging.getLogger(__name__)
@@ -91,7 +91,8 @@ TECH_DETAILS: dict[str, list[dict[str, Any]]] = {
     "dotnet": [
         {"key": "framework", "label": "Framework", "multiple": False, "choices": [
             "ASP.NET Core MVC", "ASP.NET Core Razor Pages", "Blazor Server", "ASP.NET Core Web API + Angular",
-            "ASP.NET Core Web API + React"]},
+            "ASP.NET Core Web API + React",
+            {"label": starters.STARTERS["dotnet"][1], "verify": starters.STARTERS["dotnet"][0]}]},
         {"key": "version", "label": "Version", "multiple": False, "choices": [".NET 8 (LTS)", ".NET 6", ".NET Framework 4.8"]},
         {"key": "data_access", "label": "Data access", "multiple": False, "choices": [
             "Entity Framework Core", "Dapper", "ADO.NET"]},
@@ -110,11 +111,13 @@ TECH_DETAILS: dict[str, list[dict[str, Any]]] = {
         {"key": "framework", "label": "Framework", "multiple": False, "choices": [
             {"label": "Laravel", "verify": [["composer", "install"], ["php", "artisan", "test"]]},
             {"label": "Symfony", "verify": [["composer", "install"], ["php", "bin/phpunit"]]},
-            {"label": "Plain PHP with Composer", "verify": [["composer", "install"], ["php", "vendor/bin/phpunit"]]}]},
+            {"label": "Plain PHP with Composer", "verify": [["composer", "install"], ["php", "vendor/bin/phpunit"]]},
+            {"label": starters.STARTERS["php"][1], "verify": starters.STARTERS["php"][0]}]},
         {"key": "version", "label": "Version", "multiple": False, "choices": ["PHP 8.3", "PHP 8.2", "PHP 8.1"]},
     ],
     "node": [
-        {"key": "framework", "label": "Front end", "multiple": False, "choices": ["React", "Angular", "Vue"]},
+        {"key": "framework", "label": "Front end", "multiple": False, "choices": [
+            "React", "Angular", "Vue", {"label": starters.STARTERS["node"][1], "verify": starters.STARTERS["node"][0]}]},
         {"key": "version", "label": "Version", "multiple": False, "choices": ["Node.js 20 (LTS)", "Node.js 22 (LTS)"]},
     ],
     "python": [
@@ -522,6 +525,8 @@ class PipelineEngine:
             if own:
                 text += "\n\nREVIEWER FEEDBACK ON YOUR PREVIOUS RESULT (fix all of it, newest last):\n" + "\n".join(
                     f"- {n['detail'][:1500]}" for n in own[-3:])
+        if d.get("plan") and tech.get("id") in starters.STARTERS:
+            text += starters.describe(self._workspace(p))
         return text + "\n\n" + _RULES
 
     def _verify(self, p: dict[str, Any], d: dict[str, Any]) -> list[list[str]]:
@@ -1112,6 +1117,8 @@ class PipelineEngine:
                                                encoding="utf-8")
         if stage["status"] == "pending" and d.get("plan"):
             tech = p["context"].get("technology") or {}
+            if starters.fits(tech):
+                starters.install(self._workspace(p), tech["id"])
             kits.install(self._workspace(p), tech.get("id") or "")
             if tech.get("id") == "java" and "gradle" not in json.dumps(tech.get("verify") or []).lower():
                 # A Spring Boot project starts from AAI's pom.xml (parent, offline version, Java 17), never from one
@@ -1336,7 +1343,8 @@ class PipelineEngine:
         try:
             gate = self.evidence_gate or ev_mod.run_gate
             res = gate(ws, language=LANGUAGE.get(tech.get("id") or "", "python"),
-                                  previous=ctx.get("last_evidence"), browser=self.browser_checks)
+                                  previous=ctx.get("last_evidence"), browser=self.browser_checks,
+                                  commands=tech.get("verify") or None)
         except Exception as e:  # noqa: BLE001 - a crash of the gate is a failure, never a pass
             self._set_stage(stage["id"], "failed", message=f"The verification could not run: {e}")
             return False
