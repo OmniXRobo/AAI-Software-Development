@@ -74,6 +74,9 @@ def endpoints(ws: Path) -> list[dict[str, Any]]:
         sids = [str(x) for x in (plan.get(item) or {}).get("stories") or []]
         allowed = [r for r in (role_id((stories.get(s) or {}).get("as_a") or "") for s in sids) if r in every]
         allowed = sorted(set(allowed or every) | {"admin"})
+        if item not in plan and sh["kind"] == "transition" and sh["verb"] in ("approve", "reject"):
+            from .java_approval import approver_roles  # fix v29: AAI's own decisions, for the approving roles
+            allowed = approver_roles(ws)
         method, path = {"create": ("POST", root), "list": ("GET", root), "details": ("GET", root + "/{id}"),
                         "update": ("PUT", root + "/{id}"), "delete": ("DELETE", root + "/{id}"),
                         "transition": ("POST", f"{root}/{{id}}/{sh['verb']}")}[sh["kind"]]
@@ -227,9 +230,11 @@ def foundation(ws: Path) -> dict[str, Any]:
     ws = Path(ws)
     base = base_package(ws)
     every = roles(ws)
-    eps = endpoints(ws)
     written = []
     pom = ensure_pom(ws)
+    from . import java_approval
+    written += java_approval.ensure(ws)  # fix v29: Approve and Reject on the approval screens
+    eps = endpoints(ws)
     cfg = ws / "src/main/java" / base.replace(".", "/") / "config" / "SecurityConfig.java"
     if not cfg.is_file() or SECURITY_MARK in cfg.read_text(encoding="utf-8", errors="replace"):
         cfg.parent.mkdir(parents=True, exist_ok=True)

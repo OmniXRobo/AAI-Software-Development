@@ -528,6 +528,7 @@ const cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
       r.forms = await page.$$eval('form', es => es.length);
       r.selects = await page.$$eval('select', es => es.map(s => ({ id: s.id || s.name, options: s.options.length })));
       r.built = await page.evaluate(() => document.body && document.body.getAttribute('data-aai-built'));
+      r.parts = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid]')).map((e) => e.getAttribute('data-testid')));
       r.text = await page.evaluate(() => document.body ? document.body.innerText.slice(0, 20000) : '');
       r.selftest = await page.evaluate(async () => window.aaiSelfTest ? await window.aaiSelfTest() : null);
       if (cfg.shots) { r.screenshot = cfg.shots + '/' + (p.replace(/[^a-z0-9]+/gi, '_') || 'root') + '.png';
@@ -606,6 +607,8 @@ def browser_check(base: str, pages: list[str], headers: dict[str, str], cookies:
                     r["forms"] = page.eval_on_selector_all("form", "es => es.length")
                     r["selects"] = page.eval_on_selector_all("select", "es => es.map(s => ({id: s.id || s.name, options: s.options.length}))")
                     r["built"] = page.evaluate("() => document.body && document.body.getAttribute('data-aai-built')")
+                    r["parts"] = page.evaluate("() => Array.from(document.querySelectorAll('[data-testid]'))"
+                                               ".map((e) => e.getAttribute('data-testid'))")
                     r["text"] = page.evaluate("() => document.body ? document.body.innerText.slice(0, 20000) : ''")
                     # fix v19: a screen's form must really save; AAI's screens carry a self-test (java_ui.py)
                     r["selftest"] = page.evaluate("async () => window.aaiSelfTest ? await window.aaiSelfTest() : null")
@@ -867,6 +870,16 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                     if r.get("built") == "false":
                         findings.append(_finding("screen", f"notbuilt:{r['path']}", f"{r['path']} is marked 'Not built"
                                                  " yet': no plan item implements this approved screen.", severity="major"))
+                    elif r.get("built") == "true" and isinstance(r.get("parts"), list):
+                        # fix v28: a built screen shows the parts of its approved design (search, filter, table, ...)
+                        from ..harness.java_ui import design_gaps
+                        sid = str(r["path"]).rsplit("/", 1)[-1].removesuffix(".html")
+                        missing = design_gaps(ws, sid, r["parts"])
+                        if missing:
+                            findings.append(_finding("design", f"parts:{r['path']}", f"{r['path']} does not follow its"
+                                                     f" approved design (docs/aai/mockups/{sid}.html): the design has"
+                                                     f" {', '.join(missing)}, the built screen does not.",
+                                                     severity="major"))
                     st = r.get("selftest")
                     if isinstance(st, dict):
                         st = {**st, "page": r["path"], "confirmed": None}
@@ -879,6 +892,21 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                                 except httpx.HTTPError:
                                     st["confirmed"] = False
                         forms.append(st)
+                        # fix v29: on an approval screen the self-test approves the saved record through the page
+                        dec = st.get("decision")
+                        if isinstance(dec, dict) and not dec.get("ok"):
+                            findings.append(_finding("approval", r["path"], f"Approve on {r['path']} does not work for"
+                                                     f" the saved record: HTTP {dec.get('http')}, its status is"
+                                                     f" {dec.get('status') or 'unknown'}"
+                                                     + (f" ({str(dec['problems'])[:200]})" if dec.get("problems") else "")
+                                                     + "."))
+                        appr = st.get("approval")
+                        if isinstance(appr, dict) and int(appr.get("status") or 0) not in (200, 201):
+                            findings.append(_finding("approval", f"seed:{r['path']}", f"Before saving on {r['path']},"
+                                                     f" AAI could not give the record the approval it needs (step"
+                                                     f" '{appr.get('step')}': HTTP {appr.get('status')}"
+                                                     + (f", {str(appr['problems'])[:200]}" if appr.get("problems") else "")
+                                                     + ").", severity="major"))
                         if st.get("ok") and st.get("confirmed") is not False:
                             continue
                         if st.get("ok"):
@@ -909,6 +937,21 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
                                                                                else "") + (", the record is not in the list"
                                                                                            if st.get("status") in (200, 201) else "") + "."))
                 ev["forms"] = forms
+                # fix v29: one language at a time; a name with no Arabic form shows English in the Arabic page
+                try:
+                    from ..harness import java_app as _ja
+                    from ..harness.java_ui import language_gaps
+                    gaps = language_gaps(ws) if _ja.applies(ws) else {}
+                except Exception:  # noqa: BLE001 - a report, never a crash of the gate
+                    gaps = {}
+                for sid, names in gaps.items():
+                    where = "/" if sid == "home" else f"/screens/{sid}.html"
+                    findings.append(_finding("language", where, f"In Arabic, {where} shows English: "
+                                             f"{', '.join(names[:12])}. AAI has no Arabic name for "
+                                             + ("it" if len(names) == 1 else "them") + ": add each as \"English\":"
+                                             " \"Arabic\" under \"terms\" in docs/aai/translations.json (the app name as"
+                                             " \"app\": {\"en\": ..., \"ar\": ...}).", severity="major"))
+                ev["languages"] = {"missing_arabic": gaps}
                 found_ids = {h for pg in pages.values() for h in pg.get("help_ids", [])}
                 found_ids |= {h for r in browser_rows or [] for h in r.get("help_ids") or []}
                 ev["screens"] = {s: s in found_ids for s in screens}
