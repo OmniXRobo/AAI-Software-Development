@@ -731,6 +731,11 @@ class PipelineEngine:
                 out.append(n)
         return out
 
+    def _notes_only_owned(self, p: dict[str, Any], notes: list[dict[str, Any]]) -> bool:
+        """fix v25: the findings name only files AAI writes itself, which the model may not change (#68)."""
+        from ..harness.loop import _only_owned
+        return _only_owned(self._workspace(p), "\n".join(f"- [{n.get('stage')}] {n.get('detail', '')}" for n in notes))
+
     def _wrote_code(self, task_id: int) -> bool:
         """Did the task change files other than its documents (save_artifact does not count)?"""
         events = self.orch.events(task_id)
@@ -808,7 +813,7 @@ class PipelineEngine:
             if problem:
                 return problem
             notes = [n for n in self._open_notes(p) if n.get("stage") not in (d["key"], None)]
-            if notes and not self._wrote_code(task_id):
+            if notes and not self._wrote_code(task_id) and not self._notes_only_owned(p, notes):
                 return (f"you have not changed any code in this task, but the {notes[-1]['stage']} stage sent the"
                         " work back with findings to fix. Fix them in the code with write_file or edit_file.")
             return None

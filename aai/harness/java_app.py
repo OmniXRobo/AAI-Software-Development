@@ -181,11 +181,34 @@ def ensure_pom(ws: Path) -> list[str]:
     pom = ws / "pom.xml"
     text = pom.read_text(encoding="utf-8")
     changed = []
+    for starter in ("spring-boot-starter-web", "spring-boot-starter-data-jpa", "spring-boot-starter-validation"):
+        # fix v26: the scaffold's controllers, repositories and checks need them at run time; without the web
+        # starter the jar builds, its tests pass, and the application exits at once (no web server)
+        if not re.search(rf"<artifactId>\s*{starter}\s*</artifactId>", text):
+            block = ("\n    <dependency>\n      <groupId>org.springframework.boot</groupId>\n"
+                     f"      <artifactId>{starter}</artifactId>\n    </dependency>")
+            text = text.replace("<dependencies>", "<dependencies>" + block, 1)
+            changed.append(starter)
     if "spring-boot-starter-security" not in text:
         block = ("\n    <dependency>\n      <groupId>org.springframework.boot</groupId>\n"
                  "      <artifactId>spring-boot-starter-security</artifactId>\n    </dependency>")
         text = text.replace("<dependencies>", "<dependencies>" + block, 1)
         changed.append("spring-boot-starter-security")
+    # fix v26: run.json starts target/app.jar on H2, so the driver must be in the jar. Found on the intranet PC: after
+    # v24 rebuilt pom.xml, H2 was test-only, the tests passed, and the app stopped with "Cannot load driver class:
+    # org.h2.Driver" in every verification.
+    h2 = re.search(r"<dependency>(?:(?!</dependency>).)*?<artifactId>\s*h2\s*</artifactId>(?:(?!</dependency>).)*?"
+                   r"</dependency>", text, re.S)
+    if h2 is None:
+        block = ("\n    <dependency>\n      <groupId>com.h2database</groupId>\n      <artifactId>h2</artifactId>\n"
+                 "      <scope>runtime</scope>\n    </dependency>")
+        text = text.replace("<dependencies>", "<dependencies>" + block, 1)
+        changed.append("H2 database driver (runtime) for the test start")
+    elif re.search(r"<scope>\s*(test|provided)\s*</scope>|<optional>\s*true\s*</optional>", h2.group(0)):
+        fixed = re.sub(r"<scope>\s*(test|provided)\s*</scope>", "<scope>runtime</scope>", h2.group(0))
+        fixed = re.sub(r"\s*<optional>\s*true\s*</optional>", "", fixed)
+        text = text[:h2.start()] + fixed + text[h2.end():]
+        changed.append("H2 database driver now in the application (it was test-only)")
     if not re.search(r"<finalName>\s*app\s*</finalName>", text):
         if re.search(r"<finalName>.*?</finalName>", text, re.S):
             text = re.sub(r"<finalName>.*?</finalName>", "<finalName>app</finalName>", text, count=1, flags=re.S)
