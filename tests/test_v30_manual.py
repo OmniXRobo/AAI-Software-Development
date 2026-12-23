@@ -22,17 +22,17 @@ def test_the_manual_describes_only_what_the_application_has_in_both_languages(tm
                                            ' || !tripRecording.getApproved()) {\n            problems.add("Trip must be'
                                            ' approved");\n        }\n        // AAI:RULES-END'))
     java_app.foundation(ws)
-    (ws / "docs/aai/mockups/trip-archiving.html").write_text("<h1>أرشيف الرحلات</h1>", encoding="utf-8")
+    (ws / "docs/aai/mockups/trip-maintenance.html").write_text("<h1>صيانة الرحلات</h1>", encoding="utf-8")
     docs = manual_writer.build(ws)
     en, ar = docs["en"], docs["ar"]
     assert validate("user_manual", en) == [] and validate("user_manual_ar", ar) == []
     assert section_ids(en) == section_ids(ar)
     ids = section_ids(en)
-    assert ids[0] == "home" and {"trip-approval", "trip-recording", "trip-archiving", "faq", "roles"} <= set(ids)
+    assert ids[0] == "home" and {"trip-approval", "trip-recording", "trip-maintenance", "faq", "roles"} <= set(ids)
     approval = en.split("{#trip-approval}")[1].split("\n## ")[0]
     assert "**Approve**" in approval and "Approve: Admin and Fleet Manager." in approval
     assert "- **Trip Id**: text (required)" in approval and "Number of Seats" not in en
-    archiving = en.split("{#trip-archiving}")[1].split("\n## ")[0]
+    archiving = en.split("{#trip-maintenance}")[1].split("\n## ")[0]
     assert "not available in this version" in archiving and "### Fields" not in archiving
     recording = en.split("{#trip-recording}")[1].split("\n## ")[0]
     assert '"Trip must be approved"' in recording and "approve it on the Trip Approval screen first" in recording

@@ -382,3 +382,27 @@ Now:
 - the patch installer copies AAI's own C++ runtime 14.51 into runtime\python when a file there is missing or older
   (`aai/prereq/vc_runtime.py`). Windows loads that copy before System32's, so no administrator and no
   Redistributable are needed; the messages now say so.
+
+## v33: the trip lifecycle screens (cancel, reschedule, archive, history, statistics, notifications)
+
+Found on the intranet PC: Trip Archiving, Trip Cancellation Rescheduling, Trip History, Trip Notifications and Trip
+Statistics stayed "Not built yet". They are actions on a trip or views over trips, not record types, so no plan item
+made anything for them.
+
+Now `aai/harness/java_lifecycle.py` builds them for a scaffolded app whose record types share a key (tripId, in two
+record types at least). Every record with the same tripId is the same real trip, whichever screen saved it; a trip
+with a recording record is finished. The rules are the ones the user chose on 23 December 2026:
+- only an admin cancels, reschedules or archives (SecurityConfig and access_matrix.json); every role sees the screens;
+- cancelling and rescheduling need a reason; a finished, cancelled or archived trip cannot be cancelled or rescheduled;
+- a new date must pass the business rules of a new record (the create services' `check`), otherwise nothing
+  changes; the trip's approvals go back to Pending, so it cannot be recorded until approved again;
+- only a finished or cancelled trip can be archived; nothing is deleted; a cancelled or archived trip takes no new
+  records on any screen;
+- history: every create, approve, reject, cancel, reschedule and archive, with who, when, before and after;
+- notifications are inside the application only: a user sees what others did to the trips they created, an admin
+  sees every change made by others;
+- statistics: per status, and per month of the trip date with approved, rejected, cancelled and rescheduled.
+
+AAI also writes stories US-LC1 to US-LC5 with detailed acceptance criteria and test cases TC-LC*-* (v32 format), a
+done plan item `<subject>-lifecycle`, and a JPA test that names them. These stories are not sent to Azure DevOps.
+The files carry the application foundation's mark, so the model cannot edit them and AAI rewrites them.

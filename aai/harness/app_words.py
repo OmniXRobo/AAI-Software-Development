@@ -69,6 +69,8 @@ STATUS = {
     "INACTIVE": ("Inactive", "غير نشط"), "SCHEDULED": ("Scheduled", "مجدول"),
     "RESCHEDULED": ("Rescheduled", "معاد جدولتها"), "IN_PROGRESS": ("In progress", "قيد التنفيذ"),
     "DONE": ("Done", "منجز"), "FAILED": ("Failed", "فشل"),
+    # fix v33: the trip lifecycle (aai/harness/java_lifecycle.py)
+    "RECORDED": ("Recorded", "مسجلة"), "PLANNED": ("Planned", "مخطط لها"), "CREATED": ("Created", "أُنشئت"),
 }
 # Transition verbs (java_scaffold.TRANSITIONS) as buttons, and the message after them
 VERBS = {
