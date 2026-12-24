@@ -161,6 +161,19 @@ def test_pause_the_agents_and_resume_them(app, page):  # noqa: F811
     assert f.orchestrator.holds() == {}
 
 
+def test_a_tab_chosen_while_the_workspace_still_loads_stays(app, page):  # noqa: F811
+    page.route("**/ws/c*", lambda r: (page.wait_for_timeout(700), r.continue_()))  # conversations and checkpoints answer late
+    choose(page, 2)
+    go(page, "workspace")
+    page.click(BY("ws-tab-run"))
+    page.wait_for_timeout(2500)
+    assert page.locator(BY("rn-compile")).is_visible()
+    page.click(BY("ws-tab-changes"))
+    page.click(BY("ws-tab-run"))
+    page.wait_for_timeout(1200)
+    assert page.locator(BY("rn-compile")).is_visible()
+
+
 def test_run_and_debug_a_test_from_the_editor(app, page):  # noqa: F811
     f = app[0]
     put(f, 2, "shop/total.py", "def total(prices):\n    amount = 0\n    for p in prices:\n        amount += p\n    return amount\n")

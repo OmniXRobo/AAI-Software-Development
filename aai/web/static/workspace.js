@@ -317,9 +317,11 @@
     }
     async function changesTab() {
       const cps = await loadCps(S.cp);
+      if (activeTab !== "changes") return;  // the person chose another tab in the meantime
       if (!cps.length) return panel.replaceChildren(h("p", { class: "empty" }, t("no_data")));
       const cid = Number(cpSel.value); S.cp = cid;
       const d = await api("GET", `/api/ws/checkpoints/${cid}/changes`);
+      if (activeTab !== "changes") return;
       const diffBox = h("div", { testid: "ws-diff" });
       const review = (body) => guarded(async () => { const r = await api("POST", `/api/ws/checkpoints/${cid}/review`, body); toast(JSON.stringify(r).slice(0, 200)); await loadTree(); await changesTab(); if (S.file) await openFile(S.file).catch(() => {}); });
       const showDiff = (path) => guarded(async () => {
@@ -361,12 +363,13 @@
         h("div", { class: "row" }, cmd, h("button", { class: "btn", testid: "ws-run", onclick: run }, t("ws_run"))), out);
     }
     async function tasksTab() {
-      const rows = await api("GET", `/api/tasks?project_id=${pid}`);
+      const rows = await api("GET", `/api/tasks?project_id=${pid}`), form = can("task.create") ? await taskForm(pid) : "";
+      if (activeTab !== "tasks") return;
       panel.replaceChildren(h("ul", { class: "ws-check", testid: "ws-tasks" }, rows.map((r) => h("li", {},
         h("span", { class: `ws-tick s-${r.status}` }, r.status === "succeeded" ? "☑" : "☐"), ` #${r.id} ${r.title} `, h("span", { class: "muted small" }, nameOf[r.agent_id] || r.agent_id), " ", pill(r.status),
         " ", A({ onclick: () => { S.task = r.id; show("logs"); } }, t("ws_logs")),
         " ", A({ onclick: () => guarded(async () => { const c = await api("GET", `/api/tasks/${r.id}/checkpoint`); if (!c.checkpoint_id) throw new Error("No checkpoint for this task"); S.cp = c.checkpoint_id; show("changes"); }) }, t("ws_changes"))))),
-        can("task.create") ? await taskForm(pid) : null);
+        form);
     }
     async function logsTab() {
       if (!S.task) { panel.replaceChildren(h("p", { class: "empty" }, t("no_data"))); return; }
@@ -388,6 +391,7 @@
     }
     async function contextTab() {
       const [p, tr] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/projects/${pid}/ws/tree`)]);
+      if (activeTab !== "context") return;
       const docs = tr.files.filter((f) => f.path.startsWith("docs/"));
       panel.replaceChildren(h("p", {}, h("b", {}, p.name), ` · ${p.scenario} · ${p.automation_mode}`), p.description ? h("p", { dir: "auto" }, p.description) : null,
         p.knowledge ? h("p", { class: "muted" }, `Index: ${p.knowledge.files} files, ${p.knowledge.lines} lines, ${p.knowledge.symbols} symbols`) : null,
@@ -413,7 +417,7 @@
       chat), h("div", { class: "card" }, tabs, panel), progress.el);
     await Promise.all([loadTree(), progress.update(), live.update()]);
     await loadConvs();
-    show("changes");
+    if (!activeTab) show("changes");
     every(5000, async () => {
       if (!progress.el.isConnected) return;
       await progress.update();
