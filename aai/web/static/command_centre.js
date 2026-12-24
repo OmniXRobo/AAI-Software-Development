@@ -113,7 +113,7 @@
       $("kill-indicator").classList.toggle("hidden", !d.kill_switch);
       navCount("approvals", d.approvals_pending_all ?? d.approvals_pending);
       const busy = (x) => Number(["running", "paused", "queued"].includes(x.status));
-      const coding = reads && (d.recent_tasks || []).filter((x) => x.agent_id === "autonomous_coding").sort((a, b) => busy(b) - busy(a) || b.id - a.id)[0];
+      const coding = reads && (d.recent_tasks || []).filter((x) => x.agent_id === "autonomous_coding" && (pid || ["running", "paused"].includes(x.status))).sort((a, b) => busy(b) - busy(a) || b.id - a.id)[0];
       if (coding && coding.id !== dpId) { dpId = coding.id; dp = window.AAI.developmentProgress.panel(`/api/tasks/${dpId}/development-progress`); } else if (!coding) { dp = null; dpId = null; }
       const signature = JSON.stringify([d, cc, approvals, pipelines]);
       if (signature === last) { if (dp) await dp.update(); return; }

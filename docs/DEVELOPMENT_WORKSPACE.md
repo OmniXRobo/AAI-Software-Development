@@ -8,13 +8,18 @@ next to the agents that change them.
 
 | Area | What it does | Where |
 |---|---|---|
-| File explorer | All workspace files, grouped by folder; refreshes every 5 s. ✎ marks files a person changed. New file and Delete file. Build folders (`bin`, `obj`, `target`, `node_modules`, caches) are hidden | left |
+| File explorer | All workspace files in folders that open and close; refreshes every 5 s. ✎ marks files a person changed. New file and Delete file. Build folders (`bin`, `obj`, `target`, `node_modules`, caches) are hidden | left |
 | Search | Text (plain or regex), file names (wildcards) and symbols (from the project index) | left |
 | Editor | Syntax colouring for Python, Java, C#, PHP, JavaScript/TypeScript, SQL, HTML/XML, CSS and shell; Save creates a checkpoint first | centre |
-| Outline and dependencies | Symbols of the open file; what it imports (resolved to project files) and which files import it. "Index project now" builds the index when it is missing | centre |
-| Agent chat | Conversations per project with one agent or a group; text or voice input; history kept and resumable | right |
+| Open files | Several files in tabs; a dot marks text that is not saved; it stays when you visit another page | centre |
+| Structure (outline and dependencies) | Symbols of the open file; what it imports (resolved to project files) and which files import it. "Index project now" builds the index when it is missing | right |
+| Assistant | Conversations per project with one agent or a group; text or voice input; history kept and resumable | right |
+| Agents | What the agents of this project do now, and how far the development is | right |
 | Run and debug | Compile, run all tests or one, start the application, and debug: stop at a line, see values, go line by line, ask the value of an expression. See below | bottom |
 | Changes | Compare the workspace with any checkpoint; side-by-side blocks; accept all, reject all, reject one file, keep selected blocks, revert the workspace | bottom |
+| Problems | Syntax mistakes (Python, JSON, XML), errors of the last compile and test run, open security findings; a click opens the line | bottom |
+| Git | Uncommitted changes, their text, commit, history | bottom |
+| Traceability | Each story with its code, tests, test result and state | bottom |
 | Terminal | Build, test and debug commands from the allowed executable list, run in the workspace without a shell | bottom |
 | Tasks | Checklist of the project's tasks with status, links to each task's execution log and changes, and the new-task form | bottom |
 | Execution log | Every recorded step of a task: actions, tool output, verification commands and results, errors | bottom |

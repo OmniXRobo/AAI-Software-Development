@@ -8,12 +8,13 @@ scanning, not an independent penetration test.
 | Threat | Control | Verified by |
 |---|---|---|
 | Default / weak credentials | No default account; first administrator created interactively by the installer; ≥12 chars, 3 character classes, common-password and username checks; PBKDF2-SHA256 600,000 iterations | tests |
-| Session theft | Random tokens stored only as SHA-256; HttpOnly, SameSite=Strict cookie (Secure flag when `server.tls` is set); expiry | tests |
+| Session theft | Random tokens stored only as SHA-256; HttpOnly, SameSite=Strict cookie (Secure flag when `server.tls` is set); replaced every 24 hours, and a token used after its replacement ends the session and is audited (1.5.0); ends after the last use and at a fixed maximum; people see and end their sessions; no password or token in browser storage | `test_sessions.py` |
 | CSRF | Per-session token required in `X-CSRF-Token` for every state-changing request | `test_api.py` |
 | XSS | Strict CSP (`default-src 'self'`, no inline script), DOM built with `textContent` only | code review, UI run |
 | Privilege escalation | RBAC on every endpoint, project-level access, stage approvers; administrators are not automatic business approvers | tests |
 | Self-approval | Requester cannot decide own approval; one decision per user | tests |
 | Tampered approvals | Approval bound to artifact SHA-256; changed artifact invalidates it. Checked again before development and each deployment (1.3.0) | tests |
+| Full Auto Mode goes around a control | It never approves `production_release` and never overrides a failed check; only four roles can allow it; every automatic step is audited with the person who allowed it (1.5.0) | `test_autopilot.py` |
 | One person starts and releases a delivery | Segregation of duties in the approval engine: starter and people who changed files by hand cannot approve `production_release`; writers cannot approve their rule version (1.3.0) | tests |
 | AAI releases without a person | Automatic approvals never cover `production_release` and `operations`; earlier ones no longer count (1.3.0) | tests |
 | Stolen password | Optional or required second factor (TOTP): each code once, five wrong codes stop the account for 15 minutes, key outside the database, recovery codes hashed (1.4.0) | `test_people_security.py` |

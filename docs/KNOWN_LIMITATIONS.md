@@ -1,7 +1,21 @@
 # Known limitations
 
-Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.4.1
+Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.5.0
 (24 December 2026).
+
+## Version 1.5.0
+
+* Full Auto Mode was tested with scripted model answers. How often it reaches the end with a real local model is unmeasured. It does
+  not make a weak model stronger: what the model cannot write after all attempts is set aside and named in the report.
+* "Another model" is tried only when a second model is installed and answers.
+* Full Auto Mode stops for the production release, for a decision a person rejected, and for missing tools or servers. This is intended.
+* The estimate counts only steps that were measured on this installation. Before the first finished delivery there is none.
+* A rule, data model or workflow that agents wrote was approved automatically. The report lists every such approval as not reviewed by a person.
+* The local test server runs the application on the AAI PC. It is not a separate machine and says nothing about a real server.
+* The problems panel finds syntax mistakes in Python, JSON and XML files. For other languages it shows the errors of the last compile and test run.
+* The editor has no automatic completion. Files left unsaved stay only while the browser tab is open.
+* "Stay signed in" is as safe as the Windows account of the PC. On a shared PC leave it off.
+* The new Arabic texts were written without a native speaker. The new screens were checked in Chromium, not yet in Edge on Windows.
 
 ## Version 1.4.1
 

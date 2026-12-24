@@ -328,3 +328,5 @@ Object.assign(window.I18N.ar, { reject_reason: "اكتب سبب الرفض في 
 Object.assign(window.LABEL_EN, { agent_group: "Group", inputs: "Needs as input", outputs: "Delivers", succeeds_with: "Counts as done with" });
 Object.assign(window.LABEL_AR, { agent_group: "المجموعة", responsibility: "المسؤولية", inputs: "المدخلات", outputs: "المخرجات", succeeds_with: "تُعد منجزة عند",
   superseded: "حلّ محلها إصدار أحدث", retired: "متوقفة" });
+Object.assign(window.LABEL_AR, { local_test_server: "هذا الجهاز خادماً للاختبار", max_children: "أقصى عدد للمهام الفرعية", max_depth: "أقصى عمق للمهام الفرعية", max_total: "أقصى عدد إجمالي للمهام الفرعية",
+  second_factor_roles: "الأدوار التي تحتاج إلى عامل ثانٍ", separation_of_duties: "الفصل بين المهام" });

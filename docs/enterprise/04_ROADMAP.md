@@ -44,5 +44,6 @@ stable checkpoint. A phase does not end with an open critical defect. One versio
 | 3 | Done, 24 December 2026. D-01 to D-07, D-09 to D-11 and S-05 are closed, each with a test in `tests/test_enterprise_core.py` or `tests/test_autopilot.py`. Open: A-03 (the circle of imports) is frozen by `tests/test_architecture.py` and removed in Phase 5 | 1.3.0 |
 | 4 | Done, 24 December 2026. A rule, a data model and a workflow go from draft to approval to generated tests; the schema and its changes run on real SQLite, PostgreSQL and MySQL. Left for later: approval with conditions | 1.4.0 |
 | 5, first part | Done early, 24 December 2026: the design stage works screen by screen, because one task for 33 stories did not finish | 1.4.1 |
+| Mandatory improvements | Done, 24 December 2026: lasting sign-in, Full Auto Mode, completion report, command centre, workspace, one design. See [06](06_AUTONOMY_SESSIONS_AND_SCREENS.md). Covers most of phase 7 | 1.5.0 |
 | Early pilot run | Next. Needs the owner's PC with its model | |
 | 5 | After the pilot run. Also: move the .NET starting point from .NET 8, which is out of support since November 2026 | |
