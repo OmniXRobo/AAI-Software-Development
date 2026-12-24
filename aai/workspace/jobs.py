@@ -213,12 +213,13 @@ class Job:
         for p in self._procs:
             if p.poll() is None or os.name != "nt":
                 proc.kill_tree(p)
+        status = {"user": "stopped", "time": "failed"}.get(self._ended_by, status)
+        if status == "failed" and not self.error:
+            self.error = diagnose.first_error(self._out, self.ws)
+        shutil.rmtree(self.tmp, ignore_errors=True)  # before the end is told: whoever sees it finds nothing left
         with self._lock:
-            self.status = {"user": "stopped", "time": "failed"}.get(self._ended_by, status)
-            if self.status == "failed" and not self.error:
-                self.error = diagnose.first_error(self._out, self.ws)
+            self.status = status
             self.phase, self.stopped, self.ended = "", None, time.monotonic()
-        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def stop(self, why: str = "user") -> None:
         with self._lock:
