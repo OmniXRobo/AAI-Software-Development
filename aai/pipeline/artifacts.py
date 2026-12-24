@@ -17,7 +17,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from . import criteria, requirements_check
+from . import criteria, requirements_check, template_text
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
 
 ARTIFACTS: dict[str, str] = {
@@ -120,7 +120,30 @@ def atomic_text(path, content):
     finally:
         tmp.unlink(missing_ok=True)
 
+# Earlier versions of these documents are kept in docs/aai/history/ when another one takes their place.
+VERSIONED = {"requirements", "user_stories", "test_cases"}
+HISTORY = "docs/aai/history"
+
+
+def keep_version(workspace: Path, kind: str, label: str) -> str | None:
+    """Copy the current document to the history, once for each label (a task saves the same file many times)."""
+    current = workspace / ARTIFACTS[kind]
+    if kind not in VERSIONED or not current.is_file():
+        return None
+    copy = workspace / HISTORY / f"{current.stem}.{label}{current.suffix}"
+    if copy.exists():
+        return None
+    atomic_text(copy, current.read_text(encoding="utf-8"))
+    return copy.relative_to(workspace).as_posix()
+
+
 def artifact_path(kind: str, **fmt: Any) -> str:
+    if re.fullmatch(r"(epic|feature|user_?stor(y|ies)|stor(y|ies)|acceptance_criteri(on|a))s?", kind.strip().lower().replace(" ", "_")) \
+            and kind != "user_stories":
+        # Found on the intranet PC (#100): the agent tried to save an epic four times, then gave up.
+        raise ValueError(f"There is no artifact kind '{kind}'. Epics, features and acceptance criteria are saved inside"
+                         " the user stories: use kind 'user_stories' with a JSON array in which every story names its"
+                         " 'epic' and 'feature' and holds its 'acceptance_criteria'")
     if kind not in ARTIFACTS:
         raise ValueError(f"Unknown artifact kind '{kind}'. Known: {', '.join(sorted(ARTIFACTS))}")
     return ARTIFACTS[kind].format(**fmt)
@@ -335,6 +358,18 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                           " fix the code instead, or call finish.")
     if mode == "append" and kind == "run_config":
         mode = "replace"  # one object: always the whole file
+    if kind in ("user_stories", "test_cases") and previous.strip():
+        # Template entries saved by an older AAI make place for real ones; the old file stays in the history.
+        try:
+            old_items = json.loads(previous)
+        except json.JSONDecodeError:
+            old_items = None
+        drop = set(template_text.template_ids(kind, old_items))
+        if drop:
+            previous = json.dumps([i for i in old_items if str(i.get("id")) not in drop], ensure_ascii=False)
+            previous = "" if previous == "[]" else previous
+    elif kind == "requirements" and mode == "append" and template_text.problems(kind, previous):
+        previous = ""
     if mode == "append" and previous.strip():
         # Large documents can be written section by section (small local models cannot emit them in one reply).
         if ARTIFACTS[kind].endswith(".json"):
@@ -376,7 +411,7 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
             return ToolResult(False, f"{kind} not saved: replacing the file would delete {len(lost)} existing items"
                               f" ({', '.join(lost[:15])}{'...' if len(lost) > 15 else ''}). To add items use mode"
                               " 'append' with new ids. To really delete items, list every id to delete in remove_ids.")
-    problems = validate(kind, content)
+    problems = validate(kind, content) or template_text.problems(kind, content)
     if not problems and kind in ("user_stories", "test_cases"):
         data = json.loads(content)
         if kind == "user_stories":
@@ -416,6 +451,9 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         revision = ctx.policy.resolve(f"docs/aai/design_history/{group}/{kind}/{name or 'design'}/{digest}.txt", for_write=True)
         if not revision.exists():
             atomic_text(revision, previous)
+    if path.is_file() and path.read_text(encoding="utf-8") != content:
+        keep_version(ctx.policy.workspace, kind, f"before-task-{ctx.task_id}" if ctx.task_id else
+                     "version-" + hashlib.sha256(path.read_bytes()).hexdigest()[:12])
     atomic_text(path, content)
     if ARTIFACTS[kind].endswith(".json"):
         size = f"{len(json.loads(content))} items"

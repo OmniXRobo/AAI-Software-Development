@@ -1655,6 +1655,18 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                 options=body.options, created_by=ctx.user.username)
         return f.pipelines.get(pid)
 
+    @app.post("/api/requirements-package")
+    async def requirements_package(request: Request, project_id: int, name: str = "", load: bool = False,
+                                   remove_others: bool = False, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        """Check a ZIP of requirements written outside AAI and say what loading it would change; with load=true, load it."""
+        from starlette.concurrency import run_in_threadpool
+        check_project(ctx, project_id)
+        data = await request.body()  # at most 50 MB (middleware.OWN_LIMITS)
+        if not load:
+            return await run_in_threadpool(f.requirements.check, project_id, data, remove_others=remove_others)
+        return await run_in_threadpool(lambda: f.requirements.load(project_id, data, user=ctx.user, name=name,
+                                                                   remove_others=remove_others))
+
     @app.get("/api/pipelines/{pid}")
     def get_pipeline(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         return pipeline_for(ctx, pid)

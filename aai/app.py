@@ -41,6 +41,7 @@ from .pipeline import artifacts as artifacts_mod
 from .maps.engine import MapStore
 from .patches.manager import PatchManager
 from .pipeline.engine import PipelineEngine
+from .pipeline.requirements_package import RequirementsPackages
 from .quality import defects as defects_mod
 from .quality.security import SecurityScanner
 from .reports.engine import ReportEngine
@@ -121,6 +122,8 @@ class Factory:
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
                                         max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
+        self.requirements = RequirementsPackages(orchestrator=self.orchestrator, pipelines=self.pipelines,
+                                                 knowledge=self.knowledge, audit=self.audit)
         self.support = SupportEngine(self.db, gateway=self.gateway, orchestrator=self.orchestrator,
                                      pipelines=self.pipelines, audit=self.audit, cfg=settings.data.get("support", {}))
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)

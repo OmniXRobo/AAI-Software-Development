@@ -640,6 +640,32 @@
     body.replaceChildren(...parts);
   });
 
+  // Requirements written outside AAI: check the ZIP, show what changes, then load it (requirements_package.py)
+  function requirementsPackage(pid) {
+    const file = h("input", { type: "file", accept: ".zip", testid: "rp-file" }), out = h("div", { testid: "rp-result", dir: "auto" });
+    const list = (items) => h("ul", {}, items.slice(0, 15).map((x) => h("li", {}, x)), items.length > 15 ? h("li", { class: "muted" }, t("rp_more").replace("{n}", items.length - 15)) : null);
+    const send = (load, others) => { const f = file.files[0]; return api("POST", `/api/requirements-package?project_id=${pid}&load=${load}&remove_others=${others}&name=${encodeURIComponent(f.name)}`, new Blob([f], { type: "application/zip" })); };
+    const check = async (others) => {
+      if (!file.files[0]) { file.focus(); return; }
+      const r = await send(false, others), c = r.counts;
+      const only = h("input", { type: "checkbox", testid: "rp-remove-others", checked: others, onchange: () => guarded(() => check(only.checked)) });
+      out.replaceChildren(...[
+        h("p", { class: r.ok ? "all-good" : "error", role: r.ok ? "status" : "alert" }, t(r.ok ? "rp_ok" : "rp_bad")),
+        r.problems.length ? list(r.problems) : null,
+        r.ok ? h("p", { testid: "rp-counts" }, `${num(c.stories)} ${t("ac_stories")} · ${num(c.criteria)} ${t("ac_criteria")} · ${num(c.test_cases)} ${t("ac_tests")} · ${num(c.business_rules)} ${t("rp_rules")} · ${num(c.documents)} ${t("rp_docs")}`) : null,
+        r.ok && r.epics.length ? list(r.epics.map((e) => `${e.epic} (${num(e.stories)})`)) : null,
+        r.warnings.length ? h("div", { class: "notice" }, list(r.warnings)) : null,
+        r.others.length && c.stories ? h("div", {}, h("h4", {}, t("rp_others")), list(r.others.map((s) => `${s.id} ${s.title}`)), h("label", { class: "inline" }, only, h("span", {}, t("rp_remove_others")))) : null,
+        r.removed.length ? h("div", { testid: "rp-removed" }, h("h4", {}, t("rp_removed")), list(r.removed)) : null,
+        r.ok ? h("p", {}, r.pipeline ? t("rp_restart").replace("{n}", r.pipeline.id) : t("rp_none")) : null,
+        r.ok ? h("button", { class: "btn primary", testid: "rp-load", onclick: () => guarded(async () => {
+          if (!await confirmed(t("rp_question"), t("rp_load"))) return;
+          await send(true, others); toast(t("rp_done")); route(); }) }, t("rp_load")) : null].filter(Boolean));
+    };
+    file.addEventListener("change", () => out.replaceChildren());
+    return h("details", { class: "card", testid: "requirements-package" }, h("summary", {}, t("rp_title")), h("p", { class: "muted" }, t("rp_intro")),
+      h("label", {}, h("span", {}, t("rp_file")), file), h("button", { class: "btn", testid: "rp-check", onclick: () => guarded(() => check(false)) }, t("rp_check")), out);
+  }
   // ---------------- delivery pipeline (request -> production) ----------------
   PAGES.pipeline = async (page, arg) => projectPicker(page, async (pid, body) => {
     const list = await api("GET", `/api/pipelines?project_id=${pid}`);
@@ -656,6 +682,7 @@
     const live = window.AAI.liveBox(pid, { quiet: true });
     parts.push(live.el);
     if (chosen) parts.push(await pipelineView(chosen.id));
+    if (can("task.create")) parts.push(requirementsPackage(pid));
     if (list.length > 1) parts.push(h("div", { class: "card" }, h("h3", {}, t("history")),
       table(["id", "title", "status", "cycle", "created_at"], list, (p) => { location.hash = `#/pipeline/${p.id}`; }, "pipelines-table")));
     body.replaceChildren(...parts);

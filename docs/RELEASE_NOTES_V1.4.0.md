@@ -1,4 +1,4 @@
-# AAI Software Factory 1.4.0 (code patch-039)
+# AAI Software Factory 1.4.0 (code patch-040)
 
 Second step of the enterprise transformation: business engineering. Rules, tables and workflows are now models that AAI checks,
 tries and turns into scripts, code and tests. A person approves them.
@@ -39,6 +39,7 @@ whose development has not started yet gets this stage too.** Finished developmen
 
 ## Also in this version
 
+Everything of [1.3.1](RELEASE_NOTES_V1.3.1.md): requirements from a file, large requests worked through epic by epic, template text refused.
 From the corrections after 1.3.0: a blocked build names the package that holds the missing tool, and an offline .NET 8 package
 can be built (`tools/make_dotnet_bundle.py`).
 
@@ -66,7 +67,10 @@ a moment after the first one was stopped. The second one could also happen to yo
 the scan are SQL texts made from names that AAI has checked before, and the choice of examples for tests. Both versions were
 measured once, one after the other on the same machine, so small differences mean nothing.
 
-Windows, and the upgrade from 1.0.26, 1.1.0, 1.2.0 and 1.3.0 with its undo, are tested by the automatic tests of the pull request.
+These figures are from before 1.3.1 was joined in. With 1.3.1, all tests on SQLite: 790 passed, 1 failed, 10 not executed. The failure was a
+test that expected the older wording of a message; it was corrected and passes.
+
+Windows, and the upgrade from 1.0.26, 1.1.0, 1.2.0, 1.3.0 and 1.3.1 with its undo, are tested by the automatic tests of the pull request.
 
 ## Not in this version
 

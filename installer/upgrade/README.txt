@@ -1,10 +1,10 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.4.0 (code patch-039)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.4.0 (code patch-040)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0, 1.2.0 and 1.3.0 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 1.3.1 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),

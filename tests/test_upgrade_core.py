@@ -375,3 +375,23 @@ def test_setting_types_are_checked(factory):
         factory.settings.update({"llm": {"tiers": {"light": ["nope"]}}})
     factory.settings.update({"workers": {"count": 3}})
     assert factory.settings.get("workers.count") == 3
+
+
+def test_the_installer_does_not_put_an_older_version_over_a_newer_one(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")  # the same file is written several times within a second
+    spec = importlib.util.spec_from_file_location("patch_tool", Path(__file__).parents[1] / "installer/upgrade/patch_tool.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    package = tmp_path / "aai"
+    package.mkdir()
+    for have, target, refused in [("1.10.0", "1.9.9", True), ("1.4.0", "1.3.1", True), ("1.3.1", "1.3.1", False),
+                                  ("1.2.0", "1.3.1", False), ("unknown", "1.3.1", False)]:
+        (package / "__init__.py").write_text(f'__version__ = "{have}"\n')
+        tool.TARGET = target
+        if refused:
+            with pytest.raises(tool.Stop, match="Nothing was changed"):
+                tool.refuse_older(tmp_path)
+        else:
+            tool.refuse_older(tmp_path)

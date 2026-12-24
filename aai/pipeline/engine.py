@@ -36,12 +36,12 @@ from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
 from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS, STAGE_APPROVERS
 from ..storage.db import Database, dumps, loads, now_iso
-from . import breakdown, criteria, model_files
+from . import breakdown, criteria, model_files, template_text
 from . import recovery as recovery_mod
 from ..harness import prereq_gate
 from ..harness.loop import BUILD_AGENTS
 from .. import kits, starters
-from .artifacts import ARTIFACTS, validate
+from .artifacts import ARTIFACTS, cross_check, validate
 
 log = logging.getLogger(__name__)
 
@@ -381,6 +381,10 @@ class PipelineEngine:
         opts = options or {}
         context = {"request": request.strip(), "options": opts, "tfs": {"user_stories": {}, "test_cases": {}},
                    "deployments": {}, "change_requests": [], "fix_notes": [], "fix_cycles": 0, "history": []}
+        marker = Path(self.orch.workspace(project_id)) / "docs/aai/requirements/loaded.json"
+        if marker.is_file():  # requirements a person loaded before this delivery was started; used once
+            context["loaded"] = loads(marker.read_text(encoding="utf-8"), {})
+            marker.unlink()
         now = now_iso()
         cur = self.db.execute("INSERT INTO pipelines (project_id, template, title, request, status, context, created_by,"
                               " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -1191,7 +1195,34 @@ class PipelineEngine:
         self._save_ctx(p["id"], p["context"], "running")
         return tid
 
+    def use_loaded(self, pid: int, loaded: dict[str, Any]) -> None:
+        """Documents a person loaded (requirements_package.py): their stages take them instead of asking an agent."""
+        ctx = self.get(pid)["context"]
+        ctx["loaded"] = loaded
+        self._save_ctx(pid, ctx)
+
+    def _take_loaded(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        mark = (p["context"].get("loaded") or {}).get(d.get("artifact") or "")
+        f = self._workspace(p) / ARTIFACTS[d["artifact"]] if mark else None
+        if f is None or not f.is_file():
+            return False
+        content = f.read_text(encoding="utf-8")
+        bad = validate(d["artifact"], content) or template_text.problems(d["artifact"], content)
+        if not bad and d["artifact"] == "test_cases":  # the stories may have been written again since
+            bad = cross_check(json.loads(content), json.loads(
+                (self._workspace(p) / ARTIFACTS["user_stories"]).read_text(encoding="utf-8")))
+        if bad:
+            return False
+        changed = hashlib.sha256(f.read_bytes()).hexdigest() != mark["sha"]
+        self._set_stage(stage["id"], "succeeded", message=f"Loaded by {mark['by']} from {mark['name']}. No agent wrote it."
+                        + (" The file was changed after it was loaded." if changed else ""),
+                        evidence={"artifact": ARTIFACTS[d["artifact"]], "loaded": mark,
+                                  "artifact_sha256": hashlib.sha256(content.encode()).hexdigest()})
+        return True
+
     def _run_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        if stage["status"] == "pending" and self._take_loaded(p, stage, d):
+            return True
         if stage["status"] == "pending" and stage["key"] in ("user_manual", "support_handover") \
                 and self._write_document(p, stage):
             return True
@@ -1329,12 +1360,11 @@ class PipelineEngine:
                                 message=f"The agent finished without changing {ARTIFACTS[d['artifact']]} (it claimed:"
                                         f" {str(result.get('summary') or '')[:300]}). Retry the stage.")
                 return False
-            problems = validate(d["artifact"], content)
+            problems = validate(d["artifact"], content) or template_text.problems(d["artifact"], content)
             if d["artifact"] == "ui_ux_design":
                 from .artifacts import design_problems
                 problems = design_problems(self._workspace(p) / "docs/aai")
             if not problems and d["artifact"] == "test_cases":
-                from .artifacts import cross_check
                 sf = self._workspace(p) / ARTIFACTS["user_stories"]
                 if sf.exists():
                     problems = cross_check(json.loads(content), json.loads(sf.read_text(encoding="utf-8")))
@@ -2313,6 +2343,8 @@ class PipelineEngine:
                 p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"{user.username}: {note}",
                                                                  "at": now_iso()})
                 p["context"]["fix_cycles"] = 0
+                # A comment on a loaded document asks the agent to work on it.
+                (p["context"].get("loaded") or {}).pop((self._defs(p).get(key) or {}).get("artifact"), None)
                 self._save_ctx(pid, p["context"])
             p = self.get(pid)
             if p["context"].get("fix_cycles"):
@@ -2380,9 +2412,9 @@ class PipelineEngine:
                 # may be out of date. Found on the intranet PC: Retry resumed #64 at step 30 with old instructions.
                 self._restart(pid, key, actor=user.username, reason=note or "retry: a new task with the current"
                                                                             " instructions")
-            elif not note and key == "user_stories" and stage and stage["status"] == "failed" and stage.get("task_id") \
+            elif not note and key in ("requirements", "user_stories") and stage and stage["status"] == "failed" and stage.get("task_id") \
                     and self._criteria_open(stage["task_id"]):
-                # The stories are saved; only some acceptance criteria still lack their detail: continue with those.
+                # What is written is saved; continue with the epics, stories or acceptance criteria still open.
                 self.orch.control(stage["task_id"], "retry", user.username)
                 self._set_stage(stage["id"], "running", message=f"Resuming task #{stage['task_id']}")
                 self._save_ctx(pid, p["context"], "running")
@@ -2402,8 +2434,10 @@ class PipelineEngine:
     def _criteria_open(self, task_id: int) -> bool:
         t = self.orch.task(task_id)
         cp = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (task_id,))
-        return bool(t["status"] == "failed" and cp and (loads(cp["state"], {}) or {}).get("criteria_phase")
-                    and (t.get("result") or {}).get("summary") in ("Model unavailable", "Acceptance criteria incomplete"))
+        state = (loads(cp["state"], {}) or {}) if cp else {}
+        return bool(t["status"] == "failed" and (state.get("criteria_phase") or state.get("requirements_work"))
+                    and (t.get("result") or {}).get("summary") in ("Model unavailable", "Acceptance criteria incomplete",
+                                                                   "Requirements incomplete"))
 
     def skip(self, pid: int, key: str, *, user: Any, reason: str) -> None:
         """Skip a blocked TFS stage (e.g. no TFS yet). Recorded; other stage types cannot be skipped."""

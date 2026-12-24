@@ -13,6 +13,14 @@ Stated plainly so nobody relies on something that has not been proven. Brought u
 * Code from rules and workflows comes in Python, JavaScript and Java only.
 * The new Arabic texts were written without a native speaker. Findings and mistakes in models are in English.
 
+## Version 1.3.1
+
+* Requirements written epic by epic were tested with scripted answers, not with a real local model. Quality and duration on the
+  target PC are unmeasured; a request with 38 epics needs several hundred model answers.
+* Operations without a story are found by comparing words, so the list can miss one or name one too many.
+* Template text is recognised by its form ("[Description of ...]", "TBD", "User Story 1"). Vague but real sentences are not refused.
+* The reasons given by the check of a file with requirements are in English.
+
 ## Version 1.3.0
 
 * Segregation of duties knows who started a delivery and who changed files in AAI's workspace. It cannot know about changes made
