@@ -104,6 +104,9 @@ class Factory:
                                          use_embeddings=bool(settings.get("knowledge.use_embeddings")))
         self.approvals = ApprovalEngine(self.db)
         self.approvals.autopilot = Autopilot(self.db, self.audit)
+        self.approvals.autopilot.end_live_permission()
+        self.approvals.separated = set(settings.get("approvals.separation_of_duties", []) or [])
+        self.catalog.delegation = dict(settings.get("harness.delegation", {}) or {})
         self.orchestrator = Orchestrator(self.db, gateway=self.gateway, registry=self.registry,
                                          catalog=self.catalog, knowledge=self.knowledge, approvals=self.approvals,
                                          audit=self.audit, workspaces=settings.path("workspaces"),
@@ -121,6 +124,7 @@ class Factory:
         self.voice_hub = EngineHub(settings.data.get("voice", {}), settings.home, speech=self.speech, voice=self.voice)
         self.notifier = Notifier(self.db)
         self.mailer = email_adapter.Mailer(self.db, self.connections, self.audit)
+        self.mailer.conflict = self.approvals.conflict
         self.notifier.mailers.append(lambda note: self._background(self.mailer.on_notification, note))
         self.approvals.listeners.append(lambda aid: self._background(self._email_approval, aid))
         self.orchestrator.services.update({"mailer": self.mailer, "approvals": self.approvals})

@@ -13,7 +13,9 @@ scanning, not an independent penetration test.
 | XSS | Strict CSP (`default-src 'self'`, no inline script), DOM built with `textContent` only | code review, UI run |
 | Privilege escalation | RBAC on every endpoint, project-level access, stage approvers; administrators are not automatic business approvers | tests |
 | Self-approval | Requester cannot decide own approval; one decision per user | tests |
-| Tampered approvals | Approval bound to artifact SHA-256; changed artifact invalidates it | tests |
+| Tampered approvals | Approval bound to artifact SHA-256; changed artifact invalidates it. Checked again before development and each deployment (1.3.0) | tests |
+| One person starts and releases a delivery | Segregation of duties in the approval engine: starter and people who changed files by hand cannot approve `production_release`; writers cannot approve their rule version (1.3.0) | tests |
+| AAI releases without a person | Automatic approvals never cover `production_release` and `operations`; earlier ones no longer count (1.3.0) | tests |
 | Audit tampering | Hash-chained audit log; `aai verify-audit` detects edits/deletions | tests |
 | Secrets in config/logs | Settings validation rejects secret-like keys; secrets in Windows Credential Manager / user-only file; redaction of logs, tool output and model input | tests |
 | Prompt injection | Untrusted wrapping of all repository/tool content; policy engine; human gates | tests (policy) |

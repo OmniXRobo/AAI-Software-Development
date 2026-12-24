@@ -698,6 +698,15 @@ def _to_development(f, users, model, fake_server, p, plan):
     return ws
 
 
+def _approved_as_it_is(f, p):
+    """The tests below replace the stories to rebuild a state from the intranet PC: as if people had approved them so."""
+    P = f.pipelines
+    for key, names in (("approve_requirements", ["requirements"]), ("approve_stories", ["user_stories"])):
+        s = stage(f, p, key)
+        P._set_stage(s["id"], "succeeded", evidence={**s["evidence"],
+                                                     "artifact_sha256": P._artifact_content(P.get(p), names)[0]})
+
+
 def test_development_verification_reopens_false_claims(factory, fake_server, env):
     """The platform's verification stage, not the agent's 'done', decides; a false claim is reopened and rebuilt."""
     users, fake, pid = env
@@ -1168,6 +1177,7 @@ def test_epics_without_a_plan_item_get_items_once_the_plan_is_done(factory, fake
         {"id": "US-3", "epic": "Trip Management", "title": "Edit a trip"},
         {"id": "US-4", "epic": "Trip & Route Reports", "title": "Trip report"},
         {"id": "US-5", "epic": "Maintenance", "title": "Plan maintenance"}]))
+    _approved_as_it_is(f, p)
     built = ["trip-details", "driver-create", "driver-list", "maintenance-create", "maintenance-list",
              "trip-route-reports-create", "trip-route-reports-list"]
     fake_server.replies = _dev_item(model, built)
@@ -1213,6 +1223,7 @@ def test_retry_with_epics_not_in_the_plan_starts_their_item_tasks(factory, fake_
     (ws / "docs/aai/user_stories.json").write_text(json.dumps([
         {"id": "US-1", "epic": "Trip Management", "title": "See a trip"},
         {"id": "US-2", "epic": "Driver Management", "title": "Register drivers"}]))
+    _approved_as_it_is(f, p)
     fake_server.replies = _dev_item(model, ["driver-create", "driver-list"])
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
     tid = o.create_task(project_id=pid, title="[Pipeline] Build the application", agent_id="autonomous_coding",
@@ -1242,6 +1253,7 @@ def test_a_cancelled_pipeline_continues_after_its_task_is_retried(factory, fake_
     (ws / "docs/aai/user_stories.json").write_text(json.dumps([
         {"id": "US-1", "epic": "Trip Management", "title": "See a trip"},
         {"id": "US-2", "epic": "Driver Management", "title": "Register drivers"}]))
+    _approved_as_it_is(f, p)
     fake_server.replies = _dev_item(model, ["driver-create", "driver-list"])
     P.answer(p, "technology", user=users["technical_lead"], custom={"label": "Py", "verify": [[PYN, "-c", "print(1)"]]})
     tid = o.create_task(project_id=pid, title="[Pipeline] Build the application", agent_id="autonomous_coding",

@@ -78,7 +78,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tools/attack_check.py
 
-  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26 and 1.1.0 and undoes the upgrade.
+  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26, 1.1.0 and 1.2.0 and undoes the upgrade.
   installers:
     name: installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -108,7 +108,7 @@ jobs:
           fi
           python installer/build_installer.py $HOW --out dist/new
           python installer/upgrade/build_upgrade.py --out dist/upgrade
-          for commit in ce72234 12b2ce0; do  # versions 1.0.26 and 1.1.0
+          for commit in ce72234 12b2ce0 88fb28c; do  # versions 1.0.26, 1.1.0 and 1.2.0
             git worktree add old-$commit $commit
             cp installer/build_installer.py old-$commit/installer/
             (cd old-$commit && python installer/build_installer.py $HOW --out ../dist/old)

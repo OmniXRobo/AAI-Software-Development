@@ -1,7 +1,14 @@
 # Known limitations
 
-Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.2.0
+Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.3.0
 (24 December 2026).
+
+## Version 1.3.0
+
+* Segregation of duties knows who started a delivery and who changed files in AAI's workspace. It cannot know about changes made
+  outside AAI, for example with another editor in the project folder. The approval of the release still covers the exact files.
+* Two AAI servers on one database need different computer names. On SQLite they must be on the same computer.
+* The new Arabic texts were written without a native speaker. Inputs and results of the agent contracts are in English.
 
 ## Version 1.2.0
 

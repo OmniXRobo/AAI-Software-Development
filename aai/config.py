@@ -75,6 +75,8 @@ DEFAULTS: dict[str, Any] = {
         "max_output_chars": 20000,
         # Reuse a build or test that passed while the source, the command and the tools are unchanged.
         "reuse_results": True, "reuse_results_hours": 12,
+        # An orchestrating agent may split work: levels, sub-tasks of one task, sub-tasks of one piece of work.
+        "delegation": {"max_depth": 3, "max_children": 25, "max_total": 60},
         "allowed_executables": [
             "python", "python3", "pytest", "pip", "git", "node", "npm", "npx",
             "java", "javac", "mvn", "gradle", "dotnet", "msbuild", "php", "composer",
@@ -88,7 +90,9 @@ DEFAULTS: dict[str, Any] = {
         "use_embeddings": False,
     },
     "approvals": {"mode": "semi_automatic",  # fully_automatic | semi_automatic
-                  "gated_stages": ["requirements", "architecture", "technology", "production_release"]},
+                  "gated_stages": ["requirements", "architecture", "technology", "production_release"],
+                  # In these stages, whoever started the work or changed it by hand cannot approve it.
+                  "separation_of_duties": ["production_release", "business_rules"]},
     "ui": {"default_language": "en", "theme": "light"},
     # Production support assistant: model route (falls back to "default") and public widget rate limit.
     "support": {"model_route": "support", "public_requests_per_minute": 10},

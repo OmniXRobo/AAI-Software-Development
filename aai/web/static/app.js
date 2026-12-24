@@ -435,6 +435,7 @@
     const a = await api("GET", `/api/approvals/${aid}`);
     const comment = h("textarea", { testid: "approval-comment" });
     const decide = (d) => guarded(async () => {
+      if (d === "reject" && !comment.value.trim()) { comment.focus(); throw new Error(t("reject_reason")); }
       const r = await api("POST", `/api/approvals/${aid}/decide`, { decision: d, artifact_sha: a.artifact_hash, comment: comment.value });
       toast(`${label("decision")}: ${label(r.status)}`); route();
     });
@@ -449,8 +450,9 @@
       a.automatic ? h("p", { class: "notice", testid: "approval-automatic" }, t("approved_automatically_by").replace("{by}", () => a.automatic.by), ` · ${fmt(a.automatic.at)}`) : null,
       a.decisions.length ? table(["username", "role", "decision", "comment", "ts"], a.decisions) : null,
       a.status === "pending" && can("approval.decide") ? h("div", {},
+        a.conflict ? h("p", { class: "notice", role: "note", testid: "approval-conflict" }, S.lang === "ar" ? t("approval_conflict") : a.conflict) : null,
         h("label", {}, h("span", {}, t("comment")), comment),
-        h("div", { class: "row" }, h("button", { class: "btn primary", testid: "approve-button", onclick: () => decide("approve") }, t("approve")),
+        h("div", { class: "row" }, h("button", { class: "btn primary", testid: "approve-button", disabled: Boolean(a.conflict), onclick: () => decide("approve") }, t("approve")),
           h("button", { class: "btn danger", testid: "reject-button", onclick: () => decide("reject") }, t("reject")))) : null,
       a.status === "pending" && can("task.create") ? h("button", { class: "btn small", testid: "approval-remind", onclick: () => guarded(async () => {
         const r = await api("POST", `/api/approvals/${aid}/remind`); toast(`${t("remind")}: ${label(r.status)} ${r.recipients.join(", ")}`); }) }, t("remind")) : null));
@@ -528,14 +530,15 @@
   }
   PAGES.rules = (page) => projectPicker(page, async (pid, body) => {
     const { rules, conflicts } = await api("GET", `/api/projects/${pid}/rules`);
+    const set = (r, status) => guarded(async () => { await api("POST", `/api/rules/${r.id}/status`, { status }); route(); });
+    const button = (r, status, word, kind = "") => h("button", { class: `btn small ${kind}`, testid: `rule-${word}-${r.id}`, onclick: () => set(r, status) }, t(word));
     body.replaceChildren(
       conflicts.length ? h("div", { class: "notice" }, h("b", {}, t("possible_duplicates")), readable(conflicts)) : "",
       h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", { testid: "rules-table" },
         h("thead", {}, h("tr", {}, ["rule_key", "version", "name", "description", "source", "status", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, rules.map((r) => h("tr", {}, h("td", {}, r.rule_key), h("td", {}, r.version), h("td", {}, r.name), h("td", {}, r.description),
-          h("td", {}, r.source), h("td", {}, pill(r.status)),
-          h("td", {}, r.status === "draft" ? h("button", { class: "btn small", testid: `rule-approve-${r.id}`, onclick: () => guarded(async () => {
-            await api("POST", `/api/rules/${r.id}/status`, { status: "approved" }); route(); }) }, t("approve")) : null))))))));
+          h("td", {}, r.source), h("td", {}, pill(r.status), r.decided_by ? h("div", { class: "muted small" }, `${r.decided_by} · ${fmt(r.decided_at)}`) : null),
+          h("td", { class: "row" }, r.status === "draft" ? [button(r, "approved", "approve"), button(r, "rejected", "reject", "danger")] : r.status === "approved" ? button(r, "retired", "retire") : null))))))));
   });
   PAGES.matrix = (page) => projectPicker(page, async (pid, body) => {
     const m = await api("GET", `/api/projects/${pid}/matrix`);
@@ -1016,7 +1019,10 @@
             h("td", {}, (() => { const link = (ADAPTER_SETUP[a.missing_adapters[0]] || [])[1];
               return link && can("integrations.manage") ? h("a", { class: "btn small", href: link, testid: `agent-setup-${a.id}` }, tr("Set up")) : ""; })()))))))]
         : h("p", {}, tr("Every agent has what it needs."))));
-    page.append(h("div", { class: "card" }, table(["name", "stage", "profile", "model_purpose", "available", "missing_adapters", "version"], agents.map((a) => ({ ...a, name: agentName(a), missing_adapters: (a.missing_adapters || []).map(label) })), null, "agents-table")),
+    page.append(h("div", { class: "card" }, h("h3", {}, tr("What each agent is responsible for")),
+      table(["agent_group", "name", "responsibility", "inputs", "outputs", "succeeds_with", "permissions", "available", "stage", "model_purpose", "version"], agents.map((a) => ({ ...a, agent_group: a.contract.lead ? `${tr(a.contract.group_name)} ★` : tr(a.contract.group_name), name: agentName(a), ...a.contract, responsibility: tr(a.contract.responsibility), succeeds_with: tr(a.contract.succeeds_with), permissions: a.contract.permissions.map(tr) }))
+        .sort((x, y) => x.agent_group.localeCompare(y.agent_group)), null, "agents-table"),
+      h("p", { class: "muted small" }, tr("★ leads the group. AAI enforces what an agent may do and what it must deliver."))),
       h("div", { class: "card" }, h("h3", {}, tr("Tools")), table(["name", "mode", "description"], tools)));
   };
   const meter = (name, pct, note) => h("div", { class: "meter" }, h("div", { class: "meter-head" }, h("span", {}, name), h("b", { dir: "ltr" }, pct === null || pct === undefined ? "—" : `${num(Math.round(pct))}%`)),

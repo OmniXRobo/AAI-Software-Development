@@ -13,14 +13,14 @@
     lv_criteria: "is writing acceptance criteria", lv_test_cases: "is writing test cases", lv_designing: "is designing a screen", lv_reviewing: "is reviewing", lv_phase: "is working on",
     lv_t_read_file: "is reading", lv_t_write_file: "is writing", lv_t_edit_file: "is changing", lv_t_delete_file: "is deleting", lv_t_list_files: "is looking at the files",
     lv_t_search_code: "is searching for", lv_t_run_command: "is running", lv_t_save_artifact: "is saving the document", lv_t_finish: "is finishing", lv_t_other: "is using",
-    au_title: "Approvals", au_change: "Change", au_save: "Save", au_production: "Also release to production without asking",
-    au_production_hint: "Only a person with the role Release manager can allow this. Without it the pipeline stops before the production release and asks.",
+    au_title: "Approvals", au_change: "Change", au_save: "Save",
+    au_production_hint: "A person always approves the production release: the pipeline stops before it and asks a release manager.",
     au_semi_automatic: "Ask at every step", au_fully_automatic: "Ask at stage approvals only", au_autopilot: "Fully automated (no approvals)",
     au_semi_automatic_hint: "A person approves every task and every stage.",
     au_fully_automatic_hint: "Tasks start by themselves. A person approves the requirements, stories, tests, design and releases.",
     au_autopilot_hint: "AAI goes from stage to stage by itself: requirements, stories, tests, design, technology, development, test server, sign-offs. Every automatic approval is recorded. Failed builds, tests and security checks still stop the work.",
-    au_since: "allowed by {by} on {at}", au_live_on: "Production release: without asking", au_live_off: "Production release: asks a person", au_off: "This mode is not active: the person who allowed it no longer has the role. Switch it on again.",
-    au_done: "Saved.", au_approved: "{n} waiting approvals were approved automatically.", au_sure: "AAI will release to production without asking anybody. Continue?", au_sure_yes: "Yes, release without asking",
+    au_since: "allowed by {by} on {at}", au_live_off: "Production release: asks a person", au_off: "This mode is not active: the person who allowed it no longer has the role. Switch it on again.",
+    au_done: "Saved.", au_approved: "{n} waiting approvals were approved automatically.",
   });
   Object.assign(window.I18N.ar, {
     lv_title: "العمل الجاري الآن", lv_nobody: "لا يعمل أي وكيل في الوقت الحالي.", lv_run_time: "مدة التشغيل", lv_for: "منذ", lv_step: "الخطوة",
@@ -30,14 +30,14 @@
     lv_criteria: "يكتب معايير القبول", lv_test_cases: "يكتب حالات الاختبار", lv_designing: "يصمم شاشة", lv_reviewing: "يراجع", lv_phase: "يعمل على",
     lv_t_read_file: "يقرأ", lv_t_write_file: "يكتب", lv_t_edit_file: "يعدّل", lv_t_delete_file: "يحذف", lv_t_list_files: "يستعرض الملفات",
     lv_t_search_code: "يبحث عن", lv_t_run_command: "يشغّل", lv_t_save_artifact: "يحفظ المستند", lv_t_finish: "ينهي العمل", lv_t_other: "يستخدم",
-    au_title: "الموافقات", au_change: "تغيير", au_save: "حفظ", au_production: "الإطلاق إلى الإنتاج أيضاً دون سؤال",
-    au_production_hint: "لا يسمح بذلك إلا من لديه دور مدير الإصدارات. وبدونه يتوقف المسار قبل الإطلاق إلى الإنتاج ويسأل.",
+    au_title: "الموافقات", au_change: "تغيير", au_save: "حفظ",
+    au_production_hint: "يعتمد شخص دائماً الإطلاق إلى الإنتاج: يتوقف المسار قبله ويسأل مدير الإصدارات.",
     au_semi_automatic: "السؤال عند كل خطوة", au_fully_automatic: "السؤال عند اعتماد المراحل فقط", au_autopilot: "تلقائي بالكامل (دون موافقات)",
     au_semi_automatic_hint: "يوافق شخص على كل مهمة وكل مرحلة.",
     au_fully_automatic_hint: "تبدأ المهام تلقائياً، ويعتمد شخص المتطلبات والقصص والاختبارات والتصميم والإصدارات.",
     au_autopilot_hint: "ينتقل النظام من مرحلة إلى أخرى بنفسه: المتطلبات والقصص والاختبارات والتصميم والتقنية والتطوير وخادم الاختبار والتأكيدات. تُسجَّل كل موافقة تلقائية. ويظل فشل البناء أو الاختبارات أو الفحص الأمني يوقف العمل.",
-    au_since: "سمح به {by} بتاريخ {at}", au_live_on: "الإطلاق إلى الإنتاج: دون سؤال", au_live_off: "الإطلاق إلى الإنتاج: يُسأل شخص", au_off: "هذا الوضع غير مفعّل: لم يعد لدى من سمح به الدور المطلوب. يرجى تفعيله من جديد.",
-    au_done: "تم الحفظ.", au_approved: "تمت الموافقة تلقائياً على {n} من الطلبات المنتظرة.", au_sure: "سيطلق النظام التطبيق إلى الإنتاج دون سؤال أحد. هل تريد المتابعة؟", au_sure_yes: "نعم، الإطلاق دون سؤال",
+    au_since: "سمح به {by} بتاريخ {at}", au_live_off: "الإطلاق إلى الإنتاج: يُسأل شخص", au_off: "هذا الوضع غير مفعّل: لم يعد لدى من سمح به الدور المطلوب. يرجى تفعيله من جديد.",
+    au_done: "تم الحفظ.", au_approved: "تمت الموافقة تلقائياً على {n} من الطلبات المنتظرة.",
   });
 
   const clock = (s) => { const x = Math.max(0, Math.floor(s)), p = (n) => String(n).padStart(2, "0"); return x >= 3600 ? `${Math.floor(x / 3600)}:${p(Math.floor(x / 60) % 60)}:${p(x % 60)}` : `${p(Math.floor(x / 60))}:${p(x % 60)}`; };
@@ -104,23 +104,19 @@
   function approvalMode(p, changed) {
     const s = p.autopilot || {}, on = p.automation_mode === "autopilot";
     return h("div", { class: "approval-mode", testid: "approval-mode" }, h("div", {}, h("b", {}, `${t("au_title")}: `), h("span", { testid: "approval-mode-now" }, t(`au_${p.automation_mode}`)),
-      on && s.on ? h("div", { class: "muted small" }, `${t("au_since").replace("{by}", () => s.by).replace("{at}", fmt(s.at))} · ${t(s.live ? "au_live_on" : "au_live_off")}`) : null,
+      on && s.on ? h("div", { class: "muted small" }, `${t("au_since").replace("{by}", () => s.by).replace("{at}", fmt(s.at))} · ${t("au_live_off")}`) : null,
       on && !s.on ? h("div", { class: "error" }, t("au_off")) : null),
     hasRole(DECIDERS) ? h("button", { class: "btn small", testid: "approval-mode-change", onclick: () => modeDialog(p, changed) }, t("au_change")) : null);
   }
   function modeDialog(p, changed) {
-    const s = p.autopilot || {}, manager = hasRole(["release_manager"]);
-    const live = h("input", { type: "checkbox", checked: !!s.live, disabled: !manager && !s.live, testid: "mode-production" });
-    const liveBoxEl = h("div", { class: "mode-live" }, h("label", { class: "check" }, live, h("span", {}, t("au_production"))), h("p", { class: "muted small" }, t("au_production_hint")));
+    const production = h("p", { class: "notice mode-live", testid: "mode-production" }, t("au_production_hint"));
     const radios = MODES.map((m) => h("input", { type: "radio", name: "automation-mode", value: m, checked: m === p.automation_mode, testid: `mode-${m}`, onchange: () => show() }));
     const now = () => radios.find((r) => r.checked).value;
-    const show = () => { liveBoxEl.hidden = now() !== "autopilot"; };
-    const box = dialog(`${t("au_title")} · ${p.name}`, [h("div", { class: "modes" }, MODES.map((m, i) => h("label", { class: "mode" }, radios[i], h("span", {}, h("b", {}, t(`au_${m}`)), h("span", { class: "muted small" }, t(`au_${m}_hint`)))))), liveBoxEl,
+    const show = () => { production.hidden = now() !== "autopilot"; };
+    const box = dialog(`${t("au_title")} · ${p.name}`, [h("div", { class: "modes" }, MODES.map((m, i) => h("label", { class: "mode" }, radios[i], h("span", {}, h("b", {}, t(`au_${m}`)), h("span", { class: "muted small" }, t(`au_${m}_hint`)))))), production,
       h("div", { class: "row end" }, h("button", { class: "btn primary", testid: "mode-save", onclick: () => guarded(async () => {
-        const production = now() === "autopilot" && live.checked;
-        if (production && !s.live && !await confirmed(t("au_sure"), t("au_sure_yes"))) return;
-        const r = await api("POST", `/api/projects/${p.id}/automation`, { mode: now(), production });
-        box.close(); toast(r.approved_now && r.approved_now.length ? t("au_approved").replace("{n}", num(r.approved_now.length)) : t("au_done"));
+        const r = await api("POST", `/api/projects/${p.id}/automation`, { mode: now() });
+        box.close(); toast(r.approved_now ? t("au_approved").replace("{n}", num(r.approved_now)) : t("au_done"));
         changed();
       }) }, t("au_save")))], "mode-dialog");
     show();

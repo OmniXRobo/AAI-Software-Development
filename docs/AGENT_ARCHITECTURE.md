@@ -2,7 +2,7 @@
 
 ## 1. Logical agents over one harness
 
-The 50 agents of spec §19 are declarative definitions in `aai/agents/catalog.py`: id, name, lifecycle stage,
+The 53 agents are declarative definitions in `aai/agents/catalog.py`: id, name, lifecycle stage,
 capability profile, required adapters (`needs`), model route (`model_purpose`), limits and version.
 Administrators can override instructions, tools, model route and limits in `<AAI_HOME>/config/agents.json`.
 
@@ -17,6 +17,11 @@ Administrators can override instructions, tools, model route and limits in `<AAI
 | operator | read tools | no | Health, support, reporting of real state |
 
 Read tools: `list_files`, `read_file`, `search_code`, `record_decision`, `finish`.
+
+**Contracts** (`aai/agents/contracts.py`, since 1.3.0). Each agent belongs to one of 20 groups and has a responsibility, inputs,
+results, permissions, approval roles, retry rules and communication rules, shown on the Agents page and in `/api/agents`. The
+orchestrator enforces them: an agent whose result is a file fails without one; only orchestrators delegate, never to another
+orchestrator, and within `harness.delegation`; a task receives the results of the tasks it depends on (`handover`).
 
 **Availability.** 38 agents need no adapter. Legacy Discovery and Playwright Automation (`browser_automation`)
 and TFS Management (`tfs`) become available when an enabled connection of that kind is configured; they get the
@@ -55,6 +60,8 @@ errors bound; verification failure bound; context compression; model errors fail
   rejected`, plus `waiting_approval`, `paused`, `pause_requested`, `cancel_requested`.
 - Dependencies form a DAG; a failed dependency blocks dependents.
 - One writing agent per project at a time; read-only agents run in parallel.
+- Starting a task is one database transaction that one AAI server at a time can be in, so servers that share a database never
+  start the same task or two writers of one project. A server takes over another one's task after 15 minutes without a heartbeat.
 - Worker threads in the service process; closing the browser does not affect them.
 - On restart, interrupted tasks are recovered from their last checkpoint.
 - Kill switch stops claiming new work and pauses running tasks at their next step (they keep their checkpoints

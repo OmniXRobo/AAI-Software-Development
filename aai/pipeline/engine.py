@@ -34,7 +34,7 @@ from ..integrations import deploy as deploy_mod
 from ..integrations import tfs as tfs_mod
 from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
-from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS
+from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS, STAGE_APPROVERS
 from ..storage.db import Database, dumps, loads, now_iso
 from . import breakdown, criteria
 from . import recovery as recovery_mod
@@ -354,6 +354,7 @@ class PipelineEngine:
         self.design_defaults: dict[str, Any] = {}  # settings "design": organisation, colours, fonts
         orchestrator.finish_checks.append(self._artifact_finish_check)
         orchestrator.retry_handlers.append(self._retry_whole_app)
+        approvals.involved.append(self.involved)
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -717,6 +718,9 @@ class PipelineEngine:
         """Run one stage handler. An unexpected error fails the stage with a readable message instead of leaving it
         'running' forever (the pipeline then shows Needs attention and the stage can be retried)."""
         try:
+            if stage["status"] == "pending" and (stage["type"] == "deploy" or stage["key"] == "development") \
+                    and self._reopen_changed(p, stage):
+                return True
             return getattr(self, f"_run_{stage['type']}")(p, stage, d)
         except (PipelineError, OrchestratorError):
             raise
@@ -1457,6 +1461,52 @@ class PipelineEngine:
                                 " implemented and tested")
         return True
 
+    def involved(self, approval: dict[str, Any]) -> dict[str, str]:
+        """Segregation of duties: the people behind a pipeline's request. The request itself carries the pipeline's
+        name, so without this the person who started a delivery could approve its production release."""
+        who = str(approval["requested_by"])
+        if not re.fullmatch(r"pipeline:\d+", who):
+            return {}
+        p = self.db.one("SELECT project_id, created_by, created_at FROM pipelines WHERE id=?", (int(who[9:]),))
+        if not p:
+            return {}
+        out = {r["actor"]: "changed files of this application by hand" for r in self.db.query(
+            "SELECT DISTINCT actor FROM audit WHERE project_id=? AND action IN ('workspace.save','workspace.delete')"
+            " AND actor_type='user' AND ts>=?", (p["project_id"], p["created_at"]))}
+        return {**out, p["created_by"]: "started this delivery"}
+
+    def _reopen_changed(self, p: dict[str, Any], stage: dict[str, Any]) -> bool:
+        """Before development and before every deployment: is what people approved still what is there? A document that
+        was changed after its approval goes back to its approver. The approval of the source code counts only for the
+        deployment right after it, because later stages add tests."""
+        defs, changed = self._defs(p), []
+        before = [s for s in p["stages"] if s["seq"] < stage["seq"] and s["type"] in ("approval", "design_review")]
+        for s in before:
+            names = ["ui_ux_design", "@mockups"] if s["type"] == "design_review" else defs[s["key"]]["artifacts"]
+            approved = s["evidence"].get("artifact_sha256") if s["status"] == "succeeded" else None
+            a = self.approvals.get(s["approval_id"]) if approved and s["approval_id"] else None
+            if a and self.approvals.without_a_person(a):
+                changed.append(s)
+                continue
+            if not approved or ("@source" in names and s is not before[-1]):
+                continue
+            try:
+                same = self._artifact_content(p, names)[0] == approved
+            except PipelineError:
+                same = False  # the document is gone
+            if not same:
+                changed.append(s)
+        for s in changed:
+            if s["approval_id"]:
+                self.approvals.invalidate_if_changed(s["approval_id"], "changed after approval")
+            self._set_stage(s["id"], "pending", approval_id=None, message="It must be approved again before the delivery"
+                            f" goes on: what approval #{s['approval_id']} covered has changed, or no person gave it")
+        if changed:
+            self.audit.record(actor="pipeline", actor_type="system", action="pipeline.approval_outdated",
+                              project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                              details={"stages": [s["key"] for s in changed], "before": stage["key"]})
+        return bool(changed)
+
     def _run_approval(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         try:
             sha, ref = self._artifact_content(p, d["artifacts"])
@@ -1469,7 +1519,8 @@ class PipelineEngine:
                                          artifact_sha=sha, requested_by=f"pipeline:{p['id']}")
             self._set_stage(stage["id"], "waiting", approval_id=aid, message=f"Waiting for approval #{aid} ({ref})"
                             + (f". CHECK THIS FIRST: {thin['message']}" if (thin := self._thin_breakdown(p)
-                               if d["artifacts"] == ["user_stories"] else None) else ""))
+                               if d["artifacts"] == ["user_stories"] else None) else "")
+                            + self._nobody_can(aid))
             return self.approvals.get(aid)["status"] == "approved"  # approved by the project's automated mode
         a = self.approvals.get(stage["approval_id"])
         if a["artifact_hash"] != sha:
@@ -1486,6 +1537,15 @@ class PipelineEngine:
             self._set_stage(stage["id"], "failed", message=f"Approval #{a['id']} rejected. Restart the previous stage"
                                                            " with your comments, or cancel.")
         return False
+
+    def _nobody_can(self, aid: int) -> str:
+        a = self.approvals.get(aid)
+        if a["status"] != "pending" or self.approvals.approvers(a):
+            return ""
+        roles = " or ".join(sorted(STAGE_APPROVERS.get(a["stage"], set()))).replace("_", " ")
+        return (f". NOBODY CAN APPROVE THIS YET: it needs an active user with the role {roles} and access to this project"
+                + (" who did not start this delivery or change its code by hand" if a["stage"] in self.approvals.separated
+                   else "") + ". An administrator can add one on the Users page")
 
     def _run_question(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         if stage["status"] != "waiting":

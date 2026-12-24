@@ -9,19 +9,26 @@
 * Heartbeats, per-step checkpoints, bounded retries; on restart, tasks that were running are
   re-queued and resume from their checkpoint.
 * Global kill switch pauses all agents immediately.
+* Several AAI servers can share one database: a task is started in one transaction by one of them, and a server takes over
+  another server's task only when its heartbeat has stopped.
+* The contract of the agent decides what a successful task needs (``agents.contracts``).
 """
 
 from __future__ import annotations
 
+import re
 import shutil
-from datetime import datetime, timezone
 import socket
 import threading
+import time
 import traceback
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from ..agents.catalog import AgentCatalog
+from ..agents.contracts import missing_deliverable
 from ..approvals.engine import ApprovalEngine, artifact_hash
 from ..harness.loop import AgentRunner
 from ..harness.build_recovery import reset_for_retry
@@ -47,9 +54,15 @@ class OrchestratorError(Exception):
 RESUMABLE = ("Model unavailable", "QA design incomplete", "Acceptance criteria incomplete")
 
 
+HEARTBEAT_SECONDS = 30  # how often a running task says that it is alive
+STALE_MINUTES = 15      # another server's task without a heartbeat for this long is taken over
+WORKER_NAME = re.compile(r"^(?P<host>.+)-w\d+$")
+
+
 class _TaskHooks:
-    def __init__(self, orch: "Orchestrator", task_id: int) -> None:
-        self.orch, self.task_id = orch, task_id
+    def __init__(self, orch: "Orchestrator", task_id: int, worker: str | None = None) -> None:
+        self.orch, self.task_id, self.worker = orch, task_id, worker
+        self._beat = 0.0
 
     def emit(self, kind: str, data: dict[str, Any]) -> None:
         self.orch.add_event(self.task_id, kind, data)
@@ -70,7 +83,13 @@ class _TaskHooks:
     def control(self) -> str | None:
         if self.orch.kill_switch():
             return "pause"
-        row = self.orch.db.one("SELECT status FROM tasks WHERE id=?", (self.task_id,))
+        row = self.orch.db.one("SELECT status, worker FROM tasks WHERE id=?", (self.task_id,))
+        if row and self.worker and row["worker"] != self.worker:
+            return "cancel"  # another server took the task over: this one must not go on writing
+        if row and time.monotonic() - self._beat > HEARTBEAT_SECONDS:
+            # Asked about once a second, also during a long model call or build.
+            self._beat = time.monotonic()
+            self.orch.db.execute("UPDATE tasks SET heartbeat_at=? WHERE id=?", (now_iso(), self.task_id))
         return {"cancel_requested": "cancel", "pause_requested": "pause"}.get(row["status"]) if row else "cancel"
 
 
@@ -81,7 +100,8 @@ class Orchestrator:
         self.db = db
         self.gateway = gateway
         # Callables (task_id) -> reason or None, asked when an agent calls finish (the pipeline registers one).
-        self.finish_checks: list[Any] = []
+        self.finish_checks: list[Any] = [self._deliverable_check]
+        approvals.involved.append(self.involved)
         # Callables (task, actor) -> new status or None, asked before a task is retried (the pipeline registers one:
         # fix v24, a whole-app development task starts afresh instead of resuming old instructions).
         self.retry_handlers: list[Any] = []
@@ -331,9 +351,20 @@ class Orchestrator:
         self.audit.record(actor=actor, action="system.kill_switch", details={"on": on})
 
     def recover(self) -> int:
-        """Called at startup: anything left running by a crash/restart is re-queued to resume."""
-        rows = self.db.query("SELECT id, status FROM tasks WHERE status IN ('running','cancel_requested',"
-                             "'pause_requested')")
+        """Called at startup: anything this server left running by a crash/restart is re-queued to resume."""
+        return self._requeue(own=True)
+
+    def _requeue(self, *, own: bool) -> int:
+        """``own``: the tasks of this server (it has just started, so none of them runs). Always: tasks of other
+        servers whose heartbeat has stopped."""
+        limit = (datetime.now(timezone.utc) - timedelta(minutes=STALE_MINUTES)).isoformat()
+        rows = []
+        for r in self.db.query("SELECT id, status, worker, COALESCE(heartbeat_at, started_at, created_at) AS seen FROM"
+                               " tasks WHERE status IN ('running','cancel_requested','pause_requested')"):
+            host = WORKER_NAME.match(r["worker"] or "")
+            elsewhere = bool(host) and host["host"] != self.worker_prefix
+            if (r["seen"] < limit) if elsewhere else own:
+                rows.append(r)
         for r in rows:
             new = {"running": "queued", "cancel_requested": "cancelled", "pause_requested": "paused"}[r["status"]]
             # A restart is not a failed attempt: the claim that resumes the task adds one again, so take it back
@@ -438,15 +469,84 @@ class Orchestrator:
                 writer = not self.catalog.agents.get(t["agent_id"], {}).get("read_only")
                 if writer and t["project_id"] in busy_writers:
                     continue
-                self.db.execute("UPDATE tasks SET status='running', worker=?, started_at=COALESCE(started_at, ?),"
-                                " heartbeat_at=?, attempts=MIN(attempts+1,max_attempts) WHERE id=? AND status='queued'",
-                                (worker, now_iso(), now_iso(), t["id"]))
-                return self.task(t["id"])
+                if self._take(t, worker, writer):
+                    return self.task(t["id"])
         return None
+
+    @contextmanager
+    def _one_server(self) -> Iterator[None]:
+        """A transaction that only one AAI server at a time can be in: starting work, and holding a project."""
+        with self.db.transaction():
+            self.db.execute("INSERT INTO system_state (key, value, updated_at) VALUES ('claim_lock', '', ?) ON"
+                            " CONFLICT(key) DO UPDATE SET updated_at=excluded.updated_at", (now_iso(),))
+            yield
+
+    def _take(self, t: dict[str, Any], worker: str, writer: bool) -> bool:
+        """Start this task, unless another server did, or started another writer of the same project, meanwhile."""
+        with self._one_server():
+            if t["project_id"] in self.holds():
+                return False
+            if writer and any(not self.catalog.agents.get(r["agent_id"], {}).get("read_only") for r in self.db.query(
+                    "SELECT agent_id FROM tasks WHERE project_id=? AND status IN ('running','cancel_requested',"
+                    "'pause_requested')", (t["project_id"],))):
+                return False
+            return self.db.execute(
+                "UPDATE tasks SET status='running', worker=?, started_at=COALESCE(started_at, ?), heartbeat_at=?,"
+                " attempts=MIN(attempts+1,max_attempts) WHERE id=? AND status='queued'",
+                (worker, now_iso(), now_iso(), t["id"])).rowcount == 1
+
+    # --- contracts ------------------------------------------------------------------
+    def _deliverable_check(self, task_id: int) -> str | None:
+        """Asked when an agent calls finish, and again when its task would succeed."""
+        t = self.db.one("SELECT agent_id, created_by FROM tasks WHERE id=?", (task_id,))
+        if not t or t["created_by"].startswith("pipeline:"):
+            return None  # a pipeline checks the document of its stage itself
+        done = [loads(r["data"], {}) for r in self.db.query(
+            "SELECT data FROM task_events WHERE task_id=? AND kind='observation'", (task_id,))]
+        if self.db.one("SELECT id FROM task_events WHERE task_id=? AND kind='design_progress'", (task_id,)):
+            return None  # screens drawn in batches, each saved and checked when it was made
+        return missing_deliverable({**self.catalog.agents[t["agent_id"]], "id": t["agent_id"]}, done)
+
+    def handover(self, task: dict[str, Any], limit: int = 5000) -> str:
+        """What the tasks before this one did: summary, files and decisions. Without it an agent has to find out, or
+        guess, what the previous agent built."""
+        parts = []
+        if task.get("parent_id"):
+            parent = self.db.one("SELECT id, title, instructions FROM tasks WHERE id=?", (task["parent_id"],))
+            if parent:
+                parts.append(f"THIS IS PART OF TASK #{parent['id']} {parent['title']}: {parent['instructions'][:600]}\n")
+        for dep in task.get("depends_on") or []:
+            d = self.db.one("SELECT id, title, agent_id, result FROM tasks WHERE id=?", (dep,))
+            if not d:
+                continue
+            result = loads(d["result"], None) or {}
+            text = f"RESULT OF TASK #{d['id']} {d['title']} ({d['agent_id']}): {str(result.get('summary') or '')[:900]}\n"
+            files = {str((loads(r["data"], {}).get("args") or {}).get("path") or "") for r in self.db.query(
+                "SELECT data FROM task_events WHERE task_id=? AND kind='action' AND (data LIKE '%write_file%'"
+                " OR data LIKE '%edit_file%')", (dep,))} - {""}
+            if files:
+                text += f"  Files: {', '.join(sorted(files)[:20])}{' and more' if len(files) > 20 else ''}\n"
+            for x in self.db.query("SELECT title, body FROM decisions WHERE author=? ORDER BY id LIMIT 5",
+                                   (f"agent:task{dep}",)):
+                text += f"  Decision: {x['title']}: {x['body'][:200]}\n"
+            parts.append(text)
+        return "".join(parts)[:limit]
+
+    def involved(self, approval: dict[str, Any]) -> dict[str, str]:
+        """Segregation of duties: the person behind a task, also when an agent created it."""
+        tid = approval.get("task_id")
+        for _ in range(20):
+            t = self.db.one("SELECT parent_id, created_by FROM tasks WHERE id=?", (tid,)) if tid else None
+            if not t:
+                return {}
+            if t["created_by"] != "agent":
+                return {t["created_by"]: "started this work"}
+            tid = t["parent_id"]
+        return {}
 
     def execute(self, task: dict[str, Any]) -> str:
         tid = task["id"]
-        hooks = _TaskHooks(self, tid)
+        hooks = _TaskHooks(self, tid, task.get("worker"))
         ok, missing = self.catalog.availability(task["agent_id"])
         if not ok:
             return self._finish(task, "failed", error=f"Agent needs adapters that are not configured in this build:"
@@ -475,8 +575,12 @@ class Orchestrator:
                 self.knowledge.index(task["project_id"], policy.workspace, embed=False)
                 run_task["context"] = self.knowledge.build_context(task["project_id"],
                                                                    f"{task['title']} {task['instructions']}")
-            except Exception:
+            except Exception as e:  # the work can start without the index; the reason is in the task's events
                 run_task["context"] = ""
+                hooks.emit("context_failed", {"error": f"{type(e).__name__}: {e}"[:500]})
+            before = self.handover(task)
+            if before:
+                run_task["context"] = before + "\n" + run_task["context"]
         cps = self.services.get("checkpoints")
         if cps is not None and not resume and not cps.for_task(tid):
             try:  # the review baseline for this task's changes (Development Workspace)
@@ -516,6 +620,10 @@ class Orchestrator:
                    "verified": bool(result.verification) and all(v["ok"] for v in result.verification)}
         self.db.execute("UPDATE tasks SET model_used=? WHERE id=?", (result.model_used, tid))
         if result.status == "succeeded":
+            missing = self._deliverable_check(tid)
+            if missing:
+                return self._finish(task, "failed", result=payload, error=f"Nothing was delivered: {missing}",
+                                    retry=agent.id != "ui_ux_design")
             return self._finish(task, "succeeded", result=payload)
         from ..harness.prereq_gate import is_prereq_error
         if is_prereq_error(result.error):
@@ -527,6 +635,8 @@ class Orchestrator:
 
     def _stopped(self, tid: int, status: str, hooks: _TaskHooks, step: int) -> str:
         """A person paused or cancelled the task. A pause is no failed attempt: the claim that resumes it counts again."""
+        if self._lost(tid, hooks.worker):
+            return "lost"
         if status == "paused" and hooks.control() is None:
             status = "queued"  # resumed before it had stopped
         self.db.execute("UPDATE tasks SET status=?, worker=NULL, attempts=MAX(attempts-?, 0) WHERE id=?",
@@ -545,7 +655,7 @@ class Orchestrator:
     def hold(self, project_id: int, actor: str) -> dict[str, Any]:
         """Pause the project's agents so that a person can edit safely. No task of the project starts until release."""
         self.project(project_id)
-        with self._claim_lock:  # no task can start between the two steps
+        with self._claim_lock, self._one_server():  # no task can start between the two steps, also on another server
             held = self.holds().get(project_id)
             if held is None:
                 held = {"by": actor, "at": now_iso(), "tasks": []}
@@ -586,6 +696,8 @@ class Orchestrator:
     def _finish(self, task: dict[str, Any], status: str, *, result: dict[str, Any] | None = None,
                 error: str | None = None, retry: bool = True) -> str:
         tid = task["id"]
+        if self._lost(tid, task.get("worker")):
+            return "lost"
         fresh = self.task(tid)
         if status == "failed" and retry and fresh["attempts"] < fresh["max_attempts"]:
             self.db.execute("UPDATE tasks SET status='queued', worker=NULL, error=? WHERE id=?", (error, tid))
@@ -599,6 +711,14 @@ class Orchestrator:
                           project_id=task["project_id"], target=f"task:{tid}", result=status,
                           details={"error": error})
         return status
+
+    def _lost(self, tid: int, worker: str | None) -> bool:
+        """Another server took the task over (this one was silent too long): its result counts, not ours."""
+        now = self.db.one("SELECT worker FROM tasks WHERE id=?", (tid,))
+        if not worker or not now or now["worker"] == worker:
+            return False
+        self.add_event(tid, "taken_over", {"from": worker, "by": now["worker"]})
+        return True
 
     def run_once(self, worker: str = "inline") -> str | None:
         task = self.claim(worker)
@@ -622,8 +742,12 @@ class Orchestrator:
             self._threads.append(th)
 
     def _worker_loop(self, name: str, poll: float) -> None:
+        looked = time.monotonic()
         while not self._stop.is_set():
             try:
+                if time.monotonic() - looked > 300:  # another server may have stopped for good
+                    looked = time.monotonic()
+                    self._requeue(own=False)
                 task = self.claim(name)
                 if task is None:
                     self._work_ready.wait(poll)

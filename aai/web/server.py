@@ -76,7 +76,7 @@ class ProjectIn(BaseModel):
 
 class AutomationIn(BaseModel):
     mode: str
-    production: bool = False  # also release to production without asking
+    production: bool = False  # an option of 1.2.0; a person approves every production release now
 
 
 class TaskIn(BaseModel):
@@ -111,6 +111,7 @@ class RuleIn(BaseModel):
 
 class RuleStatusIn(BaseModel):
     status: str
+    comment: str = ""
 
 
 class ScheduleIn(BaseModel):
@@ -644,7 +645,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             data["automation_mode"] = "fully_automatic"
         pid = f.orchestrator.create_project(created_by=ctx.user.username, **data)
         if autopilot:
-            f.approvals.autopilot.set(pid, AUTOPILOT, live=False, user=ctx.user)
+            f.approvals.autopilot.set(pid, AUTOPILOT, user=ctx.user)
         if "administrator" not in ctx.user.roles and pid not in ctx.user.projects:
             f.users.update(ctx.user.id, projects=list(ctx.user.projects) + [pid])
         return f.orchestrator.project(pid)
@@ -662,8 +663,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def project_automation(pid: int, body: AutomationIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         """Which decisions AAI waits for in this project; also for a project whose delivery is running."""
         check_project(ctx, pid)
+        if body.production:
+            raise HTTPException(400, "A person approves every production release. AAI cannot release without asking.")
         try:
-            state = f.approvals.autopilot.set(pid, body.mode, live=body.production, user=ctx.user)
+            state = f.approvals.autopilot.set(pid, body.mode, user=ctx.user)
         except AutopilotError as e:
             raise HTTPException(400, str(e)) from e
         approved = f.approvals.approve_waiting(pid)
@@ -707,13 +710,18 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if not rule:
             raise HTTPException(404, "Rule not found")
         check_project(ctx, rule["project_id"])
-        if body.status == "approved" and not set(ctx.user.roles) & STAGE_APPROVERS["business_rules"]:
-            raise HTTPException(403, "Only business analysts or product owners approve business rules.")
-        if not has_permission(ctx.user.roles, "project.write") and body.status != "approved":
+        decides = body.status in ("approved", "retired")
+        if decides and not set(ctx.user.roles) & STAGE_APPROVERS["business_rules"]:
+            raise HTTPException(403, "Only business analysts or product owners approve or retire business rules.")
+        if not has_permission(ctx.user.roles, "project.write") and not decides:
             raise HTTPException(403, "Permission 'project.write' required.")
-        f.knowledge.set_rule_status(rid, body.status)
+        try:
+            f.knowledge.set_rule_status(rid, body.status, by=ctx.user.username, comment=body.comment,
+                                        separate="business_rules" in f.approvals.separated)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
         f.audit.record(actor=ctx.user.username, action="rule.status", project_id=rule["project_id"],
-                       target=rule["rule_key"], details={"status": body.status})
+                       target=rule["rule_key"], details={"status": body.status, "comment": body.comment[:500]})
         return {"ok": True}
 
     @app.get("/api/projects/{pid}/matrix")
@@ -834,6 +842,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         a = f.approvals.get(aid)
         check_project(ctx, a["project_id"])
         a = f.access.check(ctx.user, "approvals", a)
+        if a["status"] == "pending":
+            a["conflict"] = f.approvals.conflict(f.approvals.get(aid), ctx.user.username)
         if a["task_id"]:
             t = f.orchestrator.task(a["task_id"])
             a["artifact"] = {k: t[k] for k in ("title", "instructions", "agent_id", "stage", "verify_commands")}
@@ -1958,6 +1968,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if find_secret_keys(body):
             raise HTTPException(400, "Secrets cannot be stored in configuration.")
         f.settings.update(body)
+        f.approvals.separated = set(f.settings.get("approvals.separation_of_duties", []) or [])
         f.audit.record(actor=ctx.user.username, action="settings.update", details=body)
         return {"ok": True}
 

@@ -96,7 +96,7 @@ def test_fully_automated_mode_is_switched_on_and_production_is_the_release_manag
     go(page, "projects")
     page.click(BY("approval-mode-change"))
     page.check(BY("mode-autopilot"))
-    assert page.locator(BY("mode-production")).is_disabled()  # an administrator is not the release manager
+    assert "always approves the production release" in page.locator(BY("mode-production")).inner_text()
     waiting = f.db.one("SELECT COUNT(*) AS n FROM approvals WHERE project_id=2 AND status='pending'")["n"]
     assert waiting
     page.click(BY("mode-save"))

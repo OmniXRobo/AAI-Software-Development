@@ -908,6 +908,14 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_solution_memory ON solution_memory(project_id, signature, id)
     """,
+    # 20: who wrote a rule version (they cannot approve it) and who decided it
+    """
+    ALTER TABLE business_rules ADD COLUMN editors TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE business_rules ADD COLUMN decided_by TEXT;
+    ALTER TABLE business_rules ADD COLUMN decided_at TEXT;
+    ALTER TABLE business_rules ADD COLUMN decision_comment TEXT;
+    CREATE INDEX idx_audit_action ON audit(project_id, action, id)
+    """,
 ]
 
 
