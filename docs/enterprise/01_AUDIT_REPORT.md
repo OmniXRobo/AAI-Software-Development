@@ -27,7 +27,7 @@ Measured in the build environment (Linux, 4 processors, no graphics card, Python
 | Every page in Chromium, English and Arabic | 102 page views, 0 problems |
 | Hostile requests to the API routes | 0 problems; 13 routes left out because they start long work or end the session |
 | Known vulnerable packages (`pip-audit`) | none |
-| Static security scan (`bandit`) | 0 high, 26 medium, 84 low |
+| Static security scan (`bandit`) | 0 high, 26 medium, 96 low |
 | Windows tests of this commit | run by the automatic tests on GitHub, see pull request 49 |
 
 The skipped tests need .NET, real voice models, Windows, or the other of the two databases. They are **not executed**, not passed.

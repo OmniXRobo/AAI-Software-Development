@@ -45,6 +45,25 @@ As before: `APPLY_PATCH.cmd`. AAI makes a copy of its data first. The database g
 is removed. `ROLLBACK_PATCH.cmd` goes back. After going back, 1.2.0 works with the same data; it shows superseded rules as
 "superseded" and does not know the new checks.
 
+## What was tested (24 December 2026, Linux)
+
+| Check | 1.2.0 | 1.3.0 |
+|---|---|---|
+| All tests on SQLite | 651 passed, 0 failed, 7 not executed | 674 passed, 0 failed, 7 not executed |
+| All tests on PostgreSQL 16 | 650 passed, 0 failed, 8 not executed | 671 passed, 0 failed, 9 not executed (before the last corrections of 1.2.0 were merged) |
+| Pages opened in English and Arabic | 102, 0 problems | 102, 0 problems |
+| Attack check | 0 problems, 13 routes left out | 0 problems, 13 routes left out |
+| Code security scan (bandit) | 0 high, 26 medium, 96 low | the same |
+| Dashboard, median | 7.2 ms | 8.2 ms |
+| Agents list, median | 4.2 ms | 6.2 ms (it now carries the contracts) |
+| Agent scorecard, median | 604 ms | 560 ms |
+| 8 users at once | 115 requests per second | 124 requests per second |
+
+One browser test (`test_run_and_debug_a_test_from_the_editor`) failed once while three checks ran at the same time, because a
+button did not appear within 10 seconds. It passed alone and in the later full runs. The speed was measured once for each version,
+so small differences mean nothing. Windows, and the upgrade from 1.0.26, 1.1.0 and 1.2.0 with its undo, are tested by the automatic
+tests of the pull request.
+
 ## Not in this version
 
 * Executable business rules, data model, workflow engine, own roles and second factor: Phase 4.
