@@ -292,6 +292,7 @@
             location.hash = `#/workflow/${task.id}`;
           }) }, t("create"))));
       }
+      if (key === "requirements") kids.unshift(await window.AAI.engineering.requirements(pid));
       if (key === "uiux") kids.unshift(await designStudio(pid));
       body.replaceChildren(...kids);
     });

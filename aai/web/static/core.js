@@ -88,7 +88,7 @@
     if (r.status === 401 && path !== "/api/auth/login") { S.onSignedOut(); throw new Error(t("signin")); }
     if (!r.ok) {
       const detail = data && (data.detail || data.message);
-      throw Object.assign(new Error(Array.isArray(detail) ? detail.map((d) => `${label((d.loc || []).at(-1))}: ${d.msg}`).join("; ") : detail || `HTTP ${r.status}`), { status: r.status });
+      throw Object.assign(new Error(Array.isArray(detail) ? detail.map((d) => `${label((d.loc || []).at(-1))}: ${d.msg}`).join("; ") : detail || `HTTP ${r.status}`), { status: r.status, secondFactor: Boolean(data && data.second_factor) });
     }
     return data;
   }

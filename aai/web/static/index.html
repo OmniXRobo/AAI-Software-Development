@@ -19,6 +19,8 @@
         <input id="login-username" data-testid="login-username" autocomplete="username" required></label>
       <label><span data-i18n="password">Password</span>
         <input id="login-password" data-testid="login-password" type="password" autocomplete="current-password" required></label>
+      <label id="login-code-row" class="hidden"><span data-i18n="ac_code">Code of your authenticator app</span>
+        <input id="login-code" data-testid="login-code" autocomplete="one-time-code" dir="ltr"></label>
       <button class="btn primary" id="login-submit" data-testid="login-submit" type="submit" data-i18n="signin">Sign in</button>
       <a id="login-sso" class="btn hidden" data-testid="login-sso" href="/api/auth/sso/start">Single sign-on</a>
       <p id="login-error" class="error" role="alert"></p>
@@ -44,7 +46,7 @@
         <button class="btn go" id="go-button" data-testid="go-button"><span data-i18n="go_to">Go to…</span> <kbd>Ctrl K</kbd></button>
         <button class="btn ghost" id="lang-toggle" data-testid="lang-toggle">العربية</button>
         <button class="btn ghost square" id="theme-toggle" data-testid="theme-toggle" data-i18n-label="theme" aria-label="Light or dark">◐</button>
-        <span id="user-name" class="muted small user-name"></span>
+        <button class="btn ghost small user-name" id="user-name" data-testid="account-button" data-i18n-label="ac_account" aria-label="My account"></button>
         <button class="btn ghost" id="logout" data-testid="logout-button" data-i18n="signout">Sign out</button>
       </header>
       <main id="page" tabindex="-1"></main>
@@ -66,5 +68,8 @@
   <script src="/static/quality.js"></script>
   <script src="/static/enterprise.js"></script>
   <script src="/static/platform.js"></script>
+  <script src="/static/engineering.js"></script>
+  <script src="/static/models.js"></script>
+  <script src="/static/account.js"></script>
 </body>
 </html>

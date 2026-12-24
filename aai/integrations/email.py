@@ -112,6 +112,7 @@ class Mailer:
     def __init__(self, db: Database, connections: Any, audit: Any) -> None:
         self.db, self.connections, self.audit = db, connections, audit
         self.conflict: Any = None  # ApprovalEngine.conflict, set by the Factory
+        self.approver_names: Any = None  # ApprovalEngine.approvers: also stand-ins
 
     # ------------------------------------------------------------------ basics
     def connection(self, project_id: int | None = None) -> dict[str, Any]:
@@ -227,7 +228,8 @@ class Mailer:
         if policy.get("type") == "roles":
             roles &= set(policy.get("roles", []))
         done = {d["username"] for d in approval.get("decisions", [])}
-        return self.addresses(roles=sorted(roles), project_id=approval["project_id"],
+        others = [u for u in self.approver_names(approval) if policy.get("type") != "roles"] if self.approver_names else []
+        return self.addresses(users=others, roles=sorted(roles), project_id=approval["project_id"],
                               exclude=[approval["requested_by"], *done, *self.not_allowed(approval)])
 
     # ------------------------------------------------------------------ hooks

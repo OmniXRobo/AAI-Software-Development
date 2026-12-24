@@ -916,6 +916,60 @@ MIGRATIONS: list[str] = [
     ALTER TABLE business_rules ADD COLUMN decision_comment TEXT;
     CREATE INDEX idx_audit_action ON audit(project_id, action, id)
     """,
+    # 21: data models and workflows with their versions (aai/engineering/store.py)
+    """
+    CREATE TABLE eng_models (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        kind TEXT NOT NULL,
+        item_key TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        body TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'draft',
+        editors TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        decided_by TEXT,
+        decided_at TEXT,
+        decision_comment TEXT,
+        UNIQUE(project_id, kind, item_key, version)
+    );
+    CREATE INDEX idx_eng_models_status ON eng_models(project_id, kind, status)
+    """,
+    # 22: roles of the organization, second factor at sign-in, stand-ins for approvals
+    """
+    CREATE TABLE own_roles (
+        name TEXT PRIMARY KEY,
+        permissions TEXT NOT NULL,
+        stages TEXT NOT NULL,
+        updated_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE second_factors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+        confirmed_at TEXT,
+        last_step INTEGER NOT NULL DEFAULT 0,
+        failed INTEGER NOT NULL DEFAULT 0,
+        locked_until TEXT,
+        recovery TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE stand_ins (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal TEXT NOT NULL,
+        stand_in TEXT NOT NULL,
+        stages TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        ends_at TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        ended_at TEXT
+    );
+    ALTER TABLE approval_decisions ADD COLUMN on_behalf_of TEXT
+    """,
 ]
 
 

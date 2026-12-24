@@ -232,6 +232,7 @@ pre { background: var(--surface-2); padding: .6rem; border-radius: 8px; overflow
 .toast > .icon { color: var(--ok); }
 .toast.bad { border-inline-start-color: var(--bad); } .toast.bad > .icon { color: var(--bad); }
 .dialog { width: min(720px, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-l); }
+.dialog.wide { width: min(1080px, calc(100vw - 2rem)); }
 .dialog::backdrop { background: rgba(10, 16, 28, .55); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 1.25rem; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .dialog-head h3 { margin: 0; overflow-wrap: anywhere; }
@@ -258,7 +259,7 @@ pre { background: var(--surface-2); padding: .6rem; border-radius: 8px; overflow
   .shell.open .scrim { display: block; position: fixed; inset: 0; z-index: 19; background: rgba(10, 16, 28, .5); }
   .shell.collapsed .sidebar span { display: inline; }
   .two, .split { grid-template-columns: minmax(0, 1fr); }
-  .go kbd, .user-name { display: none; }
+  .go kbd { display: none; } .user-name { font-size: 0; } .user-name::before { content: "@"; font-size: 1.05rem; }
   .topbar { padding: .5rem .75rem; } #page { padding: .75rem; }
 }
 
@@ -563,3 +564,15 @@ body:has(.vc-panel) #page { padding-inline-end: calc(460px + 2.25rem); max-width
   .vc-panel { max-height: 50vh; }
 }
 .su-instruct textarea { min-height: 3.5rem; }
+
+.ltr { direction: ltr; text-align: start; }
+
+/* Drawings of data models and workflows */
+.model-drawing svg { max-width: none; }
+.model-drawing .box { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.2; }
+.model-drawing .box.strong { stroke-width: 2.6; }
+.model-drawing text { fill: var(--text); font-size: 12px; font-family: inherit; }
+.model-drawing .box-title { font-weight: 700; font-size: 13px; }
+.model-drawing .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+.model-drawing .arrow { fill: var(--muted); }
+.model-drawing .edge-text { font-size: 11px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }

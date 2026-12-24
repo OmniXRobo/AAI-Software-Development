@@ -255,6 +255,10 @@ class UserStore:
             self.db.execute("UPDATE sessions SET last_seen_at=? WHERE token_hash=?", (now.isoformat(), row["token_hash"]))
         return self.get(row["user_id"]), row["csrf_token"]
 
+    def end_other_sessions(self, user_id: int, csrf: str) -> None:
+        """All sessions of the person except the one with this CSRF token."""
+        self.db.execute("DELETE FROM sessions WHERE user_id=? AND csrf_token<>?", (user_id, csrf))
+
     def end_session(self, token: str) -> None:
         self.db.execute("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
 

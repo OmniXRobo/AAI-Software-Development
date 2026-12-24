@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import proc
+from ..engineering.rules import problems as rule_problems
+from ..engineering.store import KINDS as MODEL_KINDS
 from ..llm.types import ToolSpec
 from . import diagnose
 from .policy import Policy, PolicyError
@@ -848,6 +850,11 @@ ARTIFACT_KINDS = {"requirements", "user_stories", "test_cases", "ui_ux_design", 
                   "review_report", "user_manual", "support_runbook"}
 
 
+RULE_EXAMPLE = ('{"trigger":"submit","inputs":{"seats":{"type":"number"},"capacity":{"type":"number"}},'
+                '"when":{"field":"seats","op":">","other":"capacity"},'
+                '"then":{"decision":"deny","message":"Not enough seats."}}')
+
+
 def _propose_business_rule(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     knowledge = ctx.services.get("knowledge")
     if knowledge is None or ctx.project_id is None:
@@ -859,11 +866,54 @@ def _propose_business_rule(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
         # Small models used this tool to store whole documents (user stories); point them to the right tool.
         return ToolResult(False, "Not saved: a business rule is ONE rule (a short description and its parameters)."
                           " Documents such as user stories, test cases or requirements are saved with save_artifact.")
+    logic = args.get("logic")
+    if logic and (wrong := rule_problems(logic)):
+        return ToolResult(False, "Not saved, the logic is not valid: " + " ".join(wrong[:8]) + f" Example: {RULE_EXAMPLE}")
+    body = details if isinstance(details, dict) else {"details": details}
     rid = knowledge.upsert_rule(ctx.project_id, args["rule_key"], args["name"], args["description"],
-                                body=args.get("details", {}), source=args.get("source", ""),
+                                body={**body, "logic": logic} if logic else body, source=args.get("source", ""),
                                 created_by=f"agent:task{ctx.task_id}")
-    return ToolResult(True, f"Rule {args['rule_key']} saved as draft (id {rid}); a human must approve it.",
+    return ToolResult(True, f"Rule {args['rule_key']} saved as draft (id {rid}); a human must approve it." + (
+        "" if logic else " It has no logic yet, so it cannot be tested. If it compares values, save it again with \"logic\"."),
                       {"rule_id": rid})
+
+
+MODEL_EXAMPLES = {
+    "data_model": '{"entities":{"bus":{"description":"A vehicle","fields":{"plate":{"type":"text","length":12,"required":true,"unique":true},'
+                  '"seats":{"type":"integer","min":1}},"access":{"create":["operations"],"read":["*"]}},"trip":{"fields":{"bus":'
+                  '{"type":"reference","to":"bus","required":true},"starts_at":{"type":"datetime"}},"unique":[["bus","starts_at"]]}}}',
+    "workflow": '{"entity":"trip","initial":"draft","states":{"draft":{},"approved":{"final":true}},"transitions":{"submit":{"from":["draft"],'
+                '"to":"approved","roles":["employee"],"approvals":{"steps":[{"role":"manager"}],"reject_to":"draft"}}}}'}
+
+
+def _propose_model(kind: str) -> Callable[[ToolContext, dict[str, Any]], ToolResult]:
+    def propose(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+        knowledge = ctx.services.get("knowledge")
+        if knowledge is None or ctx.project_id is None:
+            return ToolResult(False, "Knowledge store not available.")
+        wrong = MODEL_KINDS[kind](args["model"])
+        if wrong:
+            return ToolResult(False, "Not saved, correct this and send the whole model again:\n- " + "\n- ".join(wrong[:15])
+                              + f"\nExample: {MODEL_EXAMPLES[kind]}")
+        key = "main" if kind == "data_model" else str(args["model"].get("entity") or args.get("name", ""))
+        try:
+            mid = knowledge.models.save(ctx.project_id, kind, key, str(args.get("name", "")), args["model"], by=f"agent:task{ctx.task_id}",
+                                        source=str(args.get("source", ""))[:500])
+        except ValueError as e:
+            return ToolResult(False, str(e))
+        return ToolResult(True, f"Saved as a draft (id {mid}); a person must approve it.", {"model_id": mid})
+    return propose
+
+
+def _read_model(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    knowledge = ctx.services.get("knowledge")
+    if knowledge is None or ctx.project_id is None:
+        return ToolResult(False, "Knowledge store not available.")
+    found = [m for m in knowledge.models.in_effect(ctx.project_id, args["kind"]) if not args.get("key") or m["item_key"] == args["key"]] if (
+        args["kind"] in MODEL_KINDS) else []
+    if not found:
+        return ToolResult(False, "There is no approved model of this kind.")
+    return ToolResult(True, "\n".join(f"{m['item_key']} version {m['version']}: {json.dumps(m['body'], ensure_ascii=False)}" for m in found))
 
 
 def _finish(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -900,8 +950,19 @@ def builtin_registry() -> ToolRegistry:
                       _obj({"title": s, "body": s}, ["title", "body"]), "control", _record_decision))
     reg.register(Tool("propose_business_rule", "Save a discovered or proposed business rule as a draft for human"
                       " approval.", _obj({"rule_key": s, "name": s, "description": s, "source": s,
-                                          "details": {"type": "object"}},
+                                          "details": {"type": "object"},
+                                          "logic": {"type": "object", "description": "what AAI can run and test, e.g. "
+                                                    + RULE_EXAMPLE + " Types: number text date datetime boolean. op: ="
+                                                    " != < <= > >= between in not_in is_empty is_not_empty, with \"value\""
+                                                    " or \"other\"; combine with all, any, not. decision: allow warn"
+                                                    " require_approval (with approver) deny"}},
                                          ["rule_key", "name", "description"]), "control", _propose_business_rule))
+    for name, kind, what in (("propose_data_model", "data_model", "the whole data model (tables, fields, links, access by role)"),
+                             ("propose_workflow", "workflow", "one workflow (states, transitions, roles, approvals)")):
+        reg.register(Tool(name, f"Save {what} as a draft for human approval. AAI checks it. Example: {MODEL_EXAMPLES[kind]}",
+                          _obj({"name": s, "model": {"type": "object"}, "source": s}, ["name", "model"]), "control", _propose_model(kind)))
+    reg.register(Tool("read_engineering_model", "Read the approved data model or workflows in full.",
+                      _obj({"kind": {"type": "string", "enum": list(MODEL_KINDS)}, "key": s}, ["kind"]), "read", _read_model))
     reg.register(Tool("finish", "Declare the task complete. The harness then runs the verification commands; the"
                       " task succeeds only if they pass.", _obj({"summary": s}, ["summary"]), "control", _finish))
     return reg

@@ -21,7 +21,7 @@ from pathlib import Path
 
 PW = "Str0ng!Passw0rd#1"
 PAGES = ["dashboard", "command", "scorecard", "pipeline", "workflow", "approvals", "projects", "applications", "graph",
-         "requirements", "reverse", "modernization", "rules", "matrix", "masterdata", "architecture", "uiux", "workspace",
+         "requirements", "reverse", "modernization", "rules", "datamodel", "flows", "matrix", "masterdata", "architecture", "uiux", "workspace",
          "technology", "database", "integration", "sourcecontrol", "tfs", "cicd", "deployments", "testing", "security",
          "performance", "defects", "reports", "maps", "standup", "blockers", "identities", "notifications", "agents",
          "llm", "gpu", "voice", "support", "scheduler", "users", "roles", "audit", "settings", "health", "backup",
@@ -71,6 +71,34 @@ def seed(f) -> dict[str, int]:
     f.db.execute("UPDATE pipelines SET status='needs_attention' WHERE id=?", (pipe,))
     f.knowledge.upsert_rule(ids[0], "seat-limit", "Seat limit", "A trip never has more bookings than seats.", body={},
                             source="REQUIREMENTS.md", created_by="admin")
+    f.models.save(ids[0], "data_model", "main", "Bus trips", {"entities": {
+        "bus": {"description": "A vehicle", "fields": {"plate": {"type": "text", "length": 12, "required": True, "unique": True},
+                                                       "seats": {"type": "integer", "min": 1, "max": 80, "required": True}},
+                "access": {"create": ["operations"], "read": ["*"], "update": ["operations"]}},
+        "driver": {"description": "Who drives", "fields": {"name": {"type": "text", "length": 80, "required": True, "personal": True},
+                                                           "licence_until": {"type": "date", "required": True}}},
+        "booking": {"description": "One trip", "fields": {
+            "bus": {"type": "reference", "to": "bus", "required": True}, "driver": {"type": "reference", "to": "driver"},
+            "return_trip": {"type": "reference", "to": "booking"}, "starts_at": {"type": "datetime", "required": True},
+            "price": {"type": "decimal", "min": 0}, "state": {"type": "text", "length": 20, "values": ["draft", "approved"], "default": "draft"}},
+            "unique": [["bus", "starts_at"]], "access": {"create": ["employee"], "read": ["employee", "operations"]}}}}, by="admin")
+    f.models.save(ids[0], "workflow", "booking", "Booking of a trip", {
+        "entity": "booking", "initial": "draft", "inputs": {"price": {"type": "number"}},
+        "states": {"draft": {}, "submitted": {}, "scheduled": {}, "completed": {"final": True}, "cancelled": {"final": True}}, "transitions": {
+            "submit": {"from": ["draft"], "to": "submitted", "roles": ["employee"]},
+            "schedule": {"from": ["submitted"], "to": "scheduled", "roles": ["dispatcher"], "approvals": {"steps": [
+                {"role": "manager"}, {"role": "finance", "when": {"field": "price", "op": ">", "value": 1000}}], "reject_to": "draft"}},
+            "complete": {"from": ["scheduled"], "to": "completed", "roles": ["operations"]},
+            "cancel": {"from": ["draft", "submitted", "scheduled"], "to": "cancelled", "roles": ["employee"], "comment": True}}}, by="admin")
+    docs = Path(f.orchestrator.workspace(ids[0])) / "docs/aai"
+    docs.mkdir(parents=True, exist_ok=True)
+    (docs / "user_stories.json").write_text(json.dumps([{
+        "id": f"US-{i}", "epic": "Trips", "feature": "Booking", "title": title, "as_a": "employee", "i_want": want, "so_that": "I arrive", "screen": "booking",
+        "acceptance_criteria": [{"id": "AC 01", "title": "Seats", "description": text}]} for i, (title, want, text) in enumerate([
+            ("Book a seat", "book a seat on a trip", "A trip accepts at most 50 bookings, and the page shows the number of free seats next to the name of the trip."),
+            ("Reserve a seat", "book a seat on a trip quickly", "A trip accepts at most 45 bookings, and the page shows the number of free seats next to the name of the trip.")], 1)]), "utf-8")
+    (docs / "dev_plan.json").write_text(json.dumps([{"id": "D1", "title": "Booking", "status": "done", "stories": ["US-1"], "files": ["src/Booking.java"]}]), "utf-8")
+    f.own_roles.save("fleet_manager", ["project.read", "task.create"], ["architecture"], "admin")
     for i in range(12):
         f.gateway._usage("coder", "local-ollama", "default", type("R", (), {
             "prompt_tokens": 2000 + i, "completion_tokens": 300, "latency_ms": 9000 + i * 50})(), None)

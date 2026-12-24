@@ -1,13 +1,16 @@
 """Role-based and project-level access control (spec section 71).
 
 Permissions are checked in the backend for every API call; the UI only hides what the user
-cannot do. Custom roles can be added to ``ROLE_PERMISSIONS`` through settings in a later
-milestone; the built-in roles below follow the spec's list.
+cannot do. The built-in roles below follow the spec's list; an administrator can add roles of the
+organization to them (``OwnRoles``).
 """
 
 from __future__ import annotations
 
-from typing import Iterable
+import re
+from typing import Any, Iterable
+
+from ..storage.db import dumps, loads, now_iso
 
 ALL = "*"
 
@@ -85,6 +88,61 @@ CONFIRMERS: dict[str, set[str]] = {
 # Who may answer pipeline questions (e.g. "which technology?") and skip/retry stages.
 PIPELINE_DECIDERS = {"administrator", "product_owner", "project_manager", "technical_lead"}
 
+BUILT_IN = frozenset(ROLE_PERMISSIONS)
+# With these a role could give itself every other right, so only the administrator has them.
+RESERVED = {"users.manage", "settings.write", "system.control"}
+
+
+class OwnRoles:
+    """Roles of the organization, next to the built-in ones, which cannot be changed. They are kept in the database and
+    put into ``ROLE_PERMISSIONS``, ``STAGE_APPROVERS`` and ``CONFIRMERS``, so every check sees them at once."""
+
+    def __init__(self, db: Any) -> None:
+        self.db = db
+        self.apply()
+
+    def list(self) -> list[dict[str, Any]]:
+        return [{**r, "permissions": loads(r["permissions"], []), "stages": loads(r["stages"], [])}
+                for r in self.db.query("SELECT * FROM own_roles ORDER BY name")]
+
+    def apply(self) -> None:
+        own = self.list()
+        for name in [n for n in ROLE_PERMISSIONS if n not in BUILT_IN]:
+            del ROLE_PERMISSIONS[name]
+        for people in (*STAGE_APPROVERS.values(), *CONFIRMERS.values()):
+            people &= BUILT_IN
+        for r in own:
+            ROLE_PERMISSIONS[r["name"]] = set(r["permissions"])
+            for stage in r["stages"]:
+                for where in (STAGE_APPROVERS, CONFIRMERS):
+                    if stage in where:
+                        where[stage].add(r["name"])
+
+    def save(self, name: str, permissions: Iterable[str], stages: Iterable[str], by: str) -> None:
+        wanted, stages = set(permissions) | {"dashboard.view"}, sorted(set(stages))
+        if not re.fullmatch(r"[a-z][a-z0-9_]{2,40}", name) or name in BUILT_IN:
+            raise ValueError("The name needs 3 to 41 small letters, digits or _, and must not be one of a built-in role.")
+        if unknown := sorted(wanted - set(PERMISSIONS)):
+            raise ValueError(f"Unknown permissions: {', '.join(unknown)}")
+        if reserved := sorted(wanted & RESERVED):
+            raise ValueError(f"Only the administrator role can have {', '.join(reserved)}.")
+        if unknown := [s for s in stages if s not in STAGE_APPROVERS and s not in CONFIRMERS]:
+            raise ValueError(f"Unknown stages: {', '.join(unknown)}")
+        if stages:
+            wanted |= {"approval.decide", "project.read"}
+        with self.db.transaction():
+            self.db.execute("DELETE FROM own_roles WHERE name=?", (name,))
+            self.db.execute("INSERT INTO own_roles (name, permissions, stages, updated_by, updated_at) VALUES (?,?,?,?,?)",
+                            (name, dumps(sorted(wanted)), dumps(stages), by, now_iso()))
+        self.apply()
+
+    def delete(self, name: str) -> None:
+        if not self.db.one("SELECT name FROM own_roles WHERE name=?", (name,)):
+            raise LookupError("There is no such role of your own.")
+        if held := [u["username"] for u in self.db.query("SELECT username, roles FROM users") if name in loads(u["roles"], [])]:
+            raise ValueError(f"These people still have the role: {', '.join(held[:10])}. Take it from them first.")
+        self.db.execute("DELETE FROM own_roles WHERE name=?", (name,))
+        self.apply()
 
 
 def permissions_for(roles: Iterable[str]) -> set[str]:
