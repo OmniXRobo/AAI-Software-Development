@@ -708,6 +708,8 @@
           h("button", { class: "btn primary", testid: `retry-${s.key}`, onclick: () => post("retry", { stage: s.key, note: note.value }) }, t("retry")),
           s.type === "tfs_sync" ? h("button", { class: "btn", testid: `skip-${s.key}`, onclick: () => post("skip", { stage: s.key, note: note.value }) }, t("skip")) : null));
       }
+      if (s.type === "tfs_sync" && s.status === "skipped") acts.push(h("p", { class: "muted" }, t("run_skipped_hint")), h("div", { class: "row" },
+        h("button", { class: "btn", testid: `run-skipped-${s.key}`, onclick: () => post("run_skipped", { stage: s.key }) }, t("run_skipped"))));
       const ev = s.evidence || {};
       const facts = [];
       if (s.task_id) facts.push(h("a", { href: `#/workflow/${s.task_id}` }, `${t("task")} #${s.task_id}`));
@@ -789,7 +791,8 @@
     web_app: [["base_url", "text", "https://legacy-app.local/"], ["environment", ["test", "uat", "development", "production"]],
       ["browser", ["auto", "msedge", "chrome", "chromium"]], ["executable_path", "text", "optional: full path to msedge.exe / chrome.exe"], ["username", "text", ""], ["allowed_hosts", "text", "other.host.local (comma separated)"]],
     tfs: [["collection_url", "text", "https://tfs.local/tfs/DefaultCollection"], ["project", "text", "Fleet"],
-      ["api_version", "text", "5.0"], ["criteria_type", "text", "optional: work item type for acceptance criteria (empty = detect, none = off)"], ["allow_write", "checkbox"], ["verify_tls", "checkbox", true]],
+      ["api_version", "text", "5.0"], ["epic_type", "text", "optional: work item type for epics (empty = detect)"], ["feature_type", "text", "optional: work item type for features (empty = detect)"],
+      ["story_type", "text", "optional: work item type for user stories (empty = detect: User Story, Product Backlog Item, Requirement or Issue)"], ["criteria_type", "text", "optional: work item type for acceptance criteria (empty = detect, none = off)"], ["allow_write", "checkbox"], ["verify_tls", "checkbox", true]],
     database: [["engine", ["sqlserver", "oracle", "postgresql", "mysql", "db2", "sqlite"]], ["environment", ["test", "development", "uat", "production"]],
       ["host", "text", "db01.company.local"], ["port", "text", "default for the engine"], ["database", "text", "FleetDB"],
       ["service_name", "text", "Oracle only: service name"], ["username", "text", "read-only login"], ["schema", "text", "optional"],

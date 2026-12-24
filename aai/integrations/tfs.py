@@ -31,6 +31,12 @@ FIELDS = ["System.Id", "System.WorkItemType", "System.Title", "System.State", "S
           "Microsoft.VSTS.Common.AcceptanceCriteria", "Microsoft.VSTS.Common.Priority"]
 
 
+# What each process calls the same thing, most specific first ("Issue" is the story of the Basic process; in Agile and
+# CMMI it means a problem, but those have a better match before it).
+TYPE_NAMES = {"epic": ["Epic"], "feature": ["Feature"], "test_case": ["Test Case"],
+              "story": ["User Story", "Product Backlog Item", "Requirement", "Issue"]}
+
+
 class TfsError(RuntimeError):
     def __init__(self, message, status=None):
         super().__init__(message)
@@ -95,6 +101,8 @@ class TfsClient:
         self.test_api = None
         self.diagnostics = []
         self._continuation = None
+        self._types: dict[str, dict[str, Any]] | None = None
+        self._fields: dict[str, set[str] | None] = {}
         token = base64.b64encode(f":{pat}".encode()).decode()
         verify: Any = config.get("ca_bundle") or config.get("verify_tls", True)
         self.http = httpx.Client(headers={"Authorization": f"Basic {token}", "Accept": "application/json"},
@@ -133,14 +141,52 @@ class TfsClient:
         wanted = str(self.cfg.get("criteria_type") or "").strip()
         if wanted.lower() == "none":
             return None
-        data = self._req("GET", f"{self.base}/{self.project}/_apis/wit/workitemtypes")
-        names = {str(t.get("name")).lower(): str(t.get("name")) for t in data.get("value", []) if t.get("name")}
+        names = {k: str(t["name"]) for k, t in self.item_types().items()}
         if wanted:
             if wanted.lower() not in names:
                 raise TfsError(f"The project has no work item type '{wanted}' (criteria_type of the TFS connection)."
                                " Correct it, or leave it empty to detect the type.")
             return names[wanted.lower()]
         return next((names[n] for n in ("acceptance criteria", "acceptance criterion") if n in names), None)
+
+    def item_types(self) -> dict[str, dict[str, Any]]:
+        """The work item types this project really has (lower-case name -> type). They depend on its process: Agile
+        has User Story, Scrum has Product Backlog Item, CMMI has Requirement, and Basic has only Epic, Issue, Task."""
+        if self._types is None:
+            data = self._req("GET", f"{self.base}/{self.project}/_apis/wit/workitemtypes")
+            self._types = {str(t["name"]).lower(): t for t in data.get("value", [])
+                           if t.get("name") and not t.get("isDisabled")}
+        return self._types
+
+    def type_for(self, role: str) -> str | None:
+        """The project's own type for an 'epic', 'feature', 'story' or 'test_case': the configured one when the
+        project has it, else the type its process uses for the same thing. None: the project has no such type."""
+        have = self.item_types()
+        wanted = [str(self.cfg.get(f"{role}_type") or "").strip(), *TYPE_NAMES[role]]
+        return next((str(have[n.lower()]["name"]) for n in wanted if n.lower() in have), None)
+
+    def has_field(self, item_type: str, field: str) -> bool:
+        """Whether the type has this field. True when the server does not say, as before this check existed."""
+        key = item_type.lower()
+        if key not in self._fields:
+            t = self.item_types().get(key) or {}
+            rows = t.get("fields") or t.get("fieldInstances")
+            if not rows:
+                try:
+                    rows = self._req("GET", f"{self.base}/{self.project}/_apis/wit/workitemtypes/{item_type}/fields"
+                                     ).get("value")
+                except TfsError:
+                    rows = None
+            self._fields[key] = {str(f.get("referenceName")) for f in rows} if rows else None
+        known = self._fields[key]
+        return known is None or field in known
+
+    def link(self, item_id: int, rel: str, target: int) -> None:
+        """Add one link to an existing work item."""
+        ops = [{"op": "add", "path": "/relations/-", "value": {
+            "rel": rel, "url": f"{self.base}/_apis/wit/workItems/{target}"}}]
+        self._req("PATCH", f"{self.base}/_apis/wit/workitems/{item_id}", content=json.dumps(ops),
+                  headers={"Content-Type": "application/json-patch+json"})
 
     def query(self, wiql: str, top: int = 50) -> list[dict[str, Any]]:
         data = self._req("POST", f"{self.base}/{self.project}/_apis/wit/wiql", params={"$top": top},

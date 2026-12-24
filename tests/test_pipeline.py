@@ -476,6 +476,69 @@ def test_missing_connections_block_honestly_and_tfs_skip_is_recorded(factory, fa
         P.create_change_request(p, title="x", prompt="y", user=admin)  # nothing built yet
 
 
+def test_tfs_project_with_only_epic_issue_and_task_types(factory, fake_server, env):
+    """Pipeline #2 on the intranet PC: a Basic-process project has no Feature and no User Story type."""
+    users, fake, pid = env
+    fake.types = ["Epic", "Issue", "Task", "Test Case"]
+    fake.fields = {"Issue": ["System.Title", "System.Description", "Microsoft.VSTS.Common.Priority"]}
+    fake_server.replies = Model()
+    p = factory.pipelines.start(project_id=pid, request="Transport app", created_by="admin")
+    to_design_and_tests(factory, users, p)
+    row = stage(factory, p, "tfs_stories")
+    assert row["status"] == "succeeded", row["message"]
+    assert "no Feature type" in row["message"] and "'Issue'" in row["message"]
+    made = [i["System.WorkItemType"] for n, i in fake.items.items() if n != 101]  # 101 was there before
+    assert "Epic" in made and "Issue" in made and not {"Feature", "User Story"} & set(made)
+    issues = [ops for ops in fake.ops if any("Acceptance criteria" in str(o["value"]) for o in ops)]
+    assert len(issues) == len(STORIES)
+    epics = set(factory.pipelines.get(p)["context"]["tfs"]["epics"].values())
+    for ops, story in zip(issues, STORIES, strict=True):
+        assert not any("AcceptanceCriteria" in o["path"] for o in ops)  # the type has no such field
+        assert story["feature"] in next(o["value"] for o in ops if o["path"].endswith("System.Tags"))
+        parent = next(o["value"] for o in ops if o["path"] == "/relations/-")
+        assert parent["rel"] == "System.LinkTypes.Hierarchy-Reverse" and int(parent["url"].rsplit("/", 1)[1]) in epics
+
+
+def test_tfs_without_a_story_type_names_the_types_it_has(factory, fake_server, env):
+    users, fake, pid = env
+    fake.types = ["Epic", "Task"]
+    fake_server.replies = Model()
+    p = factory.pipelines.start(project_id=pid, request="Transport app", created_by="admin")
+    to_design_and_tests(factory, users, p)
+    row = stage(factory, p, "tfs_stories")
+    assert row["status"] == "failed" and "its types: Epic, Task" in row["message"] and not fake.ops
+
+
+def test_skipped_tfs_rows_can_be_created_and_linked_later(factory, fake_server, env):
+    users, fake, pid = env
+    fake.types = ["Epic", "Task", "Test Case"]
+    fake_server.replies = Model()
+    P = factory.pipelines
+    p = P.start(project_id=pid, request="Transport app", created_by="admin")
+    to_design_and_tests(factory, users, p)
+    with pytest.raises(PipelineError):
+        P.run_skipped(p, "tfs_stories", user=users["administrator"])  # failed, not skipped
+    P.skip(p, "tfs_stories", user=users["administrator"], reason="no story type")
+    with pytest.raises(PipelineError):
+        P.run_skipped(p, "tfs_stories", user=users["developer"])
+    with pytest.raises(PipelineError, match="its types: Epic, Task"):
+        P.run_skipped(p, "tfs_stories", user=users["administrator"])
+    assert status(factory, p)["tfs_stories"] == "skipped"  # a failed try cannot stop the pipeline
+    drive(factory)
+    if status(factory, p).get("approve_tests") == "waiting":
+        approve(factory, p, "approve_tests", users["qa_lead"])
+    assert status(factory, p)["tfs_tests"] == "succeeded"
+    cases = factory.pipelines.get(p)["context"]["tfs"]["test_cases"]
+    before = status(factory, p)
+    fake.types.append("Issue")
+    P.run_skipped(p, "tfs_stories", user=users["administrator"])
+    after = status(factory, p)
+    assert after.pop("tfs_stories") == "succeeded" and before.pop("tfs_stories") == "skipped" and after == before
+    assert {i for i, _, _ in fake.links} == set(cases.values())
+    assert {rel for _, rel, _ in fake.links} == {"Microsoft.VSTS.Common.TestedBy-Reverse"}
+    assert "linked now" in stage(factory, p, "tfs_stories")["message"]
+
+
 def test_artifact_validation_feedback(factory):
     from aai.pipeline.artifacts import cross_check, validate
     assert validate("user_stories", "[]")

@@ -45,6 +45,10 @@ from .artifacts import ARTIFACTS, validate
 log = logging.getLogger(__name__)
 
 
+AC_FIELD = "Microsoft.VSTS.Common.AcceptanceCriteria"
+PRIORITY_FIELD = "Microsoft.VSTS.Common.Priority"
+
+
 class PipelineError(ValueError):
     pass
 
@@ -1440,6 +1444,7 @@ class PipelineEngine:
         common = {k: v for k, v in (("System.AreaPath", cfg.get("area_path")),
                                     ("System.IterationPath", cfg.get("iteration_path"))) if v}
         created, note = 0, ""
+        linked: set[str] = set()  # stories created now although their test cases were already there
         story_criteria: dict[str, list[dict[str, str]]] = {}
         try:
             if d["what"] == "test_plan":
@@ -1451,22 +1456,32 @@ class PipelineEngine:
                 stories = json.loads((ws / ARTIFACTS["user_stories"]).read_text(encoding="utf-8"))
                 criteria.link_cases(items, stories)
                 story_criteria = {s["id"]: criteria.of(s) for s in stories}
+            type_ = "" if d["what"] == "test_plan" else self._tfs_type(client, "story" if d["what"] == "user_stories"
+                                                                       else "test_case")
             if d["what"] == "user_stories":
-                created += self._tfs_epics_features(p, ctx, client, cfg, common, items)
+                n, types_note = self._tfs_epics_features(p, ctx, client, common, items, type_)
+                created += n
             for it in items:
                 if it["id"] in mapping:
                     continue
                 if d["what"] == "user_stories":
-                    res = client.create_item(cfg.get("story_type", "User Story"), f"{it['id']} {it['title']}",
-                                             description=f"<p><b>As a</b> {tfs_mod._esc(it['as_a'])}, <b>I want</b> "
-                                                         f"{tfs_mod._esc(it['i_want'])} <b>so that</b> "
-                                                         f"{tfs_mod._esc(it['so_that'])}.</p>",
-                                             tags=f"AAI; pipeline-{p['id']}",
-                                             parent_id=ctx["tfs"].get("features", {}).get(_feature_key(it)),
-                                             fields={**common, "Microsoft.VSTS.Common.AcceptanceCriteria":
-                                                     tfs_mod.html_criteria(it),
-                                                     **({"Microsoft.VSTS.Common.Priority": int(it["priority"])}
-                                                        if str(it.get("priority", "")).isdigit() else {})})
+                    epic, feature = str(it.get("epic") or "").strip(), str(it.get("feature") or "").strip()
+                    parent = ctx["tfs"].get("features", {}).get(_feature_key(it))
+                    # A project without the Feature type keeps the feature's name as a tag on the story.
+                    tag = f"; {feature.replace(';', ',')[:100]}" if feature and not parent else ""
+                    about = (f"<p><b>As a</b> {tfs_mod._esc(it['as_a'])}, <b>I want</b> {tfs_mod._esc(it['i_want'])}"
+                             f" <b>so that</b> {tfs_mod._esc(it['so_that'])}.</p>")
+                    fields = dict(common)
+                    if client.has_field(type_, AC_FIELD):
+                        fields[AC_FIELD] = tfs_mod.html_criteria(it)
+                    else:
+                        about += "<p><b>Acceptance criteria</b></p>" + tfs_mod.html_criteria(it)
+                    if str(it.get("priority", "")).isdigit() and client.has_field(type_, PRIORITY_FIELD):
+                        fields[PRIORITY_FIELD] = int(it["priority"])
+                    res = client.create_item(type_, f"{it['id']} {it['title']}", description=about,
+                                             tags=f"AAI; pipeline-{p['id']}{tag}",
+                                             parent_id=parent or ctx["tfs"].get("epics", {}).get(epic), fields=fields)
+                    linked.add(it["id"])
                 else:
                     story_tfs = ctx["tfs"].get("user_stories", {}).get(it["story_id"])
                     # Linked to the criterion it checks; to the story when TFS holds no item for that criterion.
@@ -1481,7 +1496,7 @@ class PipelineEngine:
                                if it.get("preconditions") else "")
                             + ("<p><b>Test data</b></p>" + tfs_mod.html_data(it["test_data"])
                                if it.get("test_data") else ""))
-                    res = client.create_item(cfg.get("test_case_type", "Test Case"), f"{it['id']} {it['title']}",
+                    res = client.create_item(type_, f"{it['id']} {it['title']}",
                                              description=desc, tags=f"AAI; pipeline-{p['id']}",
                                              fields={**common, "Microsoft.VSTS.TCM.Steps":
                                                      tfs_mod.test_steps_xml(it["steps"])},
@@ -1491,8 +1506,9 @@ class PipelineEngine:
                 created += 1
                 self._save_ctx(p["id"], ctx)  # persist after each item: a retry never duplicates
             if d["what"] == "user_stories":
-                n, note = self._tfs_criteria(p, ctx, client, common, items)
+                n, note = self._tfs_criteria(p, ctx, client, common, items, type_)
                 created += n
+                note = types_note + note + self._tfs_link_cases(p, ctx, client, items, linked)
         except (tfs_mod.TfsError, OSError, KeyError, ValueError) as e:
             self._save_ctx(p["id"], ctx)
             self._set_stage(stage["id"], "failed", message=f"TFS sync stopped after {created} new items: {e}. Retry"
@@ -1628,30 +1644,64 @@ class PipelineEngine:
         self._set_stage(stage["id"], "succeeded", evidence=res, message=msg)
         return True
 
-    def _tfs_epics_features(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, cfg: dict[str, Any],
-                            common: dict[str, Any], stories: list[dict[str, Any]]) -> int:
-        """Epic -> Feature -> User Story, each linked to its parent (Hierarchy-Reverse)."""
+    @staticmethod
+    def _tfs_type(client: Any, role: str) -> str:
+        """The project's work item type for a story or a test case. Found on the intranet PC (pipeline #2): AAI asked
+        for the types of the Agile process in a project without them, and every Retry failed the same way."""
+        found = client.type_for(role)
+        if not found:
+            have = ", ".join(sorted(str(t["name"]) for t in client.item_types().values())) or "none"
+            raise tfs_mod.TfsError(f"This TFS project has no work item type AAI can use for a {role.replace('_', ' ')}"
+                                   f" (its types: {have}). Name one in the TFS connection ({role}_type), or give the"
+                                   " token's account access to the project's work item types")
+        return found
+
+    def _tfs_epics_features(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, common: dict[str, Any],
+                            stories: list[dict[str, Any]], story_type: str) -> tuple[int, str]:
+        """Epic -> Feature -> story, each linked to its parent (Hierarchy-Reverse). A level the project has no type for
+        is left out: its stories hang under the level above. Returns (created now, sentence for the row)."""
         epics: dict[str, int] = ctx["tfs"].setdefault("epics", {})
         features: dict[str, int] = ctx["tfs"].setdefault("features", {})
+        epic_type, feature_type = client.type_for("epic"), client.type_for("feature")
         created = 0
         for it in stories:
             epic, feature = str(it.get("epic") or "").strip(), str(it.get("feature") or "").strip()
-            if epic and epic not in epics:
-                epics[epic] = client.create_item(cfg.get("epic_type", "Epic"), epic, tags=f"AAI; pipeline-{p['id']}",
-                                                 fields=common)["id"]
+            if epic and epic_type and epic not in epics:
+                epics[epic] = client.create_item(epic_type, epic, tags=f"AAI; pipeline-{p['id']}", fields=common)["id"]
                 created += 1
                 self._save_ctx(p["id"], ctx)
             fk = _feature_key(it)
-            if feature and fk not in features:
-                features[fk] = client.create_item(cfg.get("feature_type", "Feature"), feature,
-                                                  tags=f"AAI; pipeline-{p['id']}", fields=common,
+            if feature and feature_type and fk not in features:
+                features[fk] = client.create_item(feature_type, feature, tags=f"AAI; pipeline-{p['id']}", fields=common,
                                                   parent_id=epics.get(epic))["id"]
                 created += 1
                 self._save_ctx(p["id"], ctx)
-        return created
+        missing = [n for n, t in (("Epic", epic_type), ("Feature", feature_type)) if t is None]
+        note = "" if not missing else (f" This TFS project has no {' or '.join(missing)} type, so stories are created as"
+                                       f" '{story_type}' items" + (" under their epic" if epic_type else "")
+                                       + ", with the feature's name as a tag.")
+        return created, note
+
+    def _tfs_link_cases(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, stories: list[dict[str, Any]],
+                        new: set[str]) -> str:
+        """Test cases created while the stories row was skipped have no link to their story: add it now."""
+        case_ids = ctx["tfs"].get("test_cases") or {}
+        path = self._workspace(p) / ARTIFACTS["test_cases"]
+        if not case_ids or not new or not path.is_file():
+            return ""
+        cases = json.loads(path.read_text(encoding="utf-8"))
+        criteria.link_cases(cases, stories)
+        done = 0
+        for c in cases:
+            if c.get("story_id") in new and c["id"] in case_ids:
+                target = ctx["tfs"].get("acceptance_criteria", {}).get(
+                    criteria.ref(c["story_id"], c.get("criterion_id")), ctx["tfs"]["user_stories"][c["story_id"]])
+                client.link(int(case_ids[c["id"]]), "Microsoft.VSTS.Common.TestedBy-Reverse", int(target))
+                done += 1
+        return f" {done} test cases that were already in TFS are linked now." if done else ""
 
     def _tfs_criteria(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, common: dict[str, Any],
-                      stories: list[dict[str, Any]]) -> tuple[int, str]:
+                      stories: list[dict[str, Any]], story_type: str) -> tuple[int, str]:
         """One work item per acceptance criterion, child of its story. Returns (created now, sentence for the row).
         Stories written before criteria had titles and descriptions get none."""
         stories = [s for s in stories if criteria.detailed(s)]
@@ -1662,7 +1712,7 @@ class PipelineEngine:
             why = ("The TFS connection keeps acceptance criteria in the story"
                    if str(client.cfg.get("criteria_type") or "").strip().lower() == "none" else
                    "This TFS project has no 'Acceptance Criteria' work item type, so the criteria are in each story's"
-                   " Acceptance Criteria field")
+                   + (" Acceptance Criteria field" if client.has_field(story_type, AC_FIELD) else " description"))
             return 0, f" {why}; test cases will be linked to the story and name their criterion."
         done: dict[str, int] = ctx["tfs"].setdefault("acceptance_criteria", {})
         created = 0
@@ -2129,6 +2179,31 @@ class PipelineEngine:
             self.audit.record(actor=user.username, action="pipeline.skip", project_id=p["project_id"],
                               target=f"pipeline:{pid}", details={"stage": key, "reason": reason})
         self.advance(pid)
+
+    def run_skipped(self, pid: int, key: str, *, user: Any) -> None:
+        """Do a skipped TFS row now. The other rows, and where the pipeline is, stay as they are; when it fails again
+        the row goes back to skipped, so it cannot stop the pipeline."""
+        if not set(user.roles) & PIPELINE_DECIDERS:
+            raise PipelineError("Only administrators, product owners, project managers or technical leads can do this.")
+        with self._lock:
+            p = self.get(pid)
+            stage = next((s for s in p["stages"] if s["key"] == key), None)
+            if stage is None or stage["type"] != "tfs_sync" or stage["status"] != "skipped":
+                raise PipelineError("Only a skipped TFS row can be run later")
+            what = self._defs(p)[key]["what"]
+            if what != "user_stories" and not p["context"]["tfs"].get("user_stories"):
+                raise PipelineError("Run the row that creates the user stories in TFS first")
+            if what == "test_plan" and not p["context"]["tfs"].get("test_cases"):
+                raise PipelineError("Run the row that creates the test cases in TFS first")
+            if not all((self._workspace(p) / ARTIFACTS[a]).is_file()
+                       for a in (["user_stories"] if what == "user_stories" else ["user_stories", "test_cases"])):
+                raise PipelineError("The stories or test cases of this row are not written yet")
+            self.audit.record(actor=user.username, action="pipeline.run_skipped", project_id=p["project_id"],
+                              target=f"pipeline:{pid}", details={"stage": key})
+            if not self._run_tfs_sync(p, stage, self._defs(p)[key]):
+                why = next(s for s in self.get(pid)["stages"] if s["key"] == key)["message"]
+                self._set_stage(stage["id"], "skipped", message=f"Still skipped. {why}")
+                raise PipelineError(why or "TFS did not accept the items")
 
     def cancel(self, pid: int, *, user: Any) -> None:
         if not set(user.roles) & PIPELINE_DECIDERS:

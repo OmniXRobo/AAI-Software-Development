@@ -1691,6 +1691,13 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.skip(pid, body.stage, user=ctx.user, reason=body.note)
         return f.pipelines.get(pid)
 
+    @app.post("/api/pipelines/{pid}/run_skipped")
+    def pipeline_run_skipped(pid: int, body: StageActionIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """'Create in TFS now' on a TFS row that was skipped."""
+        pipeline_for(ctx, pid)
+        f.pipelines.run_skipped(pid, body.stage, user=ctx.user)
+        return f.pipelines.get(pid)
+
     @app.post("/api/pipelines/{pid}/cancel")
     def pipeline_cancel(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         pipeline_for(ctx, pid)
