@@ -105,6 +105,23 @@ class Installed:
         return out
 
 
+def explain(aai: Installed) -> None:
+    """What AAI did in this folder: printed when the content is not what it was, because the folder is deleted afterwards."""
+    con = sqlite3.connect(f"{(aai.root / 'home/data/aai.db').as_uri()}?mode=ro", uri=True)
+    try:
+        for query in ("SELECT id, status, created_at, updated_at FROM pipelines", "SELECT id, status, created_at, finished_at FROM tasks",
+                      "SELECT seq, key, status, message FROM pipeline_stages ORDER BY seq LIMIT 14",
+                      "SELECT ts, actor, action, target, details FROM audit ORDER BY id DESC LIMIT 25"):
+            print("        " + query)
+            for row in con.execute(query):
+                print("          ", str(row)[:400])
+    finally:
+        con.close()
+    log = aai.root / "home/logs/service.log"
+    if log.is_file():
+        print("        service.log", *log.read_text(encoding="utf-8", errors="replace").splitlines()[-60:], sep="\n          ", flush=True)
+
+
 def expect(what: str, found: object, wanted: object) -> None:
     print(("OK      " if found == wanted else "WRONG   ") + what + ("" if found == wanted else f": {found!r}, not {wanted!r}"), flush=True)
     if found != wanted:
@@ -149,7 +166,10 @@ def main() -> int:
                 print("\n".join("        " + ln for ln in done.stdout.splitlines()), flush=True)
                 expect(f"{step}: exit code", done.returncode, 0)
                 expect(f"{step}: sign-in, version, project", old.sign_in(), {"version": version, "projects": ["Kept project"], "page": True})
-                expect(f"{step}: content kept", old.content(), before)
+                after = old.content()
+                if after != before:
+                    explain(old)
+                expect(f"{step}: content kept", after, before)
             old.aai("stop")
     print("ALL CHECKS PASSED")
     return 0
