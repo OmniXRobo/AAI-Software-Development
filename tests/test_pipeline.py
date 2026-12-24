@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from aai.harness import screen_batches as sb
 from aai.pipeline.engine import PipelineError, check_details
 from conftest import act
 from test_speech import tone_voice
@@ -53,10 +54,6 @@ TESTS = [
 MOCKUP = ("<!doctype html><html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>body{font-family:Tahoma;color:#0b3d91}</style></head><body>"
           "<form><label>Driver <select data-testid=\"trip-driver\"><option>D-1</option></select></label>"
           "<button data-testid=\"trip-save\">Save</button></form></body></html>")
-DESIGN_DOC = ("# Screens\n\n## trip-create (US-001, US-002)\n\nFields: driver lookup (data-testid trip-driver),"
-              " bus lookup; action: save (data-testid trip-save). Validation: the driver needs a valid medical"
-              " clearance and the bus must not be in maintenance. Roles: dispatcher creates, manager searches."
-              " Accessibility: every control has a label; Arabic uses dir=rtl with the same layout mirrored.\n")
 MANUAL = ("# Fleet user manual\n\n## Plan a trip {#trip-create}\n\nOpen **Trips**, choose the driver and the bus, then"
           " press *Save*. A driver whose medical clearance expired cannot be chosen.\n\n1. Choose the depot\n"
           "2. Choose the route\n\n![Trip screen](screenshots/trip-create.png)\n\n## Search trips {#trip-search}\n\n"
@@ -144,6 +141,23 @@ def criteria_reply(prompt):
         for n, text in re.findall(r'"(\d+)": "([^"]*)"', statements)]})
 
 
+def screen_spec(ids, **kw):
+    """The description of one screen, as the design prompts ask for it."""
+    return {"title": "Trips", "title_ar": "الرحلات", "purpose": "Plan and find trips.", "layout": "form", "roles": ["dispatcher"],
+            "fields": [{"label": "Driver", "label_ar": "السائق", "type": "select", "options": ["D-1"], "required": True}],
+            "actions": [{"label": "Save", "label_ar": "حفظ", "kind": "primary", "story": ids[0] if ids else ""}],
+            "covers": {i: f"The user completes {i} here." for i in ids}, **kw}
+
+
+def screen_reply(prompt):
+    ids = re.findall(r'^    "id": "([^"]+)"', prompt.split("\nSTORIES\n")[-1], re.M)
+    if prompt.startswith(sb.CHANGE):
+        return json.dumps({"look": {"buttons": "end", "font": "Dubai"}, "not_possible": "use our logo"})
+    if prompt.startswith(sb.GROUP):
+        return json.dumps({"screens": [{"id": "trip-create", "stories": ids}]})
+    return json.dumps(screen_spec(ids), ensure_ascii=False)
+
+
 class Model:
     """Scripted model: picks the script by the task title, the step by the number of earlier replies."""
 
@@ -173,9 +187,6 @@ class Model:
                                       act("finish", summary="stories")],
             "Write the test plan": [act("save_artifact", kind="test_cases", content=json.dumps(TESTS)),
                                     act("finish", summary="tests")],
-            "Design the screens": [act("save_artifact", kind="mockup", name="trip-create", content=MOCKUP),
-                                   act("save_artifact", kind="ui_ux_design", content=DESIGN_DOC),
-                                   act("finish", summary="ui")],
             "Build the application": dev,
             "Independent code review": [act("save_artifact", kind="review_report", content=self.review),
                                         act("finish", summary="reviewed")],
@@ -200,6 +211,10 @@ class Model:
             if "Write the test plan" not in self.seen:
                 self.seen.append("Write the test plan")
             return qa_batch_reply(task)
+        if task.startswith((sb.GROUP, sb.SCREEN, sb.CHANGE)):  # the design stage asks for one screen at a time
+            if "Design the screens" not in self.seen:
+                self.seen.append("Design the screens")
+            return screen_reply(task)
         for key in self.scripts(task):
             if key in task:
                 if step == 0:
@@ -284,6 +299,9 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     drive(f)
     redo = f.orchestrator.task(stage(f, p, "ui_ux")["task_id"])
     assert "save button on the right" in redo["instructions"] and "upload-1-1.png" in redo["instructions"]
+    page, doc = ((ws / "docs/aai" / x).read_text(encoding="utf-8") for x in ("mockups/trip-create.html", "UI_UX_DESIGN.md"))
+    assert ".bar{justify-content:flex-end}" in page and "font-family:Dubai," in page and "#0b3d91" in page
+    assert "cannot show it: use our logo" in doc
     approve(f, p, "approve_design", users["ui_ux_designer"])
     assert status(f, p)["technology"] == "pending"  # still waiting for the test track
     with pytest.raises(Exception):  # business analyst cannot approve test cases
@@ -597,9 +615,9 @@ def test_pipeline_screens_api_previews_and_design_upload(factory, fake_server, e
         r = c.get(f"/api/pipelines/{p}/screens")
         assert r.status_code == 200, r.text
         sc = r.json()
-        assert sc["mockups"] == ["trip-create"] and sc["manual"]["help"] is False and sc["manual"]["languages"] == []
+        assert sc["mockups"] == ["trip-create", "trip-create-ar"] and sc["manual"]["help"] is False and sc["manual"]["languages"] == []
         r = c.get(f"/api/pipelines/{p}/mockups/trip-create")
-        assert r.status_code == 200 and "trip-save" in r.text
+        assert r.status_code == 200 and "trip-create-save" in r.text
         assert "sandbox" in r.headers["content-security-policy"] and "frame-ancestors 'self'" in r.headers["content-security-policy"]
         assert r.headers["x-frame-options"] == "SAMEORIGIN" and "x-aai-preview" not in r.headers
         assert c.get("/api/health").headers["x-frame-options"] == "DENY"  # everything else stays unframeable

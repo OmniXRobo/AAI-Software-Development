@@ -355,6 +355,9 @@ class AgentRunner:
             from .qa_batches import run_qa_batches
             return run_qa_batches(self, agent, task, ctx, hooks, resume_state)
         if agent.id == "ui_ux_design":
+            from . import screen_batches
+            if screen_batches.applies(agent, task, ctx.policy.workspace):
+                return screen_batches.run(self, agent, task, ctx, hooks, resume_state)
             from .design_batches import eligible, run_design_batches
             if eligible(task, ctx) or (resume_state or {}).get("design_version") in (1, 2, 3):
                 return run_design_batches(self, agent, task, ctx, hooks, resume_state)
