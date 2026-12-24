@@ -1,13 +1,13 @@
-"""Double-click installer for the upgrade to AAI 1.3.0.
+"""Double-click installer for the upgrade to AAI 1.3.1.
 
 Run by APPLY_PATCH.cmd / ROLLBACK_PATCH.cmd (Windows) or apply.sh / rollback.sh (Linux) with AAI's own Python:
     python -I patch_tool.py apply|rollback AAI_FOLDER
 
 apply:    stop AAI, check the bundled files against their checksums, check the database, pick the patch number that
           follows this PC's history (the files are the same), let AAI take a data backup and install, start AAI, check
-          that it answers with version 1.3.0 and that the database is sound.
+          that it answers with version 1.3.1 and that the database is sound.
 rollback: stop AAI, put back the files as they were before the upgrade, start AAI and check that it answers. Work done
-          since the upgrade is kept: 1.3.0 only adds tables, which the earlier version ignores.
+          since the upgrade is kept: 1.3.1 only adds tables, which the earlier version ignores.
 
 It only drives AAI's own commands (aai stop / patch / launch / status); nothing else on the PC is changed.
 """
@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TARGET = "1.3.0"
+TARGET = "1.3.1"
 # Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
 # PC's own patch history.
 CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 41)}
@@ -141,8 +141,25 @@ def start_aai(root: Path, expected: str = "") -> bool:
     return False
 
 
+def numbers(version: str) -> tuple[int, ...]:
+    parts = version.strip().split(".")
+    return tuple(int(p) for p in parts) if parts and all(p.isdigit() for p in parts) else ()
+
+
+def refuse_older(root: Path) -> None:
+    """An older package must not replace a newer AAI, for example when two downloads are installed in the wrong order."""
+    r = subprocess.run([str(python(root)), "-c", "import aai; print(aai.__version__)"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=120, cwd=str(root))
+    have = r.stdout.strip()
+    if numbers(have) > numbers(TARGET):
+        raise Stop(f"AAI {have} is installed, and this package is the older version {TARGET}. Nothing was changed: you"
+                   " already have everything in it. To go back to an earlier version, use ROLLBACK_PATCH.cmd of the"
+                   " package you installed last.")
+
+
 def apply(root: Path) -> int:
     ours = check_package()
+    refuse_older(root)
     stop_aai(root)
     check_database(root)
     rows = history(root)

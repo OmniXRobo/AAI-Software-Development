@@ -10,6 +10,7 @@ The orchestrator enforces the contract: an agent whose deliverable is a file doe
 
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable
 
 from ..security.rbac import STAGE_APPROVERS
@@ -195,6 +196,21 @@ def role_text(agent: dict[str, Any]) -> str:
     """One sentence for the model: without it, agents with the same profile get the same instructions."""
     row = _CONTRACTS.get(agent["id"])
     return f"Your responsibility: {row[2]}. Input: {row[3]}. Deliver: {row[4]}. " if row else ""
+
+
+_GAVE_UP = re.compile(
+    r"\b(?:task|request|work|assignment|job)\b[^.\n]{0,40}\b(?:can\s?not|could not|can't|couldn't)\b[^.\n]{0,20}\b(?:be )?"
+    r"(?:complete|finish|perform|carr(?:y|ied)|fulfil|done|proceed)|"
+    r"\b(?:I|we|agent)\b[^.\n]{0,15}\b(?:can\s?not|could not|can't|couldn't|(?:am|are|is|was) unable to)\s+(?:complete|finish|"
+    r"perform|proceed|continue|fulfil|do) (?:with )?(?:the|this|it|your)\b|"
+    r"^\s*(?:unable|not able) to (?:complete|finish|perform|proceed)", re.I | re.M)
+
+
+def gave_up(summary: str) -> str | None:
+    """The agent itself says that it did not do the work. Found on the intranet PC (#100): "The task cannot be completed
+    without this EPIC" was shown as succeeded."""
+    found = _GAVE_UP.search(summary or "")
+    return f"the agent says that it did not do the work: {summary.strip()[:400]}" if found else None
 
 
 def missing_deliverable(agent: dict[str, Any], done: list[dict[str, Any]]) -> str | None:

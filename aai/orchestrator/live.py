@@ -11,7 +11,8 @@ from ..storage.db import loads
 ACTIVE = ("running", "pause_requested", "cancel_requested")
 TARGETS = ("path", "kind", "name", "query", "pattern", "title", "url")
 # Phases an agent reports by itself. Anything after them, until the next event, is that phase.
-PHASES = {"system_test": "testing", "build_preflight": "preparing", "criteria_batch": "criteria", "qa_batch": "test_cases",
+PHASES = {"system_test": "testing", "build_preflight": "preparing", "criteria_batch": "criteria", "requirements_batch": "requirements",
+          "qa_batch": "test_cases",
           "design_screen_started": "designing", "review_file": "reviewing"}
 
 

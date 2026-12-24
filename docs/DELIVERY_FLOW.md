@@ -28,6 +28,11 @@ The user manual is written in English and Arabic and comes with a narrated video
 | 13 | User manual and videos | Documentation agent, AAI | The agent writes `docs/aai/USER_MANUAL.md` (English) and `docs/aai/USER_MANUAL.ar.md` (Arabic) with the same section ids and the end-to-end screenshots. AAI publishes `help/index.html` (choose English or العربية), `help/en/` and `help/ar/` (text, photos, PDF and a narrated video with subtitles), and the F1 script `help/f1-help.js`. See "User manual videos" below. |
 | 14 | Approve production, deploy, support | Release manager, AAI | Production deployment always needs approval. The support assistant answers from the approved documentation, now including the user manual. |
 
+Requirements, stories and test cases that were written outside AAI can be loaded from one ZIP ("Load requirements from a file" on the
+Delivery page, `aai/pipeline/requirements_package.py`): rows 1 to 3 and the test design then take them instead of asking an agent, and
+the approvals stay. A request (or a requirements document) that names four or more epics is worked through epic by epic
+(`aai/harness/requirements_batches.py`).
+
 ## What development starts from
 
 When the technology is chosen, AAI puts a small working application into an empty project before the agent starts, so
