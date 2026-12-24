@@ -2,6 +2,7 @@
 debugging in the workspace, and the stand-up page."""
 
 import re
+import time
 
 from test_ui_browser import BY, app, browser, go, page  # noqa: F401 - fixtures
 
@@ -134,7 +135,9 @@ def test_edit_code_conflict_new_file_and_delete(app, page):  # noqa: F811
     assert (ws / "app/fees.py").read_text() == "FEE = 99\n"
     page.click(BY("ws-mine"))
     page.wait_for_function("() => !document.querySelector('dialog')")
-    page.wait_for_function("() => [...document.querySelectorAll('.toast')].some((x) => /Saved/.test(x.textContent))")
+    deadline = time.monotonic() + 10  # the "Saved" note of the first save may still be on the screen: ask the file
+    while (ws / "app/fees.py").read_text() != "FEE = 13\n" and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
     assert (ws / "app/fees.py").read_text() == "FEE = 13\n"
     page.click(BY("ws-hand-back"))
     page.wait_for_selector(BY("ws-by-hand"), state="detached")

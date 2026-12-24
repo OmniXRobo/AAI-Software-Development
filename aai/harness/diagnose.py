@@ -234,8 +234,8 @@ def _short(path: str, workspace: Path | None) -> str:
 
 
 def _place(path: str, workspace: Path | None) -> str:
-    """The file in the project's spelling: with /, on Windows too."""
-    return _short(path, workspace).replace("\\", "/")
+    """The file in the project's spelling: with / and without a leading ./, on Windows too."""
+    return _short(path, workspace).replace("\\", "/").removeprefix("./")
 
 
 def first_error(output: str, workspace: Path | None = None) -> str:
