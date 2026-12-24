@@ -337,20 +337,21 @@ class Job:
 
     # --------------------------------------------------------------- Java
     def _debug_java(self, argv: list[str], env: dict[str, str], port: int) -> int:
+        # The debugger listens and the program connects to it. The other way round, AAI would have to see the program say
+        # that it waits, and Maven does not pass that line on from the program that runs the tests.
+        j = self._spawn(["jdb", "-J-Duser.language=en", "-J-Duser.country=US", "-connect",
+                         f"com.sun.jdi.SocketListen:localAddress=127.0.0.1,port={port}"], stdin=True, trusted=True)
+        self._jdb = _Jdb(self, j)
+        if not self._jdb.listens():
+            proc.kill_tree(j)
+            raise JobError("The Java debugger did not start: " + self._jdb.text.strip()[:300])
         self.say(f"$ {' '.join(argv)}\n")
         p = self._spawn(argv, env)
         reader = threading.Thread(target=self._pump, args=(p,), daemon=True)
         reader.start()
         self.phase = "building"
-        while f"at address: {port}" not in self._out:  # the program says that it waits for a debugger
-            if p.poll() is not None:
-                reader.join(5)
-                return p.returncode
-            time.sleep(0.2)
-        j = self._spawn(["jdb", "-J-Duser.language=en", "-J-Duser.country=US", "-connect",
-                         f"com.sun.jdi.SocketAttach:hostname=127.0.0.1,port={port}"], stdin=True, trusted=True)
-        self._jdb = _Jdb(self, j)
-        self._jdb.run()
+        self._jdb.run(p)
+        proc.kill_tree(j)
         code = p.wait()
         reader.join(5)
         return code
@@ -382,7 +383,7 @@ class Job:
 
 
 def _jdwp(port: int) -> str:
-    return f"-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:{port}"
+    return f"-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=127.0.0.1:{port}"
 
 
 class _Jdb:
@@ -450,8 +451,18 @@ class _Jdb:
         if "Unable to set" in said or "No code at line" in said:
             self.job.say(f"[{file} line {line}: no Java statement starts there, so the program will not stop]\n")
 
-    def run(self) -> None:
-        self._answer(60)
+    def listens(self) -> bool:
+        until = time.monotonic() + 60
+        with self.new:
+            while "Listening at address" not in self.text and not self.ended.is_set() and time.monotonic() < until:
+                self.new.wait(0.5)
+            return "Listening at address" in self.text
+
+    def run(self, program: subprocess.Popen[bytes]) -> None:
+        while not self.PROMPT.search(self.text):  # it builds first; then its JVM connects and waits
+            if self.ended.is_set() or program.poll() is not None:
+                return
+            time.sleep(0.2)
         for f, n in sorted(self.job.marks):
             self._mark("break", f, n)
         self._go("cont")

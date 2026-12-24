@@ -18,14 +18,18 @@ database:
 Nothing is generated from a prompt, so an agent cannot report progress that did not happen. Each statement lists
 its evidence, for example `task:12` or `blocker:3`.
 
-| Question | Source of the answer |
+Since version 1.2.0 the agents speak in everyday words, without task numbers, tool names or file names, in English and Arabic.
+The evidence is folded under each statement.
+
+| Part | Source of the answer |
 |---|---|
-| 1. What did you complete since the last stand-up? | Tasks that succeeded in the period, whether they were verified, files written or edited, verification runs passed/failed, TFS ids |
-| 2. What are you working on now? | Running, paused or waiting-for-approval tasks and their last action |
-| 3. What problems did you hit? | Failed verifications, failed or blocked tasks, model errors, crashes, tool calls blocked by policy |
-| 4. What was fixed? | A verification that failed and then passed again in the same task |
-| 5. Who are you waiting for? | Open blockers on this agent's tasks, with the responsible role or agent and the hours waited |
-| 6. What next, and how long? | Queued tasks by priority. A duration is given only as a historical p25–p75 range when there are at least 3 finished tasks for that agent; otherwise it says "not enough history" |
+| Done yesterday and today | Tasks that succeeded in the period |
+| Today | Running or paused tasks, and what starts next |
+| Problems | Failed or blocked work in the period, and whether it was solved, dropped or is still open |
+| Help needed from you | Approvals, questions and blockers that wait for a person, with what to do |
+
+The daily meeting covers yesterday and today by the clock of the PC, even when the last meeting was longer ago. Finished work
+from before yesterday is only counted. The other meeting types cover the time since the previous meeting.
 
 ## Meeting flow
 
@@ -35,7 +39,7 @@ its evidence, for example `task:12` or `blocker:3`.
    so the minutes can be reproduced later.
 2. **Agenda.**
    - Scrum Master opening.
-   - One item per agent (6 answers).
+   - One item per agent (4 parts).
    - Agent-to-agent turns, generated only from real `depends_on` edges between tasks of different agents. Each
      edge is spoken once, so the meeting cannot loop.
    - Closing summary.

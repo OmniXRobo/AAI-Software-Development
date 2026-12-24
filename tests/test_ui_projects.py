@@ -100,7 +100,7 @@ def test_fully_automated_mode_is_switched_on_and_production_is_the_release_manag
     waiting = f.db.one("SELECT COUNT(*) AS n FROM approvals WHERE project_id=2 AND status='pending'")["n"]
     assert waiting
     page.click(BY("mode-save"))
-    page.get_by_text("Fully automated (no approvals)").first.wait_for()
+    page.wait_for_function("s => document.querySelector(s)?.textContent === 'Fully automated (no approvals)'", arg=BY("approval-mode-now"))
     assert "admin" in page.inner_text(BY("approval-mode")) and "asks a person" in page.inner_text(BY("approval-mode"))
     assert f.db.one("SELECT COUNT(*) AS n FROM approvals WHERE project_id=2 AND status='pending'")["n"] == 0
     go(page, "approvals")
