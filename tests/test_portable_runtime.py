@@ -121,3 +121,15 @@ class RuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_offline_dotnet_package_does_not_wait_for_a_package_server(tmp_path):
+    from aai.harness.build_recovery import failure_hint
+    exe = tmp_path / "dotnet" / ("dotnet.exe" if os.name == "nt" else "dotnet")
+    exe.parent.mkdir()
+    exe.write_text("x")
+    exe.chmod(0o755)
+    assert "NUGET_ENHANCED_MAX_NETWORK_TRY_COUNT" not in r.environment({}, tmp_path)[0]  # an ordinary SDK: as it was
+    (exe.parent / "library-packs").mkdir()
+    assert r.environment({}, tmp_path)[0]["NUGET_ENHANCED_MAX_NETWORK_TRY_COUNT"] == "1"
+    assert ".csproj" in failure_hint("error: NU1301: Unable to load the service index for source")

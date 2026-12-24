@@ -104,6 +104,11 @@ def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[
     # Without these, every .NET build leaves build servers running for minutes, which hold the project's files open.
     env["MSBUILDDISABLENODEREUSE"] = "1"
     env["UseSharedCompilation"] = "false"
+    if "dotnet" in paths and (paths["dotnet"].parent / "library-packs").is_dir():
+        # The offline .NET package: ask an unreachable package server once, not for 20 seconds in every restore.
+        env["NUGET_ENABLE_ENHANCED_HTTP_RETRY"] = "true"
+        env["NUGET_ENHANCED_MAX_NETWORK_TRY_COUNT"] = "1"
+        env["NUGET_ENHANCED_NETWORK_RETRY_DELAY_MILLISECONDS"] = "100"
     env["COMPOSER_DISABLE_NETWORK"] = "1"
     caches = folder / "caches"
     if (caches / CACHES["maven"]).is_dir():

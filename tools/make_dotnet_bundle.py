@@ -7,7 +7,7 @@ administrator rights. Run it on a connected machine (any OS, Python 3.12, no .NE
   mcr.microsoft.com. The image is pinned by digest and every layer is checked against it.
 * The packages in tools/dotnet_packages.lock come from nuget.org and are checked against the SHA-256 in that file. They
   go into the SDK's own ``library-packs`` folder, which every restore uses as a package source.
-* One file is added to the SDK's import folder: a package server that cannot be reached is a warning, not an error.
+* One file is added to the SDK's two import folders: a package server that cannot be reached is a warning, not an error.
 
 The result is an ordinary transfer bundle: AAI 1.0.25 and later verify and install it (aai/harness/runtime_bundle.py).
 """
@@ -40,7 +40,9 @@ LAYERS = ("sha256:cb71bcf34ab1313d1b80f9b5dadc5d6a7b798916f1ed71c6817265c6d2fcc8
           "sha256:248030afcee5ad8097107bdb8e1723cd6b70f93e04f00b410c77a44e9ac21cee")
 PREFIX = "Files/Program Files/dotnet/"
 LOCK = Path(__file__).with_name("dotnet_packages.lock")
-OFFLINE_PROPS = f"sdk/{SDK}/Current/Imports/Microsoft.Common.props/ImportBefore/AAI.Offline.props"
+# Once for a project and once for a solution file: a restore takes these settings from what it was started with.
+OFFLINE_PROPS = (f"sdk/{SDK}/Current/Imports/Microsoft.Common.props/ImportBefore/AAI.Offline.props",
+                 f"sdk/{SDK}/Current/SolutionFile/ImportBefore/AAI.Offline.props")
 PROPS = """<Project>
   <!-- Added by the AAI offline package; not part of Microsoft's SDK. This PC has no internet: NuGet packages come from
        the library-packs folder of this SDK. A package server that cannot be reached is a warning, not an error, and a
@@ -52,7 +54,7 @@ PROPS = """<Project>
   </PropertyGroup>
 </Project>
 """
-CONTENTS = "17494739dea4bf163b029ccc51f9b4dac720c4bea78178a6a8e3f59cd1cd962a"  # contents_digest() of the released package
+CONTENTS = "58a78bd0c2edcec4d361c2a66db62caed71250335a9c442cf1ed09d89a8e2cd1"  # contents_digest() of the released package
 DATE = (2026, 12, 24, 0, 0, 0)  # fixed, so the same input gives the same archive
 
 
@@ -120,7 +122,7 @@ def main() -> int:
     if bundle.exists():
         raise SystemExit(f"{bundle} already exists")
     files = sdk_files() | packages()
-    files[OFFLINE_PROPS] = PROPS.encode()
+    files |= {name: PROPS.encode() for name in OFFLINE_PROPS}
     digest = contents_digest(files)
     if digest != CONTENTS:
         raise SystemExit(f"The contents are {digest}, not the released {CONTENTS}; after a wanted change, update CONTENTS")

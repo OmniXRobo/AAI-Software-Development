@@ -128,6 +128,8 @@ def main() -> int:
     for argv in starters.STARTERS["dotnet"][0]:
         run(starter, *argv)
     run(starter, *json.loads((Path(starters.__file__).parent / "dotnet" / "run.json").read_text(encoding="utf-8"))["build"])
+    # AAI 1.2.0 does not have the settings that keep NuGet from waiting for nuget.org: this part goes without them.
+    quick = {k: env.pop(k) for k in list(env) if k.startswith("NUGET_EN")}
     # 2. A web API with a database, sign-in tokens, API pages and tests, in versions a model tends to write.
     api = projects / "api"
     (api / "src").mkdir(parents=True)
@@ -135,12 +137,18 @@ def main() -> int:
     (api / "src" / "Program.cs").write_text(PROGRAM, encoding="utf-8")
     run(api, "dotnet", "new", "xunit", "-o", "tests", "-n", "Tests")
     run(api, "dotnet", "add", "tests/Tests.csproj", "reference", "src/App.csproj")
-    run(api, "dotnet", "add", "tests/Tests.csproj", "package", "Microsoft.AspNetCore.Mvc.Testing", "--version", "8.0.34")
+    # Written into the project file: "dotnet add package" asks nuget.org first and stops when it cannot be reached.
+    tests = api / "tests" / "Tests.csproj"
+    tests.write_text(tests.read_text(encoding="utf-8-sig").replace("</Project>", """  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.34" />
+  </ItemGroup>
+</Project>"""), encoding="utf-8")
     (api / "tests" / "UnitTest1.cs").write_text(TEST, encoding="utf-8")
     run(api, "dotnet", "new", "sln", "-n", "Api")
     run(api, "dotnet", "sln", "add", "src/App.csproj", "tests/Tests.csproj")
     run(api, "dotnet", "build")
     run(api, "dotnet", "test", expect="Passed!")
+    env.update(quick)
     # 3. The other templates the pipeline's .NET choices lead to.
     for template in ("mvc", "webapp", "blazor", "mstest", "nunit"):
         run(projects, "dotnet", "new", template, "-o", template, "-n", "Try")
