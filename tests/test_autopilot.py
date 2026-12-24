@@ -1,6 +1,10 @@
 """The "Fully automated (no approvals)" mode, and the check for a story breakdown that is too thin."""
 
+import hashlib
+import io
 import json
+import sys
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -115,8 +119,8 @@ def test_switching_it_on_moves_a_waiting_pipeline_and_off_asks_again(factory, fa
     assert status(f, p)["approve_stories"] == "waiting"
 
 
-def test_a_failed_row_is_tried_again_and_tfs_is_skipped_but_failures_are_not_hidden(factory, fake_server, env,  # noqa: F811
-                                                                                   python_stack):
+def test_a_failed_row_is_tried_in_different_ways_then_set_aside_and_never_hidden(factory, fake_server, env,  # noqa: F811
+                                                                                python_stack):
     users, fake, pid = env
     f, P = factory, factory.pipelines
     fake.types = ["Epic", "Task"]  # TFS refuses the stories every time
@@ -125,16 +129,171 @@ def test_a_failed_row_is_tried_again_and_tfs_is_skipped_but_failures_are_not_hid
     fake_server.replies = model
     f.approvals.autopilot.set(pid, "autopilot", user=users["administrator"])
     p = start(f, pid)
-    for _ in range(12):  # the service calls this every few seconds; one step may only skip a row
+    for _ in range(25):  # the service calls this every few seconds; one step may only skip a row
         drive(f)
-    st = status(f, p)
+    st, row = status(f, p), P.get(p)
     assert st["tfs_stories"] == "skipped" and "Create in TFS now" in stage(f, p, "tfs_stories")["message"]
-    assert st["code_review"] == "failed" and st["security_scan"] == "pending"  # a failed review is never overridden
-    assert P.get(p)["status"] == "needs_attention"
-    assert P.get(p)["context"]["autopilot_retries"]["code_review"] == P.AUTOPILOT_RETRIES
-    before = P.get(p)["cycle"]
+    assert st["code_review"] == "failed"  # a failed review is never overridden
+    assert [r["strategy"] for r in row["context"]["recovery"]["code_review"]] == ["retry", "new_start"]  # one model only
+    # what does not depend on the review went on to its end; there is no release without the review
+    assert all(st[k] == "succeeded" for k in ("security_scan", "system_test", "performance", "publish_manual")), st
+    assert st["approve_production"] == st["deploy_production"] == "pending" and row["status"] == "needs_attention"
+    assert any(f.orchestrator.task(t)["agent_id"] == "technical_recovery" for t in row["context"]["fix_tasks"])
+    before = row["cycle"]
     drive(f)
     assert P.get(p)["cycle"] == before  # it stopped: no endless retries
+    done = P.completion(p)
+    state = {c["key"]: c["state"] for c in done["checks"]}
+    assert done["verdict"] == "partially_completed" and state["defects"] == "failed" and state["tests"] == "done"
+    assert "the clearance rule is wrong" in done["markdown"] and "new_start" in done["markdown"]
+    prog = P.progress(p)
+    assert prog["states"]["approve_production"] == "held_back" and 80 < prog["percent"] < 100
+    assert prog["set_aside"][0]["key"] == "code_review" and prog["retries"] >= 2
+    # a person has the review corrected: the review and what needs it go on, the finished rows stay
+    manual = stage(f, p, "publish_manual")["finished_at"]
+    model.review = "VERDICT: PASS\nThe clearance rule in trip.py is correct now."
+    P.retry(p, "code_review", user=users["technical_lead"])
+    drive(f)
+    assert status(f, p)["approve_production"] == "waiting" and stage(f, p, "publish_manual")["finished_at"] == manual
+    assert not P.get(p)["context"]["set_aside"]
+
+
+def test_full_auto_writes_the_model_and_ends_with_a_report_that_can_be_checked(factory, fake_server, env,  # noqa: F811
+                                                                              python_stack):
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Model()
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = start(f, pid)
+    drive(f)
+    ws = f.orchestrator.workspace(pid)
+    row = stage(f, p, "engineering_model")
+    assert row["evidence"]["versions"] == {"data_model main": 1, "workflow trip": 1} and "no person reviewed" in row["message"]
+    assert (ws / "docs/aai/model/schema").is_dir() and f.knowledge.rules(pid)[0]["status"] == "approved"
+    assert f.knowledge.rules(pid)[0]["decided_by"] == "autopilot"
+    assert sum(e["action"] == "model.approved_automatically" for e in f.audit.list(limit=500)) == 3
+    done = P.completion(p)
+    assert done["verdict"] == "ready_for_deployment" and P.progress(p)["percent"] < 100
+    assert "Manual testing" in done["markdown"] and "not reviewed by a person" in done["markdown"]
+    assert "| Trip rules |" in (ws / "docs/aai/TECHNICAL_DOCUMENTATION.md").read_text(encoding="utf-8")
+    with TestClient(create_app(f, start_workers=False)) as c:
+        login(c, "dev", "Dev3loper!Pass")
+        assert c.get(f"/api/pipelines/{p}/progress").json()["remaining"][0]["key"] == "approve_production"
+        assert c.get(f"/api/pipelines/{p}/completion?format=md").text.startswith("# Completion report: Fleet")
+        data = c.get(f"/api/pipelines/{p}/package").content
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = z.namelist()
+        assert "INSTALL.md" in names and "application/trip.py" in names and "application/docs/aai/USER_MANUAL.md" in names
+        assert hashlib.sha256(data).hexdigest() == done["package"]["sha256"] and not any(".aai/" in n for n in names)
+    approve(f, p, "approve_production", users["release_manager"])
+    done = P.completion(p)
+    # the scripted agent wrote a rule without logic: the report says so instead of claiming it
+    assert P.get(p)["status"] == "completed" and P.progress(p)["percent"] == 100
+    assert {c["key"]: c["state"] for c in done["checks"] if c["state"] != "done"} == {"rules": "partial"}
+    assert done["verdict"] == "completed_with_gaps"
+
+
+def test_without_a_test_server_this_pc_is_used_and_without_production_a_package_is_ready(  # noqa: F811
+        factory, fake_server, env, python_stack, server, monkeypatch):
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Model()
+    f.db.execute("DELETE FROM connections WHERE kind='deploy_target'")
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    f.settings.update({"pipeline": {"local_test_server": False}})
+    p = start(f, pid)
+    for _ in range(4):
+        drive(f)
+    st = status(f, p)
+    assert st["deploy_test"] == "blocked" and st["system_test"] == "pending"  # the administrator's setting counts
+    assert st["publish_manual"] == "succeeded"  # needs no server
+    assert P.progress(p)["set_aside"][0]["blocked_on"] == "test server"
+
+    def define(connections, audit, project_id, ws, *, by):
+        assert by == "po"
+        connections.create(kind="deploy_target", name="This PC", project_id=project_id, created_by=by, config={
+            "environment": "test", "command": [sys.executable, "-c", "print('up')"], "url": server})
+    monkeypatch.setattr("aai.app.define_target", define)
+    f.settings.update({"pipeline": {"local_test_server": True}})
+    P.retry(p, "deploy_test", user=users["technical_lead"])
+    for _ in range(4):
+        drive(f)
+    st, row = status(f, p), P.get(p)
+    assert st["system_test"] == "succeeded" and st["approve_production"] == "blocked", row["stages"]
+    assert not f.db.one("SELECT id FROM approvals WHERE stage='production_release'")  # nobody is asked in vain
+    done = P.completion(p)
+    assert done["verdict"] == "ready_for_deployment" and done["package"]["files"] > 3
+    # a production server is added later: the delivery goes on by itself and asks for the release
+    f.connections.create(kind="deploy_target", name="live", created_by="admin", config={
+        "environment": "production", "command": [sys.executable, "-c", "print('live')"], "url": server})
+    drive(f)
+    assert status(f, p)["approve_production"] == "blocked"  # looked at every ten minutes
+    ctx = P.get(p)["context"]
+    ctx["set_aside"]["approve_production"]["checked"] = "2026-01-01T00:00:00+00:00"
+    P._save_ctx(p, ctx)
+    drive(f)
+    drive(f)
+    assert status(f, p)["approve_production"] == "waiting"
+    approve(f, p, "approve_production", users["release_manager"])
+    assert P.get(p)["status"] == "completed"
+
+
+def test_the_other_model_is_used_when_the_first_cannot_do_it(factory, fake_server, env, python_stack):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    good, used = Model(), []
+
+    class Two:
+        def __call__(self, body):
+            task = next((m["content"] for m in body["messages"] if m["role"] == "user"), "")
+            if "Write the user manual" in task:
+                used.append(body["model"])
+                if body["model"] != "second":
+                    return act("finish", summary="I cannot do this")
+            return good(body)
+    fake_server.replies = Two()
+    cfg = json.loads(json.dumps(f.gateway.config))
+    first = next(m for m in cfg["models"] if m["id"] == cfg["routes"]["default"][0])
+    cfg["models"].append({**first, "id": "other", "model": "second"})
+    f.gateway.reload(cfg)
+    health = f.gateway.health
+    f.gateway.health = lambda: [{**e, "ok": True, "missing_models": []} for e in health()]
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = start(f, pid)
+    for _ in range(6):
+        drive(f)
+    assert status(f, p)["user_manual"] == "succeeded", stage(f, p, "user_manual")
+    assert [r["strategy"] for r in P.get(p)["context"]["recovery"]["user_manual"]] == ["retry", "new_start", "other_model"]
+    assert used[-1] == "second" and "second" not in used[:3]
+    assert f.gateway.chain("default")[0] == first["id"]  # only for that work
+
+
+def test_pause_keeps_everything_and_resume_goes_on(factory, fake_server, env, python_stack):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Model()
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = start(f, pid)
+    for _ in range(3):
+        f.orchestrator.run_once()
+        P.advance_all()
+    done = [k for k, v in status(f, p).items() if v == "succeeded"]
+    with TestClient(create_app(f, start_workers=False)) as c:
+        login(c, "dev", "Dev3loper!Pass")
+        assert c.post(f"/api/pipelines/{p}/pause").status_code == 400
+        login(c, "po", "Pr0duct!Owner26")
+        r = c.post(f"/api/pipelines/{p}/pause").json()
+        assert r["status"] == "paused" and r["context"]["paused"]["by"] == "po" and r["context"]["paused"]["tasks"]
+        assert c.post(f"/api/pipelines/{p}/pause").status_code == 400
+        drive(f)
+        assert [k for k, v in status(f, p).items() if v == "succeeded"] == done  # nothing moved
+        assert c.get(f"/api/pipelines/{p}/progress").json()["paused"]["by"] == "po"
+        assert c.post(f"/api/pipelines/{p}/resume").json()["status"] == "running"
+        assert c.post(f"/api/pipelines/{p}/resume").status_code == 400
+    assert P.get(p)["cycle"] == 1  # it went on, it did not start again
+    drive(f)
+    assert status(f, p)["approve_production"] == "waiting"
+    assert set(done) <= {k for k, v in status(f, p).items() if v == "succeeded"}
 
 
 def test_technology_follows_the_request_then_the_project(factory, env):  # noqa: F811

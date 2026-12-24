@@ -61,6 +61,20 @@ def local_target(port: int = PORT, health: str = "/login") -> dict[str, Any]:
             "workdir": ".", "url": f"http://127.0.0.1:{port}", "health_path": health, "timeout_seconds": 1500}
 
 
+def define_target(connections: Any, audit: Any, project_id: int, ws: Path, *, by: str) -> dict[str, Any]:
+    """Make this PC the project's test server (127.0.0.1 only). ValueError: AAI cannot start this application here."""
+    if not deployable(ws):
+        raise ValueError("AAI cannot start this application on this PC: it is not a Java (Maven) application and"
+                         " docs/aai/run.json has no 'start' command. Define a test target on the Integration page.")
+    target = local_target() if (ws / "pom.xml").is_file() else local_target(health=str(run_config(ws).get("health") or "/"))
+    name = f"This PC (project {project_id}, test)"
+    if not any(c["name"] == name for c in connections.list(project_id, "deploy_target")):
+        connections.create(kind="deploy_target", name=name, project_id=project_id, config=target, created_by=by)
+    audit.record(actor=by, action="deploy.local_test_target", project_id=project_id, target=f"project:{project_id}",
+                 details={"url": target["url"]})
+    return target
+
+
 def _say(msg: str) -> None:
     print(msg, flush=True)
 

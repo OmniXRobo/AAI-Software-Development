@@ -26,7 +26,6 @@ import shutil
 import threading
 import traceback
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from ..approvals.engine import ApprovalEngine
@@ -38,6 +37,8 @@ from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS, STAGE_APPROVERS
 from ..storage.db import Database, dumps, loads, now_iso
 from . import breakdown, criteria, model_files, template_text
 from . import recovery as recovery_mod
+from . import delivery_report as report_mod
+from .full_auto import FullAuto
 from ..harness import prereq_gate
 from ..harness.loop import BUILD_AGENTS
 from .. import kits, starters
@@ -320,7 +321,7 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
 RECOVERY_AGENT = "technical_recovery"
 LANGUAGE = {"python": "python", "php": "php", "java": "java", "dotnet": "dotnet", "node": "javascript"}
 
-SOURCE_SKIP = {".git", ".aai", ".aai_human", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv"}
+SOURCE_SKIP = {".git", ".aai", ".aai_human", ".aai_deploy", ".aai_green", ".pytest_cache", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv"}
 
 
 def source_hash(root: Path) -> str:
@@ -339,7 +340,7 @@ class _Ctx(dict):
         return ""
 
 
-class PipelineEngine:
+class PipelineEngine(FullAuto):
     def __init__(self, db: Database, *, orchestrator: Orchestrator, approvals: ApprovalEngine,
                  connections: ConnectionStore, audit: Any, max_fix_cycles: int = 3) -> None:
         self.db, self.orch, self.approvals, self.connections, self.audit = db, orchestrator, approvals, connections, audit
@@ -533,7 +534,7 @@ class PipelineEngine:
                       security_kit=kits.describe(tech.get("id") or ""))
         text = d.get("instructions", "").format_map(values)
         if d.get("key") == "development" and (made := (self._evidence_of(p, "engineering_model") or {}).get("files")):
-            text += ("\n\nAPPROVED ENGINEERING MODEL. People approved it, so build exactly this: the tables of docs/aai/model/DATA_MODEL.md with the"
+            text += ("\n\nAPPROVED ENGINEERING MODEL. It is approved, so build exactly this: the tables of docs/aai/model/DATA_MODEL.md with the"
                      " script for the chosen database in docs/aai/model/schema/, and the states and rules of the generated code in"
                      " docs/aai/model/code/. Copy that code with its tests into the source folders without changing its logic (only the package"
                      " or import lines), call it in the API for every action, and save the state in the same transaction as the record."
@@ -616,6 +617,7 @@ class PipelineEngine:
                         resumed = False
                         for design in p["stages"]:
                             if (design["key"] in ("test_design", "ui_ux", "development") and design["task_id"]
+                                    and design["key"] not in (p["context"].get("set_aside") or {})
                                     and design["status"] in ("failed", "running")):
                                 status = self.orch.task(design["task_id"])["status"]
                                 if status in ("running", "queued") or (status == "succeeded" and (design["status"] == "running" or design["key"] == "development")):
@@ -633,40 +635,6 @@ class PipelineEngine:
             except Exception:  # noqa: BLE001 - never stop the loop
                 traceback.print_exc()
         self.advance_change_requests()
-
-    AUTOPILOT_RETRIES = 2
-
-    def _continue_automatically(self, pid: int) -> None:
-        """Fully automated mode: a stopped row is tried again (twice at most), as a person would press Retry, and a TFS
-        row that still fails is skipped: the build does not need it, and it can be created later. What a person
-        stopped or rejected, missing build tools and a failed deployment stay for a person."""
-        with self._lock:
-            p = self.get(pid)
-            auto = self._autopilot(p)
-            stage = next((s for s in p["stages"] if s["status"] in ("failed", "blocked")), None)
-            if not auto or stage is None or p["status"] != "needs_attention":
-                return
-            task = self.orch.task(stage["task_id"]) if stage.get("task_id") else None
-            if task and task["status"] in ("cancelled", "rejected", "queued", "running", "paused", "pause_requested",
-                                           "waiting_approval", "cancel_requested"):
-                return
-            tried = p["context"].setdefault("autopilot_retries", {})
-            me = SimpleNamespace(username=f"autopilot (allowed by {auto['by']})", roles=["project_manager"], automatic=True)
-            tfs = stage["type"] == "tfs_sync"
-            if stage["status"] == "failed" and tried.get(stage["key"], 0) < (1 if tfs else self.AUTOPILOT_RETRIES) \
-                    and stage["type"] in ("agent", "evidence", "security_scan", "load_test", "manual", "tfs_sync"):
-                tried[stage["key"]] = tried.get(stage["key"], 0) + 1
-                self._save_ctx(pid, p["context"])
-                step = "retry"
-            elif tfs:
-                step = "skip"
-            else:
-                return
-        if step == "retry":
-            self.retry(pid, stage["key"], user=me)
-        else:
-            self.skip(pid, stage["key"], user=me, reason="the project is in the Fully automated mode and TFS did not"
-                      f" accept the items: {str(stage['message'] or '')[:600]} Use 'Create in TFS now' to do it later.")
 
     def _sync_stages(self, pid: int) -> None:
         """Add stages that the template gained after this pipeline started (V1.0 corrections), in template order.
@@ -699,11 +667,16 @@ class PipelineEngine:
                 p = self.get(pid)
                 if p["status"] in ("completed", "cancelled", "needs_attention", "paused"):
                     return p["status"]
-                stage = next((s for s in p["stages"] if s["status"] not in ("succeeded", "skipped")), None)
+                stage = next(iter(self._open_stages(p)), None)
+                if stage is None and any(s["status"] not in ("succeeded", "skipped") for s in p["stages"]):
+                    self._save_ctx(pid, p["context"], "needs_attention")  # Full Auto: only what was set aside is left
+                    return "needs_attention"
                 if stage is None:
                     self._save_ctx(pid, p["context"], "completed")
+                    final = self.completion(pid)
                     self.audit.record(actor="pipeline", actor_type="system", action="pipeline.completed",
-                                      project_id=p["project_id"], target=f"pipeline:{pid}")
+                                      project_id=p["project_id"], target=f"pipeline:{pid}",
+                                      details={"verdict": final["verdict"], "checks": final["counts"]})
                     self._complete_change_requests(p)
                     return "completed"
                 defs = self._defs(p)
@@ -751,8 +724,7 @@ class PipelineEngine:
     def _advance_group(self, p: dict[str, Any], group: str) -> str | None:
         """Run the current stage of every track of a parallel group. None means: keep walking forward."""
         defs = self._defs(p)
-        open_ = [s for s in p["stages"] if defs[s["key"]].get("group") == group
-                 and s["status"] not in ("succeeded", "skipped")]
+        open_ = [s for s in self._open_stages(p) if defs[s["key"]].get("group") == group]
         heads: dict[str, dict[str, Any]] = {}
         for s in open_:
             heads.setdefault(defs[s["key"]].get("track", ""), s)
@@ -1086,6 +1058,10 @@ class PipelineEngine:
                           details={"stage": stage["key"], "missing": missing, "task": task_id})
         self._save_ctx(p["id"], p["context"], "needs_attention")
 
+    def _tools(self, p: dict[str, Any], verify: list[list[str]]) -> dict[str, Any]:
+        from ..harness.policy import Policy
+        return prereq_gate.check(verify, Policy(self._workspace(p), set()).command_env(), workspace=self._workspace(p))
+
     def _queue_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any], *,
                      focus: dict[str, Any] | None = None, rounds: int = 1, stalls: int = 0) -> int | None:
         text = self._fmt(p, d)
@@ -1153,9 +1129,7 @@ class PipelineEngine:
         if agent in BUILD_AGENTS:
             # Missing build tools are the PC's environment, not the code: check before any agent is queued, and
             # never hand that to the recovery agent (it cannot install tools; see prereq_gate).
-            from ..harness.policy import Policy
-            gate = prereq_gate.check(verify, Policy(self._workspace(p), set()).command_env(),
-                                     workspace=self._workspace(p))
+            gate = self._tools(p, verify)
             if gate["missing"]:
                 self._block_on_prerequisites(p, stage, gate["missing"],
                                              prereq_gate.guidance(gate["missing"], gate["auto_install"]))
@@ -1172,7 +1146,8 @@ class PipelineEngine:
             if t["instructions"] == text and loads(t["verify_commands"], []) == verify), None)
         tid = same["id"] if same else self.orch.create_task(
             project_id=p["project_id"], title=title, agent_id=agent, instructions=text, verify_commands=verify,
-            created_by=f"pipeline:{p['id']}", requires_approval=False, max_attempts=2)
+            created_by=f"pipeline:{p['id']}", requires_approval=False, max_attempts=2,
+            prefer_model=(ctx.get("prefer_model") or {}).get(d["key"]))
         before = None
         if d.get("artifact") and "{name}" not in ARTIFACTS[d["artifact"]]:
             af = self._workspace(p) / ARTIFACTS[d["artifact"]]
@@ -1376,7 +1351,7 @@ class PipelineEngine:
             thin = self._thin_breakdown(p) if d["artifact"] == "user_stories" else None
             if thin:
                 evidence["thin_breakdown"] = thin
-                if self._autopilot(p) and p["context"].get("autopilot_retries", {}).get(stage["key"], 0) \
+                if self._autopilot(p) and len(p["context"].get("recovery", {}).get(stage["key"], [])) \
                         < self.AUTOPILOT_RETRIES:  # nobody will look at the approval row: try again first
                     self._set_stage(stage["id"], "failed", evidence=evidence,
                                     message=f"The breakdown is too thin. {thin['message']}")
@@ -1563,26 +1538,40 @@ class PipelineEngine:
             self._set_stage(stage["id"], "succeeded", message="Not used: the application was built before this step existed.")
             return True
         k = self.orch.knowledge
+        auto, note = self._autopilot(p), ""
+        if auto:
+            missing = self._drafts(p, stage)
+            if missing is None:
+                return False
+            refused = self._approve_drafts(p, auto)
+            stage = {**stage, "evidence": {"proposals": next(
+                s["evidence"] for s in self.get(p["id"])["stages"] if s["id"] == stage["id"]).get("proposals", {}),
+                                           "not_written": missing, "not_approved": refused, "automatic": auto}}
+            note = "".join([f" Approved automatically, no person reviewed them (allowed by {auto['by']}).",
+                            f" Not written: {'; '.join(missing)}." if missing else "",
+                            f" Not used, they did not pass AAI's checks: {'; '.join(refused[:5])}." if refused else ""])
         open_ = model_files.undecided(k, p["project_id"])
-        automatic = bool(open_) and self._autopilot(p) is not None
-        if open_ and not automatic:
+        if open_ and not auto:
             names = "; ".join(open_[:8]) + (f" and {len(open_) - 8} more" if len(open_) > 8 else "")
             message = f"Approve or reject these drafts, then the development starts: {names}"
             if (stage["status"], stage["message"]) != ("waiting", message):
                 self._set_stage(stage["id"], "waiting", message=message)
             return False
         versions = model_files.in_effect(k, p["project_id"])
-        skipped = f" {len(open_)} drafts were not used, because nobody approved them." if automatic else ""
+        extra = {k2: v for k2, v in (stage["evidence"] or {}).items() if auto and k2 != "versions"}
         if not versions:
-            self._set_stage(stage["id"], "succeeded", evidence={"versions": {}}, message="There are no approved rules with logic, data model or workflows. The development"
-                                                              " works from the requirements, stories and design." + skipped)
+            self._set_stage(stage["id"], "succeeded", evidence={**extra, "versions": {}}, message="There are no approved rules with logic, data model or workflows. The development"
+                                                              " works from the requirements, stories and design." + note)
             return True
         made = model_files.write(self._workspace(p), k, p["project_id"], str((p["context"].get("technology") or {}).get("id") or ""))
-        self._set_stage(stage["id"], "succeeded", evidence={"versions": versions, "files": made},
-                        message=f"The development gets {len(versions)} approved parts as {len(made)} files in docs/aai/model." + skipped)
+        self._set_stage(stage["id"], "succeeded", evidence={**extra, "versions": versions, "files": made},
+                        message=f"The development gets {len(versions)} approved parts as {len(made)} files in docs/aai/model." + note)
         return True
 
     def _run_approval(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        if d["approval_stage"] == "production_release" and self._autopilot(p) and not self._target(p["project_id"], "production"):
+            self._no_target(stage, "production")  # nobody is asked to approve a release that cannot take place
+            return False
         try:
             sha, ref = self._artifact_content(p, d["artifacts"])
         except PipelineError as e:
@@ -1896,8 +1885,47 @@ class PipelineEngine:
             res = dict(res, warnings=[f"No narrated video in {names[lg]}" for lg in no_video])
             msg += (". Warning: only the narrated video is missing; the help site and the PDFs are published and the"
                     " release goes on")
+        (ws / "docs/aai/TECHNICAL_DOCUMENTATION.md").write_text(report_mod.technical_documentation(
+            ws, str(project["name"]), p["context"].get("technology") or {}), encoding="utf-8", newline="\n")
         self._set_stage(stage["id"], "succeeded", evidence=res, message=msg)
+        self._make_package(self.get(p["id"]))
         return True
+
+    # ------------------------------------------------------------------ progress and completion
+    def _make_package(self, p: dict[str, Any]) -> None:
+        """The installable package of this delivery. A problem with it is recorded and does not stop the delivery."""
+        ws, name = self._workspace(p), str(self.orch.project(p["project_id"])["name"])
+        tech = p["context"].get("technology") or {}
+        try:
+            made = report_mod.build_package(ws, f"{name} delivery {p['id']}", report_mod.install_text(
+                ws, name, tech, self._target(p["project_id"], "production") is None))
+        except OSError as e:
+            log.warning("The deployment package of delivery %s was not made: %s", p["id"], e)
+            return
+        p["context"]["package"] = made
+        self._save_ctx(p["id"], p["context"])
+        self.audit.record(actor="pipeline", actor_type="system", action="pipeline.package", project_id=p["project_id"],
+                          target=f"pipeline:{p['id']}", details=made)
+
+    def progress(self, pid: int) -> dict[str, Any]:
+        p = self.get(pid)
+        return report_mod.progress(self.db, p, self._workspace(p))
+
+    def completion(self, pid: int) -> dict[str, Any]:
+        """The final verification: every completion criterion with its state and evidence, and the report as text."""
+        p = self.get(pid)
+        ws = self._workspace(p)
+        result, prog = report_mod.completion(p, ws), report_mod.progress(self.db, p, ws)
+        return {**result, "progress": prog,
+                "markdown": report_mod.markdown(p, result, prog, str(self.orch.project(p["project_id"])["name"]))}
+
+    def package(self, pid: int) -> Path:
+        p = self.get(pid)
+        made = p["context"].get("package") or {}
+        path = self._workspace(p) / str(made.get("path") or "-")
+        if not path.is_file():
+            raise PipelineError("There is no deployment package yet. AAI makes it when the user manual is published.")
+        return path
 
     @staticmethod
     def _tfs_type(client: Any, role: str) -> str:
@@ -2036,14 +2064,10 @@ class PipelineEngine:
 
     def _run_deploy(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         env = d["environment"]
-        targets = [c for c in self.connections.list(p["project_id"], "deploy_target")
-                   if c["enabled"] and c["config"]["environment"] == env]
-        targets.sort(key=lambda c: c["project_id"] is None)
-        if not targets:
-            self._set_stage(stage["id"], "blocked", message=f"No {env} deployment target is configured for this project."
-                                                            " Add one on the Integration page, then retry.")
+        conn = self._target(p["project_id"], env)
+        if conn is None:
+            self._no_target(stage, env)
             return False
-        conn = targets[0]
         self._set_stage(stage["id"], "running", message=f"Deploying with target '{conn['name']}'")
         result = deploy_mod.run_deployment(conn, self._workspace(p), self.connections.secret(conn["id"]),
                                            health_attempts=self.health_attempts)
@@ -2060,6 +2084,18 @@ class PipelineEngine:
         self._set_stage(stage["id"], "succeeded", evidence=result, message=f"Deployed to {conn['config']['url']}"
                                                                            f" ({result['health']})")
         return True
+
+    def _target(self, project_id: int, env: str) -> dict[str, Any] | None:
+        """Where this project is deployed: its own target before a general one."""
+        found = [c for c in self.connections.list(project_id, "deploy_target")
+                 if c["enabled"] and c["config"]["environment"] == env]
+        return min(found, key=lambda c: c["project_id"] is None, default=None)
+
+    def _no_target(self, stage: dict[str, Any], env: str) -> None:
+        self._set_stage(stage["id"], "blocked", evidence={**(stage.get("evidence") or {}), "blocked_on": f"{env} server"},
+                        message=f"No {env} deployment target is configured for this project. Add one on the Integration page,"
+                                " then retry." + (" The application is ready: the deployment package of this delivery holds the"
+                                                  " code, the manuals and how to install it." if env == "production" else ""))
 
     def _run_load_test(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         dep = p["context"].get("deployments", {}).get("test")
@@ -2265,7 +2301,11 @@ class PipelineEngine:
         defs = self._defs(p)
         group = defs[key].get("group")
         track = defs[key].get("track")
-        affected = [s for s in p["stages"] if s["seq"] >= stage["seq"] and
+        # Full Auto went on past a step that was set aside: only what needs this step is done again.
+        needed_by = self._dependants(p, key) if p["context"].get("set_aside") else None
+        for k in (needed_by or {key}):
+            (p["context"].get("set_aside") or {}).pop(k, None)
+        affected = [s for s in p["stages"] if s["seq"] >= stage["seq"] and (needed_by is None or s["key"] in needed_by) and
                     (not group or defs[s["key"]].get("group") != group or defs[s["key"]].get("track") == track)]
         for item in affected:
             if item.get("task_id") and self.orch.task(item["task_id"])["status"] in ("waiting_approval", "cancel_requested"):
@@ -2284,6 +2324,10 @@ class PipelineEngine:
                         self.orch.control(s["task_id"], "cancel", f"pipeline:{pid}")
                 except (OrchestratorError, KeyError):
                     pass
+            gone = {"blocked_on", "proposals"} & set(s.get("evidence") or {})
+            if gone:  # what was missing or proposed the last time is looked at again
+                self.db.execute("UPDATE pipeline_stages SET evidence=? WHERE id=?",
+                                (dumps({k: v for k, v in s["evidence"].items() if k not in gone}), s["id"]))
         ids = [s["id"] for s in affected]
         if ids:
             self.db.execute("UPDATE pipeline_stages SET status='pending', task_id=NULL, approval_id=NULL, message=NULL,"
@@ -2336,7 +2380,8 @@ class PipelineEngine:
         with self._lock:
             if not getattr(user, "automatic", False):
                 p = self.get(pid)
-                if p["context"].pop("autopilot_retries", None):
+                gone = [p["context"].pop(k, None) for k in ("recovery", "autopilot_retries")]
+                if any(gone) or (p["context"].get("set_aside") or {}).pop(key, None):
                     self._save_ctx(pid, p["context"])
             if note:
                 p = self.get(pid)
@@ -2482,16 +2527,59 @@ class PipelineEngine:
                 self._set_stage(stage["id"], "skipped", message=f"Still skipped. {why}")
                 raise PipelineError(why or "TFS did not accept the items")
 
+    def pause(self, pid: int, *, user: Any) -> None:
+        """Stop now and keep everything: running tasks stop after their current step and go on from there."""
+        if not set(user.roles) & PIPELINE_DECIDERS:
+            raise PipelineError("Only administrators, product owners, project managers or technical leads can pause.")
+        with self._lock:
+            p = self.get(pid)
+            if p["status"] in ("completed", "cancelled", "paused"):
+                raise PipelineError(f"A delivery that is {p['status']} cannot be paused")
+            held = []
+            for tid in self._own_tasks(p):
+                try:
+                    self.orch.control(tid, "pause", user.username)
+                    held.append(tid)
+                except OrchestratorError:
+                    if self.orch.keep_paused(tid):  # it waits for the model server: it must not start by itself now
+                        held.append(tid)
+            p["context"]["paused"] = {"by": user.username, "at": now_iso(), "from": p["status"], "tasks": held}
+            self._save_ctx(pid, p["context"], "paused")
+        self.audit.record(actor=user.username, action="pipeline.pause", project_id=p["project_id"],
+                          target=f"pipeline:{pid}", details={"tasks": held})
+
+    def resume(self, pid: int, *, user: Any) -> None:
+        if not set(user.roles) & PIPELINE_DECIDERS:
+            raise PipelineError("Only administrators, product owners, project managers or technical leads can resume.")
+        with self._lock:
+            p = self.get(pid)
+            if p["status"] != "paused":
+                raise PipelineError("Only a paused delivery can be resumed")
+            before = p["context"].pop("paused", {})
+            self._save_ctx(pid, p["context"], before.get("from") or "running")
+            for tid in before.get("tasks", []):
+                self.orch.resume_paused(tid, user.username)
+        self.audit.record(actor=user.username, action="pipeline.resume", project_id=p["project_id"],
+                          target=f"pipeline:{pid}", details={"tasks": before.get("tasks", [])})
+        self.advance(pid)
+
+    def _own_tasks(self, p: dict[str, Any]) -> list[int]:
+        """The tasks this delivery is waiting for."""
+        out = []
+        for s in p["stages"]:
+            if s["status"] == "running":
+                out += [t for t in [s["task_id"], *((s["evidence"] or {}).get("proposals") or {}).values()] if t]
+        return out
+
     def cancel(self, pid: int, *, user: Any) -> None:
         if not set(user.roles) & PIPELINE_DECIDERS:
             raise PipelineError("Not allowed")
         p = self.get(pid)
-        for s in p["stages"]:
-            if s["task_id"] and s["status"] == "running":
-                try:
-                    self.orch.control(s["task_id"], "cancel", user.username)
-                except OrchestratorError:
-                    pass
+        for tid in self._own_tasks(p):
+            try:
+                self.orch.control(tid, "cancel", user.username)
+            except OrchestratorError:
+                pass
         self._save_ctx(pid, p["context"], "cancelled")
         self.audit.record(actor=user.username, action="pipeline.cancel", project_id=p["project_id"],
                           target=f"pipeline:{pid}")

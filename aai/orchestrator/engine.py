@@ -37,6 +37,7 @@ from ..harness.result_cache import ResultCache
 from ..harness.solution_memory import SolutionMemory
 from ..harness.tools import ToolContext, ToolRegistry
 from ..knowledge.engine import KnowledgeEngine
+from ..llm.gateway import preferring
 from ..llm.stop import Stopped, stopping
 from ..security.audit import AuditLog
 from ..storage.db import Database, dumps, loads, now_iso
@@ -173,7 +174,7 @@ class Orchestrator:
     def create_task(self, *, project_id: int, title: str, agent_id: str, instructions: str = "",
                     stage: str | None = None, priority: int = 5, depends_on: list[int] | None = None,
                     verify_commands: list[list[str]] | None = None, created_by: str, parent_id: int | None = None,
-                    max_attempts: int = 2, requires_approval: bool | None = None) -> int:
+                    max_attempts: int = 2, requires_approval: bool | None = None, prefer_model: str | None = None) -> int:
         project = self.project(project_id)
         if agent_id not in self.catalog.agents:
             raise OrchestratorError(f"Unknown agent '{agent_id}'")
@@ -191,10 +192,10 @@ class Orchestrator:
         status = "waiting_approval" if requires_approval else "queued"
         cur = self.db.execute("INSERT INTO tasks (project_id, parent_id, title, instructions, agent_id, stage, status,"
                               " priority, depends_on, verify_commands, requires_approval, max_attempts, created_by,"
-                              " created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                              " created_at, prefer_model) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (project_id, parent_id, title, instructions, agent_id, stage, status, priority,
                                dumps(depends_on or []), dumps(verify_commands or []), int(requires_approval),
-                               max_attempts, created_by, now_iso()))
+                               max_attempts, created_by, now_iso(), prefer_model))
         tid = int(cur.lastrowid)
         if requires_approval:
             aid = self.approvals.request(project_id=project_id, stage=stage, title=f"Task #{tid}: {title}",
@@ -591,7 +592,7 @@ class Orchestrator:
                 hooks.emit("checkpoint_failed", {"error": str(e)})
         hooks.emit("started", {"agent": agent.id, "attempt": task["attempts"], "resume": bool(resume)})
         try:
-            with stopping(lambda: hooks.control() in ("cancel", "pause")):
+            with preferring(task.get("prefer_model")), stopping(lambda: hooks.control() in ("cancel", "pause")):
                 result = self.runner.run(agent, run_task, ctx, hooks, resume_state=resume)
         except Stopped:  # stopped inside a longer piece of work: it continues from its last checkpoint
             step = self.db.one("SELECT step FROM checkpoints WHERE task_id=?", (tid,))
@@ -677,6 +678,21 @@ class Orchestrator:
                           details={"paused": held["tasks"]})
         return held
 
+    def resume_paused(self, tid: int, actor: str) -> bool:
+        """Let a paused task go on. One that has not stopped yet simply goes on."""
+        status = (self.db.one("SELECT status FROM tasks WHERE id=?", (tid,)) or {}).get("status")
+        if status not in ("paused", "pause_requested"):
+            return False
+        self.db.execute("UPDATE tasks SET status=? WHERE id=? AND status=?",
+                        ("queued" if status == "paused" else "running", tid, status))
+        self.add_event(tid, "resume", {"by": actor})
+        self._work_ready.set()
+        return True
+
+    def keep_paused(self, tid: int) -> bool:
+        """A task that waits for the model server stays paused also when the server answers again."""
+        return bool(self.db.execute("UPDATE tasks SET error=NULL WHERE id=? AND status='paused'", (tid,)).rowcount)
+
     def release(self, project_id: int, actor: str) -> list[int]:
         """The person has finished editing: the tasks the hold paused go on. Tasks paused before it stay paused."""
         held = self.holds().get(project_id)
@@ -685,12 +701,7 @@ class Orchestrator:
         self.db.execute("DELETE FROM system_state WHERE key=?", (f"hold:{project_id}",))
         resumed = []
         for tid in held.get("tasks", []):
-            status = (self.db.one("SELECT status FROM tasks WHERE id=?", (tid,)) or {}).get("status")
-            if status in ("paused", "pause_requested"):
-                # A task that has not stopped yet simply goes on.
-                self.db.execute("UPDATE tasks SET status=? WHERE id=? AND status=?",
-                                ("queued" if status == "paused" else "running", tid, status))
-                self.add_event(tid, "resume", {"by": actor})
+            if self.resume_paused(tid, actor):
                 resumed.append(tid)
         self._work_ready.set()
         self.audit.record(actor=actor, action="workspace.release", project_id=project_id,

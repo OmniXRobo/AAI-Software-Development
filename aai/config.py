@@ -29,6 +29,8 @@ DEFAULTS: dict[str, Any] = {
                "max_request_mb": 100, "login_failures_per_address": 30},
     "workers": {"count": 2, "poll_seconds": 1.0, "scheduler_poll_seconds": 30},
     "pipeline": {"max_fix_cycles": 3, "poll_seconds": 3,
+                 # Full Auto may use this PC (127.0.0.1 only) as the test server when a project has none
+                 "local_test_server": True,
                  # narrated user-manual videos (English and Arabic). A missing video is a warning on the row;
                  # fail_without_video: true makes the release wait for both. ("required" is no longer read.)
                  "manual_video": {"required": True, "fail_without_video": False, "rate": 1.0}},

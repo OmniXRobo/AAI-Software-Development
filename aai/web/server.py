@@ -1867,25 +1867,12 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def pipeline_local_test_target(pid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
         """'Use this PC as the test server' on a blocked test deployment (fix v18): an administrator defines the
         project's test target as AAI's local deployment of the application (127.0.0.1 only), then it retries."""
-        from ..integrations.local_deploy import deployable, local_target, run_config
+        from ..integrations.local_deploy import define_target
         p = pipeline_for(ctx, pid)
-        ws = f.orchestrator.workspace(p["project_id"])
-        if not deployable(ws):
-            raise HTTPException(400, "AAI cannot start this application on this PC: it is not a Java (Maven)"
-                                     " application and docs/aai/run.json has no 'start' command. Define a test target on"
-                                     " the Integration page.")
-        target = local_target() if (ws / "pom.xml").is_file() else local_target(
-            health=str(run_config(ws).get("health") or "/"))
-        name = f"This PC (project {p['project_id']}, test)"
-        existing = [c for c in f.connections.list(p["project_id"], "deploy_target") if c["name"] == name]
         try:
-            if not existing:
-                f.connections.create(kind="deploy_target", name=name, project_id=p["project_id"],
-                                     config=target, created_by=ctx.user.username)
-        except ConnectionError_ as e:
+            define_target(f.connections, f.audit, p["project_id"], f.orchestrator.workspace(p["project_id"]), by=ctx.user.username)
+        except (ValueError, ConnectionError_) as e:
             raise HTTPException(400, str(e)) from e
-        f.audit.record(actor=ctx.user.username, action="deploy.local_test_target", project_id=p["project_id"],
-                       target=f"pipeline:{pid}", details={"url": target["url"]})
         f.pipelines.retry(pid, "deploy_test", user=ctx.user)
         return f.pipelines.get(pid)
 
@@ -1900,6 +1887,42 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         """'Create in TFS now' on a TFS row that was skipped."""
         pipeline_for(ctx, pid)
         f.pipelines.run_skipped(pid, body.stage, user=ctx.user)
+        return f.pipelines.get(pid)
+
+    @app.get("/api/pipelines/{pid}/progress")
+    def pipeline_progress(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        return f.pipelines.progress(pid)
+
+    @app.get("/api/pipelines/{pid}/completion")
+    def pipeline_completion(pid: int, format: str = "json", ctx: Ctx = Depends(need("project.read"))) -> Any:
+        """The completion report: what is done, partly done, blocked or failed, each with its evidence."""
+        pipeline_for(ctx, pid)
+        res = f.pipelines.completion(pid)
+        if format != "md":
+            return res
+        return Response(res["markdown"], media_type="text/markdown; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="completion-report-{pid}.md"'})
+
+    @app.get("/api/pipelines/{pid}/package")
+    def pipeline_package(pid: int, ctx: Ctx = Depends(need("project.read"))) -> Response:
+        """The installable package of a delivery (source, built program, manuals, how to install)."""
+        p = pipeline_for(ctx, pid)
+        path = f.pipelines.package(pid)
+        f.audit.record(actor=ctx.user.username, action="pipeline.package_downloaded", project_id=p["project_id"],
+                       target=f"pipeline:{pid}", details={"name": path.name})
+        return FileResponse(path, media_type="application/zip", filename=path.name)
+
+    @app.post("/api/pipelines/{pid}/pause")
+    def pipeline_pause(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        f.pipelines.pause(pid, user=ctx.user)
+        return f.pipelines.get(pid)
+
+    @app.post("/api/pipelines/{pid}/resume")
+    def pipeline_resume(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        pipeline_for(ctx, pid)
+        f.pipelines.resume(pid, user=ctx.user)
         return f.pipelines.get(pid)
 
     @app.post("/api/pipelines/{pid}/cancel")

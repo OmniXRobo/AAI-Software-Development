@@ -1289,7 +1289,7 @@
       if (window.innerWidth <= 900) shell.classList.toggle("open"); else shell.classList.toggle("collapsed");
     });
     $("user-name").addEventListener("click", () => guarded(window.AAI.account.open));
-    $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); window.AAI.session.leave(); }));
+    $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); $("login-form").reset(); $("page").replaceChildren(); showLogin(); }));
     $("login-form").addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
       $("login-error").textContent = "";
       try {

@@ -38,6 +38,7 @@ from .notify import Notifier
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
+from .integrations.local_deploy import define_target
 from .maps.engine import MapStore
 from .patches.manager import PatchManager
 from .pipeline.engine import PipelineEngine
@@ -127,6 +128,7 @@ class Factory:
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
                                         max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
+        self.pipelines.offline_target = self._this_pc_as_test_server
         self.requirements = RequirementsPackages(orchestrator=self.orchestrator, pipelines=self.pipelines,
                                                  knowledge=self.knowledge, audit=self.audit)
         self.support = SupportEngine(self.db, gateway=self.gateway, orchestrator=self.orchestrator,
@@ -219,6 +221,16 @@ class Factory:
             fn(*args)
             return
         threading.Thread(target=fn, args=args, daemon=True, name="aai-email").start()
+
+    def _this_pc_as_test_server(self, project_id: int, by: str) -> bool:
+        """Full Auto without a test server: the application runs on this PC, when the administrator's setting allows it."""
+        if not self.settings.get("pipeline.local_test_server", True):
+            return False
+        try:
+            define_target(self.connections, self.audit, project_id, self.orchestrator.workspace(project_id), by=by)
+        except ValueError:
+            return False
+        return True
 
     def _email_approval(self, aid: int) -> None:
         if not self.mailer.configured():

@@ -31,6 +31,8 @@ def _engine(tmp_path, cfg):
         pdf = None
         orch = type("O", (), {"project": staticmethod(lambda pid: {"name": "Bus Trip"})})()
         _workspace = staticmethod(lambda p: ws)
+        get = staticmethod(lambda pid: {"id": pid})
+        _make_package = staticmethod(lambda p: None)
 
         def _set_stage(self, sid, status, **kw):
             done[sid] = (status, kw)
@@ -50,7 +52,7 @@ def _publish(pdf=True, videos=()):
 def test_missing_video_is_a_warning(tmp_path, monkeypatch):
     monkeypatch.setattr(manual, "publish", _publish())
     stub, done = _engine(tmp_path, {"required": True, "rate": 1.0})  # an aai.json saved before v31
-    assert PipelineEngine._run_manual(stub, {"project_id": 1}, {"id": 24}, {}) is True
+    assert PipelineEngine._run_manual(stub, {"id": 1, "project_id": 1, "context": {}}, {"id": 24}, {}) is True
     status, kw = done[24]
     assert status == "succeeded" and "Warning: only the narrated video is missing" in kw["message"]
     assert "English: 62 sections, PDF, no video" in kw["message"] and "crashed while loading onnxruntime" in kw["message"]
@@ -60,11 +62,11 @@ def test_missing_video_is_a_warning(tmp_path, monkeypatch):
 def test_missing_pdf_or_opt_in_still_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(manual, "publish", _publish(pdf=False, videos=("en", "ar")))
     stub, done = _engine(tmp_path, {})
-    assert PipelineEngine._run_manual(stub, {"project_id": 1}, {"id": 24}, {}) is False
+    assert PipelineEngine._run_manual(stub, {"id": 1, "project_id": 1, "context": {}}, {"id": 24}, {}) is False
     assert done[24][0] == "failed" and "no PDF" in done[24][1]["message"]
     monkeypatch.setattr(manual, "publish", _publish())
     stub, done = _engine(tmp_path / "b", {"fail_without_video": True})
-    assert PipelineEngine._run_manual(stub, {"project_id": 1}, {"id": 24}, {}) is False
+    assert PipelineEngine._run_manual(stub, {"id": 1, "project_id": 1, "context": {}}, {"id": 24}, {}) is False
     assert done[24][0] == "failed" and "Piper voice" in done[24][1]["message"]
 
 
