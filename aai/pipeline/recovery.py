@@ -31,7 +31,7 @@ SYMBOL = {
     ".php": re.compile(r"^\s*(?:abstract\s+|final\s+)?(?:class|function|interface)\s+(\w+)|^\s*public\s+function\s+(\w+)", re.M),
     ".js": re.compile(r"^(?:export\s+)?(?:async\s+)?(?:function|class)\s+(\w+)|^\s*(?:app|router)\.(get|post|put|delete)\(\s*[\"']([^\"']+)", re.M),
 }
-SKIP = {".git", ".aai", "node_modules", "__pycache__", "target", "bin", "obj", "dist", "build", ".venv", "docs"}
+SKIP = {".git", ".aai", ".aai_human", "node_modules", "__pycache__", "target", "bin", "obj", "dist", "build", ".venv", "docs"}
 
 
 def repo_index(ws: Path, budget: int = 1800) -> str:

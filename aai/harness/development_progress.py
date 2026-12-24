@@ -78,6 +78,8 @@ def snapshot(db, workspace: Path, task: dict) -> dict:
     structured = _data(_latest(db, tid, ("structured_source_progress",)))
     cp = db.one("SELECT step, updated_at FROM checkpoints WHERE task_id=?", (tid,)) or {}
     items, plan_status = read_plan(workspace)
+    # An entry about the task itself is no work item: with it, a finished plan stayed at 92 % (#85, intranet PC).
+    items = [i for i in items if not meta_item(i)]
     counts = {s: sum(i["status"] == s for i in items) for s in ("done", "doing", "todo", "blocked")}
     phase_data, act = _data(phase), _data(action)
     actual = phase_data.get("phase") if phase and phase["kind"] == "development_phase" else phase["kind"] if phase else "waiting"

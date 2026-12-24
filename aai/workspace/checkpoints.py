@@ -24,9 +24,10 @@ from pathlib import Path
 from typing import Any
 
 from ..storage.db import Database, dumps, loads, now_iso
+from . import human
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "bin", "obj", "target", ".idea", ".vs", ".pytest_cache",
-             ".mypy_cache", ".ruff_cache"}
+             ".mypy_cache", ".ruff_cache", ".aai_human", ".aai_green", ".aai_deploy"}
 MAX_FILE = 5 * 1024 * 1024
 MAX_FILES = 20000
 
@@ -113,7 +114,8 @@ class CheckpointStore:
         row = self.db.one("SELECT * FROM ws_checkpoints WHERE id=?", (cid,))
         if not row:
             raise CheckpointError("Checkpoint not found")
-        row["manifest"] = loads(row["manifest"], {})
+        # Older checkpoints also hold AAI's own working copies, which are not part of the application.
+        row["manifest"] = {k: v for k, v in loads(row["manifest"], {}).items() if k.split("/", 1)[0] not in SKIP_DIRS}
         return row
 
     def for_task(self, task_id: int) -> dict[str, Any] | None:
@@ -185,6 +187,7 @@ class CheckpointStore:
         for rel in todo:
             sha = cp["manifest"].get(rel)
             self._write(ws, rel, self._blob(pid, sha) if sha else None)
+        human.forget(ws, todo)
         return todo
 
     def apply_selected(self, cid: int, path: str, keep: list[int], *, actor: str) -> dict[str, Any]:

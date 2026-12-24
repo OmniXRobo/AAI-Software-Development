@@ -24,7 +24,7 @@ from pathlib import Path
 from .. import proc
 
 CHECKED = (".py", ".json", ".php", ".js", ".mjs", ".cjs")
-SKIP = {".git", ".aai", ".aai_deploy", "node_modules", "vendor", "__pycache__", ".venv", "venv", "target", "bin", "obj", "dist",
+SKIP = {".git", ".aai", ".aai_deploy", ".aai_human", "node_modules", "vendor", "__pycache__", ".venv", "venv", "target", "bin", "obj", "dist",
         "build", "publish", "docs"}
 
 ERRORS = [re.compile(x, re.M) for x in (

@@ -135,7 +135,7 @@ def _same_name(workspace: Path, name: str) -> list[str]:
     return sorted(out)
 
 
-LISTING_NOISE = {".aai_deploy", ".aai_green", "design_drafts", "target", "quarantine", "backups", "screenshots"}
+LISTING_NOISE = {".aai_deploy", ".aai_human", ".aai_green", "design_drafts", "target", "quarantine", "backups", "screenshots"}
 
 
 def _listing_noise(name: str) -> bool:
@@ -784,6 +784,15 @@ def _delegate(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     orch = ctx.services.get("orchestrator")
     if orch is None or ctx.project_id is None:
         return ToolResult(False, "Delegation is not available in this context.")
+    known = orch.catalog.agents
+    agent_id = re.sub(r"[^a-z0-9]+", "_", str(args["agent_id"]).lower()).strip("_").removesuffix("_agent")
+    if agent_id not in known:
+        # Found on the intranet PC (#91): the model invented 'project_planner' and was not told which agents exist.
+        close = difflib.get_close_matches(agent_id, known, n=3, cutoff=0.5)
+        return ToolResult(False, f"There is no agent '{args['agent_id']}'. " + (f"Closest: {', '.join(close)}. "
+                                                                                if close else "")
+                          + f"Use one of: {', '.join(sorted(known))}.")
+    args = {**args, "agent_id": agent_id}
     child = orch.create_task(project_id=ctx.project_id, title=args["title"], instructions=args["instructions"],
                              agent_id=args["agent_id"], parent_id=ctx.task_id, created_by="agent",
                              verify_commands=args.get("verify_commands", []))

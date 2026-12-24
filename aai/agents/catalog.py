@@ -116,6 +116,10 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
     ("scrum_master", "AI Scrum Master Agent", "planning", "operator", []),
 ]
 
+# The model must know whom it can ask (#91 on the intranet PC: it invented an agent).
+PROFILES["orchestrator"]["instructions"] += " agent_id is one of: " + ", ".join(
+    a[0] for a in _AGENTS if a[3] != "orchestrator") + "."
+
 # Adapters whose code exists in this build. An adapter is *available* only when its code is usable
 # and a connection is configured (see Factory.adapter_status); the rest stay unavailable honestly.
 IMPLEMENTED_ADAPTERS: set[str] = {"browser_automation", "tfs", "database_connections", "smtp", "load_tools", "ci_server",

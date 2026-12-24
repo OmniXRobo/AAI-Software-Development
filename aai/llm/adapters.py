@@ -20,6 +20,7 @@ from typing import Any, Iterator
 
 import httpx
 
+from .stop import told_to_stop
 from .types import ChatMessage, ChatRequest, ChatResponse, LLMError, ToolCall, estimate_tokens
 
 
@@ -195,6 +196,8 @@ class OpenAICompatibleAdapter(Adapter):
                 if "event-stream" not in r.headers.get("content-type", ""):
                     return json.loads(r.read())  # the server ignored "stream" and sent the whole answer
                 for line in r.iter_lines():
+                    if told_to_stop():
+                        raise LLMError("The task was stopped", retryable=False)
                     if time.monotonic() > deadline:
                         raise LLMError(f"{self.base_url}{path}: the answer took too long", retryable=False)
                     if not line.startswith("data:"):
@@ -315,6 +318,8 @@ class OllamaAdapter(Adapter):
                     raise LLMError(f"{self.base_url}/api/chat returned HTTP {r.status_code}: "
                                    f"{r.read()[:300]!r}", retryable=r.status_code >= 500 or r.status_code == 429)
                 for line in r.iter_lines():
+                    if told_to_stop():
+                        raise LLMError("The task was stopped", retryable=False)
                     if time.monotonic() > deadline:
                         raise LLMError("Ollama generation exceeded its time budget", retryable=False)
                     if not line.strip():

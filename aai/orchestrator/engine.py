@@ -30,6 +30,7 @@ from ..harness.result_cache import ResultCache
 from ..harness.solution_memory import SolutionMemory
 from ..harness.tools import ToolContext, ToolRegistry
 from ..knowledge.engine import KnowledgeEngine
+from ..llm.stop import Stopped, stopping
 from ..security.audit import AuditLog
 from ..storage.db import Database, dumps, loads, now_iso
 
@@ -313,6 +314,8 @@ class Orchestrator:
         else:
             self.db.execute("UPDATE tasks SET status=? WHERE id=?", (new, task_id))
         self.add_event(task_id, action, {"by": actor})
+        if action in ("resume", "retry"):
+            self.release(t["project_id"], actor)  # the agents are wanted again
         self.audit.record(actor=actor, action=f"task.{action}", project_id=t["project_id"], target=f"task:{task_id}")
         return new
 
@@ -401,9 +404,12 @@ class Orchestrator:
                 "SELECT t.project_id, t.agent_id FROM tasks t WHERE t.status IN ('running','cancel_requested',"
                 "'pause_requested')") if not self.catalog.agents.get(r["agent_id"], {}).get("read_only")}
             # Without the instructions: with hundreds of queued tasks they are megabytes, and only one is started.
+            held = self.holds()
             queued = self.db.query("SELECT id, project_id, agent_id, created_by, depends_on FROM tasks"
                                    " WHERE status='queued' ORDER BY priority ASC, id ASC")
             for t in queued:
+                if t["project_id"] in held:
+                    continue  # a person is editing this project's code
                 # Old superseded design tasks may remain queued after a previous
                 # pipeline-wide retry. Block only exact duplicates with a currently
                 # linked replacement; retain every record and never cancel running work.
@@ -480,7 +486,12 @@ class Orchestrator:
                 hooks.emit("checkpoint_failed", {"error": str(e)})
         hooks.emit("started", {"agent": agent.id, "attempt": task["attempts"], "resume": bool(resume)})
         try:
-            result = self.runner.run(agent, run_task, ctx, hooks, resume_state=resume)
+            with stopping(lambda: hooks.control() in ("cancel", "pause")):
+                result = self.runner.run(agent, run_task, ctx, hooks, resume_state=resume)
+        except Stopped:  # stopped inside a longer piece of work: it continues from its last checkpoint
+            step = self.db.one("SELECT step FROM checkpoints WHERE task_id=?", (tid,))
+            return self._stopped(tid, "cancelled" if hooks.control() == "cancel" else "paused", hooks,
+                                 step["step"] if step else 0)
         except Exception as e:
             hooks.emit("crash", {"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]})
             return self._finish(task, "failed", error=f"Harness error: {e}", retry=agent.id not in ("autonomous_coding", "ui_ux_design"))
@@ -497,15 +508,10 @@ class Orchestrator:
             hooks.emit("model_unavailable", {"step": result.steps, "error": result.error[:1000]})
             return "paused"
         if result.status in ("paused", "cancelled"):
-            self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (result.status, tid))
-            hooks.emit(result.status, {"step": result.steps})
-            return result.status
+            return self._stopped(tid, result.status, hooks, result.steps)
         if result.status == "failed" and policy.interrupted():
             # The build was stopped by a person; its "failure" says nothing about the task.
-            status = "cancelled" if hooks.control() == "cancel" else "paused"
-            self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (status, tid))
-            hooks.emit(status, {"step": result.steps})
-            return status
+            return self._stopped(tid, "cancelled" if hooks.control() == "cancel" else "paused", hooks, result.steps)
         payload = {"summary": result.summary, "steps": result.steps, "verification": result.verification,
                    "verified": bool(result.verification) and all(v["ok"] for v in result.verification)}
         self.db.execute("UPDATE tasks SET model_used=? WHERE id=?", (result.model_used, tid))
@@ -518,6 +524,64 @@ class Orchestrator:
             return self._finish(task, "blocked", result=payload, error=result.error, retry=False)
         return self._finish(task, "failed", result=payload, error=result.error,
                             retry=agent.id not in ("autonomous_coding", "ui_ux_design") and result.summary not in RESUMABLE)
+
+    def _stopped(self, tid: int, status: str, hooks: _TaskHooks, step: int) -> str:
+        """A person paused or cancelled the task. A pause is no failed attempt: the claim that resumes it counts again."""
+        if status == "paused" and hooks.control() is None:
+            status = "queued"  # resumed before it had stopped
+        self.db.execute("UPDATE tasks SET status=?, worker=NULL, attempts=MAX(attempts-?, 0) WHERE id=?",
+                        (status, int(status != "cancelled"), tid))
+        hooks.emit("resume" if status == "queued" else status, {"step": step})
+        return status
+
+    # --- editing hold: a person edits the code of a project ------------------------
+    def holds(self) -> dict[int, dict[str, Any]]:
+        """Projects whose agents wait while a person edits: {project: {"by", "at", "tasks"}}."""
+        out = {}
+        for r in self.db.query("SELECT key, value FROM system_state WHERE key LIKE 'hold:%'"):
+            out[int(r["key"].split(":", 1)[1])] = loads(r["value"], {})
+        return out
+
+    def hold(self, project_id: int, actor: str) -> dict[str, Any]:
+        """Pause the project's agents so that a person can edit safely. No task of the project starts until release."""
+        self.project(project_id)
+        with self._claim_lock:  # no task can start between the two steps
+            held = self.holds().get(project_id)
+            if held is None:
+                held = {"by": actor, "at": now_iso(), "tasks": []}
+            running = self.db.query("SELECT id FROM tasks WHERE project_id=? AND status='running'", (project_id,))
+            held["tasks"] = sorted({*held["tasks"], *(r["id"] for r in running)})
+            self.db.execute("INSERT INTO system_state (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key)"
+                            " DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                            (f"hold:{project_id}", dumps(held), now_iso()))
+        for r in running:
+            try:
+                self.control(r["id"], "pause", actor)
+            except OrchestratorError:
+                pass  # it ended in the meantime
+        self.audit.record(actor=actor, action="workspace.hold", project_id=project_id, target=f"project:{project_id}",
+                          details={"paused": held["tasks"]})
+        return held
+
+    def release(self, project_id: int, actor: str) -> list[int]:
+        """The person has finished editing: the tasks the hold paused go on. Tasks paused before it stay paused."""
+        held = self.holds().get(project_id)
+        if held is None:
+            return []
+        self.db.execute("DELETE FROM system_state WHERE key=?", (f"hold:{project_id}",))
+        resumed = []
+        for tid in held.get("tasks", []):
+            status = (self.db.one("SELECT status FROM tasks WHERE id=?", (tid,)) or {}).get("status")
+            if status in ("paused", "pause_requested"):
+                # A task that has not stopped yet simply goes on.
+                self.db.execute("UPDATE tasks SET status=? WHERE id=? AND status=?",
+                                ("queued" if status == "paused" else "running", tid, status))
+                self.add_event(tid, "resume", {"by": actor})
+                resumed.append(tid)
+        self._work_ready.set()
+        self.audit.record(actor=actor, action="workspace.release", project_id=project_id,
+                          target=f"project:{project_id}", details={"resumed": resumed})
+        return resumed
 
     def _finish(self, task: dict[str, Any], status: str, *, result: dict[str, Any] | None = None,
                 error: str | None = None, retry: bool = True) -> str:
@@ -577,8 +641,9 @@ class Orchestrator:
             th.join(timeout)
         self._threads.clear()
 
-    def active_work(self) -> dict[str, int]:
-        rows = self.db.query("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")
+    def active_work(self, project_id: int | None = None) -> dict[str, int]:
+        rows = self.db.query("SELECT status, COUNT(*) AS n FROM tasks" + (" WHERE project_id=?" if project_id else "")
+                             + " GROUP BY status", (project_id,) if project_id else ())
         return {r["status"]: r["n"] for r in rows}
 
     def busy_task(self, project_id: int) -> int | None:
@@ -587,9 +652,12 @@ class Orchestrator:
                           "'cancel_requested') LIMIT 1", (project_id,))
         return row["id"] if row else None
 
-    def stats(self) -> dict[str, Any]:
-        by_status = self.active_work()
-        projects = self.db.query("SELECT scenario, technology, status FROM projects")
+    def stats(self, project_id: int | None = None) -> dict[str, Any]:
+        """The numbers of the dashboard: of one project, or of all."""
+        by_status = self.active_work(project_id)
+        only, args = (" WHERE id=?", (project_id,)) if project_id else ("", ())
+        projects = self.db.query("SELECT scenario, technology, status FROM projects" + only, args)
+        waiting = "SELECT COUNT(*) AS n FROM approvals WHERE status='pending'"
         tech: dict[str, int] = {}
         for p in projects:
             lang = (loads(p["technology"], {}) or {}).get("language", "unspecified")
@@ -602,6 +670,7 @@ class Orchestrator:
             "projects_by_language": tech,
             "tasks_by_status": by_status,
             "agents_running": by_status.get("running", 0),
-            "approvals_pending": self.db.one("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'")["n"],
+            "approvals_pending": self.db.one(waiting + (" AND project_id=?" if project_id else ""), args)["n"],
+            "approvals_pending_all": self.db.one(waiting)["n"],
             "kill_switch": self.kill_switch(),
         }

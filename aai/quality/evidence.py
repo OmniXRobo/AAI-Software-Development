@@ -48,7 +48,7 @@ TEST_CASES = "docs/aai/test_cases.json"
 PLAN = "docs/aai/dev_plan.json"
 MOCKUPS = "docs/aai/mockups"
 
-COPY_SKIP = {".git", ".aai", ".aai_deploy", "__pycache__", ".pytest_cache", "node_modules", "target", "bin", "obj", ".venv"}
+COPY_SKIP = {".git", ".aai", ".aai_deploy", ".aai_human", "__pycache__", ".pytest_cache", "node_modules", "target", "bin", "obj", ".venv"}
 TEST_FILE = re.compile(r"(^test_.*\.py$|.*_test\.py$|.*Tests?\.java$|.*Tests?\.cs$|.*Test\.php$|.*\.(test|spec)\.[jt]sx?$)")
 CODE_EXT = {".py", ".java", ".cs", ".php", ".js", ".ts", ".jsx", ".tsx", ".html", ".cshtml", ".jsp", ".sql",
             ".twig", ".blade.php", ".vue", ".kt", ".go", ".rb", ".xml", ".json", ".css", ".yml", ".yaml"}

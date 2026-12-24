@@ -316,7 +316,7 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
 RECOVERY_AGENT = "technical_recovery"
 LANGUAGE = {"python": "python", "php": "php", "java": "java", "dotnet": "dotnet", "node": "javascript"}
 
-SOURCE_SKIP = {".git", ".aai", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv"}
+SOURCE_SKIP = {".git", ".aai", ".aai_human", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv"}
 
 
 def source_hash(root: Path) -> str:
@@ -1772,7 +1772,7 @@ class PipelineEngine:
         return found
 
     def _tfs_epics_features(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, common: dict[str, Any],
-                            stories: list[dict[str, Any]], story_type: str) -> tuple[int, str]:
+                            stories: list[dict[str, Any]], story_type: str = "User Story") -> tuple[int, str]:
         """Epic -> Feature -> story, each linked to its parent (Hierarchy-Reverse). A level the project has no type for
         is left out: its stories hang under the level above. Returns (created now, sentence for the row)."""
         epics: dict[str, int] = ctx["tfs"].setdefault("epics", {})
@@ -1816,7 +1816,7 @@ class PipelineEngine:
         return f" {done} test cases that were already in TFS are linked now." if done else ""
 
     def _tfs_criteria(self, p: dict[str, Any], ctx: dict[str, Any], client: Any, common: dict[str, Any],
-                      stories: list[dict[str, Any]], story_type: str) -> tuple[int, str]:
+                      stories: list[dict[str, Any]], story_type: str = "User Story") -> tuple[int, str]:
         """One work item per acceptance criterion, child of its story. Returns (created now, sentence for the row).
         Stories written before criteria had titles and descriptions get none."""
         stories = [s for s in stories if criteria.detailed(s)]

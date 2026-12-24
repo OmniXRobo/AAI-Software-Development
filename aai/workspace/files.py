@@ -8,12 +8,15 @@ running (one writer per project). Commands use the same executable allow-list as
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import re
 from pathlib import Path
 from typing import Any
 
 from ..harness.policy import Policy, PolicyError
 from ..harness.tools import run_argv
+from ..storage.db import now_iso
+from . import human
 from .checkpoints import MAX_FILE, CheckpointError, walk
 
 LANG_BY_EXT = {".py": "python", ".java": "java", ".cs": "csharp", ".php": "php", ".js": "javascript",
@@ -21,6 +24,10 @@ LANG_BY_EXT = {".py": "python", ".java": "java", ".cs": "csharp", ".php": "php",
                ".htm": "html", ".css": "css", ".json": "json", ".xml": "xml", ".md": "markdown", ".yml": "yaml",
                ".yaml": "yaml", ".sh": "shell", ".ps1": "powershell", ".cshtml": "html", ".vb": "vb",
                ".properties": "ini", ".ini": "ini", ".config": "xml", ".csproj": "xml", ".gradle": "groovy"}
+
+
+class EditConflict(CheckpointError):
+    """The file changed (or was deleted) after the person opened it."""
 
 
 class WorkspaceFiles:
@@ -56,25 +63,63 @@ class WorkspaceFiles:
         data = full.read_bytes()
         if b"\x00" in data[:8192]:
             return {"path": path, "binary": True, "size": len(data), "content": None}
+        try:
+            text, exact = data.decode("utf-8"), True
+        except UnicodeDecodeError:
+            text, exact = data.decode("utf-8", errors="replace"), False  # shown only: saving it would lose characters
         return {"path": path, "binary": False, "size": len(data), "language": LANG_BY_EXT.get(full.suffix.lower(), "text"),
-                "content": data.decode("utf-8", errors="replace")}
+                "content": text, "sha": hashlib.sha256(data).hexdigest(), "editable": exact,
+                "by_hand": human.files(self.workspace_of(pid)).get(path)}
 
-    def write(self, pid: int, path: str, content: str, *, actor: str, checkpoints: Any) -> dict[str, Any]:
+    def _target(self, pid: int, path: str) -> tuple[Path, str]:
+        """The file a person wants to change, and its path in one spelling; refused while an agent writes."""
         running = self.busy(pid)
         if running:
-            raise CheckpointError(f"Task #{running} is running in this project; pause it before editing files.")
+            raise CheckpointError(f"Task #{running} is running in this project; press 'Pause agents and edit' first.")
         try:
             full = self._policy(pid).resolve(path, for_write=True)
         except PolicyError as e:
             raise CheckpointError(str(e)) from None
+        return full, full.relative_to(self.workspace_of(pid).resolve()).as_posix()
+
+    def write(self, pid: int, path: str, content: str, *, actor: str, checkpoints: Any, base_sha: str | None = None,
+              new: bool = False) -> dict[str, Any]:
+        """``base_sha``: checksum of the version the person opened; another version now is a conflict, never lost."""
+        full, rel = self._target(pid, path)
+        if full.is_dir():
+            raise CheckpointError(f"{path} is a folder")
+        now = full.read_bytes() if full.is_file() else None
+        if new and now is not None:
+            raise CheckpointError(f"{path} exists already")
+        if base_sha is not None and base_sha != (hashlib.sha256(now).hexdigest() if now is not None else ""):
+            raise EditConflict(f"{path} was {'changed' if now is not None else 'deleted'} after you opened it.")
+        if now and b"\r\n" in now and "\r\n" not in content:
+            content = content.replace("\n", "\r\n")  # the browser's editor drops the Windows line ends of the file
         if len(content.encode("utf-8")) > MAX_FILE:
             raise CheckpointError("File too large")
-        cid = checkpoints.create(pid, label=f"Before {actor} saved {path}", actor=actor)
+        cid = checkpoints.create(pid, label=f"Before {actor} saved {rel}", actor=actor)
         full.parent.mkdir(parents=True, exist_ok=True)
         full.write_text(content, encoding="utf-8", newline="")
-        self.audit.record(actor=actor, action="workspace.save", project_id=pid, target=path,
+        human.remember(self.workspace_of(pid), rel, by=actor, at=now_iso())
+        self.audit.record(actor=actor, action="workspace.save", project_id=pid, target=rel,
                           details={"checkpoint": cid, "chars": len(content)})
-        return {"path": path, "checkpoint": cid}
+        return {"path": rel, "checkpoint": cid, "sha": human.sha(self.workspace_of(pid), rel)}
+
+    def delete(self, pid: int, path: str, *, actor: str, checkpoints: Any) -> dict[str, Any]:
+        full, rel = self._target(pid, path)
+        if not full.is_file():
+            raise CheckpointError(f"File not found: {path}")
+        cid = checkpoints.create(pid, label=f"Before {actor} deleted {rel}", actor=actor)
+        full.unlink()
+        human.remember(self.workspace_of(pid), rel, by=actor, at=now_iso())
+        self.audit.record(actor=actor, action="workspace.delete", project_id=pid, target=rel, details={"checkpoint": cid})
+        return {"path": rel, "checkpoint": cid}
+
+    def hand_back(self, pid: int, path: str, *, actor: str) -> dict[str, Any]:
+        """'Let AAI manage this file again': agents and generators may write it as before."""
+        human.forget(self.workspace_of(pid), [path])
+        self.audit.record(actor=actor, action="workspace.hand_back", project_id=pid, target=path)
+        return {"path": path}
 
     def find_files(self, pid: int, pattern: str, limit: int = 200) -> list[str]:
         pat = pattern.strip() or "*"
