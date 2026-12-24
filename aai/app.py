@@ -60,6 +60,7 @@ from .voice.transcriber import VoiceService
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
 from .workspace.files import WorkspaceFiles
+from .workspace.jobs import Jobs
 
 
 class Factory:
@@ -154,6 +155,8 @@ class Factory:
         self.ws_files = WorkspaceFiles(workspace_of=self.orchestrator.workspace, knowledge=self.knowledge,
                                        busy=self.orchestrator.busy_task, harness_cfg=settings.data["harness"],
                                        audit=self.audit)
+        self.jobs = Jobs(policy_of=self.ws_files._policy, workspace_of=self.orchestrator.workspace, audit=self.audit,
+                         verify_of=self.pipelines.verify_commands)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,

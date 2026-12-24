@@ -45,6 +45,7 @@ from ..integrations.email import EmailError
 from ..operations.registry import OpsError
 from ..workspace import human
 from ..workspace.files import EditConflict
+from ..security.redaction import redact_text
 from ..security.rbac import PERMISSIONS, PIPELINE_DECIDERS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
 from .middleware import MB, BodyLimit, Compress
@@ -175,6 +176,20 @@ class WsFileIn(BaseModel):
     content: str
     base_sha: str | None = None  # the version that was opened; without it the file is saved as it is
     new: bool = False
+
+
+class WsJobIn(BaseModel):
+    kind: Literal["compile", "test", "start", "debug_app", "debug_test"]
+    file: str = Field(default="", max_length=500)
+    breakpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+
+
+class WsDebugIn(BaseModel):
+    do: Literal["break", "clear", "continue", "step", "next", "out", "eval", "frame"]
+    file: str = Field(default="", max_length=500)
+    line: int = Field(default=0, ge=0)
+    text: str = Field(default="", max_length=2000)
+    at: int = Field(default=0, ge=0)
 
 
 class WsRunIn(BaseModel):
@@ -421,6 +436,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.stop_runner()
         f.scheduler.stop()
         f.orchestrator.stop_workers()
+        f.jobs.stop_all()
         f.llm.shutdown()
 
     app = FastAPI(title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
@@ -1183,6 +1199,40 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def ws_run(pid: int, body: WsRunIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
         check_project(ctx, pid)
         return f.ws_files.run(pid, body.argv, actor=ctx.user.username, cwd=body.cwd)
+
+    # Compile, test, start and debug (aai/workspace/jobs.py)
+    @app.get("/api/projects/{pid}/ws/jobs")
+    def ws_jobs(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"options": f.jobs.options(pid), "jobs": f.jobs.list(pid)}
+
+    @app.post("/api/projects/{pid}/ws/jobs")
+    def ws_job_start(pid: int, body: WsJobIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.jobs.start(pid, body.kind, actor=ctx.user.username, file=body.file, breakpoints=body.breakpoints)
+
+    def job_for(ctx: Ctx, jid: int) -> Any:
+        job = f.jobs.get(jid)
+        check_project(ctx, job.pid)
+        return job
+
+    @app.get("/api/ws/jobs/{jid}")
+    def ws_job(jid: int, after: int = 0, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        return job_for(ctx, jid).view(after)
+
+    @app.post("/api/ws/jobs/{jid}/stop")
+    def ws_job_stop(jid: int, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        job_for(ctx, jid)
+        return f.jobs.stop(jid, actor=ctx.user.username)
+
+    @app.post("/api/ws/jobs/{jid}/debug")
+    def ws_job_debug(jid: int, body: WsDebugIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        job = job_for(ctx, jid)
+        if body.do == "eval":  # an expression runs code: recorded like a command of the terminal
+            f.audit.record(actor=ctx.user.username, action="workspace.debug_eval", project_id=job.pid,
+                           target=redact_text(body.text)[:300])
+        job.act(body.do, file=body.file, line=body.line, text=body.text, at=body.at)
+        return {"ok": True}
 
     @app.get("/api/projects/{pid}/ws/checkpoints")
     def ws_checkpoints(pid: int, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:

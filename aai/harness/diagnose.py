@@ -230,7 +230,7 @@ def _short(path: str, workspace: Path | None) -> str:
             return Path(path).resolve().relative_to(Path(workspace).resolve()).as_posix()
         except (ValueError, OSError):
             pass
-    return path
+    return path.removeprefix("./")
 
 
 def first_error(output: str, workspace: Path | None = None) -> str:

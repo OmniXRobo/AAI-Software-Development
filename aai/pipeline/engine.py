@@ -534,6 +534,11 @@ class PipelineEngine:
             text += starters.describe(self._workspace(p))
         return text + "\n\n" + _RULES
 
+    def verify_commands(self, project_id: int) -> list[list[str]]:
+        """The build and test commands of the project's technology (its latest pipeline), for the workspace."""
+        row = self.db.one("SELECT context FROM pipelines WHERE project_id=? ORDER BY id DESC LIMIT 1", (project_id,))
+        return ((loads(row["context"], {}) if row else {}).get("technology") or {}).get("verify") or []
+
     def _verify(self, p: dict[str, Any], d: dict[str, Any]) -> list[list[str]]:
         if d.get("verify") == "technology":
             return (p["context"].get("technology") or {}).get("verify") or []
