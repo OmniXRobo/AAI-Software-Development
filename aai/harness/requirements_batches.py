@@ -130,8 +130,8 @@ def _texts(value: Any) -> list[str]:
     return out
 
 
-def _object(text: str) -> dict[str, Any]:
-    data = parse_lenient(text, close=False)
+def _object(text: str, close: bool = False) -> dict[str, Any]:
+    data = parse_lenient(text, close=close)
     if not isinstance(data, dict):
         raise ValueError("Expected one JSON object")
     found = template_text.find(json.dumps(data, ensure_ascii=False))

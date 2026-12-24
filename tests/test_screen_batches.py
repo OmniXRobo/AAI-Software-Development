@@ -107,7 +107,7 @@ def test_33_stories_become_screens_one_at_a_time(delivery):
 
 def test_a_screen_that_fails_is_named_and_retry_continues_with_it(delivery):
     start, model, users, f = delivery
-    model.bad = {"'driver-approval'": spec([], layout="picture")}
+    model.bad = {"'driver-approval'": {"title": "Approval", "title_ar": "الموافقة", "layout": "picture"}}
     p, ws = start(stories())
     st = stage(f, p, "ui_ux")
     assert st["status"] == "failed" and "driver-approval" in st["message"] and "layout" in st["message"], st
@@ -164,28 +164,23 @@ def test_stories_without_a_screen_are_grouped_and_old_pages_are_not_lost(deliver
     assert "none: works without a screen" in text and design_problems(docs) == []
 
 
-def test_few_stories_are_designed_the_way_they_were(factory, fake_server, env):  # noqa: F811
-    assert not sb.applies(type("A", (), {"id": "ui_ux_design"}), {"created_by": "pipeline:1", "instructions": "save_artifact kind 'ui_ux_design'"},
-                          factory.orchestrator.workspace(env[2]))
-
-
 def test_the_reply_is_checked_and_missing_arabic_is_asked_for():
     words = Words()
-    good = sb.parse_screen(json.dumps(spec(["US-1"])), "x-list", ["US-1"], words, True)
+    good = sb.parse_screen(json.dumps(spec(["US-1"])), "x-list", ["US-1"], words)
     assert good["rows"] == [["Sample One", "ACTIVE"], ["Sample Two", "DRAFT"]] and [x["type"] for x in good["fields"]] == ["date", "select"]
     for change, why in (({"covers": {}}, "US-1"), ({"layout": "list", "rows": []}, "example row"), ({"layout": "form", "fields": []}, "fields"),
                         ({"title_ar": "Zyx"}, "Arabic"), ({"title": "[Title of the screen]"}, "template")):
         with pytest.raises(ValueError, match=why):
-            sb.parse_screen(json.dumps({**spec(["US-1"]), **change, **({"title": "Qwv zzz"} if "title_ar" in change else {})}), "x-list", ["US-1"], words, True)
-    late = sb.parse_screen(json.dumps({**spec(["US-1"]), "title": "Qwv zzz", "title_ar": ""}), "x-list", ["US-1"], words, False)
+            sb.parse_screen(json.dumps({**spec(["US-1"]), **change, **({"title": "Qwv zzz"} if "title_ar" in change else {})}), "x-list", ["US-1"], words)
+    late = sb.parse_screen(json.dumps({**spec(["US-1"]), "title": "Qwv zzz", "title_ar": ""}), "x-list", ["US-1"], words, last=True)
     assert late["no_arabic"] == ["Qwv zzz"]
-    second = sb._merge(good, sb.parse_screen(json.dumps(spec(["US-2"], fields=[{"label": "Email", "label_ar": "البريد", "type": "email"}])), "x-list", ["US-2"], words, True))
+    second = sb._merge(good, sb.parse_screen(json.dumps(spec(["US-2"], fields=[{"label": "Email", "label_ar": "البريد", "type": "email"}])), "x-list", ["US-2"], words))
     assert [x["label"] for x in second["fields"]] == ["Hire date", "Depot", "Email"] and second["stories"] == ["US-1", "US-2"]
 
 
 def test_every_layout_gives_a_valid_page_in_both_languages():
     for layout in sb.LAYOUTS:
-        s = sb.parse_screen(json.dumps(spec(["US-1"], layout=layout)), "driver-x", ["US-1"], Words(), True)
+        s = sb.parse_screen(json.dumps(spec(["US-1"], layout=layout)), "driver-x", ["US-1"], Words())
         if layout == "details":
             s["fields"] = [{**x, "editable": False} for x in s["fields"]]
         s["fields"].append(dict(s["fields"][0]))  # the same label twice still gives two test ids
@@ -194,3 +189,38 @@ def test_every_layout_gives_a_valid_page_in_both_languages():
             html = screen_html.page(s, [s], {"primary_color": "#ffee00", "font": "Dubai</style>", "organization": "A & B"}, {"en": "App", "ar": "تطبيق"}, ar)
             assert validate("mockup", html) + quality_checks(html) == [], (layout, ar)
             assert "A &amp; B" in html and html.count("</style>") == 1 and "color:#101828" in html  # dark text on a light brand colour
+
+
+def test_after_the_last_try_a_nearly_complete_answer_is_used_and_named(delivery):
+    """A small model may never say how the screen serves each story; the person who approves sees that instead of a stopped delivery."""
+    start, model, users, f = delivery
+    fields = [*spec([])["fields"], {"label": "Password", "label_ar": "كلمة المرور"}]
+    model.bad = {"'driver-approval'": json.dumps(spec([], layout="picture", fields=fields))[:-40]}  # and cut off
+    p, ws = start(stories())
+    text = (ws / "docs/aai/UI_UX_DESIGN.md").read_text(encoding="utf-8")
+    assert stage(f, p, "ui_ux")["status"] == "succeeded"
+    assert "driver-approval: the model's description stayed incomplete: 'layout' must be one of" in text
+    assert "these fields are not named in its stories: Password" in text
+
+
+def test_retry_of_task_104_puts_the_invented_pages_aside(delivery):
+    """Task #104 on the intranet PC had started before AAI wrote the pages: its invented screens must not stay in the design."""
+    start, model, users, f = delivery
+    model.bad = {sb.SCREEN: "no answer"}
+    p, ws = start(stories())
+    tid = stage(f, p, "ui_ux")["task_id"]
+    assert stage(f, p, "ui_ux")["status"] == "failed"
+    f.db.execute("UPDATE checkpoints SET state=? WHERE task_id=?", (json.dumps({"step": 85, "messages": [{"role": "user", "content": "TASK"}]}), tid))
+    for rel in ("docs/aai/mockups/driver-login.html", "docs/aai/mockups/driver-registration.html", "mockups/login-screen.html"):
+        (ws / rel).parent.mkdir(parents=True, exist_ok=True)
+        (ws / rel).write_text("<!DOCTYPE html><html><body><h1>Driver Login</h1></body></html>", encoding="utf-8")
+    (ws / "docs/aai/UI_UX_DESIGN.md").write_text("## Driver Profile Screen\n\n- **Story ID:** US-002\n", encoding="utf-8")
+    model.bad = {}
+    f.pipelines.retry(p, "ui_ux", user=users["administrator"])
+    drive(f)
+    st = stage(f, p, "ui_ux")
+    assert st["status"] == "succeeded" and st["task_id"] == tid and "2 pages of an unfinished or earlier attempt" in st["message"], st
+    left = {m.stem for m in ws.rglob("*.html")}
+    assert left == {f"{s}{x}" for s in SCREENS for x in ("", "-ar")}
+    assert "Driver Login" not in (ws / "docs/aai/mockups/driver-registration.html").read_text(encoding="utf-8")
+    assert list((ws / "docs/aai/design_history/current/mockup/driver-login").glob("*.txt"))

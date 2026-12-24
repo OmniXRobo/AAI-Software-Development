@@ -16,6 +16,13 @@ WORDS = {
     "choose": ("Choose", "اختر"), "other": ("العربية", "English"),
 }
 INPUTS = {"text", "number", "date", "time", "datetime", "email", "tel", "file", "password"}
+# What a person may ask for on every page, besides colours and font (see screen_batches)
+LOOK = {"buttons": ("start", "end"), "button_size": ("normal", "large"), "density": ("comfortable", "compact"), "navigation": ("side", "top")}
+LOOK_CSS = {
+    ("buttons", "end"): ".bar{justify-content:flex-end}", ("button_size", "large"): "button{min-height:52px;padding:13px 26px;font-size:17px}",
+    ("density", "compact"): "main{padding:18px}.card{padding:12px}.grid{gap:8px 14px}th,td{padding:6px 10px}input:not([type=checkbox]),select{min-height:34px;padding:5px 10px}",
+    ("navigation", "top"): ".shell{grid-template-columns:1fr;min-height:0}nav{display:flex;flex-wrap:wrap;border:0;border-bottom:1px solid #dbe3ed}",
+}
 _COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 _STATUS = re.compile(r"^(?:\w+ )?status$|الحالة", re.I)
 
@@ -72,7 +79,8 @@ def style(theme: dict[str, Any]) -> str:
     font = re.sub(r"[^\w ,-]", "", str(theme.get("font") or "")).strip(" ,")
     return (CSS.replace("ONPRIMARY", "#ffffff" if _dark(primary) else "#101828").replace("PRIMARY", primary)
             .replace("ACCENT", colour("accent_color", colour("secondary_color", "#2463b5")))
-            .replace("FONT", (font + "," if font else "") + "'Segoe UI',Tahoma,Arial,sans-serif"))
+            .replace("FONT", (font + "," if font else "") + "'Segoe UI',Tahoma,Arial,sans-serif")
+            + "".join(LOOK_CSS.get((k, theme.get(k)), "") for k in LOOK))
 
 
 def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, Any], app: dict[str, str], arabic: bool) -> str:

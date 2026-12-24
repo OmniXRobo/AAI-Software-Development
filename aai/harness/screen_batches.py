@@ -1,12 +1,13 @@
-"""The screens of a delivery with many stories, in pieces a small local model can handle.
+"""The screens of a delivery, in pieces a small local model can handle.
 
-With 33 stories the design was one task: read every story, write every page as HTML and name every story in the design
-document. Here AAI keeps the list. The screens come from the stories (their "screen" field, or the model groups a few
+The design was one task: read every story, write every page as HTML and name every story in the design document. On the
+intranet PC (task #104, 33 stories) the model saved pages without content until it was stopped, replaced its document with
+each screen, and invented stories and a sign-in with a password that nobody had asked for. Here AAI keeps the list. The screens come from the stories (their "screen" field, or the model groups a few
 stories at a time), the model describes one screen at a time as data, and AAI checks the description and writes the English
 and the Arabic mock-up and the design document. Each screen is a checkpoint, so Retry continues with what is missing.
 
 When a person asks for changes, the model first names the screens concerned; all other screens stay as they were.
-Used by the design stage of a delivery with more than MAX_ONE_TASK stories."""
+Used by the design stage of every delivery. A redesign that a person starts as a task of its own works as before."""
 
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from .requirements_batches import _object, _texts
 GROUP = "Decide which screens these user stories need"
 SCREEN = "Describe ONE screen of a business application"
 CHANGE = "Decide which screens a requested design change concerns"
-MAX_ONE_TASK, PER_GROUP, ATTEMPTS = 8, 6, 3
+PER_GROUP, ATTEMPTS = 6, 3
 SPECS = "docs/aai/design_screens.json"
 LAYOUTS = ("form", "list", "details", "approval", "analytics")
 KINDS = ("primary", "secondary", "danger")
@@ -60,7 +61,7 @@ def _stories(ws: Path) -> list[dict[str, Any]]:
 
 def applies(agent: Any, task: dict[str, Any], workspace: Path) -> bool:
     return (agent.id == "ui_ux_design" and str(task.get("created_by", "")).startswith("pipeline:")
-            and "save_artifact kind 'ui_ux_design'" in str(task.get("instructions", "")) and len(_stories(workspace)) > MAX_ONE_TASK)
+            and "save_artifact kind 'ui_ux_design'" in str(task.get("instructions", "")) and bool(_stories(workspace)))
 
 
 def _line(value: Any) -> str:
@@ -129,9 +130,10 @@ def _labelled(item: Any, words: Words, missing: list[str], key: str = "label") -
     return {**item, key: text, f"{key}_ar": ar}
 
 
-def parse_screen(reply: str, sid: str, stories: list[str], words: Words, arabic_needed: bool) -> dict[str, Any]:
-    """The checked description of a screen. Raises ValueError with what the model has to correct."""
-    data = _object(reply)
+def parse_screen(reply: str, sid: str, stories: list[str], words: Words, last: bool = False) -> dict[str, Any]:
+    """The checked description of a screen. Raises ValueError with what the model has to correct. After the last try, what is there
+    is used when it is enough for a page, and "gaps" names the rest for the person who approves."""
+    data = _object(reply, close=last)
     missing: list[str] = []
     problems = []
 
@@ -178,13 +180,17 @@ def parse_screen(reply: str, sid: str, stories: list[str], words: Words, arabic_
         problems.append(f"a screen with layout '{layout}' needs 'fields'")
     if layout in ("form", "approval") and not actions:
         problems.append("'actions' is empty: name the buttons")
-    if missing and arabic_needed:
+    if missing and not last:
         problems.append("write the Arabic (_ar) of: " + "; ".join(missing[:12]))
-    if problems:
+    if problems and not (last and (fields or len(columns) > 1)):
         raise ValueError("; ".join(problems))
-    return {"id": sid, "title": head["title"], "title_ar": head["title_ar"], "purpose": _line(data.get("purpose"))[:400] or head["title"],  # type: ignore[index]
+    head = head or {"title": sid.replace("-", " ").capitalize(), "title_ar": words.ar(sid.replace("-", " ")) or ""}
+    if layout not in LAYOUTS:
+        layout = "form" if fields else "list"
+    covers.update({i: "Not described by the model" for i in open_})
+    return {"id": sid, "title": head["title"], "title_ar": head["title_ar"], "purpose": _line(data.get("purpose"))[:400] or head["title"],
             "layout": layout, "roles": [r[:60] for r in _texts(data.get("roles"))][:10], "stories": stories, "fields": fields, "columns": columns,
-            "rows": rows[:6], "actions": actions, "messages": messages, "covers": covers, "no_arabic": missing}
+            "rows": rows[:6], "actions": actions, "messages": messages, "covers": covers, "no_arabic": missing, "gaps": problems}
 
 
 def _merge(spec: dict[str, Any] | None, more: dict[str, Any]) -> dict[str, Any]:
@@ -196,7 +202,7 @@ def _merge(spec: dict[str, Any] | None, more: dict[str, Any]) -> dict[str, Any]:
         spec[key] += [i for i in more[key] if str(i[name]).lower() not in have]
     if not spec["columns"]:
         spec["columns"], spec["rows"] = more["columns"], more["rows"]
-    for key in ("roles", "stories", "no_arabic"):
+    for key in ("roles", "stories", "no_arabic", "gaps"):
         spec[key] = list(dict.fromkeys(spec[key] + more[key]))
     spec["covers"].update(more["covers"])
     return spec
@@ -219,12 +225,23 @@ def _uploads(ws: Path, changes: str) -> str:
     return "\n".join(out)
 
 
-def _saved_specs(ws: Path) -> list[dict[str, Any]]:
+def _saved_specs(ws: Path) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """(the screens, the look people asked for) of the current design."""
     try:
         data = json.loads((ws / SPECS).read_text(encoding="utf-8"))
-        return [s for s in data["screens"] if MOCKUP_NAME.fullmatch(s["id"]) and isinstance(s["stories"], list)]
+        return [s for s in data["screens"] if MOCKUP_NAME.fullmatch(s["id"]) and isinstance(s["stories"], list)], _look(data.get("look"))
     except (OSError, ValueError, KeyError, TypeError):
-        return []
+        return [], {}
+
+
+def _look(value: Any) -> dict[str, str]:
+    """The options of the pages that a change request may set."""
+    value = value if isinstance(value, dict) else {}
+    out = {k: str(value[k]) for k, allowed in screen_html.LOOK.items() if str(value.get(k)) in allowed}
+    out.update({k: str(value[k]) for k in ("primary_color", "accent_color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(value.get(k)))})
+    if font := re.sub(r"[^\w ,-]", "", str(value.get("font") or "")).strip(" ,")[:60]:
+        out["font"] = font
+    return out
 
 
 def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, resume: dict[str, Any] | None) -> Any:
@@ -236,7 +253,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
     changes = _changes(instructions)
     source = hashlib.sha256(_json([stories, changes]).encode()).hexdigest()
     state = resume if resume and (resume.get("screen_work") or {}).get("source") == source else {
-        "step": 0, "screen_work": {"source": source, "plan": None, "grouped": {}, "no_screen": [], "specs": {}, "todo": None, "new": {}, "notes": []}}
+        "step": 0, "screen_work": {"source": source, "plan": None, "grouped": {}, "no_screen": [], "specs": {}, "todo": None, "new": {}, "look": {},
+        "notes": []}}
     work = state["screen_work"]
     if resume:
         hooks.emit("resumed", {"step": state["step"]})
@@ -284,7 +302,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             theme = {}
         theme = theme if isinstance(theme, dict) else {}
         app = app_names(ws)
-        earlier = {s["id"]: s for s in _saved_specs(ws)}
+        saved_specs, look = _saved_specs(ws)
+        earlier = {s["id"]: s for s in saved_specs}
 
         # 1. Which screen serves which story.
         if work["plan"] is None:
@@ -347,20 +366,26 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                     return halt
                 listed = "\n".join(f"{i}: {earlier[i]['title']}" if i in earlier else i for i in plan)
                 prompt = (CHANGE + '. Return exactly one JSON object {"screens": ["id of every screen that must change"], "new": [{"id":'
-                          ' "lower-case-with-hyphens", "purpose": "one sentence"}]}. Name every screen when the change is for all of them. Add a'
-                          " new screen only when the request asks for one.\nREQUESTED CHANGE\n" + untrusted((changes + "\n" + _uploads(ws, changes))[:6000])
+                          ' "lower-case-with-hyphens", "purpose": "one sentence"}], "look": {"primary_color": "#rrggbb", "accent_color": "#rrggbb",'
+                          ' "font": "name", ' + ", ".join(f'"{k}": "{"|".join(v)}"' for k, v in screen_html.LOOK.items())
+                          + '}, "not_possible": "what of the request neither a screen\'s fields, table, buttons and messages nor the look can'
+                          ' express"}. A change of the look applies to every page, so do not name screens for it. Leave out what the'
+                          " request does not ask for. Add a new screen only when it asks for one.\nREQUESTED CHANGE\n" + untrusted((changes + "\n" + _uploads(ws, changes))[:6000])
                           + "\nSCREENS\n" + untrusted(listed[:6000]))
 
-                def parse_change(reply: str, last: bool) -> tuple[list[str], dict[str, str]]:
+                def parse_change(reply: str, last: bool) -> tuple[list[str], dict[str, str], dict[str, str], str]:
                     data = _object(reply)
                     ids = [i for i in _texts(data.get("screens")) if i in plan]
                     extra = data.get("new")
                     new = {sid: _line(x.get("purpose"))[:300] for x in (extra if isinstance(extra, list) else []) if isinstance(x, dict)
                            and (sid := _valid_id(x.get("id"))) and sid not in plan and _line(x.get("purpose"))}
-                    if not ids and not new:
-                        raise ValueError("'screens' names none of the listed screens and 'new' is empty")
-                    return ids, new
-                ids, work["new"] = ask(prompt, parse_change)
+                    change, rest = _look(data.get("look")), _line(data.get("not_possible"))[:400]
+                    if not (ids or new or change or rest):
+                        raise ValueError("'screens' names none of the listed screens, and 'new' and 'look' are empty")
+                    return ids, new, change, rest
+                ids, work["new"], work["look"], rest = ask(prompt, parse_change)
+                if rest:
+                    work["notes"].append(f"Not done, because AAI's pages cannot show it: {rest}")
                 work["specs"] = {i: earlier[i] for i in same if i not in ids}
                 work["todo"] = [i for i in plan if i not in work["specs"]] + list(work["new"])
                 plan.update({i: [] for i in work["new"]})
@@ -381,7 +406,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             asked = f"\nREQUESTED CHANGE (apply what concerns this screen)\n{untrusted((changes + chr(10) + _uploads(ws, changes))[:3000])}" if changes else ""
             now = ""
             if base:
-                shown = {k: v for k, v in base.items() if k not in ("id", "stories", "no_arabic")}
+                shown = {k: v for k, v in base.items() if k not in ("id", "stories", "no_arabic", "gaps")}
                 now = f"\nTHE SCREEN NOW (keep everything the change does not concern)\n{untrusted(json.dumps(shown, ensure_ascii=False)[:room])}"
             limit = max(1200, room - len(asked) - len(now)) if changes else room
             try:
@@ -399,8 +424,24 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                               " rows; a form needs every field the user enters; details show the fields of one record. 'actions' are the buttons."
                               + RULES + about + added + (now if not n else "") + asked)
 
+                    replies: list[str] = []
+
                     def parse(reply: str, last: bool) -> dict[str, Any]:
-                        return parse_screen(reply, sid, ids, words, not last)  # noqa: B023
+                        replies.append(reply)  # noqa: B023
+                        try:
+                            return parse_screen(reply, sid, ids, words)  # noqa: B023
+                        except ValueError:
+                            if not last:
+                                raise
+                        usable, why = [], None
+                        for r in replies:  # noqa: B023
+                            try:
+                                usable.append(parse_screen(r, sid, ids, words, last=True))  # noqa: B023
+                            except ValueError as e:
+                                why = e
+                        if not usable:
+                            raise why  # type: ignore[misc]
+                        return min(usable, key=lambda x: (len(x["gaps"]), -len(x["fields"]) - len(x["columns"]) - len(x["actions"])))
                     spec = _merge(spec, ask(prompt, parse))
             except ValueError as why:
                 failed[sid] = str(why)[:300]
@@ -419,6 +460,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             return halt
 
         # 4. AAI writes the mock-ups and the design document.
+        look = {**(look if changes else {}), **work["look"]}
+        theme = {**theme, **look}
         specs = [work["specs"][i] for i in plan]
         for s in specs:
             screen_html.give_test_ids(s)
@@ -426,7 +469,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         for name, html in pages.items():
             if problems := validate("mockup", html) + quality_checks(html):
                 raise ValueError(f"{name}: " + "; ".join(problems[:5]))
-        kept = _set_aside(ctx, set(pages), set(earlier))
+        kept, moved = _set_aside(ctx, set(pages), set(earlier), bool(resume) and "messages" in (resume or {}))
         for name, html in pages.items():
             saved = runner.registry.execute(ctx, "save_artifact", {"kind": "mockup", "name": name, "content": html})
             if not saved.ok:
@@ -434,8 +477,13 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         notes = list(work["notes"])
         if bare := {s["id"]: s["no_arabic"] for s in specs if s["no_arabic"]}:
             notes += [f"{sid}: no Arabic text for {', '.join(names[:12])}. The Arabic page shows the English." for sid, names in bare.items()]
+        notes += [f"{s['id']}: the model's description stayed incomplete: {'; '.join(s['gaps'][:5])}." for s in specs if s["gaps"]]
         hidden = {}
         for s in specs:
+            asked_for = _stems(_json([by_id[i] for i in s["stories"]]) + changes + _uploads(ws, changes))
+            extra = [f["label"] for f in s["fields"] if (w := _stems(f["label"])) and not w & asked_for]
+            if extra and s["stories"]:
+                notes.append(f"{s['id']}: these fields are not named in its stories: {', '.join(extra[:12])}. Ask for a change if they are not wanted.")
             told = _stems(json.dumps({k: s[k] for k in ("fields", "columns", "actions", "messages")}, ensure_ascii=False))
             names = dict.fromkeys(name for i in s["stories"] for name in _data(by_id[i]) if (w := _stems(name)) and len(w & told) * 2 < len(w))
             if names:
@@ -444,14 +492,17 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         saved = runner.registry.execute(ctx, "save_artifact", {"kind": "ui_ux_design", "content": text})
         if not saved.ok:
             raise ValueError(saved.output)
-        atomic_text(ctx.policy.resolve(SPECS, for_write=True), _json({"screens": specs}) + "\n")
+        atomic_text(ctx.policy.resolve(SPECS, for_write=True), _json({"screens": specs, "look": look}) + "\n")
         problems = design_problems(ws / "docs/aai")
         checks = [{"argv": ["design-integrity"], "ok": not problems, "output": "\n".join(problems) or f"{len(specs)} screens, {len(stories)} stories"}]
         hooks.emit("verification", {"results": checks})
         if problems:
             raise ValueError("; ".join(problems[:5]))
         again = f" {len(work['todo'])} of them were described again for the requested change." if len(work["todo"]) < len(specs) else ""
+        again += f" New look: {', '.join(f'{k.replace(chr(95), chr(32))} {v}' for k, v in work['look'].items())}." if work["look"] else ""
         look = len(notes) + len(hidden)
+        if moved:
+            again += f" {moved} pages of an unfinished or earlier attempt were moved to docs/aai/design_history."
         return end("succeeded", f"{len(specs)} screens for {len(stories)} stories, each in English and Arabic.{again}"
                    + (f" {look} points to check are listed at the top of the design document." if look else ""), checks=checks)
     except LLMError as exc:
@@ -462,22 +513,31 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         return end("failed", "Design incomplete", str(exc))
 
 
-def _set_aside(ctx: Any, wanted: set[str], earlier: set[str]) -> list[str]:
-    """Mock-ups that are not part of this design. Those the current design document names and AAI did not write here belong to
-    earlier work and stay (returned). Left-overs of an unfinished attempt, and screens no longer needed, go to the design history."""
-    folder = ctx.policy.resolve("docs/aai/mockups")
-    doc = ctx.policy.resolve(ARTIFACTS["ui_ux_design"])
+def _set_aside(ctx: Any, wanted: set[str], earlier: set[str], old_way: bool) -> tuple[list[str], int]:
+    """Mock-ups that are not part of this design: (those that stay, how many moved to the design history).
+
+    A finished design names every page in its document; its pages belong to earlier work and stay. Otherwise the pages are left-overs
+    of an unfinished attempt. ``old_way``: this task started before AAI wrote the pages; the model then also wrote to mockups/."""
+    resolve = ctx.policy.resolve
+    doc = resolve(ARTIFACTS["ui_ux_design"])
     named = doc.read_text(encoding="utf-8", errors="replace") if doc.is_file() else ""
-    kept = []
-    for f in sorted(folder.glob("*.html")) if folder.is_dir() else []:
+    folder = resolve("docs/aai/mockups")
+    pages = {f: f.read_text(encoding="utf-8", errors="replace") for f in sorted(folder.glob("*.html"))} if folder.is_dir() else {}
+    finished = all(re.search(rf"(?<![\w-]){re.escape(f.stem)}(?![\w-])", named) for f in pages)
+    kept, away = [], []
+    for f, text in pages.items():
         if f.stem in wanted:
             continue
-        text = f.read_text(encoding="utf-8", errors="replace")
         ours = f.stem.removesuffix("-ar") in earlier
-        if not ours and re.search(rf"(?<![\w-]){re.escape(f.stem)}(?![\w-])", named) and not validate("mockup", text) + quality_checks(text):
+        if finished and not ours and not validate("mockup", text) + quality_checks(text):
             kept.append(f.stem)
-            continue
-        rel = f"docs/aai/design_history/current/mockup/{f.stem}/{hashlib.sha256(text.encode()).hexdigest()}.txt"
-        atomic_text(ctx.policy.resolve(rel, for_write=True), text)
-        ctx.policy.resolve(f"docs/aai/mockups/{f.name}", for_write=True).unlink()
-    return kept
+        else:
+            away.append((f"docs/aai/mockups/{f.name}", f.stem, text))
+    stray = resolve("mockups")
+    if old_way and stray.is_dir():
+        away += [(f"mockups/{f.name}", f.stem, f.read_text(encoding="utf-8", errors="replace")) for f in sorted(stray.glob("*.html"))]
+    for rel, stem, text in away:
+        copy = f"docs/aai/design_history/current/mockup/{stem}/{hashlib.sha256(text.encode()).hexdigest()}.txt"
+        atomic_text(resolve(copy, for_write=True), text)
+        resolve(rel, for_write=True).unlink()
+    return kept, len(away)
