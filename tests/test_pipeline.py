@@ -1264,6 +1264,9 @@ def test_a_cancelled_pipeline_continues_after_its_task_is_retried(factory, fake_
     f.db.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (tid,))
     assert P.get(p)["status"] == "cancelled"
     o.control(tid, "retry", "tufail")   # retried on the task's own page
+    # On a fast machine both happen within one millisecond, the precision of the recorded times.
+    f.db.execute("UPDATE pipelines SET updated_at=(SELECT MAX(ts) FROM task_events WHERE task_id=? AND kind='retry')"
+                 " WHERE id=?", (tid, p))
     f.db.execute("UPDATE tasks SET status='succeeded' WHERE id=?", (tid,))
     drive(f)
     assert status(f, p)["development"] == "succeeded", stage(f, p, "development")["message"]

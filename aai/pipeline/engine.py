@@ -589,7 +589,7 @@ class PipelineEngine:
                                " AND s.task_id IS NOT NULL AND s.key IN ('test_design','ui_ux','development')"):
             retried = self.db.one("SELECT ts FROM task_events WHERE task_id=? AND kind='retry' ORDER BY id DESC LIMIT 1",
                                   (r["task_id"],))
-            if not retried or str(retried["ts"]) <= str(r["updated_at"]):
+            if not retried or str(retried["ts"]) < str(r["updated_at"]):
                 continue
             self._set_stage(r["sid"], "running", message=f"Resuming task #{r['task_id']} (retried after the cancel)")
             self.db.execute("UPDATE pipelines SET status='running', updated_at=? WHERE id=?", (now_iso(), r["id"]))
