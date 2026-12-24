@@ -94,7 +94,11 @@ DEFAULTS: dict[str, Any] = {
                   # In these stages, whoever started the work or changed it by hand cannot approve it.
                   "separation_of_duties": ["production_release", "business_rules"]},
     # Whoever has one of these roles must set up an authenticator app before AAI lets them work.
-    "security": {"second_factor_roles": []},
+    "security": {"second_factor_roles": [],
+                 # A session is renewed while AAI is open. "remember" allows staying signed in on a trusted device for
+                 # remember_days after the last use; max_days ends every session (0: no limit); idle_minutes ends one
+                 # without a person at the screen (0: never); the cookie's token is replaced every rotate_hours.
+                 "sessions": {"remember": True, "remember_days": 30, "max_days": 90, "idle_minutes": 0, "rotate_hours": 24}},
     "ui": {"default_language": "en", "theme": "light"},
     # Production support assistant: model route (falls back to "default") and public widget rate limit.
     "support": {"model_route": "support", "public_requests_per_minute": 10},

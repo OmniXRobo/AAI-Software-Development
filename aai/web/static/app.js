@@ -1233,9 +1233,11 @@
   };
 
   // ---------------- session ----------------
-  S.onSignedOut = showLogin;
+  /* The session ended while the person was working: ask for the password on top of the page, so nothing on it is lost. */
+  S.onSignedOut = () => { if (S.user) window.AAI.session.ask(); else showLogin(); };
   function showLogin() {
-    S.user = null;
+    S.user = null; S.ended = false;
+    window.AAI.session.stop();
     S.timers.forEach(clearInterval); S.timers = [];
     document.querySelectorAll("dialog").forEach((x) => x.close());
     $("app-view").classList.add("hidden");
@@ -1243,6 +1245,9 @@
     api("GET", "/api/health").then((d) => {
       $("setup-hint").classList.toggle("hidden", !d.setup_required);
       const sso = $("login-sso");
+      const days = d.sign_in ? d.sign_in.remember_days : 0;
+      $("login-remember-row").classList.toggle("hidden", !days);
+      $("login-remember-row").lastElementChild.textContent = t("ss_remember").replace("{n}", days);
       if (sso && d.sign_in) { sso.classList.toggle("hidden", !d.sign_in.sso); sso.textContent = d.sign_in.sso_label || t("sso"); }
     }).catch(() => {});
   }
@@ -1250,6 +1255,7 @@
     S.user = me.user; S.csrf = me.csrf; S.perms = new Set(me.permissions);
     $("user-name").textContent = me.user.display_name;
     api("GET", "/api/health").then(d => { $("user-name").textContent = me.user.display_name + " · AAI V" + d.version; }).catch(() => {});
+    window.AAI.session.start(me);
     $("login-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     if (me.user.must_change_password) return changePassword();
@@ -1283,11 +1289,11 @@
       if (window.innerWidth <= 900) shell.classList.toggle("open"); else shell.classList.toggle("collapsed");
     });
     $("user-name").addEventListener("click", () => guarded(window.AAI.account.open));
-    $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); showLogin(); }));
+    $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); window.AAI.session.leave(); }));
     $("login-form").addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
       $("login-error").textContent = "";
       try {
-        const me = await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value, code: $("login-code").value });
+        const me = await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value, code: $("login-code").value, remember: $("login-remember").checked });
         $("login-code-row").classList.add("hidden");
         await enter(me);
       } catch (err) {
@@ -1297,7 +1303,11 @@
     }); });
     $("skip-link").addEventListener("click", (e) => { e.preventDefault(); $("page").focus(); });
     window.addEventListener("hashchange", () => { if (S.user) route(); });
-    setInterval(() => { if (S.user) api("GET", "/api/heartbeat").catch(() => {}); }, 60000);
-    api("GET", "/api/auth/me").then(enter).catch(showLogin);
+    $("login-sso").addEventListener("click", (e) => { e.currentTarget.href = `/api/auth/sso/start${$("login-remember").checked ? "?remember=1" : ""}`; });
+    const restore = () => api("GET", "/api/auth/me").then(enter).catch((e) => {
+      showLogin();
+      if (e.offline) { $("login-error").textContent = e.message; setTimeout(() => { if (!S.user) { $("login-error").textContent = ""; restore(); } }, 5000); } // AAI is starting: the session is still there
+    });
+    restore();
   });
 })();

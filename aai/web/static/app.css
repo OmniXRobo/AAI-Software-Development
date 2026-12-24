@@ -576,3 +576,6 @@ body:has(.vc-panel) #page { padding-inline-end: calc(460px + 2.25rem); max-width
 .model-drawing .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; }
 .model-drawing .arrow { fill: var(--muted); }
 .model-drawing .edge-text { font-size: 11px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+
+/* A session that is about to end */
+.session-bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .75rem; padding: .7rem 1rem; background: var(--surface); border-top: 2px solid var(--warn, #b45309); box-shadow: var(--shadow-l); }

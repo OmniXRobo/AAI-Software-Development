@@ -59,6 +59,7 @@ class LoginIn(BaseModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=200)
     code: str = Field("", max_length=40)  # second factor
+    remember: bool = False  # stay signed in on this device
 
 
 class PasswordIn(BaseModel):
@@ -417,8 +418,8 @@ class KillIn(BaseModel):
 
 
 class Ctx:
-    def __init__(self, user: User, csrf: str) -> None:
-        self.user, self.csrf = user, csrf
+    def __init__(self, user: User, csrf: str, session: dict[str, Any] | None = None) -> None:
+        self.user, self.csrf, self.session = user, csrf, session or {}
 
 
 def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: bool = False) -> FastAPI:
@@ -493,10 +494,11 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     # --- auth dependencies ---------------------------------------------------------
     def session(request: Request) -> Ctx:
-        found = f.users.session_user(request.cookies.get(COOKIE))
+        found = f.users.session(request.cookies.get(COOKIE))
         if not found:
             raise HTTPException(401, "Sign in required.")
-        user, csrf = found
+        user, row = found
+        csrf = row["csrf_token"]
         if request.method not in ("GET", "HEAD") and not hmac.compare_digest(
                 (request.headers.get("x-csrf-token") or "").encode(), csrf.encode()):
             raise HTTPException(403, "Missing or invalid CSRF token.")
@@ -507,7 +509,29 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                     "/api/auth/me", "/api/auth/logout") and f.second_factor.must_set_up(user):
             raise HTTPException(403, "Your role needs a second factor. Set up your authenticator app first.")
         heartbeat["last"] = time.time()
-        return Ctx(user, csrf)
+        if request.method not in ("GET", "HEAD"):
+            f.users.sessions.active(row)
+        return Ctx(user, csrf, row)
+
+    def send_cookie(response: Response, token: str, age: int, samesite: Any = "strict") -> None:
+        response.set_cookie(COOKIE, token, httponly=True, samesite=samesite, secure=secure_cookie, max_age=age, path="/")
+
+    def sign_in(response: Response, request: Request, user: User, remember: bool, samesite: Any = "strict") -> str:
+        """Start a session and send its cookie; returns the CSRF token."""
+        token, csrf = f.users.create_session(user, remember=remember, device=request.headers.get("user-agent", ""),
+                                             address=request.client.host if request.client else "")
+        policy = f.users.sessions.policy()
+        long = remember and policy["remember"]
+        send_cookie(response, token, int(policy["remember_days"] * 86400 if long else policy["hours"] * 3600), samesite)
+        return csrf
+
+    def session_state(ctx: Ctx, request: Request, response: Response) -> dict[str, Any]:
+        """Renews the cookie and says when the session ends if nobody does anything."""
+        token, age = f.users.sessions.renew(ctx.session, request.cookies.get(COOKIE, ""))
+        if token:
+            send_cookie(response, token, age)
+        seconds, why = f.users.sessions.ends(ctx.session)
+        return {"seconds": seconds, "why": why, "remembered": bool(ctx.session["remember"])}
 
     def need(permission: str) -> Callable[[Ctx], Ctx]:
         def dep(ctx: Ctx = Depends(session)) -> Ctx:
@@ -532,15 +556,18 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "product": PRODUCT_NAME, "version": __version__, "setup_required": f.users.count() == 0,
-                "sign_in": f.auth.methods()}
+                "sign_in": {**f.auth.methods(), "remember_days": f.users.sessions.policy()["remember_days"] if f.users.sessions.policy()["remember"] else 0}}
 
     @app.get("/api/auth/sso/start")
-    def sso_start() -> Response:
+    def sso_start(remember: bool = False) -> Response:
         if f.auth.oidc is None:
             raise HTTPException(404, "Single sign-on is not configured.")
         from fastapi.responses import RedirectResponse
         try:
-            return RedirectResponse(f.auth.oidc.start(), status_code=302)
+            resp = RedirectResponse(f.auth.oidc.start(), status_code=302)
+            if remember:  # kept in the browser until the identity provider sends the person back
+                resp.set_cookie("aai_remember", "1", httponly=True, samesite="lax", secure=secure_cookie, max_age=900, path="/api/auth/sso")
+            return resp
         except AuthError as e:
             raise HTTPException(502, str(e)) from None
 
@@ -554,10 +581,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         except AuthError as e:
             f.audit.record(actor="sso", action="auth.login", result="failed", details={"error": str(e)[:200]})
             raise HTTPException(401, str(e)) from None
-        token, _csrf = f.users.create_session(user)
         resp = RedirectResponse("/", status_code=302)
-        resp.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=secure_cookie,
-                        max_age=int(f.settings.get("server.session_hours", 8)) * 3600, path="/")
+        sign_in(resp, request, user, request.cookies.get("aai_remember") == "1", "lax")
+        resp.delete_cookie("aai_remember", path="/api/auth/sso")
         f.audit.record(actor=user.username, action="auth.login", details={"source": "oidc",
                                                                           "ip": request.client.host if request.client else None})
         return resp
@@ -577,9 +603,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             f.audit.record(actor=body.username[:100], action="auth.login", result="failed",
                            details={"ip": request.client.host if request.client else None})
             raise HTTPException(401, str(e)) from None
-        token, csrf = f.users.create_session(user)
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure_cookie,
-                            max_age=int(f.settings.get("server.session_hours", 8)) * 3600, path="/")
+        csrf = sign_in(response, request, user, body.remember)
         f.audit.record(actor=user.username, action="auth.login",
                        details={"ip": request.client.host if request.client else None})
         return {"user": user.public(), "csrf": csrf, "permissions": sorted(permissions_for(user.roles)),
@@ -594,8 +618,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         return {"ok": True}
 
     @app.get("/api/auth/me")
-    def me(ctx: Ctx = Depends(session)) -> dict[str, Any]:
-        return {"user": ctx.user.public(), "csrf": ctx.csrf, "permissions": sorted(permissions_for(ctx.user.roles)),
+    def me(request: Request, response: Response, ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        return {"session": session_state(ctx, request, response), "user": ctx.user.public(), "csrf": ctx.csrf, "permissions": sorted(permissions_for(ctx.user.roles)),
                 "second_factor": f.second_factor.on(ctx.user.id), "second_factor_needed": f.second_factor.must_set_up(ctx.user)}
 
     @app.post("/api/auth/password")
@@ -606,7 +630,22 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         return {"ok": True, "message": "Password changed. Sign in again."}
 
     @app.get("/api/heartbeat")
-    def beat(ctx: Ctx = Depends(session)) -> dict[str, Any]:
+    def beat(request: Request, response: Response, active: bool = False, ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        """Every open page asks once a minute. ``active``: a person used the keyboard or mouse since the last time."""
+        if active:
+            f.users.sessions.active(ctx.session)
+        return {"ok": True, "session": session_state(ctx, request, response)}
+
+    @app.get("/api/auth/sessions")
+    def my_sessions(ctx: Ctx = Depends(session)) -> list[dict[str, Any]]:
+        return [{"id": r["token_hash"][:16], "here": r["token_hash"] == ctx.session["token_hash"], "remembered": bool(r["remember"]),
+                 **{k: r[k] for k in ("created_at", "last_seen_at", "expires_at", "device", "address")}} for r in f.users.sessions.of_user(ctx.user.id)]
+
+    @app.delete("/api/auth/sessions/{sid}")
+    def end_my_session(sid: str, ctx: Ctx = Depends(session)) -> dict[str, Any]:
+        if not f.users.sessions.delete(ctx.user.id, sid):
+            raise HTTPException(404, "This session has already ended.")
+        f.audit.record(actor=ctx.user.username, action="auth.session_ended")
         return {"ok": True}
 
     # --- dashboard ------------------------------------------------------------------

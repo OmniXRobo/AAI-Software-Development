@@ -3,6 +3,7 @@
    LABEL_EN lists only the ones that need other words. TEXT_AR holds Arabic for complete English sentences: tr("Roles").
    A code or sentence without an Arabic entry is shown in English, so nothing is ever blank. */
 window.LABEL_EN = {
+  session_hours: "Session length without use (hours)", sessions: "Sessions", remember: "Allow staying signed in on a trusted device", remember_days: "Stay signed in (days after the last use)", max_days: "Longest session (days, 0 = no limit)", idle_minutes: "Sign out when nobody uses the page (minutes, 0 = never)", rotate_hours: "Replace the session token every (hours)",
   id: "No.", tfs: "TFS", api: "API", url: "URL", ptitle: "Project", ts: "Time", sha: "Checksum", sha256: "Checksum (SHA-256)", pid: "Process", tool: "Tool", ok: "OK",
   ok_calls: "Successful calls", avg_latency_ms: "Average time (ms)", latency_ms: "Response time (ms)", base_url: "Address", model_id: "Model",
   prompt_tokens: "Tokens read", completion_tokens: "Tokens written", tokens_per_s: "Tokens per second", in_flight: "Running now", waiting: "Waiting",
@@ -158,7 +159,7 @@ Object.assign(window.LABEL_AR, {
   ai_app_operations: "وكيل تشغيل التطبيقات", production_support: "وكيل دعم الإنتاج", email_approval: "وكيل البريد والموافقات", model_benchmarking: "وكيل قياس النماذج", agent_health_recovery: "وكيل صحة الوكلاء",
   prerequisite_dependency: "وكيل المتطلبات والاعتماديات", data_migration: "وكيل ترحيل البيانات", enterprise_qa: "وكيل ضمان الجودة", scrum_master: "وكيل سكرم ماستر",
   // settings
-  deployment_mode: "وضع النشر", session_hours: "مدة الجلسة (ساعات)", idle_shutdown_minutes: "الإيقاف عند الخمول (دقائق)", workers: "الوكلاء العاملون", count: "العدد", poll_seconds: "فاصل المتابعة (ثوانٍ)",
+  deployment_mode: "وضع النشر", session_hours: "مدة الجلسة دون استخدام (ساعات)", sessions: "الجلسات", remember: "السماح بالبقاء مسجلاً على جهاز موثوق", remember_days: "البقاء مسجلاً (أيام بعد آخر استخدام)", max_days: "أقصى مدة لكل جلسة (أيام، 0 بلا حد)", idle_minutes: "تسجيل الخروج عند عدم الاستخدام (دقائق، 0 أبداً)", rotate_hours: "تجديد رمز الجلسة كل (ساعات)", idle_shutdown_minutes: "الإيقاف عند الخمول (دقائق)", workers: "الوكلاء العاملون", count: "العدد", poll_seconds: "فاصل المتابعة (ثوانٍ)",
   scheduler_poll_seconds: "فاصل الجدولة (ثوانٍ)", max_fix_cycles: "أقصى عدد دورات إصلاح", manual_video: "فيديو دليل المستخدم", fail_without_video: "الفشل عند غياب الفيديو", rate: "السرعة", workspaces: "مساحات العمل",
   postgresql: "PostgreSQL", dbname: "اسم قاعدة البيانات", password_env: "متغير كلمة المرور", sslmode: "وضع TLS", pipeline: "مسار التسليم", endpoints: "نقاط الاتصال", routes: "المسارات", embeddings: "التضمينات", retries: "المحاولات",
   tiers: "مستويات النماذج", light: "خفيف", strong: "قوي", managed: "نماذج يديرها AAI", model_dirs: "مجلدات النماذج", engine_paths: "مسارات المحركات", max_repeat_actions: "أقصى تكرار للإجراء",

@@ -3,7 +3,7 @@
    innerHTML with data (XSS-safe). Every interactive element has a stable data-testid for Playwright. */
 (() => {
   "use strict";
-  const S = { user: null, csrf: "", perms: new Set(), lang: localGet("aai.lang", "en"), timers: [], onSignedOut: () => {} };
+  const S = { user: null, csrf: "", perms: new Set(), lang: localGet("aai.lang", "en"), timers: [], ended: false, onSignedOut: () => {} };
 
   function localGet(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
   function localSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
@@ -81,8 +81,9 @@
     if (body instanceof Blob) { opts.headers["Content-Type"] = body.type || "application/octet-stream"; opts.body = body; }
     else if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
     if (method !== "GET") opts.headers["X-CSRF-Token"] = S.csrf;
+    if (S.ended && !path.startsWith("/api/auth/") && path !== "/api/health") throw new Error(t("signin")); // the sign-in window is open
     let r;
-    try { r = await fetch(path, opts); } catch { throw new Error(t("server_unreachable")); }
+    try { r = await fetch(path, opts); } catch { throw Object.assign(new Error(t("server_unreachable")), { offline: true }); }
     let data = null;
     try { data = await r.json(); } catch { data = null; }
     if (r.status === 401 && path !== "/api/auth/login") { S.onSignedOut(); throw new Error(t("signin")); }

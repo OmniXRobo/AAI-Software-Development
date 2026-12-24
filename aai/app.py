@@ -47,6 +47,7 @@ from .quality.security import SecurityScanner
 from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
+from .security.sessions import Sessions
 from .security.directory import EnterpriseAuth
 from .security.rbac import OwnRoles
 from .security.second_factor import SecondFactor
@@ -72,7 +73,11 @@ class Factory:
         self.db = open_database(settings)
         self.audit = AuditLog(self.db)
         kwargs = {"iterations": password_iterations} if password_iterations else {}
-        self.users = UserStore(self.db, session_hours=int(settings.get("server.session_hours", 8)), **kwargs)
+        sessions = Sessions(self.db, lambda: settings.get("server.session_hours", 8), lambda: settings.get("security.sessions", {}))
+        sessions.on_reuse = lambda uid, row: self.audit.record(
+            actor=self.users.get(uid).username, action="auth.session_copied", result="denied",
+            details={"address": row["address"], "note": "A replaced session token was used again. The session was ended."})
+        self.users = UserStore(self.db, sessions=sessions, **kwargs)
         from .security.access import RecordAccess
         self.access = RecordAccess(self.db, self.audit)
         self.secrets = SecretStore(settings.home)

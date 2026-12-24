@@ -970,6 +970,17 @@ MIGRATIONS: list[str] = [
     );
     ALTER TABLE approval_decisions ADD COLUMN on_behalf_of TEXT
     """,
+    # 23: sessions that are renewed, remembered on trusted devices and protected against a copied cookie
+    """
+    ALTER TABLE sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN active_at TEXT;
+    ALTER TABLE sessions ADD COLUMN rotated_at TEXT;
+    ALTER TABLE sessions ADD COLUMN previous_hash TEXT;
+    ALTER TABLE sessions ADD COLUMN confirmed_at TEXT;
+    ALTER TABLE sessions ADD COLUMN device TEXT;
+    ALTER TABLE sessions ADD COLUMN address TEXT;
+    CREATE INDEX idx_sessions_previous ON sessions(previous_hash)
+    """,
 ]
 
 

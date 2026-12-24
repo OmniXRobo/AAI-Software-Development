@@ -65,7 +65,8 @@
     } else factor.append(h("p", {}, t("ac_is_off")), button(t("ac_on"), "factor-start", () => setUp(factor, again)));
     const box = dialog(t("ac_account"), [h("p", { class: "muted" }, `${me.user.username} · ${me.user.roles.map(label).join(", ")}`), h("h4", {}, t("ac_factor")), factor,
       h("h4", {}, t("new_password_title")), cur.row, next.row, button(t("save"), "account-password", async () => {
-        await api("POST", "/api/auth/password", { current_password: cur.el.value, new_password: next.el.value }); box.close(); S.onSignedOut(); })], "account-dialog");
+        await api("POST", "/api/auth/password", { current_password: cur.el.value, new_password: next.el.value }); box.close(); window.AAI.session.leave(); }),
+      await window.AAI.session.list()], "account-dialog");
   }
 
   /* The role asks for it: nothing else can be done before. */
