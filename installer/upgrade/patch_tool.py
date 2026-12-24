@@ -141,8 +141,25 @@ def start_aai(root: Path, expected: str = "") -> bool:
     return False
 
 
+def numbers(version: str) -> tuple[int, ...]:
+    parts = version.strip().split(".")
+    return tuple(int(p) for p in parts) if parts and all(p.isdigit() for p in parts) else ()
+
+
+def refuse_older(root: Path) -> None:
+    """An older package must not replace a newer AAI, for example when two downloads are installed in the wrong order."""
+    r = subprocess.run([str(python(root)), "-c", "import aai; print(aai.__version__)"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=120, cwd=str(root))
+    have = r.stdout.strip()
+    if numbers(have) > numbers(TARGET):
+        raise Stop(f"AAI {have} is installed, and this package is the older version {TARGET}. Nothing was changed: you"
+                   " already have everything in it. To go back to an earlier version, use ROLLBACK_PATCH.cmd of the"
+                   " package you installed last.")
+
+
 def apply(root: Path) -> int:
     ours = check_package()
+    refuse_older(root)
     stop_aai(root)
     check_database(root)
     rows = history(root)

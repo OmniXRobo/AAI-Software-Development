@@ -35,7 +35,8 @@ who loads them cannot approve them.
 
 ## Upgrade
 
-As before: `APPLY_PATCH.cmd`. The database does not change. `ROLLBACK_PATCH.cmd` goes back.
+As before: `APPLY_PATCH.cmd`. The database does not change. `ROLLBACK_PATCH.cmd` goes back. From this
+version on, the installer refuses to put an older version over a newer one.
 
 ## What was tested (24 December 2026, Linux)
 
