@@ -34,6 +34,7 @@ def artifact_hash(content: str | bytes) -> str:
 class ApprovalEngine:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self.autopilot: Any = None  # approvals.autopilot.Autopilot, set by the Factory
         self.listeners: list[Any] = []  # called with the new approval id (e-mail to approvers)
 
     def request(self, *, project_id: int, stage: str, title: str, artifact_ref: str, artifact_sha: str,
@@ -51,6 +52,8 @@ class ApprovalEngine:
                               (project_id, task_id, stage, title, artifact_ref, artifact_sha, dumps(policy),
                                "pending", requested_by, now_iso()))
         aid = int(cur.lastrowid)
+        if self.approve_automatically(aid):
+            return aid
         for fn in self.listeners:
             try:
                 fn(aid)
@@ -58,11 +61,30 @@ class ApprovalEngine:
                 pass
         return aid
 
+    def approve_automatically(self, approval_id: int) -> bool:
+        """In a project in the "Fully automated" mode, approve a pending request without a person. The record says so:
+        no entry is made in the decisions, which are only people's."""
+        a = self.get(approval_id)
+        grant = self.autopilot.covers(a["project_id"], a["stage"]) if self.autopilot and a["status"] == "pending" else None
+        if not grant or a["decisions"]:  # a person has started to decide: leave it to people
+            return False
+        self.db.execute("UPDATE approvals SET status='approved', decided_at=?, policy=? WHERE id=? AND status='pending'",
+                        (now_iso(), dumps({**a["policy"], "automatic": grant}), approval_id))
+        self.autopilot.record(a["project_id"], "approval.automatic", f"approval:{approval_id}",
+                              {"stage": a["stage"], "title": a["title"], "sha": a["artifact_hash"],
+                               "allowed_by": grant["by"]})
+        return True
+
+    def approve_waiting(self, project_id: int) -> int:
+        """The mode was switched on while requests were waiting."""
+        return sum(self.approve_automatically(a["id"]) for a in self.list(status="pending", project_id=project_id))
+
     def get(self, approval_id: int) -> dict[str, Any]:
         row = self.db.one("SELECT * FROM approvals WHERE id=?", (approval_id,))
         if not row:
             raise ApprovalError("Approval not found")
         row["policy"] = loads(row["policy"], {})
+        row["automatic"] = row["policy"].get("automatic")
         row["decisions"] = self.db.query("SELECT username, role, decision, comment, artifact_hash, ts FROM"
                                          " approval_decisions WHERE approval_id=? ORDER BY id", (approval_id,))
         return row
@@ -83,6 +105,7 @@ class ApprovalEngine:
         rows = self.db.query(sql, params)
         for r in rows:
             r["policy"] = loads(r["policy"], {})
+            r["automatic"] = r["policy"].get("automatic")
         return rows
 
     def decide(self, approval_id: int, user: User, decision: str, *, artifact_sha: str, comment: str = "") -> str:

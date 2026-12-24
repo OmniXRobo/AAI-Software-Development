@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from .. import PRODUCT_NAME, __version__
 from ..agents.catalog import IMPLEMENTED_ADAPTERS
 from ..app import Factory
+from ..approvals.autopilot import MODE as AUTOPILOT, AutopilotError
 from ..approvals.engine import ApprovalError
 from ..backup import create_backup, list_backups, verify_backup
 from ..config import find_secret_keys
@@ -41,7 +42,7 @@ from ..standup.meetings import KINDS as MEETING_KINDS
 from ..integrations.connections import ConnectionError_
 from ..integrations.email import EmailError
 from ..operations.registry import OpsError
-from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
+from ..security.rbac import PERMISSIONS, PIPELINE_DECIDERS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
 from .middleware import MB, BodyLimit, Compress
 
@@ -67,6 +68,11 @@ class ProjectIn(BaseModel):
     automation_mode: str | None = None
     source_path: str | None = None
     department: str | None = Field(None, max_length=120)
+
+
+class AutomationIn(BaseModel):
+    mode: str
+    production: bool = False  # also release to production without asking
 
 
 class TaskIn(BaseModel):
@@ -596,7 +602,16 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.post("/api/projects")
     def new_project(body: ProjectIn, ctx: Ctx = Depends(need("project.create"))) -> dict[str, Any]:
-        pid = f.orchestrator.create_project(created_by=ctx.user.username, **body.model_dump())
+        data = body.model_dump()
+        autopilot = data["automation_mode"] == AUTOPILOT
+        if autopilot:
+            if not set(ctx.user.roles) & PIPELINE_DECIDERS:
+                raise HTTPException(403, "Only administrators, product owners, project managers or technical leads can"
+                                         " choose the Fully automated mode")
+            data["automation_mode"] = "fully_automatic"
+        pid = f.orchestrator.create_project(created_by=ctx.user.username, **data)
+        if autopilot:
+            f.approvals.autopilot.set(pid, AUTOPILOT, live=False, user=ctx.user)
         if "administrator" not in ctx.user.roles and pid not in ctx.user.projects:
             f.users.update(ctx.user.id, projects=list(ctx.user.projects) + [pid])
         return f.orchestrator.project(pid)
@@ -607,7 +622,21 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         p = f.orchestrator.project(pid)
         p["knowledge"] = f.knowledge.stats(pid)
         p["workspace"] = str(f.orchestrator.workspace(pid))
+        p["autopilot"] = f.approvals.autopilot.state(pid)
         return p
+
+    @app.post("/api/projects/{pid}/automation")
+    def project_automation(pid: int, body: AutomationIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """Which decisions AAI waits for in this project; also for a project whose delivery is running."""
+        check_project(ctx, pid)
+        try:
+            state = f.approvals.autopilot.set(pid, body.mode, live=body.production, user=ctx.user)
+        except AutopilotError as e:
+            raise HTTPException(400, str(e)) from e
+        approved = f.approvals.approve_waiting(pid)
+        f.orchestrator.sync_approvals()
+        f.pipelines.wake()
+        return {"automation_mode": body.mode, "autopilot": state, "approved_now": approved}
 
     @app.post("/api/projects/{pid}/index")
     def index_project(pid: int, ctx: Ctx = Depends(need("knowledge.index"))) -> dict[str, Any]:

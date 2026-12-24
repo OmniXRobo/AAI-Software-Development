@@ -181,6 +181,8 @@ class Orchestrator:
                                          requested_by=created_by, task_id=tid)
             self.db.execute("UPDATE tasks SET approval_id=? WHERE id=?", (aid, tid))
         self.add_event(tid, "created", {"by": created_by, "status": status, "agent": agent_id})
+        if requires_approval and self.approvals.get(aid)["status"] == "approved":
+            self.sync_approvals()  # approved by the project's automated mode
         self.audit.record(actor=created_by, actor_type="agent" if created_by == "agent" else "user",
                           action="task.create", project_id=project_id, target=f"task:{tid}",
                           details={"agent": agent_id, "stage": stage, "approval": bool(requires_approval)})

@@ -218,6 +218,8 @@ class FunctionRegistry:
                                              title=f"Run {name}({json.dumps(values, ensure_ascii=False)[:200]})",
                                              artifact_ref=f"function:{fn['id']}", artifact_sha=sha, requested_by=actor)
                 self._record(project_id, fn, values, actor, "awaiting_approval", None, None, aid)
+                if self.approvals.get(aid)["status"] == "approved":  # approved by the project's automated mode
+                    return self.call(project_id, name, params, actor=actor, approval_id=aid)
                 return {"status": "awaiting_approval", "approval_id": aid,
                         "message": f"Function '{name}' changes data, so approval #{aid} was requested. Call it again"
                                    f" with approval_id {aid} once a person has approved it."}

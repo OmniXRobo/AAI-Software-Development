@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .agents.catalog import AgentCatalog
+from .approvals.autopilot import Autopilot
 from .approvals.engine import ApprovalEngine
 from .backup import automatic_backup
 from .config import Settings, load_settings
@@ -101,6 +102,7 @@ class Factory:
                                          ignore_dirs=settings.get("knowledge.ignore_dirs"), gateway=self.gateway,
                                          use_embeddings=bool(settings.get("knowledge.use_embeddings")))
         self.approvals = ApprovalEngine(self.db)
+        self.approvals.autopilot = Autopilot(self.db, self.audit)
         self.orchestrator = Orchestrator(self.db, gateway=self.gateway, registry=self.registry,
                                          catalog=self.catalog, knowledge=self.knowledge, approvals=self.approvals,
                                          audit=self.audit, workspaces=settings.path("workspaces"),

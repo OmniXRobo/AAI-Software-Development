@@ -26,6 +26,7 @@ import shutil
 import threading
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from ..approvals.engine import ApprovalEngine
@@ -35,7 +36,7 @@ from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
 from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS
 from ..storage.db import Database, dumps, loads, now_iso
-from . import criteria
+from . import breakdown, criteria
 from . import recovery as recovery_mod
 from ..harness import prereq_gate
 from ..harness.loop import BUILD_AGENTS
@@ -575,6 +576,9 @@ class PipelineEngine:
             self.audit.record(actor="pipeline", actor_type="system", action="pipeline.resumed_after_retry",
                               target=f"pipeline:{r['id']}", details={"task": r["task_id"]})
 
+    def wake(self) -> None:
+        self._wake.set()
+
     def advance_all(self) -> None:
         try:
             self._revive_retried()
@@ -602,7 +606,47 @@ class PipelineEngine:
                     self.advance(r["id"])
             except Exception:
                 traceback.print_exc()
+        for r in self.db.query("SELECT p.id FROM pipelines p JOIN projects j ON p.project_id=j.id"
+                               " WHERE p.status='needs_attention' AND j.automation_mode='autopilot'"):
+            try:
+                self._continue_automatically(r["id"])
+            except Exception:  # noqa: BLE001 - never stop the loop
+                traceback.print_exc()
         self.advance_change_requests()
+
+    AUTOPILOT_RETRIES = 2
+
+    def _continue_automatically(self, pid: int) -> None:
+        """Fully automated mode: a stopped row is tried again (twice at most), as a person would press Retry, and a TFS
+        row that still fails is skipped: the build does not need it, and it can be created later. What a person
+        stopped or rejected, missing build tools and a failed deployment stay for a person."""
+        with self._lock:
+            p = self.get(pid)
+            auto = self._autopilot(p)
+            stage = next((s for s in p["stages"] if s["status"] in ("failed", "blocked")), None)
+            if not auto or stage is None or p["status"] != "needs_attention":
+                return
+            task = self.orch.task(stage["task_id"]) if stage.get("task_id") else None
+            if task and task["status"] in ("cancelled", "rejected", "queued", "running", "paused", "pause_requested",
+                                           "waiting_approval", "cancel_requested"):
+                return
+            tried = p["context"].setdefault("autopilot_retries", {})
+            me = SimpleNamespace(username=f"autopilot (allowed by {auto['by']})", roles=["project_manager"], automatic=True)
+            tfs = stage["type"] == "tfs_sync"
+            if stage["status"] == "failed" and tried.get(stage["key"], 0) < (1 if tfs else self.AUTOPILOT_RETRIES) \
+                    and stage["type"] in ("agent", "evidence", "security_scan", "load_test", "manual", "tfs_sync"):
+                tried[stage["key"]] = tried.get(stage["key"], 0) + 1
+                self._save_ctx(pid, p["context"])
+                step = "retry"
+            elif tfs:
+                step = "skip"
+            else:
+                return
+        if step == "retry":
+            self.retry(pid, stage["key"], user=me)
+        else:
+            self.skip(pid, stage["key"], user=me, reason="the project is in the Fully automated mode and TFS did not"
+                      f" accept the items: {str(stage['message'] or '')[:600]} Use 'Create in TFS now' to do it later.")
 
     def _sync_stages(self, pid: int) -> None:
         """Add stages that the template gained after this pipeline started (V1.0 corrections), in template order.
@@ -763,6 +807,8 @@ class PipelineEngine:
     def _wrote_files(self, task_id: int) -> bool:
         """Did the task save anything (a re-save of identical content or code changes in development count)?"""
         for e in self.orch.events(task_id):
+            if e["kind"] == "system_test":
+                return True  # AAI ran the test itself: the same report twice is the same result, not a false claim
             if e["kind"] == "observation" and e["data"].get("ok") and \
                     e["data"].get("tool") in ("save_artifact", "write_file", "edit_file"):
                 return True
@@ -841,7 +887,23 @@ class PipelineEngine:
         before = ev.get("artifact_before")
         if before and hashlib.sha256(f.read_bytes()).hexdigest() == before and d["artifact"] != "dev_plan":
             return f"{rel} is unchanged since this stage started: you have not saved it (kind '{d['artifact']}')."
+        thin = self._thin_breakdown(p) if d["artifact"] == "user_stories" else None
+        if thin:
+            return (f"the breakdown is too thin. {thin['message']} Add epics, features and stories for everything the"
+                    " requirements ask for, keep the stories you already wrote, and save the complete array again"
+                    " (kind 'user_stories').")
         return None
+
+    def _thin_breakdown(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        """What the saved stories leave out of the requirements (pipeline #2: two stories for a whole system)."""
+        ws = self._workspace(p)
+        try:
+            stories = json.loads((ws / ARTIFACTS["user_stories"]).read_text(encoding="utf-8"))
+            if validate("user_stories", json.dumps(stories)):
+                return None
+            return breakdown.check(p["request"], (ws / ARTIFACTS["requirements"]).read_text(encoding="utf-8"), stories)
+        except (OSError, ValueError):
+            return None
 
     def _plan_items(self, p: dict[str, Any]) -> list[dict[str, Any]]:
         pf = self._workspace(p) / ARTIFACTS["dev_plan"]
@@ -1262,6 +1324,14 @@ class PipelineEngine:
             if problems:
                 self._set_stage(stage["id"], "failed", evidence=evidence, message="Invalid artifact: " + "; ".join(problems[:5]))
                 return False
+            thin = self._thin_breakdown(p) if d["artifact"] == "user_stories" else None
+            if thin:
+                evidence["thin_breakdown"] = thin
+                if self._autopilot(p) and p["context"].get("autopilot_retries", {}).get(stage["key"], 0) \
+                        < self.AUTOPILOT_RETRIES:  # nobody will look at the approval row: try again first
+                    self._set_stage(stage["id"], "failed", evidence=evidence,
+                                    message=f"The breakdown is too thin. {thin['message']}")
+                    return False
             evidence["artifact"] = ARTIFACTS[d["artifact"]]
             evidence["artifact_sha256"] = hashlib.sha256(content.encode()).hexdigest()
             for extra in d.get("extra_artifacts", []):
@@ -1294,6 +1364,8 @@ class PipelineEngine:
                                                    f"{ARTIFACTS[d['artifact']]}:\n{content[:1500]}")
                     return False
         msg = result.get("summary") or "done"
+        if evidence.get("thin_breakdown"):
+            msg = f"CHECK THIS: {evidence['thin_breakdown']['message']} {msg}"
         if d.get("plan"):
             worked = self._record_defects(p, task["id"])
             if worked:
@@ -1390,15 +1462,20 @@ class PipelineEngine:
             aid = self.approvals.request(project_id=p["project_id"], stage=d["approval_stage"],
                                          title=f"Pipeline #{p['id']}: {d['title']}", artifact_ref=ref,
                                          artifact_sha=sha, requested_by=f"pipeline:{p['id']}")
-            self._set_stage(stage["id"], "waiting", approval_id=aid, message=f"Waiting for approval #{aid} ({ref})")
-            return False
+            self._set_stage(stage["id"], "waiting", approval_id=aid, message=f"Waiting for approval #{aid} ({ref})"
+                            + (f". CHECK THIS FIRST: {thin['message']}" if (thin := self._thin_breakdown(p)
+                               if d["artifacts"] == ["user_stories"] else None) else ""))
+            return self.approvals.get(aid)["status"] == "approved"  # approved by the project's automated mode
         a = self.approvals.get(stage["approval_id"])
         if a["artifact_hash"] != sha:
             self._set_stage(stage["id"], "pending", approval_id=None, message="Artifact changed; new approval needed")
             return True
         if a["status"] == "approved":
             self._set_stage(stage["id"], "succeeded", evidence={"approval_id": a["id"], "artifact_sha256": sha,
-                                                                 "artifact": ref}, message="Approved")
+                                                                 "artifact": ref,
+                                                                 **({"automatic": a["automatic"]} if a["automatic"] else {})},
+                            message="Approved" if not a["automatic"] else "Approved automatically: the project is in"
+                                    f" the Fully automated mode, allowed by {a['automatic']['by']}. No person reviewed it.")
             return True
         if a["status"] == "rejected":
             self._set_stage(stage["id"], "failed", message=f"Approval #{a['id']} rejected. Restart the previous stage"
@@ -1408,9 +1485,47 @@ class PipelineEngine:
     def _run_question(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         if stage["status"] != "waiting":
             self._set_stage(stage["id"], "waiting", message=d["question"])
-        return False
+        auto = self._autopilot(p)
+        if not auto:
+            return False
+        choice, why = self._own_technology(p)
+        clean, _ = check_details(choice["id"], {})
+        self._record_answer(p, stage, {**choice, "details": clean, "notes": ""}, by="autopilot", automatic=auto,
+                            message=f"{choice['label']}: chosen automatically ({why}); the project is in the Fully"
+                                    f" automated mode, allowed by {auto['by']}")
+        return True
+
+    def _autopilot(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        """The person who switched on "Fully automated (no approvals)" for this project, or None."""
+        mode = getattr(self.approvals, "autopilot", None)
+        state = mode.state(p["project_id"]) if mode else {"on": False}
+        return {"by": state["by"], "since": state["at"], "at": now_iso()} if state["on"] else None
+
+    def _own_technology(self, p: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        """The technology a person did not have to choose: the request's own words, then the project's language."""
+        words = {"dotnet": r"\.net\b|\bc#|asp\.net|blazor", "java": r"\bjava\b|spring boot", "php": r"\bphp\b|laravel|symfony",
+                 "node": r"node\.?js|\breact\b|\bexpress\b|typescript", "python": r"\bpython\b|fastapi|django|flask"}
+        named = [k for k, rx in words.items() if re.search(rx, str(p["request"]), re.I)]
+        by_id = {o["id"]: o for o in TECH_OPTIONS}
+        if len(named) == 1:
+            return dict(by_id[named[0]]), "named in the request"
+        language = str((self.orch.project(p["project_id"]).get("technology") or {}).get("language") or "").lower()
+        found = next((o for o in TECH_OPTIONS if o["language"] == {"typescript": "javascript"}.get(language, language)), None)
+        if found:
+            return dict(found), "the project's programming language"
+        return dict(by_id["java"]), "AAI's default, as neither the request nor the project names a supported language"
 
     def _run_confirmation(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        auto = self._autopilot(p)
+        if auto:
+            self._sign_off(p, stage, d["key"], evidence={"automatic": auto},
+                           message="Passed automatically without a person: the project is in the Fully automated mode,"
+                                   f" allowed by {auto['by']}. " + (
+                                       "Nobody tested the application by hand." if d["key"] == "manual_testing" else
+                                       "The product owner has not seen the application."))
+            self.approvals.autopilot.record(p["project_id"], "pipeline.confirm_automatic", f"pipeline:{p['id']}",
+                                            {"stage": d["key"], "allowed_by": auto["by"]})
+            return True
         if stage["status"] != "waiting":
             msg = f"Waiting for {', '.join(sorted(CONFIRMERS[d['confirm_as']]))}"
             earlier = [x for x in p["context"].get("defects") or [] if x.get("status") in ("code_changed", "not_fixed")]
@@ -1861,17 +1976,39 @@ class PipelineEngine:
                 choice["verify"] = verify
             choice["details"] = clean
             choice["notes"] = notes.strip()
-            p["context"]["technology"] = choice
-            self._save_ctx(pid, p["context"], "running")
-            self.db.execute("UPDATE projects SET technology=? WHERE id=?",
-                            (dumps({"language": choice["language"], "stack": choice["label"], "notes": notes,
-                                    "details": clean}),
-                             p["project_id"]))
-            self._set_stage(stage["id"], "succeeded", evidence={"answer": choice, "by": user.username},
-                            message=f"{choice['label']} — chosen by {user.username}")
-            self.audit.record(actor=user.username, action="pipeline.answer", project_id=p["project_id"],
-                              target=f"pipeline:{pid}", details={"stage": key, "answer": choice["label"]})
+            self._record_answer(p, stage, choice, by=user.username,
+                                message=f"{choice['label']} — chosen by {user.username}")
         self.advance(pid)
+
+    def _record_answer(self, p: dict[str, Any], stage: dict[str, Any], choice: dict[str, Any], *, by: str, message: str,
+                       automatic: dict[str, Any] | None = None) -> None:
+        p["context"]["technology"] = choice
+        self._save_ctx(p["id"], p["context"], "running")
+        self.db.execute("UPDATE projects SET technology=? WHERE id=?",
+                        (dumps({"language": choice["language"], "stack": choice["label"], "notes": choice["notes"],
+                                "details": choice["details"]}), p["project_id"]))
+        self._set_stage(stage["id"], "succeeded", message=message,
+                        evidence={"answer": choice, "by": by, **({"automatic": automatic} if automatic else {})})
+        self.audit.record(actor=by, actor_type="system" if automatic else "user", action="pipeline.answer",
+                          project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                          details={"stage": stage["key"], "answer": choice["label"],
+                                   **({"automatic": True, "allowed_by": automatic["by"]} if automatic else {})})
+
+    def _sign_off(self, p: dict[str, Any], stage: dict[str, Any], key: str, *, evidence: dict[str, Any],
+                  message: str) -> None:
+        self._set_stage(stage["id"], "succeeded", evidence=evidence, message=message)
+        if key == "manual_testing":
+            self._defects_seen(p)
+            # Signed off: the testers' earlier defect notes are no longer work to do.
+            p["context"]["fix_notes"] = [n for n in p["context"].get("fix_notes") or []
+                                         if n.get("stage") != "manual_testing"]
+            self._save_ctx(p["id"], p["context"])
+
+    @staticmethod
+    def _defects_seen(p: dict[str, Any]) -> None:
+        for x in p["context"].get("defects") or []:
+            if x.get("status") in ("code_changed", "not_fixed"):
+                x["status"] = f"reviewed_{x['status']}"  # the tester has seen it at this sign-off
 
     def confirm(self, pid: int, key: str, *, user: Any, ok: bool, note: str = "") -> None:
         with self._lock:
@@ -1882,23 +2019,15 @@ class PipelineEngine:
             self.audit.record(actor=user.username, action="pipeline.confirm", project_id=p["project_id"],
                               target=f"pipeline:{pid}", result="ok" if ok else "rejected",
                               details={"stage": key, "note": note})
-            if ok:
-                self._set_stage(stage["id"], "succeeded", evidence={"by": user.username, "note": note},
-                                message=f"Confirmed by {user.username}" + (f": {note}" if note else ""))
-            if key == "manual_testing":
-                for x in p["context"].get("defects") or []:
-                    if x.get("status") in ("code_changed", "not_fixed"):
-                        x["status"] = f"reviewed_{x['status']}"  # the tester has seen it at this sign-off
-                if ok:  # signed off: the testers' earlier defect notes are no longer work to do
-                    p["context"]["fix_notes"] = [n for n in p["context"].get("fix_notes") or []
-                                                 if n.get("stage") != "manual_testing"]
-                else:
-                    defects = p["context"].setdefault("defects", [])
-                    defects.append({"n": len(defects) + 1, "by": user.username, "note": note, "at": now_iso(),
-                                    "status": "open"})
+            if key == "manual_testing" and not ok:
+                self._defects_seen(p)
+                defects = p["context"].setdefault("defects", [])
+                defects.append({"n": len(defects) + 1, "by": user.username, "note": note, "at": now_iso(),
+                                "status": "open"})
                 self._save_ctx(pid, p["context"])
             if ok:
-                pass  # signed off: the stage succeeded above
+                self._sign_off(p, stage, key, evidence={"by": user.username, "note": note},
+                               message=f"Confirmed by {user.username}" + (f": {note}" if note else ""))
             elif key == "manual_testing":
                 # Defects found by testers go straight back to development, then every test runs again.
                 p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"Manual testing by"
@@ -2065,6 +2194,10 @@ class PipelineEngine:
         if not set(user.roles) & PIPELINE_DECIDERS:
             raise PipelineError("Only administrators, product owners, project managers or technical leads can retry.")
         with self._lock:
+            if not getattr(user, "automatic", False):
+                p = self.get(pid)
+                if p["context"].pop("autopilot_retries", None):
+                    self._save_ctx(pid, p["context"])
             if note:
                 p = self.get(pid)
                 p["context"].setdefault("fix_notes", []).append({"stage": key, "detail": f"{user.username}: {note}",
