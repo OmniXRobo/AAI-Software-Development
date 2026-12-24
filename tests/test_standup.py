@@ -3,6 +3,7 @@ task dependencies, manager questions and permission-checked instructions, meetin
 blockers and schedules."""
 
 import json
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -61,7 +62,9 @@ def test_meeting_reports_only_recorded_facts(factory, fake_server):
     me = factory.meetings
     mid = me.prepare(pid, organizer="pm")
     m = me.get(mid)
-    assert m["status"] == "ready" and m["period_start"] is None  # first meeting: baseline
+    assert m["status"] == "ready" and m["previous_meeting_id"] is None  # first meeting
+    today = datetime.now().astimezone().date()  # the meeting is about yesterday and today
+    assert datetime.fromisoformat(m["period_start"]).astimezone().date() == today - timedelta(days=1)
     assert set(m["participants"]) == {"scrum_master", "backend_development", "enterprise_integration",
                                       "database_development"}
     edges = [i for i in m["agenda"] if i["type"] == "edge"]
@@ -82,10 +85,14 @@ def test_meeting_reports_only_recorded_facts(factory, fake_server):
         v = me.advance(mid, actor="pm")
     assert v["status"] == "ended" and v["remaining"] == 0
     texts = {(t["speaker_id"], t["topic"]): t["text"] for t in v["turns"]}
-    assert f"#{done} Trip status API" in texts[("backend_development", "completed")]
-    assert "I did not complete any task" in texts[("database_development", "completed")]
+    assert texts[("backend_development", "completed")] == "Today I have already finished “Trip status API”."
+    assert texts[("backend_development", "problems")] == (
+        "Today: the result of “Trip status API” did not pass our checks. This is solved.")
+    assert texts[("backend_development", "help")] == "I do not need any help from you."
+    assert "I did not finish any work" in texts[("database_development", "completed")]
     assert "Alex" in texts[("database_development", "dependency")] or "Zaid" in texts[("database_development", "dependency")]
-    assert "not enough history" in texts[("database_development", "next")]
+    assert "“Vehicle table migration” when" in texts[("database_development", "current")]
+    assert not [t["text"] for t in v["turns"] if re.search(r"#\d|\w+\.py|check\.py|task_|_", t["text"])]  # everyday words only
     assert ("enterprise_integration", "dependency") in texts
     # every agent statement about tasks cites a task that exists in this project
     task_ids = {t["id"] for t in factory.orchestrator.tasks(pid)}
@@ -108,7 +115,7 @@ def test_controls_questions_and_instructions(factory, fake_server):
     assert v["turns"][-1]["speaker_id"] == "database_development"
     me.mute(mid, "enterprise_integration", True, actor="pm")
     v = me.ask(mid, actor="pm", question="What did you complete?", target="backend_development")
-    assert f"#{done}" in v["turns"][-1]["text"] and v["turns"][-2]["speaker_type"] == "human"
+    assert "Trip status API" in v["turns"][-1]["text"] and v["turns"][-1]["evidence"] == [f"task:{done}"] and v["turns"][-2]["speaker_type"] == "human"
     v = me.ask(mid, actor="pm", question="Who are you waiting for?", target="database_development")
     assert "enterprise_integration" in v["turns"][-1]["text"] or "Enterprise Integration" in v["turns"][-1]["text"]
     fake_server.fail_times = 50  # no model available: say so, do not guess
@@ -168,8 +175,7 @@ def test_meeting_memory_blockers_and_async_report(factory, fake_server):
     assert factory.orchestrator.run_once() == "succeeded"
     second = me.prepare(pid, organizer="pm")
     m2 = me.get(second)
-    assert m2["previous_meeting_id"] == first and m2["period_start"] == me.get(first)["period_end"]
-    assert "backend_development" not in m2["summary"]["facts"] or not m2["summary"]["facts"]["backend_development"]["completed"]
+    assert m2["previous_meeting_id"] == first and m2["summary"]["last_meeting"] == me.get(first)["period_end"]
     assert [c["task_id"] for c in m2["summary"]["facts"]["enterprise_integration"]["completed"]] == [dep]
     cmp = me.compare(second)
     assert not cmp["baseline"] and any(b["task_id"] == waiting for b in cmp["resolved_blockers"])
@@ -231,7 +237,7 @@ def test_standup_api_permissions_and_exports(factory, fake_server):
         v = c.post(f"/api/meetings/{mid}/control/start").json()
         assert {t["language"] for t in v["turns"]} == {"en", "ar"}
         r = c.post(f"/api/meetings/{mid}/ask", json={"question": "ماذا أنجزت؟", "target": "backend_development"})
-        assert f"#{done}" in r.json()["turns"][-1]["text"] and r.json()["turns"][-1]["language"] == "ar"
+        assert "Trip status API" in r.json()["turns"][-1]["text"] and r.json()["turns"][-1]["language"] == "ar"
         r = c.post(f"/api/meetings/{mid}/instruct", json={"action": "prioritize",
                                                           "args": {"task_id": waiting, "priority": 2}})
         assert r.status_code == 200, r.text

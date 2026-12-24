@@ -94,8 +94,8 @@ def test_standup_wording_and_follow_up_questions(monkeypatch):
     from aai.standup import render
     from aai.standup.meetings import MeetingEngine
 
-    assert "1 agent has recorded" in render.t("en", "open", part="morning", title="Daily stand-up", n=1)
-    assert "1 task completed" in render.t("en", "close", c=1, p=0, b=0, a=0)
+    assert "1 agent has something" in render.t("en", "open", part="morning", title="Daily stand-up", n=1)
+    assert "1 piece of work is finished" in render.t("en", "close", c=1, p=0, b=0, a=0)
     assert "3 agents have" in render.t("en", "open", part="morning", title="x", n=3)
 
     eng = MeetingEngine.__new__(MeetingEngine)

@@ -1113,6 +1113,9 @@ class VoiceOrchestrator:
     def _speak_new_turns(self, rt: _Runtime, before: int, lang: str) -> None:
         """Speak agent turns after ``before``, each once, one speaker at a time, with each agent's own voice."""
         last = max(before, getattr(rt, "last_turn", 0))
+        spoken = self.meetings.get(rt.bind_id)["language"]
+        if spoken in ("en", "ar"):
+            lang = spoken  # the turns exist in the meeting's language only, whatever the panel is set to
         for t in self.meetings.turns(rt.bind_id, last):
             rt.last_turn = max(getattr(rt, "last_turn", 0), t["id"])
             if t["speaker_type"] != "agent" or (t.get("language") and t["language"] != lang):
