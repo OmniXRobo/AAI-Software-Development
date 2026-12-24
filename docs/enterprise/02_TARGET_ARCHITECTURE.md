@@ -94,9 +94,12 @@ because merging needs a stronger model than the target PCs have.
 
 ## 6. Data
 
-New tables, all added, none changed or removed: `eng_requirements`, `eng_rules`, `eng_entities`, `eng_workflows`,
-`eng_versions` (each approved state, unchangeable), `eng_links` (traceability), `workflow_instances`, `workflow_history`,
-`approval_delegations`, `roles`. Phase 3 needed no new table: a row in `system_state` guards the start of tasks, and who is involved in a delivery is looked up when somebody decides.
+As built in 1.4.0, simpler than first planned: rules keep their table `business_rules` and carry their logic in it. Data models and
+workflows share one table, `eng_models`, with one row for each version. Requirements stay files of the project, and the traceability
+is worked out from them when somebody looks. `own_roles`, `second_factors` and `stand_ins` hold what their names say. The
+records of a workflow live in the delivered application, so AAI has no tables for them. All tables are added, none changed or
+removed. Phase 3 needed no new table: a row in `system_state` guards the start of tasks, and who is involved in a delivery is
+looked up when somebody decides.
 
 ## 7. Security and approvals
 

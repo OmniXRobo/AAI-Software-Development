@@ -20,8 +20,9 @@ from ..harness.loop import AgentSpec
 from .contracts import contract, role_text
 
 READ = {"list_files", "read_file", "search_code", "record_decision", "save_artifact", "graph_impact", "finish"}
-ANALYST = READ | {"propose_business_rule"}
-DEV = READ | {"write_file", "edit_file", "delete_file", "run_command", "git_diff"}
+MODELS = {"read_engineering_model"}
+ANALYST = READ | MODELS | {"propose_business_rule", "propose_data_model", "propose_workflow"}
+DEV = READ | MODELS | {"write_file", "edit_file", "delete_file", "run_command", "git_diff"}
 ORCH = READ | {"delegate"}
 QUALITY = {"defect_log", "defect_list", "security_scan"}
 
@@ -41,7 +42,7 @@ PROFILES: dict[str, dict[str, Any]] = {
                   "instructions": "Implement the change in the project's existing language, framework and style. Keep "
                                   "code human-readable, parameterise SQL, never hardcode secrets, add or update tests, "
                                   "and run the build/tests yourself before finish."},
-    "reviewer": {"tools": READ | {"run_command", "git_diff"} | QUALITY, "read_only": True,
+    "reviewer": {"tools": READ | MODELS | {"run_command", "git_diff"} | QUALITY, "read_only": True,
                  "instructions": "Independently review the change against requirements, business rules, security, "
                                  "maintainability and tests. Use real tool output as evidence. Finish with a list of "
                                  "issues (severity, file, line, fix). Do not modify files."},

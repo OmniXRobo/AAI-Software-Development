@@ -23,6 +23,10 @@ results, permissions, approval roles, retry rules and communication rules, shown
 orchestrator enforces them: an agent whose result is a file fails without one; only orchestrators delegate, never to another
 orchestrator, and within `harness.delegation`; a task receives the results of the tasks it depends on (`handover`).
 
+**Engineering model** (since 1.4.0). Analysts, developers and reviewers read the approved data model and workflows with
+`read_engineering_model`. Only analysts propose them (`propose_data_model`, `propose_workflow`), and always as drafts. No
+agent has a tool to approve one.
+
 **Availability.** 38 agents need no adapter. Legacy Discovery and Playwright Automation (`browser_automation`)
 and TFS Management (`tfs`) become available when an enabled connection of that kind is configured; they get the
 adapter's tools and extra instructions automatically. 9 agents still need unbuilt adapters:

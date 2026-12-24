@@ -206,7 +206,12 @@ def main(argv: list[str] | None = None) -> int:
     deploy = ws / ".aai_deploy" / "test"
     deploy.mkdir(parents=True, exist_ok=True)
     state_file = deploy / "server.json"
-    _say("1. " + stop(state_file))
+    stopped = stop(state_file)
+    _say("1. " + stopped)
+    for _ in range(40 if stopped.startswith("stopped") else 0):  # the system frees the port a moment after the process ends
+        if _port_free(args.port):
+            break
+        time.sleep(0.25)
     if not _port_free(args.port):
         _say(f"FAILED: port {args.port} on 127.0.0.1 is used by another program. Free it, or choose another port"
              " for the test target on the Integration page.")

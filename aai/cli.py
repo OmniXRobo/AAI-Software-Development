@@ -431,6 +431,20 @@ def cmd_patch(args) -> int:
 ALLOWED_SECRETS = ("auth.ldap.bind_password", "auth.oidc.client_secret")
 
 
+def cmd_reset_second_factor(args) -> int:
+    """For the case that no administrator can sign in any more."""
+    from .app import Factory
+    f = Factory.from_home(args.home)
+    row = f.db.one("SELECT id, username FROM users WHERE username=?", (args.username,))
+    if not row:
+        print("There is no such user.")
+        return 1
+    f.second_factor.remove(row["id"])
+    f.audit.record(actor="cli", actor_type="system", action="auth.second_factor_reset", target=row["username"])
+    print(f"The second factor of {row['username']} is off. The password is unchanged.")
+    return 0
+
+
 def cmd_secret(args) -> int:
     """Store a server secret (directory service account, SSO client secret) in the Windows Credential Manager."""
     from .app import Factory
@@ -496,6 +510,9 @@ def main(argv: list[str] | None = None) -> int:
     ca.add_argument("--display-name")
     ca.add_argument("--password-from-env", action="store_true", help="read AAI_ADMIN_PASSWORD (installer use)")
     ca.set_defaults(fn=cmd_create_admin)
+    sf = sub.add_parser("reset-second-factor", help="switch off the second factor of a user who lost the phone and the recovery codes")
+    sf.add_argument("username")
+    sf.set_defaults(fn=cmd_reset_second_factor)
     sub.add_parser("serve").set_defaults(fn=cmd_serve)
     sub.add_parser("ensure-port").set_defaults(fn=cmd_ensure_port)
     la = sub.add_parser("launch")

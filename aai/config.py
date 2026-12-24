@@ -93,6 +93,8 @@ DEFAULTS: dict[str, Any] = {
                   "gated_stages": ["requirements", "architecture", "technology", "production_release"],
                   # In these stages, whoever started the work or changed it by hand cannot approve it.
                   "separation_of_duties": ["production_release", "business_rules"]},
+    # Whoever has one of these roles must set up an authenticator app before AAI lets them work.
+    "security": {"second_factor_roles": []},
     "ui": {"default_language": "en", "theme": "light"},
     # Production support assistant: model route (falls back to "default") and public widget rate limit.
     "support": {"model_route": "support", "public_requests_per_minute": 10},

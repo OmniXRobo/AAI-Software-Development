@@ -46,8 +46,9 @@ from ..operations.registry import OpsError
 from ..workspace import human
 from ..workspace.files import EditConflict
 from ..security.redaction import redact_text
-from ..security.rbac import PERMISSIONS, PIPELINE_DECIDERS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
-    permissions_for
+from ..security.rbac import CONFIRMERS, PERMISSIONS, PIPELINE_DECIDERS, RESERVED, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, \
+    has_permission, permissions_for
+from ..security.second_factor import SecondFactorNeeded
 from .middleware import MB, BodyLimit, Compress
 
 STATIC = Path(__file__).parent / "static"
@@ -57,6 +58,7 @@ COOKIE = "aai_session"
 class LoginIn(BaseModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=200)
+    code: str = Field("", max_length=40)  # second factor
 
 
 class PasswordIn(BaseModel):
@@ -501,6 +503,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if user.must_change_password and request.url.path not in ("/api/auth/password", "/api/auth/me",
                                                                     "/api/auth/logout"):
             raise HTTPException(403, "Change your temporary password first.")
+        if request.url.path not in ("/api/auth/second-factor", "/api/auth/second-factor/confirm", "/api/auth/password",
+                                    "/api/auth/me", "/api/auth/logout") and f.second_factor.must_set_up(user):
+            raise HTTPException(403, "Your role needs a second factor. Set up your authenticator app first.")
         heartbeat["last"] = time.time()
         return Ctx(user, csrf)
 
@@ -558,12 +563,15 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         return resp
 
     @app.post("/api/auth/login")
-    def login(body: LoginIn, response: Response, request: Request) -> dict[str, Any]:
+    def login(body: LoginIn, response: Response, request: Request) -> Any:
         address = request.client.host if request.client else "?"
         if throttle.blocked(address):
             raise HTTPException(429, "Too many failed sign-ins from this address. Wait five minutes and try again.")
         try:
             user = f.auth.authenticate(body.username, body.password)
+            f.second_factor.verify(user, body.code)
+        except SecondFactorNeeded as e:
+            return JSONResponse({"ok": False, "message": str(e), "second_factor": True}, status_code=401)
         except AuthError as e:
             throttle.failed(address)
             f.audit.record(actor=body.username[:100], action="auth.login", result="failed",
@@ -574,7 +582,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                             max_age=int(f.settings.get("server.session_hours", 8)) * 3600, path="/")
         f.audit.record(actor=user.username, action="auth.login",
                        details={"ip": request.client.host if request.client else None})
-        return {"user": user.public(), "csrf": csrf, "permissions": sorted(permissions_for(user.roles))}
+        return {"user": user.public(), "csrf": csrf, "permissions": sorted(permissions_for(user.roles)),
+                "second_factor": f.second_factor.on(user.id), "second_factor_needed": f.second_factor.must_set_up(user)}
 
     # --- session ------------------------------------------------------------------
     @app.post("/api/auth/logout")
@@ -586,7 +595,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.get("/api/auth/me")
     def me(ctx: Ctx = Depends(session)) -> dict[str, Any]:
-        return {"user": ctx.user.public(), "csrf": ctx.csrf, "permissions": sorted(permissions_for(ctx.user.roles))}
+        return {"user": ctx.user.public(), "csrf": ctx.csrf, "permissions": sorted(permissions_for(ctx.user.roles)),
+                "second_factor": f.second_factor.on(ctx.user.id), "second_factor_needed": f.second_factor.must_set_up(ctx.user)}
 
     @app.post("/api/auth/password")
     def change_password(body: PasswordIn, ctx: Ctx = Depends(session)) -> dict[str, Any]:
@@ -694,7 +704,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.get("/api/projects/{pid}/rules")
     def rules(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         check_project(ctx, pid)
-        return {"rules": f.knowledge.rules(pid), "conflicts": f.knowledge.rule_conflicts(pid)}
+        return {"rules": [routes_engineering.with_checks(r) for r in f.knowledge.rules(pid)],
+                "conflicts": f.knowledge.rule_conflicts(pid), "may_decide": bool(
+                    set(ctx.user.roles) & STAGE_APPROVERS["business_rules"])}
 
     @app.post("/api/projects/{pid}/rules")
     def add_rule(pid: int, body: RuleIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
@@ -1987,7 +1999,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     # --- users & audit ---------------------------------------------------------------------
     @app.get("/api/users")
     def users(ctx: Ctx = Depends(need("users.manage"))) -> dict[str, Any]:
-        return {"users": f.users.list(), "roles": {r: sorted(p) for r, p in ROLE_PERMISSIONS.items()},
+        with_factor = f.second_factor.users()
+        return {"users": [{**u, "second_factor": u["id"] in with_factor} for u in f.users.list()], "own_roles": f.own_roles.list(),
+                "confirmers": {k: sorted(v) for k, v in CONFIRMERS.items()}, "reserved": sorted(RESERVED), "roles": {r: sorted(p) for r, p in ROLE_PERMISSIONS.items()},
                 "permissions": PERMISSIONS, "stage_approvers": {k: sorted(v) for k, v in STAGE_APPROVERS.items()}}
 
     def known_roles(roles: list[str] | None) -> None:
@@ -2048,9 +2062,13 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             check_project(ctx, project_id)
         return {"records": f.audit.list(limit=min(limit, 1000), project_id=project_id), "chain": f.audit.verify()}
 
+    from . import routes_people
+    routes_people.register(app, f, session=session, need=need)
     from . import routes_mgmt
     routes_mgmt.register(app, f, session=session, need=need, check_project=check_project,
                          visible_projects=visible_projects)
+    from . import routes_engineering
+    routes_engineering.register(app, f, need=need, check_project=check_project)
     from . import routes_voice
     routes_voice.register(app, f, session=session, need=need, check_project=check_project,
                           visible_projects=visible_projects)

@@ -17,7 +17,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from . import criteria, template_text
+from . import criteria, requirements_check, template_text
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
 
 ARTIFACTS: dict[str, str] = {
@@ -258,6 +258,8 @@ def validate(kind: str, content: str) -> list[str]:
                 problems.append(f"{where}: 'test_data' must be an object or a list")
         if len(problems) > 20:
             break
+    if kind == "user_stories" and not problems:
+        problems = requirements_check.shape_problems(data)
     return problems
 
 

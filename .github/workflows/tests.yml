@@ -59,10 +59,13 @@ jobs:
           PGPASSWORD: aai-ci
           AAI_TEST_POSTGRES: host=127.0.0.1 port=5432 dbname=aai_test user=aai
           AAI_TEST_PG: 127.0.0.1:5432:aai_test:aai:aai-ci
+          AAI_TEST_MYSQL: 127.0.0.1:3306:root:root
         run: |
           sudo systemctl start postgresql
           sudo -u postgres psql -c "CREATE USER aai PASSWORD 'aai-ci'" -c "CREATE DATABASE aai_test OWNER aai"
           psql -h 127.0.0.1 -U aai aai_test -c "CREATE TABLE buses (id int PRIMARY KEY, plate text NOT NULL)" -c "INSERT INTO buses VALUES (1, 'DXB-1001')"
+          sudo systemctl start mysql  # the generated database scripts run on a real MySQL server too
+          mysql -h 127.0.0.1 -uroot -proot -e "SELECT VERSION()"
           python -m pytest -q -p no:cacheprovider -n 4 --dist loadfile
       - name: UI script test
         run: node tests/test_progress_ui.js
@@ -78,7 +81,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tools/attack_check.py
 
-  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26, 1.1.0 and 1.2.0 and undoes the upgrade.
+  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26, 1.1.0, 1.2.0, 1.3.0 and 1.3.1 and undoes the upgrade.
   installers:
     name: installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -108,7 +111,7 @@ jobs:
           fi
           python installer/build_installer.py $HOW --out dist/new
           python installer/upgrade/build_upgrade.py --out dist/upgrade
-          for commit in ce72234 12b2ce0 88fb28c; do  # versions 1.0.26, 1.1.0 and 1.2.0
+          for commit in ce72234 12b2ce0 88fb28c e663576 5a647f9; do  # versions 1.0.26, 1.1.0, 1.2.0, 1.3.0 and 1.3.1
             git worktree add old-$commit $commit
             cp installer/build_installer.py old-$commit/installer/
             (cd old-$commit && python installer/build_installer.py $HOW --out ../dist/old)

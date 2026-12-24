@@ -144,7 +144,7 @@ def test_check_names_every_problem_and_changes_nothing(factory):
         return " | ".join(r["problems"])
     assert "US-DPT-0001" in why(**{"user_stories.json": [story(1), story(1)]})
     assert "template" in why(**{"user_stories.json": [story(1), story(2, title="[Title of User Story 2]")]})
-    assert "unknown stories US-9" in why(**{"user_stories.json": [story(1), story(2, depends_on=["US-9"])]})
+    assert "US-9, which is not a story" in why(**{"user_stories.json": [story(1), story(2, depends_on=["US-9"])]})
     assert "US-DPT-0002/AC 01 has no test case" in why(**{"test_cases.json": [case(1)]})
     assert "unknown story" in why(**{"test_cases.json": [case(1), case(2), case(3)]})
     assert "too short" in why(**{"user_stories.json": [story(1), story(2, acceptance_criteria=[{"title": "x", "description": "y"}])]})

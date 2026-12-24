@@ -14,15 +14,19 @@
   or changed it by hand cannot approve it (``conflict``). The parts of AAI that request approvals say who these people
   are (``involved``); a request made in the name of a pipeline therefore does not hide the person behind it.
 * A rejection needs a reason: the next attempt works from it.
+* Stand-ins: a person can name somebody who decides for them until a day, in some or all stages. The stand-in decides with
+  the role of the absent person, and the record names both. A stand-in cannot pass the task on, cannot approve what the
+  absent person must not approve, and the two of them count as one person where several must approve.
 """
 
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..security.auth import User
-from ..security.rbac import STAGE_APPROVERS, can_access_project, can_approve_stage
+from ..security.rbac import STAGE_APPROVERS, can_access_project, can_approve_stage, has_permission
 from .autopilot import PERSON_ONLY
 from ..storage.db import Database, dumps, loads, now_iso
 
@@ -93,7 +97,7 @@ class ApprovalEngine:
             raise ApprovalError("Approval not found")
         row["policy"] = loads(row["policy"], {})
         row["automatic"] = row["policy"].get("automatic")
-        row["decisions"] = self.db.query("SELECT username, role, decision, comment, artifact_hash, ts FROM"
+        row["decisions"] = self.db.query("SELECT username, role, decision, comment, artifact_hash, ts, on_behalf_of FROM"
                                          " approval_decisions WHERE approval_id=? ORDER BY id", (approval_id,))
         return row
 
@@ -134,10 +138,59 @@ class ApprovalEngine:
         """The active people who may approve this request."""
         out = []
         for u in self.db.query("SELECT username, roles, projects FROM users WHERE active=1 ORDER BY username"):
-            roles = loads(u["roles"], [])
-            if can_approve_stage(roles, approval["stage"]) and not self.conflict(approval, u["username"]) \
-                    and can_access_project(roles, loads(u["projects"], []), approval["project_id"]):
+            roles, projects = loads(u["roles"], []), loads(u["projects"], [])
+            if not can_access_project(roles, projects, approval["project_id"]) or self.conflict(approval, u["username"]):
+                continue
+            if can_approve_stage(roles, approval["stage"]) or self._principals(approval, u["username"]):
                 out.append(u["username"])
+        return out
+
+    # --- stand-ins ----------------------------------------------------------------------------
+    def stand_ins(self, *, username: str | None = None) -> list[dict[str, Any]]:
+        """Stand-ins that count now or later; ``username``: only the ones this person gave or received."""
+        rows = self.db.query("SELECT * FROM stand_ins WHERE ended_at IS NULL AND ends_at>? ORDER BY starts_at, id", (now_iso(),))
+        return [{**r, "stages": loads(r["stages"], [])} for r in rows if username is None or username in (r["principal"], r["stand_in"])]
+
+    def name_stand_in(self, principal: User, stand_in: str, *, starts_at: str, ends_at: str, stages: list[str] | None = None,
+                      reason: str = "") -> int:
+        mine = sorted(s for s in STAGE_APPROVERS if can_approve_stage(principal.roles, s))
+        wanted = sorted(set(stages or mine))
+        if not wanted or set(wanted) - set(mine):
+            raise ApprovalError("You can only hand over stages that you may approve yourself.")
+        other = self.db.one("SELECT username, roles FROM users WHERE username=? AND active=1", (stand_in,))
+        if not other or other["username"] == principal.username:
+            raise ApprovalError("Choose another active person.")
+        if not has_permission(loads(other["roles"], []), "approval.decide"):
+            raise ApprovalError(f"{stand_in} has no role that may decide approvals.")
+        try:
+            start, end = (datetime.fromisoformat(x) for x in (starts_at, ends_at))
+            start, end = (x if x.tzinfo else x.replace(tzinfo=timezone.utc) for x in (start, end))
+        except ValueError:
+            raise ApprovalError("Give the first and the last moment as dates.") from None
+        if not start < end or end < datetime.now(timezone.utc) or end - start > timedelta(days=90):
+            raise ApprovalError("The end must be in the future, after the start, and at most 90 days after it.")
+        cur = self.db.execute("INSERT INTO stand_ins (principal, stand_in, stages, starts_at, ends_at, reason, created_at) VALUES (?,?,?,?,?,?,?)",
+                              (principal.username, other["username"], dumps(wanted), start.astimezone(timezone.utc).isoformat(timespec="milliseconds"),
+                               end.astimezone(timezone.utc).isoformat(timespec="milliseconds"), reason.strip()[:500], now_iso()))
+        return int(cur.lastrowid)
+
+    def end_stand_in(self, stand_in_id: int, user: User) -> None:
+        row = self.db.one("SELECT * FROM stand_ins WHERE id=? AND ended_at IS NULL", (stand_in_id,))
+        if not row or not (user.username in (row["principal"], row["stand_in"]) or has_permission(user.roles, "users.manage")):
+            raise LookupError("There is no such stand-in.")
+        self.db.execute("UPDATE stand_ins SET ended_at=? WHERE id=?", (now_iso(), stand_in_id))
+
+    def _principals(self, approval: dict[str, Any], username: str) -> list[tuple[str, list[str]]]:
+        """The absent people this person may decide for, with the roles they lend: only what the absent person could do now."""
+        out, now = [], now_iso()
+        for s in self.stand_ins(username=username):
+            if s["stand_in"] != username or s["starts_at"] > now or approval["stage"] not in s["stages"]:
+                continue
+            u = self.db.one("SELECT roles, projects FROM users WHERE username=? AND active=1", (s["principal"],))
+            roles = can_approve_stage(loads(u["roles"], []), approval["stage"]) if u else []
+            if roles and can_access_project(loads(u["roles"], []), loads(u["projects"], []), approval["project_id"]) \
+                    and not self.conflict(approval, s["principal"]):
+                out.append((s["principal"], roles))
         return out
 
     def decide(self, approval_id: int, user: User, decision: str, *, artifact_sha: str, comment: str = "") -> str:
@@ -148,10 +201,17 @@ class ApprovalEngine:
             raise ApprovalError(f"Approval is already {a['status']}.")
         if artifact_sha != a["artifact_hash"]:
             raise ApprovalError("The artifact changed since approval was requested; review the current version.")
-        roles = can_approve_stage(user.roles, a["stage"])
         policy = a["policy"]
-        if policy.get("type") == "roles":
-            roles = [r for r in roles if r in policy.get("roles", [])]
+
+        def usable(roles: list[str]) -> list[str]:
+            return [r for r in roles if policy.get("type") != "roles" or r in policy.get("roles", [])]
+        roles, behalf = usable(can_approve_stage(user.roles, a["stage"])), None
+        if not roles:  # with an own role a person decides for themselves
+            spoken = {x for d in a["decisions"] for x in (d["username"], d["on_behalf_of"])}
+            for principal, lent in self._principals(a, user.username):
+                if usable(lent) and principal not in spoken:
+                    roles, behalf = usable(lent), principal
+                    break
         if not roles:
             raise ApprovalError(f"You are not an authorised approver for stage '{a['stage']}'.")
         if decision == "reject" and not comment.strip():
@@ -161,10 +221,12 @@ class ApprovalEngine:
             raise ApprovalError(conflict)
         if any(d["username"] == user.username for d in a["decisions"]):
             raise ApprovalError("You have already decided on this approval.")
+        if any(d["on_behalf_of"] == user.username for d in a["decisions"]):
+            raise ApprovalError("Your stand-in has already decided on this approval.")
         role = next((r for r in roles if r not in {d["role"] for d in a["decisions"]}), roles[0])
         self.db.execute("INSERT INTO approval_decisions (approval_id, user_id, username, role, decision, comment,"
-                        " artifact_hash, ts) VALUES (?,?,?,?,?,?,?,?)",
-                        (approval_id, user.id, user.username, role, decision, comment, artifact_sha, now_iso()))
+                        " artifact_hash, ts, on_behalf_of) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (approval_id, user.id, user.username, role, decision, comment, artifact_sha, now_iso(), behalf))
         return self._evaluate(approval_id)
 
     def _evaluate(self, approval_id: int) -> str:

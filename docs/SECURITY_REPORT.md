@@ -16,6 +16,9 @@ scanning, not an independent penetration test.
 | Tampered approvals | Approval bound to artifact SHA-256; changed artifact invalidates it. Checked again before development and each deployment (1.3.0) | tests |
 | One person starts and releases a delivery | Segregation of duties in the approval engine: starter and people who changed files by hand cannot approve `production_release`; writers cannot approve their rule version (1.3.0) | tests |
 | AAI releases without a person | Automatic approvals never cover `production_release` and `operations`; earlier ones no longer count (1.3.0) | tests |
+| Stolen password | Optional or required second factor (TOTP): each code once, five wrong codes stop the account for 15 minutes, key outside the database, recovery codes hashed (1.4.0) | `test_people_security.py` |
+| Stand-in used to go around a rule | Only stages the absent person may approve now; never what that person must not approve; not passed on; both count as one (1.4.0) | `test_people_security.py` |
+| Own role with too many rights | `users.manage`, `settings.write` and `system.control` are refused; built-in roles cannot be changed (1.4.0) | `test_people_security.py` |
 | Audit tampering | Hash-chained audit log; `aai verify-audit` detects edits/deletions | tests |
 | Secrets in config/logs | Settings validation rejects secret-like keys; secrets in Windows Credential Manager / user-only file; redaction of logs, tool output and model input | tests |
 | Prompt injection | Untrusted wrapping of all repository/tool content; policy engine; human gates | tests (policy) |
@@ -45,7 +48,7 @@ scanning, not an independent penetration test.
    under a dedicated low-privilege account or VM for untrusted code; sandbox planned (M11).
 2. Network blocking for commands is advisory (proxy variables); use firewall rules for hard isolation.
 3. No built-in TLS; use a reverse proxy in server mode.
-4. Local accounts only; no MFA/LDAP yet.
+4. The key of a second factor is in the secret store of the server. Who can read that store as the AAI user can make codes.
 5. Prompt injection cannot be fully prevented; human approval gates are the final control for important stages
    and production release.
 

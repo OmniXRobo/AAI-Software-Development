@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..engineering import rules as rule_logic
+from ..engineering.store import ModelStore
 from ..harness.filehash import HASHES
 from ..storage.db import Database, dumps, loads, now_iso
 
@@ -120,10 +122,22 @@ def fts_query(text: str) -> str:
     return " OR ".join(f'"{t}"' for t in tokens)
 
 
+def logic_of(rule: dict[str, Any]) -> dict[str, Any] | None:
+    """The part of a rule that can run (aai/engineering/rules.py); None for a rule that is only described in words."""
+    body = rule["body"] if not isinstance(rule["body"], str) else loads(rule["body"], {})
+    logic = body.get("logic") if isinstance(body, dict) else None
+    return logic if logic else None
+
+
+def key_problem(key: str) -> list[str]:
+    return [] if rule_logic.KEY.fullmatch(key) else ["The rule number may contain only letters, digits and _ . -"]
+
+
 class KnowledgeEngine:
     def __init__(self, db: Database, *, max_file_bytes: int = 1_000_000, ignore_dirs: list[str] | None = None,
                  gateway: Any = None, use_embeddings: bool = False) -> None:
         self.db = db
+        self.models = ModelStore(db)  # data models and workflows
         self.max_file_bytes = max_file_bytes
         self.ignore_dirs = set(ignore_dirs or [".git", "node_modules", "__pycache__"])
         self.gateway = gateway
@@ -329,6 +343,8 @@ class KnowledgeEngine:
                 lines.append(line)
                 size += len(line)
             add("APPROVED BUSINESS RULES (in effect):\n" + "\n".join(lines) + "\n")
+        if models := self.models.context(project_id, budget_chars // 3):
+            add("APPROVED ENGINEERING MODELS (in effect):\n" + models + "\n")
         decisions = self.db.query("SELECT title, body, ts FROM decisions WHERE project_id=? ORDER BY id DESC LIMIT 5",
                                   (project_id,))
         if decisions:
@@ -381,6 +397,18 @@ class KnowledgeEngine:
             if status == "approved" and separate and by.casefold() in writers:
                 raise ValueError("You wrote this version of the rule. Another business analyst or product owner must"
                                  " approve it (segregation of duties).")
+            if status == "retired":
+                users = [r["rule_key"] for r in self.effective_rules(rule["project_id"])
+                         if rule["rule_key"] in ((logic_of(r) or {}).get("depends_on") or [])]
+                if users:
+                    raise ValueError(f"These rules depend on it: {', '.join(users)}. Change or retire them first.")
+            if status == "approved" and (logic := logic_of(rule)) is not None:
+                in_effect = {r["rule_key"] for r in self.effective_rules(rule["project_id"])} | {rule["rule_key"]}
+                wrong = rule_logic.problems(logic) + key_problem(rule["rule_key"])
+                wrong += wrong or [f"It depends on {k}, which is not approved yet." for k in logic.get("depends_on", [])
+                                   if k not in in_effect]
+                if wrong:
+                    raise ValueError("This rule cannot run yet: " + " ".join(wrong[:5]))
             if status == "approved":
                 self.db.execute("UPDATE business_rules SET status='superseded' WHERE project_id=? AND rule_key=?"
                                 " AND status='approved'", (rule["project_id"], rule["rule_key"]))
@@ -416,6 +444,14 @@ class KnowledgeEngine:
             by_name.setdefault(r["name"].strip().lower(), []).append(r["rule_key"])
         return [{"name": n, "rule_keys": keys, "issue": "possible duplicate"} for n, keys in by_name.items()
                 if len(keys) > 1]
+
+    def runnable_rules(self, project_id: int, *, drafts: bool = False) -> dict[str, dict[str, Any]]:
+        """The rules in effect that have checked logic; with ``drafts`` the newest draft replaces its approved version."""
+        chosen = {r["rule_key"]: r for r in self.effective_rules(project_id)}
+        if drafts:
+            chosen |= {r["rule_key"]: r for r in self.rules(project_id) if r["status"] == "draft"}
+        return {k: {**r, "logic": logic} for k, r in sorted(chosen.items())
+                if (logic := logic_of(r)) is not None and not rule_logic.problems(logic) and not key_problem(k)}
 
     # --- data matrix (spec 30) ---------------------------------------------------
     def upsert_matrix_row(self, project_id: int, screen: str, field: str, parent_fields: list[str],

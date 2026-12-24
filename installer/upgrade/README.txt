@@ -1,10 +1,10 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.3.1 (code patch-039)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.4.0 (code patch-040)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0, 1.2.0 and 1.3.0 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 1.3.1 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -15,15 +15,19 @@ Finish or stop running agent tasks first if you can. A task that was running sta
 
 AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sign-offs, users and settings are kept.
 A pipeline continues at the row where it was. An approved document that was changed since is approved again before the next
-deployment. NEW: whoever started a delivery cannot approve its production release, and AAI never releases to production
+deployment. Whoever started a delivery cannot approve its production release, and AAI never releases to production
 without a person. If you work alone, add a second user with the role Release manager.
+NEW: a delivery whose development has not started yet waits when there are unapproved drafts of rules with logic, data models or
+workflows. Approve or reject them on their pages.
 
 TO UNDO (Windows): double-click ROLLBACK_PATCH.cmd.
 TO UNDO (Linux):   bash rollback.sh /path/to/AAI
 The program files go back to the version you had. Your data stays as it is, with the work done since the upgrade.
+(An earlier version does not know second factors, stand-ins and roles of your own: it asks for the password only, and a
+person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V1.3.1.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V1.4.0.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

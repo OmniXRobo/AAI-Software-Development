@@ -1,7 +1,17 @@
 # Known limitations
 
-Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.3.1
+Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.4.0
 (24 December 2026).
+
+## Version 1.4.0
+
+* Database scripts for SQL Server, Oracle and Db2 were written from their documentation and never run on a real server.
+* AAI does not check yet that a finished application follows the approved data model, rules and workflows.
+* The check of the stories works with fixed rules and lists of words. It finds the same sentence with another number, but not
+  two sentences that contradict each other in different words. No finding does not mean that the stories are right.
+* A data model is approved as a whole, not table by table. A stand-in cannot decide rules, data models and workflows.
+* Code from rules and workflows comes in Python, JavaScript and Java only.
+* The new Arabic texts were written without a native speaker. Findings and mistakes in models are in English.
 
 ## Version 1.3.1
 

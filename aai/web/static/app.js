@@ -22,7 +22,7 @@
   const MENU = [
     ["g_overview", "overview", [["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
     ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"]]],
-    ["g_design", "design", [["requirements", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["matrix", "project.read"],
+    ["g_design", "design", [["requirements", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["datamodel", "project.read"], ["flows", "project.read"], ["matrix", "project.read"],
       ["masterdata", "project.read"], ["applications", "project.read"], ["reverse", "project.read"], ["modernization", "project.read"], ["graph", "project.read"], ["maps", "project.read"]]],
     ["g_quality", "quality", [["testing", "project.read"], ["defects", "project.read"], ["security", "project.read"], ["performance", "project.read"], ["cicd", "project.read"],
       ["deployments", "project.read"], ["support", "project.read"]]],
@@ -410,7 +410,7 @@
     const rows = (await api("GET", `/api/approvals${pid ? `?project_id=${pid}` : ""}`)).map((a) => ({ ...a, project: names.get(a.project_id), status: a.automatic && a.status === "approved" ? "approved_automatically" : a.status }));
     const cols = ["id", "title", ...(pid ? [] : ["project"]), "stage", "status", "requested_by", "requested_at"], open = (a) => { location.hash = `#/approvals/${a.id}`; };
     const wait = rows.filter((a) => a.status === "pending"), done = rows.filter((a) => a.status !== "pending");
-    page.append(h("div", { class: "card" }, h("h3", {}, `${t("waiting_decision")} (${num(wait.length)})`),
+    page.append(await window.AAI.account.standIns(), h("div", { class: "card" }, h("h3", {}, `${t("waiting_decision")} (${num(wait.length)})`),
       wait.length ? table(cols, wait, open, "approvals-table") : h("p", { class: "all-good" }, icon("check"), t("nothing_waits"))),
       done.length ? h("div", { class: "card" }, h("h3", {}, t("decided")), table(cols, done, open, "approvals-decided")) : "");
   }
@@ -448,7 +448,7 @@
       (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), h("pre", {}, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
       a.automatic ? h("p", { class: "notice", testid: "approval-automatic" }, t("approved_automatically_by").replace("{by}", () => a.automatic.by), ` · ${fmt(a.automatic.at)}`) : null,
-      a.decisions.length ? table(["username", "role", "decision", "comment", "ts"], a.decisions) : null,
+      a.decisions.length ? table(["username", ...(a.decisions.some((x) => x.on_behalf_of) ? ["on_behalf_of"] : []), "role", "decision", "comment", "ts"], a.decisions) : null,
       a.status === "pending" && can("approval.decide") ? h("div", {},
         a.conflict ? h("p", { class: "notice", role: "note", testid: "approval-conflict" }, S.lang === "ar" ? t("approval_conflict") : a.conflict) : null,
         h("label", {}, h("span", {}, t("comment")), comment),
@@ -528,18 +528,6 @@
     }));
     await Promise.all(drawing);
   }
-  PAGES.rules = (page) => projectPicker(page, async (pid, body) => {
-    const { rules, conflicts } = await api("GET", `/api/projects/${pid}/rules`);
-    const set = (r, status) => guarded(async () => { await api("POST", `/api/rules/${r.id}/status`, { status }); route(); });
-    const button = (r, status, word, kind = "") => h("button", { class: `btn small ${kind}`, testid: `rule-${word}-${r.id}`, onclick: () => set(r, status) }, t(word));
-    body.replaceChildren(
-      conflicts.length ? h("div", { class: "notice" }, h("b", {}, t("possible_duplicates")), readable(conflicts)) : "",
-      h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", { testid: "rules-table" },
-        h("thead", {}, h("tr", {}, ["rule_key", "version", "name", "description", "source", "status", ""].map((c) => h("th", {}, label(c))))),
-        h("tbody", {}, rules.map((r) => h("tr", {}, h("td", {}, r.rule_key), h("td", {}, r.version), h("td", {}, r.name), h("td", {}, r.description),
-          h("td", {}, r.source), h("td", {}, pill(r.status), r.decided_by ? h("div", { class: "muted small" }, `${r.decided_by} · ${fmt(r.decided_at)}`) : null),
-          h("td", { class: "row" }, r.status === "draft" ? [button(r, "approved", "approve"), button(r, "rejected", "reject", "danger")] : r.status === "approved" ? button(r, "retired", "retire") : null))))))));
-  });
   PAGES.matrix = (page) => projectPicker(page, async (pid, body) => {
     const m = await api("GET", `/api/projects/${pid}/matrix`);
     body.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("cascade_order")), readable(m.order),
@@ -1143,12 +1131,13 @@
       const field = (name, value, testid, type) => h("label", {}, h("span", {}, label(name)), h("input", { value, type: type || "text", testid }));
       const email = field("email", u.email || "", "user-email-edit", "email"), dept = field("department", u.department || "", "user-department-edit"), groups = field("groups", (u.groups || []).join(", "), "user-groups-edit");
       const read = (el) => el.querySelector("input").value;
-      const box = dialog(u.username, [h("p", { class: "muted small" }, t("user_edit_hint")), email, dept, groups, h("div", { class: "row end" }, h("button", { class: "btn primary", testid: "user-email-save", onclick: () => guarded(async () => {
+      const box = dialog(u.username, [h("p", { class: "muted small" }, t("user_edit_hint")), email, dept, groups, h("div", { class: "row end" }, u.second_factor && u.id !== S.user.id ? h("button", { class: "btn danger", testid: "user-factor-reset", onclick: () => guarded(async () => {
+        if (!await confirmed(t("ac_reset_question").replace("{u}", () => u.username), t("ac_off"))) return; await api("DELETE", `/api/users/${u.id}/second-factor`); toast(t("saved")); box.close(); route(); }) }, t("ac_off")) : null, h("button", { class: "btn primary", testid: "user-email-save", onclick: () => guarded(async () => {
         await api("PATCH", `/api/users/${u.id}`, { email: read(email), department: read(dept), groups: read(groups).split(",").map((x) => x.trim()).filter(Boolean) });
         toast(t("saved")); box.close(); route(); }) }, t("save")))], "user-edit-dialog");
     };
     page.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("users")), h("button", { class: "btn primary", testid: "user-new-button", onclick: add }, t("new_user"))),
-      table(["username", "email", "roles", "department", "groups", "projects", "active", "last_login_at", "locked_until"],
+      table(["username", "email", "roles", "department", "groups", "projects", "active", "second_factor", "last_login_at", "locked_until"],
         d.users.map((u) => ({ ...u, raw: u, roles: (u.roles || []).map(label), projects: (u.projects || []).map((x) => (x === "*" ? t("all_projects") : names.get(x) || `#${x}`)), active: !!u.active })), (r) => edit(r.raw), "users-table")));
   };
   /* Which role may do what: one line for each permission, one column for each role. */
@@ -1164,7 +1153,7 @@
       permissionMatrix(d.roles)),
       h("div", { class: "card" }, h("h3", {}, t("approvers_per_stage")),
         table(["stage", "roles"], Object.entries(d.stage_approvers).map(([stage, roles]) => ({ stage, roles: roles.map(label).join(", ") })))));
-    if (can("users.manage")) page.append(await accessPoliciesCard(Object.keys(d.roles)));
+    if (can("users.manage")) page.append(window.AAI.account.ownRoles(d), await accessPoliciesCard(Object.keys(d.roles)));
   };
   // record-level and field-level access policies
   async function accessPoliciesCard(roles) {
@@ -1264,6 +1253,7 @@
     $("login-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     if (me.user.must_change_password) return changePassword();
+    if (me.second_factor_needed) return window.AAI.account.required();
     buildNav(); route();
   }
   function changePassword() {
@@ -1292,12 +1282,18 @@
       const shell = $("app-view");
       if (window.innerWidth <= 900) shell.classList.toggle("open"); else shell.classList.toggle("collapsed");
     });
+    $("user-name").addEventListener("click", () => guarded(window.AAI.account.open));
     $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); showLogin(); }));
     $("login-form").addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
       $("login-error").textContent = "";
       try {
-        await enter(await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value }));
-      } catch (err) { $("login-error").textContent = err.message; }
+        const me = await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value, code: $("login-code").value });
+        $("login-code-row").classList.add("hidden");
+        await enter(me);
+      } catch (err) {
+        if (err.secondFactor) { $("login-code-row").classList.remove("hidden"); $("login-code").focus(); }
+        $("login-error").textContent = err.secondFactor && S.lang === "ar" ? t("ac_code") : err.message;
+      } finally { $("login-code").value = ""; }
     }); });
     $("skip-link").addEventListener("click", (e) => { e.preventDefault(); $("page").focus(); });
     window.addEventListener("hashchange", () => { if (S.user) route(); });

@@ -36,7 +36,7 @@ from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
 from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS, STAGE_APPROVERS
 from ..storage.db import Database, dumps, loads, now_iso
-from . import breakdown, criteria, template_text
+from . import breakdown, criteria, model_files, template_text
 from . import recovery as recovery_mod
 from ..harness import prereq_gate
 from ..harness.loop import BUILD_AGENTS
@@ -194,7 +194,10 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
                             " title), title, as_a, i_want, so_that, acceptance_criteria: [short testable"
                             " statements, one per behaviour, specific to this story; AAI asks you for the title and"
                             " detailed description of each one afterwards],"
-                            " priority (1-4), screen (screen id, optional)}}. Stories of the same feature use exactly"
+                            " priority (1-4), screen (screen id, optional), business_objective (one sentence), preconditions,"
+                            " main_flow, alternative_flows, exception_flows, data_requirements, rules (keys of the business"
+                            " rules it follows), depends_on (story ids; the last seven are lists of short texts, leave out"
+                            " what does not apply)}}. Give numbers and names instead of words like 'fast' or 'some'. Stories of the same feature use exactly"
                             " the same epic and feature titles. Cover every requirement."),
         _stage("approve_stories", "approval", "Approve the epics, features and user stories",
                approval_stage="requirements", artifacts=["user_stories"]),
@@ -232,6 +235,7 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
         _stage("technology", "question", "Choose the technology, framework, coding style and integrations",
                question="Which technology, framework, coding style and integrations should the application use?",
                options="tech"),
+        _stage("engineering_model", "model", "Use the approved business rules, data model and workflows"),
         _stage("development", "agent", "Build the application (plan, compile, test, fix until green)",
                agent="autonomous_coding", verify="technology", plan=True,
                instructions="Build the application with: {technology_label}.\nCHOICES:\n{technology_details}\nNOTES:"
@@ -528,6 +532,12 @@ class PipelineEngine:
                       change_text=change_text, fix_text=fix_text,
                       security_kit=kits.describe(tech.get("id") or ""))
         text = d.get("instructions", "").format_map(values)
+        if d.get("key") == "development" and (made := (self._evidence_of(p, "engineering_model") or {}).get("files")):
+            text += ("\n\nAPPROVED ENGINEERING MODEL. People approved it, so build exactly this: the tables of docs/aai/model/DATA_MODEL.md with the"
+                     " script for the chosen database in docs/aai/model/schema/, and the states and rules of the generated code in"
+                     " docs/aai/model/code/. Copy that code with its tests into the source folders without changing its logic (only the package"
+                     " or import lines), call it in the API for every action, and save the state in the same transaction as the record."
+                     "\nFiles: " + ", ".join(made[:40]))
         if "{fix_text}" not in d.get("instructions", ""):
             # Notes given when a person restarts this stage (e.g. after rejecting its document) must reach the
             # agent; before, only the development stage received them.
@@ -1526,6 +1536,11 @@ class PipelineEngine:
                 same = False  # the document is gone
             if not same:
                 changed.append(s)
+        if stage["key"] == "development":
+            used = next((s for s in p["stages"] if s["key"] == "engineering_model" and s["status"] == "succeeded"), None)
+            if used and "versions" in used["evidence"] and used["evidence"]["versions"] != model_files.in_effect(self.orch.knowledge, p["project_id"]):
+                self._set_stage(used["id"], "pending", message="The approved rules, data model or workflows have changed.")
+                return True
         for s in changed:
             if s["approval_id"]:
                 self.approvals.invalidate_if_changed(s["approval_id"], "changed after approval")
@@ -1536,6 +1551,36 @@ class PipelineEngine:
                               project_id=p["project_id"], target=f"pipeline:{p['id']}",
                               details={"stages": [s["key"] for s in changed], "before": stage["key"]})
         return bool(changed)
+
+    @staticmethod
+    def _evidence_of(p: dict[str, Any], key: str) -> dict[str, Any] | None:
+        return next((s["evidence"] for s in p.get("stages", []) if s["key"] == key and s["status"] == "succeeded"), None)
+
+    def _run_model(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
+        """Drafts wait for a person; what is approved becomes files for the development. A project without rules, data model or
+        workflows goes on as before."""
+        if any(s["key"] == "development" and s["status"] == "succeeded" for s in p["stages"]):
+            self._set_stage(stage["id"], "succeeded", message="Not used: the application was built before this step existed.")
+            return True
+        k = self.orch.knowledge
+        open_ = model_files.undecided(k, p["project_id"])
+        automatic = bool(open_) and self._autopilot(p) is not None
+        if open_ and not automatic:
+            names = "; ".join(open_[:8]) + (f" and {len(open_) - 8} more" if len(open_) > 8 else "")
+            message = f"Approve or reject these drafts, then the development starts: {names}"
+            if (stage["status"], stage["message"]) != ("waiting", message):
+                self._set_stage(stage["id"], "waiting", message=message)
+            return False
+        versions = model_files.in_effect(k, p["project_id"])
+        skipped = f" {len(open_)} drafts were not used, because nobody approved them." if automatic else ""
+        if not versions:
+            self._set_stage(stage["id"], "succeeded", evidence={"versions": {}}, message="There are no approved rules with logic, data model or workflows. The development"
+                                                              " works from the requirements, stories and design." + skipped)
+            return True
+        made = model_files.write(self._workspace(p), k, p["project_id"], str((p["context"].get("technology") or {}).get("id") or ""))
+        self._set_stage(stage["id"], "succeeded", evidence={"versions": versions, "files": made},
+                        message=f"The development gets {len(versions)} approved parts as {len(made)} files in docs/aai/model." + skipped)
+        return True
 
     def _run_approval(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         try:

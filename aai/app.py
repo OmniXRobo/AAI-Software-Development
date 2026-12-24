@@ -48,6 +48,8 @@ from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
 from .security.directory import EnterpriseAuth
+from .security.rbac import OwnRoles
+from .security.second_factor import SecondFactor
 from .security.secrets import SecretStore
 from .standup.blockers import BlockerEngine
 from .standup.identities import IdentityStore
@@ -74,6 +76,8 @@ class Factory:
         from .security.access import RecordAccess
         self.access = RecordAccess(self.db, self.audit)
         self.secrets = SecretStore(settings.home)
+        self.own_roles = OwnRoles(self.db)
+        self.second_factor = SecondFactor(self.db, self.secrets, required=lambda: list(settings.get("security.second_factor_roles", []) or []))
         self.auth = EnterpriseAuth(self.db, self.users, settings=settings, secrets_get=self.secrets.get, audit=self.audit)
         self.gateway = gateway or Gateway(settings.data["llm"], self.db, secrets=self.secrets.get)
         self.registry = builtin_registry()
@@ -103,6 +107,7 @@ class Factory:
         self.knowledge = KnowledgeEngine(self.db, max_file_bytes=int(settings.get("knowledge.max_file_bytes")),
                                          ignore_dirs=settings.get("knowledge.ignore_dirs"), gateway=self.gateway,
                                          use_embeddings=bool(settings.get("knowledge.use_embeddings")))
+        self.models = self.knowledge.models
         self.approvals = ApprovalEngine(self.db)
         self.approvals.autopilot = Autopilot(self.db, self.audit)
         self.approvals.autopilot.end_live_permission()
@@ -128,6 +133,7 @@ class Factory:
         self.notifier = Notifier(self.db)
         self.mailer = email_adapter.Mailer(self.db, self.connections, self.audit)
         self.mailer.conflict = self.approvals.conflict
+        self.mailer.approver_names = self.approvals.approvers
         self.notifier.mailers.append(lambda note: self._background(self.mailer.on_notification, note))
         self.approvals.listeners.append(lambda aid: self._background(self._email_approval, aid))
         self.orchestrator.services.update({"mailer": self.mailer, "approvals": self.approvals})

@@ -159,7 +159,7 @@ def _permissions(tools: Iterable[str], read_only: bool) -> list[str]:
     if "save_artifact" in tools:
         out.append("Save project documents")
     if "propose_business_rule" in tools:
-        out.append("Propose business rules as drafts")
+        out.append("Propose business rules, data models and workflows as drafts")
     if "delegate" in tools:
         out.append("Give tasks to other agents")
     prefixes = (("browser_", "Use a browser on configured applications"), ("db_", "Use configured databases"),

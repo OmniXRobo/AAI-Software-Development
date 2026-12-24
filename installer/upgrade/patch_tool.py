@@ -1,13 +1,13 @@
-"""Double-click installer for the upgrade to AAI 1.3.1.
+"""Double-click installer for the upgrade to AAI 1.4.0.
 
 Run by APPLY_PATCH.cmd / ROLLBACK_PATCH.cmd (Windows) or apply.sh / rollback.sh (Linux) with AAI's own Python:
     python -I patch_tool.py apply|rollback AAI_FOLDER
 
 apply:    stop AAI, check the bundled files against their checksums, check the database, pick the patch number that
           follows this PC's history (the files are the same), let AAI take a data backup and install, start AAI, check
-          that it answers with version 1.3.1 and that the database is sound.
+          that it answers with version 1.4.0 and that the database is sound.
 rollback: stop AAI, put back the files as they were before the upgrade, start AAI and check that it answers. Work done
-          since the upgrade is kept: 1.3.1 only adds tables, which the earlier version ignores.
+          since the upgrade is kept: 1.4.0 only adds tables, which the earlier version ignores.
 
 It only drives AAI's own commands (aai stop / patch / launch / status); nothing else on the PC is changed.
 """
@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TARGET = "1.3.1"
+TARGET = "1.4.0"
 # Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
 # PC's own patch history.
 CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 41)}
