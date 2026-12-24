@@ -1,5 +1,7 @@
 """In a real browser: the session that ends does not take the page with it, and a trusted device stays signed in."""
 
+import re
+
 from test_ui_browser import BY, app, browser, go, page, ui  # noqa: F401 - fixtures
 
 PW = "Str0ng!Passw0rd#1"
@@ -41,13 +43,13 @@ def test_the_password_is_asked_on_top_of_the_page_and_typed_text_stays(app, brow
     pg.wait_for_selector(BY("session-dialog"))
     pg.fill(BY("session-password"), "wrong")
     pg.click(BY("session-continue"))
-    pg.wait_for_function("document.querySelector('[data-testid=session-error]').textContent.length > 0")
+    pg.locator(BY("session-error")).filter(has_text=re.compile(r"\S")).wait_for()
     pg.fill(BY("session-password"), PW)
     pg.click(BY("session-continue"))
     pg.wait_for_selector(BY("session-dialog"), state="detached")
     assert pg.input_value(BY("setting-reports-organization")) == "Roads Authority"
     pg.click(BY("settings-save"))
-    pg.wait_for_function("[...document.querySelectorAll('[data-testid=toast]')].some((x) => x.textContent.length)")
+    pg.locator(".toast").first.wait_for()
     assert f.settings.get("reports.organization") == "Roads Authority"
 
     # an idle rule of the organization: a warning first, and one click keeps the person signed in
