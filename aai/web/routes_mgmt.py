@@ -87,11 +87,16 @@ def register_reports(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
     from ..reports.engine import FORMATS, FREQUENCIES, LANGS, ReportError
 
     @app.get("/api/reports")
-    def reports(ctx: Any = Depends(need("management.view"))) -> dict[str, Any]:
+    def reports(project_id: int | None = None, ctx: Any = Depends(need("management.view"))) -> dict[str, Any]:
         sc = scope(ctx)
+        runs, schedules = f.reports.runs(sc), f.reports.schedules()
+        if project_id is not None:  # what is about this project; a report about several names them all
+            check_project(ctx, project_id)
+            runs = [r for r in runs if project_id in (r["params"].get("projects") or [])]
+            schedules = [s for s in schedules if s["project_id"] in (None, project_id)]
         return {"kinds": f.reports.kinds(), "formats": list(FORMATS), "languages": list(LANGS),
-                "frequencies": list(FREQUENCIES), "runs": f.reports.runs(sc),
-                "schedules": [s for s in f.reports.schedules() if sc is None or s["created_by"] == ctx.user.username
+                "frequencies": list(FREQUENCIES), "runs": runs,
+                "schedules": [s for s in schedules if sc is None or s["created_by"] == ctx.user.username
                               or (s["project_id"] is not None and s["project_id"] in sc)]}
 
     @app.post("/api/reports")

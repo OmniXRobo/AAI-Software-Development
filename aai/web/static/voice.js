@@ -230,7 +230,7 @@
     const sel = (testid, options, value) => { const s = h("select", { testid }, options.map(([v, l]) => h("option", { value: v }, l))); s.value = value; return s; };
     const projSel = sel("vc-project", [["", "-"], ...projects.map((p) => [String(p.id), p.name])], opts.project_id ? String(opts.project_id) : "");
     const agentSel = sel("vc-agent", [["", "AAI"], ...c.agents.map((a) => [a.agent_id, `${a.display_name} · ${a.role_title}`])], opts.agent_id || "");
-    const langSel = sel("vc-language", [["auto", t("vc_auto")], ["en", "English"], ["ar", "العربية"]], store.get("aai.voice.lang", "auto"));
+    const langSel = sel("vc-language", [["auto", t("vc_auto")], ["en", "English"], ["ar", "العربية"]], opts.language || store.get("aai.voice.lang", "auto"));
     const voiceSel = sel("vc-voice", [["", t("vc_default_voice")], ...c.voices.map((v) => [v.id, `${v.id} (${v.lang}${v.gender ? ", " + v.gender : ""})`])], "");
     const updSel = sel("vc-updates", [["off", t("vc_off")], ["milestones", t("vc_milestones")], ["detailed", t("vc_detailed")]], (c.config && c.config.progress_updates) || "milestones");
     const vol = h("input", { type: "range", min: 0, max: 1, step: 0.05, value: store.get("aai.voice.volume", "1"), testid: "vc-volume" });
@@ -461,7 +461,7 @@
     const status = h("span", { class: "muted small", testid: "voice-status" });
     const lang = h("select", { testid: "voice-language", class: "voice-lang", "aria-label": t("vc_lang") },
       ["auto", "en", "ar"].map((l) => h("option", { value: l }, t(`voice_lang_${l}`))));
-    lang.value = store.get("aai.voice.lang", "auto");
+    lang.value = opts.language || store.get("aai.voice.lang", "auto");
     lang.addEventListener("change", () => store.set("aai.voice.lang", lang.value));
     const d = dictation(target, opts, status, lang);
     const mic = h("button", { class: "btn vbtn", type: "button", testid: "voice-button", title: t("vd_dictate"), "aria-label": t("vd_dictate"), onclick: () => d.toggle() }, "🎤");

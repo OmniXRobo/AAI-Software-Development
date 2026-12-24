@@ -4,7 +4,7 @@
    All text is inserted with textContent. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, toast, guarded, projectPicker, voiceInput, can, every, PAGES, taskForm } = window.AAI;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, toast, guarded, projectPicker, voiceInput, can, every, PAGES, taskForm, dialog, byActivity, useProject, liveBox, runPanel } = window.AAI;
 
   Object.assign(window.I18N.en, {
     ws_files: "Files", ws_search: "Search", ws_text: "Text", ws_filenames: "File names", ws_symbols: "Symbols",
@@ -16,6 +16,12 @@
     ws_reject: "Reject file", ws_reject_all: "Reject all", ws_apply_sel: "Keep selected blocks", ws_revert: "Revert workspace to checkpoint",
     ws_new_cp: "New checkpoint", ws_run: "Run", ws_busy: "An agent task is running in this project; editing is paused until it finishes or is paused:",
     ws_no_changes: "No changes since this checkpoint.", ws_open: "Open a file from the list.", ws_participants: "Agents",
+    ws_pause: "Pause agents and edit", ws_resume: "Resume the agents", ws_paused: "The agents of this project are paused. Edit the code, then resume them.", ws_paused_by: "Paused by", ws_stopping: "The agents stop now. You can save in a moment.",
+    ws_resumed: "The agents continue. They read your changes first.", ws_new_file: "New file", ws_new_path: "Path of the new file, for example src/main/java/app/Order.java", ws_create: "Create", ws_delete_file: "Delete file",
+    ws_delete_sure: "Delete {file}? A checkpoint is made first, so it can be brought back.", ws_deleted: "Deleted; checkpoint", ws_by_hand: "Changed by hand by {by}. Agents and AAI do not overwrite it without reading it.",
+    ws_hand_back: "Let AAI manage this file again", ws_handed_back: "AAI manages this file again", ws_read_only: "This file is not UTF-8 text. It is shown only, because saving would damage it.",
+    ws_conflict: "Your text was not saved", ws_conflict_text: "Somebody changed this file after you opened it. Your text is still in the editor.", ws_mine: "Save my text over it", ws_theirs: "Open the new version (my text is lost)", ws_keep_editing: "Keep editing",
+    ws_line: "Line", ws_mark: "Stop here when debugging", ws_choose: "Choose a project to open its files, or see below what is going on in all of them.", ws_open_project: "Open the workspace",
   });
   Object.assign(window.I18N.ar, {
     ws_files: "الملفات", ws_search: "بحث", ws_text: "نص", ws_filenames: "أسماء الملفات", ws_symbols: "الرموز",
@@ -27,6 +33,12 @@
     ws_reject: "رفض الملف", ws_reject_all: "رفض الكل", ws_apply_sel: "إبقاء الأجزاء المحددة", ws_revert: "إرجاع مساحة العمل إلى نقطة الاستعادة",
     ws_new_cp: "نقطة استعادة جديدة", ws_run: "تشغيل", ws_busy: "توجد مهمة وكيل قيد التشغيل؛ التعديل متوقف حتى تنتهي أو يتم إيقافها:",
     ws_no_changes: "لا توجد تغييرات منذ نقطة الاستعادة.", ws_open: "افتح ملفاً من القائمة.", ws_participants: "الوكلاء",
+    ws_pause: "إيقاف الوكلاء مؤقتاً والتعديل", ws_resume: "استئناف عمل الوكلاء", ws_paused: "وكلاء هذا المشروع متوقفون مؤقتاً. عدّل الكود ثم استأنف عملهم.", ws_paused_by: "أوقفهم", ws_stopping: "يتوقف الوكلاء الآن. يمكنك الحفظ بعد لحظات.",
+    ws_resumed: "يواصل الوكلاء العمل، وسيقرؤون تعديلاتك أولاً.", ws_new_file: "ملف جديد", ws_new_path: "مسار الملف الجديد، مثل src/main/java/app/Order.java", ws_create: "إنشاء", ws_delete_file: "حذف الملف",
+    ws_delete_sure: "هل تريد حذف {file}؟ تُنشأ نقطة استعادة أولاً، لذا يمكن استرجاعه.", ws_deleted: "تم الحذف؛ نقطة الاستعادة", ws_by_hand: "عدّله {by} يدوياً. لا يستبدله الوكلاء ولا النظام دون قراءته.",
+    ws_hand_back: "السماح للنظام بإدارة هذا الملف من جديد", ws_handed_back: "يدير النظام هذا الملف من جديد", ws_read_only: "هذا الملف ليس نصاً بترميز UTF-8. يُعرض فقط لأن حفظه سيتلفه.",
+    ws_conflict: "لم يُحفظ النص", ws_conflict_text: "غيّر شخص ما هذا الملف بعد فتحه. ما زال نصك في المحرر.", ws_mine: "حفظ نصي بدلاً منه", ws_theirs: "فتح النسخة الجديدة (سيُفقد نصي)", ws_keep_editing: "متابعة التعديل",
+    ws_line: "السطر", ws_mark: "التوقف هنا عند تتبع الأخطاء", ws_choose: "اختر مشروعاً لفتح ملفاته، أو تابع أدناه ما يجري في جميع المشاريع.", ws_open_project: "فتح مساحة العمل",
   });
 
   // ---------------- syntax highlighting (no external library) ----------------
@@ -66,26 +78,56 @@
     frag.append(code.slice(last));
     return frag;
   }
-  function editor(content, lang, readOnly) {
-    const pre = h("pre", { class: "ed-hl", "aria-hidden": "true" });
-    const ta = h("textarea", { class: "ed-ta", spellcheck: "false", testid: "ws-editor", readonly: readOnly || null, wrap: "off" });
+  /* marks: a Set with the lines where the debugger stops (it moves with the text); onMark(line) switches one. */
+  function editor(content, lang, readOnly, marks, onMark) {
+    const pre = h("pre", { class: "ed-hl", "aria-hidden": "true" }), nums = h("div", { class: "ed-nums", "aria-hidden": "true", testid: "ws-lines" });
+    const ta = h("textarea", { class: "ed-ta", spellcheck: "false", testid: "ws-editor", readonly: readOnly || null, wrap: "off", "aria-label": t("code") });
     ta.value = content;
-    const paint = () => { pre.replaceChildren(highlight(ta.value + "\n", lang)); pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
+    const count = () => ta.value.split("\n").length;
+    const caret = () => ta.value.slice(0, ta.selectionStart).split("\n").length;
+    let rows = 0, stand = 0;
+    const lines = () => { const set = marks(); [...nums.children].forEach((x, i) => { x.className = `${set.has(i + 1) ? "mark" : ""}${stand === i + 1 ? " now" : ""}`; }); };
+    const scroll = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; nums.scrollTop = ta.scrollTop; };
+    const paint = () => {
+      pre.replaceChildren(highlight(ta.value + "\n", lang));
+      const now = count();
+      if (now !== rows) {
+        const by = rows ? now - rows : 0, from = caret() - Math.max(by, 0), set = marks(), moved = [...set].filter((n) => n <= from || n + by > from).map((n) => (n > from ? n + by : n));
+        if (by && set.size) { set.clear(); moved.forEach((n) => set.add(n)); }
+        nums.replaceChildren(...Array.from({ length: now }, (_, i) => h("div", { title: onMark ? t("ws_mark") : null }, i + 1)));
+        rows = now;
+        lines();
+      }
+      scroll();
+    };
     ta.addEventListener("input", paint);
-    ta.addEventListener("scroll", () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; });
-    ta.addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); ta.setRangeText("    ", ta.selectionStart, ta.selectionEnd, "end"); paint(); } });
+    ta.addEventListener("scroll", scroll);
+    nums.addEventListener("click", (e) => { const n = Number(e.target.textContent); if (onMark && n && e.target !== nums) onMark(n); });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && !readOnly) { e.preventDefault(); ta.setRangeText("    ", ta.selectionStart, ta.selectionEnd, "end"); paint(); }
+      if (e.key === "F9" && onMark) { e.preventDefault(); onMark(caret()); }
+    });
     paint();
-    return { el: h("div", { class: "ed" }, pre, ta), ta, goto(line) {
-      const lines = ta.value.split("\n"); let pos = 0;
-      for (let i = 0; i < Math.max(0, line - 1) && i < lines.length; i++) pos += lines[i].length + 1;
-      ta.focus(); ta.setSelectionRange(pos, pos); ta.scrollTop = Math.max(0, (line - 5) * 19.5); } };
+    return { el: h("div", { class: "ed" }, nums, pre, ta), ta, lines, caret, stand(line) { stand = line; lines(); }, goto(line) {
+      const all = ta.value.split("\n"); let pos = 0;
+      for (let i = 0; i < Math.max(0, line - 1) && i < all.length; i++) pos += all[i].length + 1;
+      ta.focus(); ta.setSelectionRange(pos, pos); ta.scrollTop = Math.max(0, (line - 5) * 19.5); scroll(); } };
   }
 
   // ---------------- page ----------------
+  /* All projects: what goes on in each of them. The editor works on one project. */
+  async function overview(body, projects) {
+    const live = liveBox(null);
+    body.append(h("p", { class: "muted" }, t("ws_choose")), live.el, h("div", { class: "ws-cards" }, byActivity(projects).map((p) => h("div", { class: "card", testid: `ws-project-${p.id}` }, h("h3", { dir: "auto" }, p.name),
+      h("p", { class: "muted small" }, `${label("open_tasks")}: ${p.open_tasks || 0}`),
+      h("button", { class: "btn", testid: `ws-choose-${p.id}`, onclick: () => { useProject(p.id); window.AAI.route(); } }, t("ws_open_project"))))));
+    await live.update();
+  }
   PAGES.workspace = (page) => projectPicker(page, async (pid, body) => {
-    const write = can("project.write"), chatOk = can("task.create");
-    const S = { file: null, ed: null, conv: null, cp: null, task: null };
-    const busy = h("div", { class: "notice hidden", testid: "ws-busy" });
+    const write = can("project.write"), control = write && can("task.control"), chatOk = can("task.create");
+    const S = { file: null, ed: null, conv: null, cp: null, task: null, paths: [], stand: null };
+    const marks = new Map(), live = liveBox(pid, { quiet: true });
+    const busy = h("div", { class: "ws-busy", testid: "ws-busy", role: "status" });
     const progress = window.AAI.developmentProgress.panel("/api/projects/"+pid+"/development-progress");
     let treeSignature = "", activeTab = "", logTask = null, lastLogId = 0, logBox = null;
     const tree = h("div", { class: "ws-tree", testid: "ws-tree" });
@@ -96,13 +138,23 @@
     const edBox = h("div", { class: "ws-edbox", testid: "ws-editor-box" }, h("p", { class: "empty" }, t("ws_open")));
     const side = h("div", { class: "ws-side", testid: "ws-outline" });
 
+    let busySig = "";
+    function drawBusy(d) {
+      const sig = JSON.stringify([d.busy_task, d.hold]);
+      if (sig === busySig) return;
+      busySig = sig;
+      const turn = (what) => guarded(async () => { await api("POST", `/api/projects/${pid}/ws/${what}`); if (what === "release") toast(t("ws_resumed")); await Promise.all([loadTree(), live.update(true)]); });
+      const text = d.hold ? `${t("ws_paused")} ${t("ws_paused_by")}: ${d.hold.by}.${d.busy_task ? ` ${t("ws_stopping")}` : ""}` : d.busy_task ? `${t("ws_busy")} #${d.busy_task}` : "";
+      busy.replaceChildren(h("div", { class: text ? "notice row" : "row end" }, text ? h("span", { dir: "auto" }, text) : null,
+        control ? h("button", { class: `btn small${d.hold || d.busy_task ? " primary" : ""}`, testid: d.hold ? "ws-resume" : "ws-pause", onclick: () => turn(d.hold ? "release" : "hold") }, t(d.hold ? "ws_resume" : "ws_pause")) : null));
+    }
     async function loadTree() {
       const d = await api("GET", `/api/projects/${pid}/ws/tree`);
-      busy.classList.toggle("hidden", !d.busy_task);
-      busy.textContent = d.busy_task ? `${t("ws_busy")} #${d.busy_task}` : "";
+      S.paths = d.files.map((f) => f.path); S.byHand = d.by_hand;
+      drawBusy(d);
       // Hide only internal design cache entries, not approved mocks or source.
       const files = d.files.filter(f=>!f.path.startsWith("docs/aai/.design_cache_v20/"));
-      const signature = JSON.stringify(files.map(f=>[f.path,f.size]));
+      const signature = JSON.stringify([files.map(f=>[f.path,f.size]), Object.keys(d.by_hand)]);
       if (signature === treeSignature) return d;
       treeSignature=signature;
       const scroll=tree.scrollTop;
@@ -112,24 +164,65 @@
         const out = [];
         if (dir !== lastDir) { out.push(h("div", { class: "ws-dir" }, dir || "/")); lastDir = dir; }
         out.push(A({ class: `ws-file${S.file === f.path ? " active" : ""}`, testid: `ws-file-${f.path}`,
-          onclick: () => guarded(() => openFile(f.path)) }, f.path.slice(dir ? dir.length + 1 : 0)));
+          onclick: () => guarded(() => openFile(f.path)) }, f.path.slice(dir ? dir.length + 1 : 0), d.by_hand[f.path] ? h("span", { class: "ws-hand", title: t("ws_by_hand").replace("{by}", () => d.by_hand[f.path].by) }, " ✎") : null));
         return out;
       }));
       tree.scrollTop=scroll;
       return d;
     }
     const unsaved = () => S.ed && !S.ed.ta.readOnly && S.ed.ta.value !== S.saved;
-    async function openFile(path, line) {
-      if (unsaved() && !await confirmed(t("ws_unsaved").replace("{file}", () => S.file), t("ws_discard"))) return;
+    const marksOf = (path) => { if (!marks.has(path)) marks.set(path, new Set()); return marks.get(path); };
+    /* Saves the text of the editor. The server says so when somebody changed the file in the meantime. */
+    async function save(over) {
+      const text = S.ed.ta.value, path = S.file;
+      let r;
+      try { r = await api("PUT", `/api/projects/${pid}/ws/file`, { path, content: text, ...(over ? {} : { base_sha: S.sha }) }); } catch (e) {
+        if (e.status !== 409) throw e;
+        const box = dialog(t("ws_conflict"), [h("p", { dir: "auto" }, `${path}: ${t("ws_conflict_text")}`), h("div", { class: "row end" },
+          h("button", { class: "btn", testid: "ws-keep-editing", onclick: () => box.close() }, t("ws_keep_editing")),
+          h("button", { class: "btn", testid: "ws-theirs", onclick: () => guarded(async () => { box.close(); S.saved = S.ed.ta.value; await openFile(path); }) }, t("ws_theirs")),
+          h("button", { class: "btn danger", testid: "ws-mine", onclick: () => guarded(async () => { box.close(); await save(true); }) }, t("ws_mine")))], "ws-conflict");
+        return false;
+      }
+      S.saved = text; S.sha = r.sha; toast(`${t("ws_saved")} #${r.checkpoint}`);
+      await Promise.all([loadCps(), loadTree()]); drawHead();
+      return true;
+    }
+    function drawHead() {
+      const d = S.info, hand = (S.byHand || {})[S.file];
+      edHead.replaceChildren(h("span", {}, h("b", { testid: "ws-path", dir: "ltr" }, S.file), h("span", { class: "muted small" }, ` ${d.language || ""} · ${d.size} B`)),
+        h("span", { class: "row" }, write && d.editable ? h("button", { class: "btn small primary", testid: "ws-save", onclick: () => guarded(() => save()) }, t("ws_save")) : null,
+          write ? h("button", { class: "btn small danger", testid: "ws-delete", onclick: () => guarded(remove) }, t("ws_delete_file")) : null),
+        hand ? h("div", { class: "ws-note small", testid: "ws-by-hand" }, h("span", { dir: "auto" }, `✎ ${t("ws_by_hand").replace("{by}", () => hand.by)}`), " ",
+          write ? h("button", { class: "btn small", testid: "ws-hand-back", onclick: () => guarded(async () => { await api("POST", `/api/projects/${pid}/ws/hand-back?path=${encodeURIComponent(S.file)}`); toast(t("ws_handed_back")); await loadTree(); drawHead(); }) }, t("ws_hand_back")) : null) : null,
+        !d.binary && !d.editable ? h("p", { class: "ws-note muted small" }, t("ws_read_only")) : null);
+    }
+    async function remove() {
+      const path = S.file;
+      if (!await confirmed(t("ws_delete_sure").replace("{file}", () => path), t("ws_delete_file"))) return;
+      const r = await api("DELETE", `/api/projects/${pid}/ws/file?path=${encodeURIComponent(path)}`);
+      toast(`${t("ws_deleted")} #${r.checkpoint}`);
+      marks.delete(path); S.file = null; S.ed = null; edHead.replaceChildren(); side.replaceChildren(); edBox.replaceChildren(h("p", { class: "empty" }, t("ws_open")));
+      await Promise.all([loadCps(), loadTree()]);
+    }
+    function newFile() {
+      const path = h("input", { testid: "ws-new-path", dir: "ltr", required: true, value: S.file && S.file.includes("/") ? S.file.slice(0, S.file.lastIndexOf("/") + 1) : "" });
+      const box = dialog(t("ws_new_file"), h("form", { class: "form", onsubmit: (e) => { e.preventDefault(); guarded(async () => {
+        const name = path.value.trim();
+        const r = await api("PUT", `/api/projects/${pid}/ws/file`, { path: name, content: "", new: true });
+        box.close(); await loadTree(); await openFile(r.path); }); } }, h("label", {}, h("span", {}, t("ws_new_path")), path), h("div", { class: "row end" }, h("button", { class: "btn primary", testid: "ws-new-create" }, t("ws_create")))), "ws-new-file");
+    }
+    /* quiet: shown for the debugger; text that is not saved stays on the screen. */
+    async function openFile(path, line, quiet) {
+      if (path === S.file && S.ed && quiet) { S.ed.goto(line); return; }
+      if (unsaved()) { if (quiet || path === S.file && line) { if (path === S.file) S.ed.goto(line); return; } if (!await confirmed(t("ws_unsaved").replace("{file}", () => S.file), t("ws_discard"))) return; }
       const d = await api("GET", `/api/projects/${pid}/ws/file?path=${encodeURIComponent(path)}`);
-      S.file = path;
-      edHead.replaceChildren(h("b", { testid: "ws-path" }, path), h("span", { class: "muted small" }, ` ${d.language || ""} · ${d.size} B`),
-        write && !d.binary ? h("button", { class: "btn small primary", testid: "ws-save", onclick: () => guarded(async () => {
-          const r = await api("PUT", `/api/projects/${pid}/ws/file`, { path, content: S.ed.ta.value });
-          S.saved = S.ed.ta.value; toast(`${t("ws_saved")} #${r.checkpoint}`); await loadCps(); }) }, t("ws_save")) : null);
+      S.file = path; S.sha = d.sha; S.info = d;
+      drawHead();
       if (d.binary) { edBox.replaceChildren(h("p", { class: "muted" }, tr("Binary file"))); S.ed = null; }
-      else { S.ed = editor(d.content, d.language, !write); S.saved = S.ed.ta.value; edBox.replaceChildren(S.ed.el);
+      else { S.ed = editor(d.content, d.language, !write || !d.editable, () => marksOf(path), ["python", "java"].includes(d.language) ? (n) => guarded(() => run.mark(path, n)) : null); S.saved = S.ed.ta.value; edBox.replaceChildren(S.ed.el);
         S.ed.ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); const b = edHead.querySelector("[data-testid=ws-save]"); if (b) b.click(); } });
+        if (S.stand && S.stand.file === path) S.ed.stand(S.stand.line);
         if (line) S.ed.goto(line); }
       const deps = await api("GET", `/api/projects/${pid}/ws/deps?path=${encodeURIComponent(path)}`);
       side.replaceChildren(h("h4", {}, t("ws_outline")),
@@ -301,7 +394,12 @@
         h("h4", {}, tr("Requirements, stories, tests and decisions (traceability documents)")),
         docs.length ? h("ul", { class: "ws-list" }, docs.map((f) => h("li", {}, A({ onclick: () => guarded(() => openFile(f.path)) }, f.path)))) : h("p", { class: "empty" }, t("no_data")));
     }
-    const TABS = { changes: ["ws_changes", changesTab], terminal: ["ws_terminal", terminalTab], tasks: ["ws_tasks", tasksTab], logs: ["ws_logs", logsTab], context: ["ws_context", contextTab] };
+    const run = runPanel({ pid, marks, files: () => S.paths, current: () => S.file, open: openFile, alive: () => live.el.isConnected,
+      save: async () => { if (unsaved() && !await save()) throw new Error(t("ws_conflict")); },
+      marked: (file) => { if (S.ed && S.file === file) S.ed.lines(); },
+      now: (file, line) => { S.stand = file ? { file, line } : null; if (S.ed) S.ed.stand(file === S.file ? line : 0); } });
+    const runTab = async () => { panel.replaceChildren(run.el); await run.load(); };
+    const TABS = { run: ["rn_tab", runTab], changes: ["ws_changes", changesTab], terminal: ["ws_terminal", terminalTab], tasks: ["ws_tasks", tasksTab], logs: ["ws_logs", logsTab], context: ["ws_context", contextTab] };
     function show(key) {
       activeTab=key;
       tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("primary", b.dataset.k === key));
@@ -309,11 +407,11 @@
     }
     tabs.append(...Object.entries(TABS).map(([k, [label]]) => { const b = h("button", { class: "btn small", testid: `ws-tab-${k}`, onclick: () => show(k) }, t(label)); b.dataset.k = k; return b; }));
 
-    body.replaceChildren(busy, h("div", { class: "ws-grid" },
-      h("div", { class: "card ws-left" }, h("h3", {}, t("ws_files")), h("div", { class: "row" }, q, mode), results, tree),
+    body.replaceChildren(live.el, busy, h("div", { class: "ws-grid" },
+      h("div", { class: "card ws-left" }, h("div", { class: "card-head" }, h("h3", {}, t("ws_files")), write ? h("button", { class: "btn small", testid: "ws-new-file-button", onclick: newFile }, t("ws_new_file")) : null), h("div", { class: "row" }, q, mode), results, tree),
       h("div", { class: "card ws-center" }, edHead, h("div", { class: "ws-center-grid" }, edBox, side)),
       chat), h("div", { class: "card" }, tabs, panel), progress.el);
-    await Promise.all([loadTree(),progress.update()]);
+    await Promise.all([loadTree(), progress.update(), live.update()]);
     await loadConvs();
     show("changes");
     every(5000, async () => {
@@ -321,6 +419,6 @@
       await progress.update();
       if(activeTab==="logs")await logsTab();
     });
-    every(15000, async () => { if(progress.el.isConnected)await loadTree(); });
-  });
+    every(5000, async () => { if (live.el.isConnected) await loadTree(); });
+  }, null, { all: overview });
 })();

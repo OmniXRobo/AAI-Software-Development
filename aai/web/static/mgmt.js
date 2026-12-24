@@ -1,7 +1,7 @@
 /* Management: AI Command Center and Agent Performance Scorecard. All text is inserted with textContent. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, voiceInput, PAGES, can, toast } = window.AAI;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, voiceInput, PAGES, can, toast, projectScope, ALL_PROJECTS } = window.AAI;
 
   Object.assign(window.I18N.en, {
     g_management: "Management", command: "AI Command Center", scorecard: "Agent Scorecard",
@@ -58,7 +58,8 @@
         r.link ? h("a", { href: r.link, testid: "cc-ref" }, `${r.type} ${r.label}`) : h("span", { class: "muted" }, `${r.type} ${r.label}`))) : null)));
   }
 
-  PAGES.command = async (page) => {
+  PAGES.command = (page) => projectScope(page, command, { first: ALL_PROJECTS });
+  async function command(pid, page) {
     const lang = () => (document.documentElement.lang === "ar" ? "ar" : "en");
     const q = h("textarea", { rows: 2, testid: "cc-question", placeholder: t("cc_placeholder"), maxlength: 1000 });
     const out = h("div", { testid: "cc-answer" });
@@ -67,7 +68,7 @@
       if (text) q.value = text;
       if (!q.value.trim()) return;
       out.replaceChildren(h("p", { class: "muted" }, "…"));
-      const r = await api("POST", "/api/command/ask", { question: q.value, lang: lang() });
+      const r = await api("POST", "/api/command/ask", { question: q.value, lang: lang(), project_id: pid });
       out.replaceChildren(h("div", { class: "card" },
         h("div", { class: "row" }, pill(r.mode === "model_summary" ? "estimate" : "verified"),
           h("span", { class: "muted" }, r.mode === "model_summary" ? t("cc_mode_model") : t("cc_mode_records"))),
@@ -90,17 +91,18 @@
         (EXAMPLES[lang()] || EXAMPLES.en).map((x) => h("button", { class: "btn", onclick: () => ask(x) }, x))))),
     out, h("div", { class: "card" }, hist));
     await loadHistory();
-  };
+  }
 
   const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(v * 100)}%`);
   const num = (v) => (v === null || v === undefined ? "—" : v);
 
-  PAGES.scorecard = async (page) => {
+  PAGES.scorecard = (page) => projectScope(page, scorecard, { first: ALL_PROJECTS });
+  async function scorecard(pid, page) {
     const group = h("select", { testid: "sc-group" }, h("option", { value: "agent" }, t("sc_by_agent")), h("option", { value: "model" }, t("sc_by_model")));
     const days = h("select", { testid: "sc-days" }, [0, 7, 30, 90].map((n) => h("option", { value: n }, n ? t("sc_days").replace("{n}", n) : t("sc_all"))));
     const body = h("div");
     const load = async () => {
-      const d = await api("GET", `/api/scorecard?group=${group.value}&days=${days.value}`);
+      const d = await api("GET", `/api/scorecard?group=${group.value}&days=${days.value}${pid ? `&project_id=${pid}` : ""}`);
       const cols = ["name", "quality", "assigned", "completed", "verified_successful", "failed", "reopened", "first_time_right",
         "build_success", "test_success", "defects_corrected", "avg_complexity", "avg_run_seconds", "retry_frequency", "tool_error_rate", "tokens"];
       const rows = d.rows.map((r) => ({ ...r, quality: pct(r.quality_score), first_time_right: pct(r.first_time_right),
@@ -117,16 +119,17 @@
     days.addEventListener("change", () => guarded(load));
     page.append(h("div", { class: "card row" }, group, h("span", {}, t("sc_period")), days), body);
     await load();
-  };
+  }
 
   const field = (label, el) => h("label", {}, h("span", {}, label), el);
   const opts = (vals, prefix) => vals.map((v) => h("option", { value: v }, t(`${prefix}${v}`)));
   const WEEKDAYS = { en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     ar: ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"] };
 
-  PAGES.reports = async (page) => {
-    const [d, projects] = await Promise.all([api("GET", "/api/reports"), api("GET", "/api/projects")]);
-    const projSel = () => h("select", { testid: "rp-project" }, h("option", { value: "" }, t("rp_all")), projects.map((p) => h("option", { value: p.id }, p.name)));
+  PAGES.reports = (page) => projectScope(page, reports, { first: ALL_PROJECTS });
+  async function reports(pid, page, projects) {
+    const load = () => api("GET", `/api/reports${pid ? `?project_id=${pid}` : ""}`), d = await load();
+    const projSel = () => { const el = h("select", { testid: "rp-project" }, h("option", { value: "" }, t("rp_all")), projects.map((p) => h("option", { value: p.id }, p.name))); if (pid) el.value = String(pid); return el; };
     const kind = h("select", { testid: "rp-kind" }, opts(d.kinds, "rp_"));
     const format = h("select", { testid: "rp-format" }, d.formats.map((x) => h("option", { value: x }, x.toUpperCase())));
     const language = h("select", { testid: "rp-language" }, opts(d.languages, "rp_"));
@@ -142,7 +145,7 @@
         h("td", {}, t(`rp_${r.language}`)), h("td", {}, pill(r.status), r.error ? h("div", { class: "muted" }, r.error) : null), h("td", {}, r.created_by),
         h("td", {}, fmt(r.created_at)), h("td", { dir: "ltr", class: "muted" }, (r.sha256 || "").slice(0, 12)),
         h("td", {}, r.status === "completed" ? download(r) : null)))))) : h("p", { class: "empty" }, t("no_data")));
-    const reload = async () => { const x = await api("GET", "/api/reports"); renderRuns(x.runs); renderScheds(x.schedules); };
+    const reload = async () => { const x = await load(); renderRuns(x.runs); renderScheds(x.schedules); };
     const gen = h("button", { class: "btn primary", testid: "rp-generate", onclick: () => guarded(async () => {
       gen.disabled = true;
       try {
@@ -180,5 +183,5 @@
       field(t("rp_kind"), kind), field(t("rp_format"), format), field(t("rp_language"), language), field(t("rp_project"), project),
       field(t("rp_days"), days)), gen), h("div", { class: "card" }, runs), h("div", { class: "card" }, scheds));
     renderRuns(d.runs); renderScheds(d.schedules);
-  };
+  }
 })();

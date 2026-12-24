@@ -2,7 +2,7 @@
    manager. Map positions come only from imported data; a trip's status changes only by a recorded event. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, PAGES } = window.AAI;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, PAGES, projectScope, ALL_PROJECTS } = window.AAI;
   const SVG = "http://www.w3.org/2000/svg";
 
   Object.assign(window.I18N.en, {
@@ -102,8 +102,9 @@
     return { wrap, draw, fit };
   }
 
-  PAGES.maps = async (page) => {
-    const [layers, projects] = await Promise.all([api("GET", "/api/maps/layers"), api("GET", "/api/projects")]);
+  PAGES.maps = (page) => projectScope(page, maps, { first: ALL_PROJECTS });
+  async function maps(pid, page, projects) {
+    const layers = await api("GET", `/api/maps/layers${pid ? `?project_id=${pid}` : ""}`);
     const state = { layers, visible: new Set(layers.map((l) => l.id)), vectors: [], filter: "*" };
     for (const l of layers.filter((x) => x.kind === "geojson")) state.vectors.push({ layer: l, fc: await api("GET", `/api/maps/layers/${l.id}/geojson`) });
     const m = mapView(state);
@@ -128,6 +129,7 @@
     if (can("project.write")) {
       const file = h("input", { type: "file", accept: ".geojson,.json,.mbtiles", testid: "map-file" }); const name = h("input", {}); const attr = h("input", { placeholder: "© OpenStreetMap contributors, ODbL" });
       const proj = h("select", {}, h("option", { value: "" }, "—"), projects.map((p) => h("option", { value: p.id }, p.name)));
+      if (pid) proj.value = String(pid);
       page.append(h("div", { class: "card" }, h("h3", {}, t("mp_import")), h("div", { class: "grid-2" }, field(t("mp_file"), file), field(t("name"), name), field(t("mp_attr"), attr), field(t("mp_project"), proj)),
         h("button", { class: "btn primary", onclick: () => guarded(async () => {
           const fl = file.files[0]; if (!fl) return;
@@ -137,7 +139,7 @@
         }) }, t("mp_import"))));
     }
     requestAnimationFrame(() => m.fit());
-  };
+  }
 
   // ---------------- patches and versions ----------------
   PAGES.versions = async (page) => {

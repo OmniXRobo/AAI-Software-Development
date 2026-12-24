@@ -142,13 +142,16 @@
   }
 
   // ---------------- dashboard ----------------
-  PAGES.dashboard = async (page) => {
+  PAGES.dashboard = (page) => projectScope(page, dashboard, { first: ALL });
+  async function dashboard(pid, page) {
+    const only = (path) => (pid ? `${path}${path.includes("?") ? "&" : "?"}project_id=${pid}` : path);
+    const live = can("project.read") ? window.AAI.liveBox(pid) : null;
     let dp = null, dpId = null, last = "";
     const render = async () => {
-      const [d, approvals, pipelines] = await Promise.all([api("GET", "/api/dashboard"),
-        can("project.read") ? api("GET", "/api/approvals?status=pending&limit=20") : [], can("project.read") ? api("GET", "/api/pipelines") : []]);
+      const [d, approvals, pipelines] = await Promise.all([api("GET", only("/api/dashboard")),
+        can("project.read") ? api("GET", only("/api/approvals?status=pending&limit=20")) : [], can("project.read") ? api("GET", only("/api/pipelines")) : []]);
       $("kill-indicator").classList.toggle("hidden", !d.kill_switch);
-      navCount("approvals", d.approvals_pending);
+      navCount("approvals", d.approvals_pending_all ?? d.approvals_pending);
       const candidate = can("project.read") && (d.recent_tasks || []).filter((x) => x.agent_id === "autonomous_coding")
         .sort((a, b) => Number(["running", "paused", "queued"].includes(b.status)) - Number(["running", "paused", "queued"].includes(a.status)) || b.id - a.id)[0];
       if (candidate && candidate.id !== dpId) {
@@ -184,12 +187,12 @@
         h("p", { class: "muted small" }, `${t("measured_since")}: ${perf.started_at ? fmt(perf.started_at) : "—"}. ${t("latency_note")}`), table(cols, perf.current),
         h("h4", {}, t("older_usage")), table(cols, perf.historical), h("h4", {}, t("model_queues")),
         table(["endpoint", "in_flight", "waiting", "max_concurrency", "configured_max_concurrency"], Object.entries(perf.queues || {}).map(([endpoint, q]) => ({ endpoint, ...q })))) : null;
-      page.replaceChildren(stats, h("div", { class: "split" }, h("div", {}, needs, dp ? dp.el : null, recent), h("div", {}, shortcuts(), usage)), ...(performance ? [performance] : []));
+      page.replaceChildren(stats, h("div", { class: "split" }, h("div", {}, live ? live.el : null, needs, dp ? dp.el : null, recent), h("div", {}, shortcuts(), usage)), ...(performance ? [performance] : []));
       if (dp) await dp.update();
     };
-    await render();
+    await Promise.all([render(), live ? live.update() : null]);
     every(5000, render);
-  };
+  }
   const shortcuts = () => h("div", { class: "card", testid: "shortcuts" }, h("h3", {}, t("shortcuts")), h("div", { class: "row" },
     can("project.create") ? h("a", { class: "btn primary", href: "#/projects/new" }, t("new_project")) : null, can("project.read") ? h("a", { class: "btn", href: "#/pipeline" }, t("pipeline")) : null,
     can("project.read") ? h("a", { class: "btn", href: "#/workspace" }, t("workspace")) : null, h("button", { class: "btn", onclick: goTo }, t("go_to"))));
@@ -199,15 +202,18 @@
   }
 
   // ---------------- projects ----------------
-  PAGES.projects = async (page, arg) => {
-    if (arg && arg !== "new") return projectDetail(page, Number(arg));
-    const projects = await api("GET", "/api/projects");
+  PAGES.projects = (page, arg) => projectScope(page, async (pid, body, projects) => {
     const add = can("project.create") ? h("button", { class: "btn primary", testid: "project-new-button", onclick: newProject }, t("new_project")) : null;
-    page.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("projects")), add),
+    if (arg === "new" && add) { history.replaceState(null, "", "#/projects"); newProject(); }
+    if (pid || Number(arg)) {
+      if (add) body.append(h("div", { class: "row end" }, add));
+      return projectDetail(body, pid || Number(arg));
+    }
+    body.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("projects")), add),
       projects.length ? table(["name", "scenario", "automation_mode", "tasks", "open_tasks", "created_at"], projects, (p) => { location.hash = `#/projects/${p.id}`; }, "projects-table")
         : empty(t("first_project"))));
-    if (arg === "new" && add) { history.replaceState(null, "", "#/projects"); newProject(); }
-  };
+    return null;
+  }, { wanted: Number(arg) || null, first: ALL });
   function newProject() {
     const choice = (name, values, testid) => h("select", { name, testid }, values.map((s) => h("option", { value: s }, label(s))));
     const about = h("textarea", { name: "description", testid: "project-description" });
@@ -217,7 +223,7 @@
       h("div", { class: "two" },
         h("label", {}, h("span", {}, t("scenario")), choice("scenario", ["new_application", "maintenance", "integration", "modernization"], "project-scenario")),
         h("label", {}, h("span", {}, t("program_language")), choice("language", ["java", "dotnet", "php", "python", "javascript", "typescript", "other"], "project-language")),
-        h("label", {}, h("span", {}, t("mode")), choice("automation_mode", ["semi_automatic", "fully_automatic"], "project-mode")),
+        h("label", {}, h("span", {}, t("mode")), choice("automation_mode", ["semi_automatic", "fully_automatic", "autopilot"], "project-mode")),
         h("label", {}, h("span", {}, t("department")), h("input", { name: "department", testid: "project-department" }))),
       h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path", dir: "ltr" })),
       h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create"))));
@@ -233,7 +239,7 @@
 
   async function projectDetail(page, pid) {
     const [p, tasks, pipelines] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/tasks?project_id=${pid}&view=list`), api("GET", `/api/pipelines?project_id=${pid}`)]);
-    useProject(pid);
+    const live = window.AAI.liveBox(pid);
     const k = p.knowledge, go = (key) => h("a", { class: "btn", href: `#/${key}` }, t(key));
     const fact = (name, value) => h("div", {}, h("dt", {}, name), h("dd", { dir: "auto" }, value || "—"));
     page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status)),
@@ -242,7 +248,8 @@
         fact(t("source_code"), `${num(k.files)} ${t("files_word")} · ${num(k.lines)} ${t("lines_word")} · ${num(k.symbols)} ${t("symbols_word")}`), fact(t("folder"), h("code", { dir: "ltr" }, p.workspace))),
       h("div", { class: "row" }, go("pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"),
         can("knowledge.index") ? h("button", { class: "btn", testid: "project-index-button", onclick: () => guarded(async () => {
-          const s = await api("POST", `/api/projects/${pid}/index`); toast(show(s)); route(); }) }, t("index_code")) : null)));
+          const s = await api("POST", `/api/projects/${pid}/index`); toast(show(s)); route(); }) }, t("index_code")) : null), window.AAI.approvalMode(p, route)), live.el);
+    await live.update();
     if (pipelines.length) page.append(h("div", { class: "card" }, h("h3", {}, t("pipeline")),
       table(["id", "title", "status", "cycle", "created_at"], pipelines, (x) => { location.hash = `#/pipeline/${x.id}`; }, "project-pipelines")));
     page.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("tasks_word")), can("task.create") ? h("button", { class: "btn primary", testid: "task-new-button", onclick: () => guarded(async () => {
@@ -283,7 +290,10 @@
   const LANES = ["queued", "waiting_approval", "running", "paused", "succeeded", "failed", "blocked", "cancelled", "rejected"];
   // Opening a card draws the page again; the board keeps the place the user scrolled to.
   const boardScroll = { left: 0, lanes: {} };
-  PAGES.workflow = async (page, arg) => {
+  PAGES.workflow = async (page, arg) => projectScope(page, (pid, body, projects) => workflow(body, arg, pid, projects),
+    { wanted: arg && chosenProject() !== ALL ? (await api("GET", `/api/tasks/${Number(arg)}`)).project_id : null, first: ALL });
+  async function workflow(page, arg, pid, projects) {
+    const names = new Map(projects.map((p) => [p.id, p.name])), live = window.AAI.liveBox(pid, { quiet: true });
     let selected = arg ? Number(arg) : null;
     let lastEvent = 0, lastLaneSignature = "", lastTaskSignature = "", progress = null, lanesDrawn = false;
     const lanesEl = h("div", { class: "lanes", testid: "workflow-lanes" });
@@ -295,10 +305,10 @@
     lanesEl.addEventListener("scroll", () => { if (lanesEl.isConnected) boardScroll.left = lanesEl.scrollLeft; });
     const detail = h("div", { class: "card", testid: "task-detail" }, empty(t("pick_task")));
     const timeline = h("ul", { class: "timeline", testid: "task-timeline" });
-    page.append(h("div", { class: "card board" }, lanesEl), detail);
+    page.append(live.el, h("div", { class: "card board" }, lanesEl), detail);
 
     const renderLanes = async () => {
-      const tasks = await api("GET", "/api/tasks?view=list");
+      const tasks = await api("GET", `/api/tasks?view=list${pid ? `&project_id=${pid}` : ""}`);
       const sig = JSON.stringify(tasks.map(x=>[x.id,x.status,x.title,x.error]));
       if(sig===lastLaneSignature)return;
       lastLaneSignature=sig;
@@ -312,7 +322,7 @@
         laneParts[lane].list.replaceChildren(...items.map((x) => h("a", { class: `task-card s-line-${lane}${x.id === selected ? " selected" : ""}`, testid: `task-card-${x.id}`,
           href: `#/workflow/${x.id}`, "aria-current": x.id === selected ? "true" : null },
           h("div", { class: "t", dir: "auto" }, `#${x.id} ${x.title}`), h("div", { class: "muted small" }, `${label(x.agent_id)} · ${label(x.stage)}`),
-          x.error ? h("div", { class: "error" }, x.error.slice(0, 120)) : null)));
+          pid || !names.get(x.project_id) ? null : h("div", { class: "muted small", dir: "auto" }, names.get(x.project_id)), x.error ? h("div", { class: "error" }, x.error.slice(0, 120)) : null)));
       }
       if (first) {
         for (const lane of LANES) laneParts[lane].list.scrollTop = boardScroll.lanes[lane] || 0;
@@ -368,10 +378,10 @@
         timeline.prepend(eventItem(ev));
       }
     };
-    await Promise.all([renderLanes(), renderDetail()]);
+    await Promise.all([live.update(), renderLanes(), renderDetail()]);
     every(4000, renderLanes);
     every(3000, renderDetail);
-  };
+  }
 
   function eventItem(ev) {
     const d = ev.data || {};
@@ -393,13 +403,17 @@
   // ---------------- approvals ----------------
   PAGES.approvals = async (page, arg) => {
     if (arg) return approvalDetail(page, Number(arg));
-    const rows = await api("GET", "/api/approvals");
-    const cols = ["id", "title", "stage", "status", "requested_by", "requested_at"], open = (a) => { location.hash = `#/approvals/${a.id}`; };
+    return projectScope(page, approvals, { first: ALL });
+  };
+  async function approvals(pid, page, projects) {
+    const names = new Map(projects.map((p) => [p.id, p.name]));
+    const rows = (await api("GET", `/api/approvals${pid ? `?project_id=${pid}` : ""}`)).map((a) => ({ ...a, project: names.get(a.project_id), status: a.automatic && a.status === "approved" ? "approved_automatically" : a.status }));
+    const cols = ["id", "title", ...(pid ? [] : ["project"]), "stage", "status", "requested_by", "requested_at"], open = (a) => { location.hash = `#/approvals/${a.id}`; };
     const wait = rows.filter((a) => a.status === "pending"), done = rows.filter((a) => a.status !== "pending");
     page.append(h("div", { class: "card" }, h("h3", {}, `${t("waiting_decision")} (${num(wait.length)})`),
       wait.length ? table(cols, wait, open, "approvals-table") : h("p", { class: "all-good" }, icon("check"), t("nothing_waits"))),
       done.length ? h("div", { class: "card" }, h("h3", {}, t("decided")), table(cols, done, open, "approvals-decided")) : "");
-  };
+  }
   // User story -> acceptance criteria -> test cases (pipeline page and approvals)
   function criteriaTree(tr) {
     const tfs = (x) => (x.tfs_id ? h("span", { class: "muted" }, ` TFS ${x.tfs_id}`) : null);
@@ -432,6 +446,7 @@
       a.criteria_tree && a.criteria_tree.stories.length ? h("div", {}, h("h4", {}, t("ac_title")), criteriaTree(a.criteria_tree)) : null,
       (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), h("pre", {}, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
+      a.automatic ? h("p", { class: "notice", testid: "approval-automatic" }, t("approved_automatically_by").replace("{by}", () => a.automatic.by), ` · ${fmt(a.automatic.at)}`) : null,
       a.decisions.length ? table(["username", "role", "decision", "comment", "ts"], a.decisions) : null,
       a.status === "pending" && can("approval.decide") ? h("div", {},
         h("label", {}, h("span", {}, t("comment")), comment),
@@ -442,27 +457,74 @@
   }
 
   // ---------------- business rules / data matrix / workspace ----------------
-  /* The project the person works on is remembered, so every screen opens on it. */
+  /* One project list for every page that shows project data. What the person chooses in it is remembered, and every
+     other page opens on it: one project, or all of them. */
+  const ALL = "all", openSections = new Map();
+  const chosenProject = () => String(S.project || localGet("aai.project", ""));
   function useProject(id) { S.project = id; localSet("aai.project", id); }
-  async function projectPicker(page, onPick, wanted) {
-    const projects = await api("GET", "/api/projects");
-    if (!projects.length) {
-      page.append(h("div", { class: "card" }, empty(t("first_project"), can("project.create") ? h("button", { class: "btn primary", onclick: newProject }, t("new_project")) : null)));
-      return;
-    }
-    const last = Number(wanted || S.project || localGet("aai.project", 0));
-    const start = projects.find((p) => p.id === last) || [...projects].sort((a, b) => (b.open_tasks || 0) - (a.open_tasks || 0) || b.id - a.id)[0];
-    const sel = h("select", { testid: "project-picker" }, projects.map((p) => h("option", { value: p.id }, p.name)));
-    sel.value = String(start.id);
-    const body = h("div");
-    const open = async () => { useProject(Number(sel.value)); await onPick(Number(sel.value), body); };
+  const byActivity = (projects) => [...projects].sort((a, b) => (b.open_tasks || 0) - (a.open_tasks || 0) || b.id - a.id);
+  /* draw(pid, body, projects) shows one project; draw(null, body, projects) shows all of them.
+     wanted: the project of the item in the address. first: what a person sees who never chose ("all" or "busiest"). */
+  async function projectScope(page, draw, { wanted, first } = {}) {
+    const projects = can("project.read") ? await api("GET", "/api/projects") : [];
+    const holder = h("div");
+    const open = async (value) => {
+      const body = h("div");  // a slow answer for the project chosen before cannot write into this one
+      holder.replaceChildren(body);
+      if (!projects.length || value === ALL) return draw(null, body, projects);
+      return draw(Number(value), body, projects);
+    };
+    if (!projects.length) { page.append(holder); await open(ALL); return; }
+    const known = (id) => projects.some((p) => String(p.id) === String(id));
+    const last = chosenProject();
+    const start = known(wanted) ? String(wanted) : last === ALL || known(last) ? last : first === ALL ? ALL : String(byActivity(projects)[0].id);
+    if (known(wanted) && last !== ALL) useProject(Number(wanted));
+    const sel = h("select", { testid: "project-picker" }, h("option", { value: ALL }, t("all_projects")), projects.map((p) => h("option", { value: p.id }, p.name)));
+    sel.value = start;
     sel.addEventListener("change", () => {
-      // An address that names a pipeline of the other project no longer fits.
+      useProject(sel.value === ALL ? ALL : Number(sel.value));
+      // An address that names an item of the other project no longer fits.
       const [key, arg] = location.hash.replace(/^#\//, "").split("/");
-      if (arg) { useProject(Number(sel.value)); location.hash = `#/${key}`; } else { S.timers.forEach(clearInterval); S.timers = []; body.replaceChildren(skeleton()); guarded(open); }
+      if (arg) { location.hash = `#/${key}`; return; }
+      S.timers.forEach(clearInterval); S.timers = [];
+      guarded(() => open(sel.value));
+      if (!holder.firstChild.hasChildNodes()) { const wait = skeleton(), body = holder.firstChild; body.append(wait); new MutationObserver((c, o) => { if (body.childNodes.length > 1 || body.firstChild !== wait) { wait.remove(); o.disconnect(); } }).observe(body, { childList: true }); }
     });
-    page.append(h("div", { class: "picker" }, h("label", { class: "inline" }, h("span", {}, t("project")), sel)), body);
-    await open();
+    page.append(h("div", { class: "picker" }, h("label", { class: "inline" }, h("span", {}, t("project")), sel)), holder);
+    await open(start);
+  }
+  /* A page that is about one project. With "All projects" it shows one part for each project, drawn when it is opened;
+     all(body, projects) replaces that for pages where it makes no sense. */
+  function projectPicker(page, onPick, wanted, { all } = {}) {
+    return projectScope(page, async (pid, body, projects) => {
+      if (!projects.length) {
+        body.append(h("div", { class: "card" }, empty(t("first_project"), can("project.create") ? h("button", { class: "btn primary", onclick: newProject }, t("new_project")) : null)));
+        return null;
+      }
+      if (pid) return onPick(pid, body);
+      return all ? all(body, projects) : projectSections(body, projects, onPick);
+    }, { wanted });
+  }
+  async function projectSections(body, projects, onPick) {
+    const key = location.hash.split("/")[1] || "", sorted = byActivity(projects);
+    const open = openSections.get(key) || new Set(sorted.slice(0, 3).map((p) => p.id));
+    openSections.set(key, open);
+    const drawing = [];
+    body.append(...sorted.map((p) => {
+      const inner = h("div", { class: "section-body" });
+      let drawn = false;
+      const show = async () => {
+        if (drawn) return;
+        drawn = true;
+        inner.replaceChildren(skeleton());
+        try { const part = h("div"); await onPick(p.id, part); inner.replaceChildren(part); } catch (e) { drawn = false; inner.replaceChildren(h("p", { class: "error", role: "alert" }, e.message)); }
+      };
+      const box = h("details", { class: "project-section", open: open.has(p.id), testid: `project-section-${p.id}`, ontoggle: () => { if (box.open) { open.add(p.id); show(); } else open.delete(p.id); } },
+        h("summary", {}, h("span", { dir: "auto" }, p.name), p.open_tasks ? h("span", { class: "muted small" }, ` · ${num(p.open_tasks)} ${t("open_tasks_word")}`) : null), inner);
+      if (open.has(p.id)) drawing.push(show());
+      return box;
+    }));
+    await Promise.all(drawing);
   }
   PAGES.rules = (page) => projectPicker(page, async (pid, body) => {
     const { rules, conflicts } = await api("GET", `/api/projects/${pid}/rules`);
@@ -479,9 +541,6 @@
     const m = await api("GET", `/api/projects/${pid}/matrix`);
     body.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("cascade_order")), readable(m.order),
       table(["screen", "field", "parent_fields", "body", "status"], m.rows, null, "matrix-table")));
-  });
-  PAGES.workspace = (page) => projectPicker(page, async (pid, body) => {
-    body.replaceChildren(await taskForm(pid), h("div", { class: "card" }, taskTable(await api("GET", `/api/tasks?project_id=${pid}`))));
   });
 
   PAGES.scheduler = (page) => projectPicker(page, async (pid, body) => {
@@ -593,7 +652,7 @@
   // ---------------- delivery pipeline (request -> production) ----------------
   PAGES.pipeline = async (page, arg) => projectPicker(page, async (pid, body) => {
     const list = await api("GET", `/api/pipelines?project_id=${pid}`);
-    const parts = [];
+    const parts = [h("div", { class: "card" }, window.AAI.approvalMode(await api("GET", `/api/projects/${pid}`), route))];
     const active = list.find((p) => !["completed", "cancelled"].includes(p.status));
     if (!active && can("task.create")) {
       const req = h("textarea", { rows: 6, testid: "pipeline-request", placeholder: t("pipeline_request_hint") });
@@ -603,14 +662,17 @@
           await api("POST", "/api/pipelines", { project_id: pid, request: req.value }); route(); }) }, t("start_pipeline")))));
     }
     const chosen = list.find((p) => String(p.id) === String(arg)) || active || list[0];
+    const live = window.AAI.liveBox(pid, { quiet: true });
+    parts.push(live.el);
     if (chosen) parts.push(await pipelineView(chosen.id));
     if (list.length > 1) parts.push(h("div", { class: "card" }, h("h3", {}, t("history")),
       table(["id", "title", "status", "cycle", "created_at"], list, (p) => { location.hash = `#/pipeline/${p.id}`; }, "pipelines-table")));
     body.replaceChildren(...parts);
+    await live.update();
     if (chosen && !["completed", "cancelled"].includes(chosen.status)) {
       let last = "";
       every(5000, async () => {
-        const old = document.querySelector("[data-testid=pipeline-view]");
+        const old = body.querySelector("[data-testid=pipeline-view]");
         // Someone who is typing an answer or reading a part they opened must not lose it to a refresh.
         if (!old || (old.contains(document.activeElement) && document.activeElement.matches("input,select,textarea")) || [...old.querySelectorAll("textarea,input[type=text],input:not([type])")].some((x) => x.value)) return;
         const now = JSON.stringify(await api("GET", `/api/pipelines/${chosen.id}`));
@@ -722,11 +784,11 @@
       const more = [s.message ? h("p", { class: "msg", dir: "auto" }, s.message) : null, acts.length ? h("div", { class: "act" }, ...acts) : null];
       const head = [h("span", { class: `n s-mark-${s.status}` }, done ? icon("check") : num(s.seq + 1)), h("strong", { dir: "auto" }, s.title), pill(s.status),
         facts.length ? h("span", { class: "muted small" }, ...facts.flatMap((x, i) => (i ? [" · ", x] : [x]))) : null];
-      return h("li", { class: s === firstOpen ? "current" : done ? "done" : "", id: `stage-${s.key}`, testid: `stage-${s.key}`, "aria-current": s === firstOpen ? "step" : null }, h("div", { class: "head" }, ...head), ...more);
+      return h("li", { class: s === firstOpen ? "current" : done ? "done" : "", id: `stage-${id}-${s.key}`, testid: `stage-${s.key}`, "aria-current": s === firstOpen ? "step" : null }, h("div", { class: "head" }, ...head), ...more);
     };
     // The whole path on one line: how far it is, where it stopped, and one press to any stage.
     const finished = p.stages.filter((s) => ["succeeded", "skipped"].includes(s.status)).length;
-    const jump = (s) => { const el = document.getElementById(`stage-${s.key}`); if (el) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
+    const jump = (s) => { const el = document.getElementById(`stage-${id}-${s.key}`); if (el) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
     const needsPerson = firstOpen && ["waiting", "failed", "blocked"].includes(firstOpen.status);
     const overview = h("div", { class: "card", testid: "pipeline-overview" },
       h("div", { class: "card-head" }, h("h3", {}, `${num(finished)} / ${num(p.stages.length)} ${t("stages_done")}`), h("span", { class: "spacer" }), h("b", { dir: "ltr" }, `${Math.round((finished / Math.max(1, p.stages.length)) * 100)}%`)),
@@ -820,9 +882,10 @@
       ["management_username", "text", "optional; default: the broker user"], ["timeout_seconds", "text", "15"], ["verify_tls", "checkbox", true]],
   };
   const KIND_ADAPTER = { message_broker: "message_broker", tfs: "tfs", database: "database_connections", web_app: "browser_automation", smtp: "smtp", ci_server: "ci_server", deploy_target: "deployment_targets" };
-  async function integrationPage(page, fixedKind) {
-    const [data, projects] = await Promise.all([api("GET", "/api/connections"), api("GET", "/api/projects")]);
-    const rows = data.connections.filter((c) => !fixedKind || c.kind === fixedKind);
+  async function integrationPage(page, fixedKind, pid, projects) {
+    const data = await api("GET", "/api/connections");
+    // A connection for all projects works in every one of them, so it is shown with each.
+    const rows = data.connections.filter((c) => (!fixedKind || c.kind === fixedKind) && (!pid || !c.project_id || c.project_id === pid));
     page.append(h("div", { class: "card", testid: "adapter-status" }, h("h3", {}, t("adapters")),
       Object.entries(data.adapters).filter(([k]) => !fixedKind || KIND_ADAPTER[fixedKind] === k).map(([k, v]) =>
         h("p", {}, h("strong", {}, label(k)), " ", pill(v.available ? "available" : "unavailable"), " ", h("span", { class: "muted" }, v.reason))),
@@ -837,12 +900,13 @@
               : h("input", { name: `cfg_${name}`, placeholder: hint, testid: `conn-${name}` }))));
       };
       kindSel.addEventListener("change", renderFields); renderFields();
+      const forProject = h("select", { name: "project_id", testid: "conn-project" }, h("option", { value: "" }, t("all_projects")), projects.map((p) => h("option", { value: p.id }, p.name)));
+      if (pid) forProject.value = String(pid);
       const f = h("form", { testid: "connection-form" },
         h("div", { class: "two" },
           h("label", {}, h("span", {}, label("kind")), kindSel),
           h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "conn-name" })),
-          h("label", {}, h("span", {}, t("projects")), h("select", { name: "project_id", testid: "conn-project" },
-            h("option", { value: "" }, t("all_projects")), projects.map((p) => h("option", { value: p.id }, p.name)))),
+          h("label", {}, h("span", {}, t("projects")), forProject),
           h("label", {}, h("span", {}, t("secret_label")), h("input", { name: "secret", type: "password", autocomplete: "new-password", testid: "conn-secret" }))),
         fields, h("button", { class: "btn primary", type: "submit", testid: "conn-create-button" }, t("create")));
       f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
@@ -892,10 +956,9 @@
   }
   const FN_EXAMPLE = { name: "driver_trips", description: "Trips of a driver", risk: "read", kind: "http", connection: "fleet-app",
     method: "GET", path: "/api/drivers/{driver}/trips", auth: "bearer", params: { driver: { type: "string", pattern: "[0-9]{1,8}", required: true } } };
-  async function functionsPanel(page) {
-    const projects = await api("GET", "/api/projects");
+  async function functionsPanel(page, pid, projects) {
     if (!projects.length) return;
-    const sel = h("select", { testid: "fn-project" }, projects.map((p) => h("option", { value: p.id }, p.name)));
+    const sel = h("select", { testid: "fn-project" }, projects.filter((p) => !pid || p.id === pid).map((p) => h("option", { value: p.id }, p.name)));
     const body = h("div", {});
     const editor = h("textarea", { rows: 10, testid: "fn-editor" }, JSON.stringify(FN_EXAMPLE, null, 2));
     const render = () => guarded(async () => {
@@ -920,12 +983,12 @@
           await api("POST", `/api/projects/${sel.value}/functions`, JSON.parse(editor.value)); toast(t("saved")); render(); }) }, t("save")))));
     render();
   }
-  PAGES.integration = async (page) => {
-    await integrationPage(page, null);
-    if (can("integrations.manage")) { await emailPanel(page); await functionsPanel(page); }
-  };
-  PAGES.tfs = (page) => integrationPage(page, "tfs");
-  PAGES.database = (page) => integrationPage(page, "database");
+  PAGES.integration = (page) => projectScope(page, async (pid, body, projects) => {
+    await integrationPage(body, null, pid, projects);
+    if (can("integrations.manage")) { await emailPanel(body); await functionsPanel(body, pid, projects); }
+  }, { first: ALL });
+  PAGES.tfs = (page) => projectScope(page, (pid, body, projects) => integrationPage(body, "tfs", pid, projects), { first: ALL });
+  PAGES.database = (page) => projectScope(page, (pid, body, projects) => integrationPage(body, "database", pid, projects), { first: ALL });
 
   // ---------------- agents / LLM / GPU / technology ----------------
   const ADAPTER_SETUP = {
@@ -1100,11 +1163,12 @@
             h("button", { class: "btn small", testid: `policy-delete-${p.id}`, onclick: () => guarded(async () => {
               if (!await confirmed(`${t("delete")}: ${p.description || label(p.resource)}?`, t("delete"))) return; await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete"))))))) : h("p", { class: "muted" }, t("no_data")));
   }
-  PAGES.audit = async (page) => {
-    const d = await api("GET", "/api/audit");
+  PAGES.audit = (page) => projectScope(page, async (pid, body) => audit(body, pid), { first: ALL });
+  async function audit(page, pid) {
+    const d = await api("GET", `/api/audit${pid ? `?project_id=${pid}` : ""}`);
     page.append(h("div", { class: d.chain.ok ? "card" : "card notice" }, d.chain.ok ? h("p", { class: "all-good" }, icon("check"), `${t("audit_ok")} (${num(d.chain.checked)})`) : `${t("audit_broken")} ${d.chain.broken_at}`),
       h("div", { class: "card" }, table(["id", "ts", "actor", "actor_type", "action", "target", "result", "details"], d.records, null, "audit-table")));
-  };
+  }
   PAGES.settings = async (page) => {
     const d = await api("GET", "/api/settings");
     const readers = [];
@@ -1179,7 +1243,7 @@
   }
 
   // Shared helpers for feature modules loaded after this file (standup.js).
-  Object.assign(window.AAI, { projectPicker, voiceInput, every, route, PAGES, taskForm, taskTable });
+  Object.assign(window.AAI, { projectPicker, projectScope, byActivity, useProject, ALL_PROJECTS: ALL, voiceInput, every, route, PAGES, taskForm, taskTable });
 
   document.addEventListener("DOMContentLoaded", () => {
     applyTheme(localGet("aai.theme", window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
