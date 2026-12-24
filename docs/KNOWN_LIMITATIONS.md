@@ -1,7 +1,16 @@
 # Known limitations
 
-Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.4.0
+Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.4.1
 (24 December 2026).
+
+## Version 1.4.1
+
+* Designing screens in small groups was tested with the 33 real driver stories and scripted answers, not with a real local model.
+  Quality and duration on the target PC are unmeasured: 20 screens need about 24 model answers.
+* The model describes fields, tables, buttons and messages, and AAI draws the page. A layout outside form, list, details, approval
+  and analytics is not possible this way. A change request can change and add screens, not remove one.
+* "The stories name data that the screen does not show" is found by comparing words, so it can miss a field or name one too many.
+* Arabic labels come from the model. AAI checks that they are Arabic, not that they are right.
 
 ## Version 1.4.0
 
