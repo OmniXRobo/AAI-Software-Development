@@ -3,8 +3,10 @@
 Found on the intranet PC: Java 1.8, no javac, no Maven. The recovery agent then looped on sudo, apt-get, wget, curl,
 tar, 7z and sh, wrote a text file named apache-maven-3.8.4-bin.tar.gz and extract_maven.sh, and used up its attempts.
 """
+import json
 import shutil
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -245,3 +247,49 @@ def test_report_command_prints_what_it_found(tmp_path, monkeypatch, capsys):
     assert gate.main([]) == 0
     out = capsys.readouterr().out
     assert gate.VERSION in out and "runtime bundles found: none" in out and "java" in out
+
+
+def test_guidance_names_the_package_that_holds_the_missing_tool():
+    """Found on the intranet PC: .NET was missing, and the message sent the person to the package without .NET."""
+    java, net = "AAI_Portable_Runtime_Windows_x64.zip", "AAI_Portable_Runtime_DotNet_Windows_x64.zip"
+    text = gate.guidance(["dotnet (missing, version unknown)"])
+    assert net in text and java not in text and gate.is_prereq_error(text)
+    text = gate.guidance(["java (outdated, version 1.8.0)", "mvn (missing, version unknown)"])
+    assert java in text and net not in text
+    text = gate.guidance(["mvn (missing, version unknown)", "dotnet (missing, version unknown)"])
+    assert java in text and net in text
+    text = gate.guidance(["gradle (missing, version unknown)"])  # in no ready package: say so
+    assert java not in text and net not in text and "No ready AAI package holds gradle" in text
+    assert "3." not in text and "2. Retry this stage." in text
+    text = gate.guidance(["build tools (the agent tried to install or download them: sudo apt-get update)"])
+    assert java in text and net in text
+    for name in gate.PACKAGES:
+        assert gate.BUNDLE_NAME.search(name)  # found automatically when unpacked
+
+
+@POSIX
+def test_a_second_package_is_installed_beside_the_first(tmp_path, monkeypatch):
+    """The PC already has the Java/Node package; the .NET one comes later and must not touch it."""
+    (tmp_path / "staging").mkdir()
+    tools = tmp_path / "AAI" / "development_tools"
+    monkeypatch.setenv("AAI_TOOLS_DIR", str(tools))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    (tools / "jdk" / "bin").mkdir(parents=True)
+    (tools / "jdk" / "bin" / "java").write_text("kept")
+    first = tmp_path / "AAI" / "AAI_Portable_Runtime_Linux_x64"
+    shutil.copytree(_bundle(tmp_path / "staging"), first)
+    assert [r["result"] for r in gate.auto_install()] == ["installed"]
+    second = tmp_path / "profile" / "Downloads" / "AAI_Portable_Runtime_DotNet_Linux_x64"
+    (second / "archives").mkdir(parents=True)
+    dotnet = second / "archives" / "dotnet.zip"
+    with zipfile.ZipFile(dotnet, "w") as z:
+        info = zipfile.ZipInfo("dotnet")
+        info.external_attr = 0o755 << 16
+        z.writestr(info, "#!/bin/sh\necho 8.0.428\n")
+    (second / gate.MANIFEST).write_text(json.dumps({"format": 1, "target_os": "linux", "entries": [
+        {"kind": "tool", "group": "dotnet", "name": ".NET", "version": "8.0.428", "path": "archives/dotnet.zip",
+         "size": dotnet.stat().st_size, "sha256": pr._sha(dotnet)}]}))
+    result = gate.check([["dotnet", "build"]], {"PATH": "/usr/bin:/bin"} if not shutil.which("dotnet", path="/usr/bin:/bin")
+                        else {"PATH": "/nonexistent"})
+    assert result["missing"] == [], result
+    assert (tools / "jdk" / "bin" / "java").read_text() == "kept" and (tools / "node").is_dir()

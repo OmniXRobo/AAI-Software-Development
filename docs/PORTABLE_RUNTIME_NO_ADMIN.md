@@ -45,8 +45,27 @@ Spring test starters. That is the Bus Trip stack. A second offline build of the 
 in this list, Maven offline stops with a clear "missing artifact" message. Then make a new bundle from that project
 (see "Making your own bundle").
 
-Not included: the .NET SDK and Gradle. Their download sites were not reachable from the build environment. The
-staging command downloads them on your staging PC (`--tools jdk,maven,node,dotnet,gradle`).
+Not included: the .NET SDK, which has its own package (next section), and Gradle. The staging command downloads Gradle
+on your staging PC (`--tools gradle`).
+
+## A ready .NET package for Windows (made on 24 December 2026)
+
+`AAI_Portable_Runtime_DotNet_Windows_x64.zip` (about 558 MB) is a second package. It is installed beside the first one
+and changes nothing in it. Unpack it in Downloads, on the Desktop or next to the AAI folder, then press **Retry**.
+It needs about 2.5 GB of free disk space while it is installed; the downloaded files can be deleted afterwards.
+
+* **Microsoft .NET SDK 8.0.428** for Windows x64, with the ASP.NET Core and desktop runtimes. It comes from Microsoft's
+  own SDK image on mcr.microsoft.com, pinned by its digest.
+* **364 NuGet packages** from nuget.org, listed with their SHA-256 in `tools/dotnet_packages.lock`: Entity Framework
+  Core 8.0.34 (SQL Server, SQLite, PostgreSQL, in memory), Dapper, JWT, OpenID Connect and Windows sign-in, Identity,
+  Swagger, Serilog, FluentValidation, ClosedXML, and the test tools xUnit, NUnit, MSTest, Moq and NSubstitute.
+* A project that asks for an older version of one of these gets the newer version that is in the package, with a warning.
+  A library that is not in the package cannot be restored without internet. NuGet then names it (NU1101 or NU1102).
+* .NET 8 left Microsoft's support on 10 November 2026: it gets no more security updates. AAI's .NET starting point still
+  uses it. Projects for .NET 6, .NET 9 or later and .NET Framework cannot be built with this package.
+
+`python tools/make_dotnet_bundle.py --out DIR` makes the same package again on a connected machine. The workflow
+`dotnet-bundle` makes it on Windows and builds and tests projects with it, without internet and administrator rights.
 
 ## Steps on the intranet PC
 
@@ -104,7 +123,7 @@ same way (`python -m aai.harness.runtime_bundle install-bundle DIR`).
 A missing or too old Java, Maven or Node is the PC's environment, not a problem in the code, and no agent can fix it:
 agents may not install, download or unpack tools. Since Patch 002:
 
-* **Found automatically.** Unpack `AAI_Portable_Runtime_Windows_x64.zip` inside the AAI folder, next to it, or in
+* **Found automatically.** Unpack the package named in the message inside the AAI folder, next to it, or in
   Downloads or Desktop. Before a build task starts, AAI looks there for a folder whose name contains
   `Portable_Runtime` (up to three folders deep, as Windows "Extract All" nests it) that holds `TRANSFER_MANIFEST.json`.
   It checks every SHA-256 against the manifest, then unpacks into `development_tools`, exactly like `install-bundle`.

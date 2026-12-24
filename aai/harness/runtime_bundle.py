@@ -89,7 +89,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         "checksum": {"kind": "file", "algorithm": "sha256", "url": "{url}.sha256"},
     },
     "dotnet": {
-        "name": ".NET SDK 8 (LTS)", "version": "8.0.404", "licence": "MIT", "home": "https://dotnet.microsoft.com/",
+        "name": ".NET SDK 8 (LTS)", "version": "8.0.428", "licence": "MIT", "home": "https://dotnet.microsoft.com/",
         "files": {
             "windows": "https://builds.dotnet.microsoft.com/dotnet/Sdk/{v}/dotnet-sdk-{v}-win-x64.zip",
             "linux": "https://builds.dotnet.microsoft.com/dotnet/Sdk/{v}/dotnet-sdk-{v}-linux-x64.tar.gz",

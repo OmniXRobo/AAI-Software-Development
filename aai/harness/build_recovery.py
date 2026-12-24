@@ -59,6 +59,10 @@ def failure_hint(output):
     if "dependencies.dependency.version" in s and "is missing" in s:
         return ("pom.xml gives no version for these dependencies: it needs the spring-boot-starter-parent. Keep the"
                 " parent AAI wrote in pom.xml; do not remove it or change its version.")
+    if "nu1301" in s or "nu1101" in s or "nu1102" in s:
+        return ("NuGet has no internet here. Do not use 'dotnet add package': write the PackageReference into the .csproj"
+                " and run dotnet build. If NuGet still does not find the package, it is not on this PC: use what the"
+                " .NET SDK itself contains, or name the package as the blocker.")
     if "offline mode" in s or "could not resolve dependencies" in s or "non-resolvable parent" in s or "plugin could not be resolved" in s:
         return "Check the approved local Maven repository for missing artifacts/plugins; do not download or invent dependencies."
     if "timed out" in s:

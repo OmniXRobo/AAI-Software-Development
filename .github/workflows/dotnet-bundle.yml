@@ -1,0 +1,51 @@
+# Makes the .NET package for PCs without internet, then uses it on Windows as such a PC does: without administrator
+# rights, with the network closed for the unpacked dotnet.exe. Runs only when the package or its installer changes.
+name: dotnet-bundle
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/make_dotnet_bundle.py
+      - tools/dotnet_packages.lock
+      - tools/dotnet_bundle_check.py
+      - aai/harness/runtime_bundle.py
+      - aai/harness/portable_runtime.py
+      - aai/harness/prereq_gate.py
+      - aai/starters/dotnet/**
+      - .github/workflows/dotnet-bundle.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - name: Make the package (stops if its contents differ from the released one)
+        run: python tools/make_dotnet_bundle.py --out C:\made
+      - name: Install it and build without internet and without administrator rights
+        shell: pwsh
+        run: |
+          $dotnet = "C:\try\tools\dotnet\dotnet.exe"
+          New-NetFirewallRule -DisplayName "no internet for dotnet" -Direction Outbound -Action Block -Program $dotnet | Out-Null
+          New-Item -ItemType Directory C:\try | Out-Null
+          icacls C:\try /grant "*S-1-5-32-545:(OI)(CI)F" | Out-Null
+          $python = (Get-Command python).Source
+          $check = "$PWD\tools\dotnet_bundle_check.py"
+          "@echo off`r`ncd /d $PWD`r`n`"$python`" `"$check`" --bundle C:\made\AAI_Portable_Runtime_DotNet_Windows_x64 --work C:\try\work --tools C:\try\tools > C:\try\log.txt 2>&1`r`necho exit %errorlevel%> C:\try\done.txt`r`n" | Set-Content -Encoding ascii C:\try\run.cmd
+          runas /trustlevel:0x20000 "cmd /c C:\try\run.cmd"
+          $end = (Get-Date).AddMinutes(25)
+          while (-not (Test-Path C:\try\done.txt) -and (Get-Date) -lt $end) { Start-Sleep 2 }
+          Get-Content C:\try\log.txt
+          if (-not (Test-Path C:\try\done.txt)) { throw "not finished in time" }
+          $s = Get-AuthenticodeSignature $dotnet
+          "dotnet.exe signature: $($s.Status), $($s.SignerCertificate.Subject)"
+          if ($s.Status -ne "Valid") { exit 1 }
+          if ((Get-Content C:\try\log.txt -Tail 1) -ne "ALL PASSED") { exit 1 }

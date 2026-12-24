@@ -28,7 +28,10 @@ from . import portable_runtime as pr
 
 PREFIX = "Missing or incompatible build prerequisites"
 MANIFEST = "TRANSFER_MANIFEST.json"
-# Folder names the portable runtime ZIP is published under (AAI_Portable_Runtime_Windows_x64 in V1.0.25).
+# The ready packages for Windows, and the tools each one holds. A tool that is in none of them must be asked for.
+PACKAGES = {"AAI_Portable_Runtime_Windows_x64": ("java", "javac", "mvn", "node", "npm"),
+            "AAI_Portable_Runtime_DotNet_Windows_x64": ("dotnet",)}
+# Folder names those packages are found under.
 BUNDLE_NAME = re.compile(r"(?i)portable[_ -]?runtime|runtime[_ -]?bundle")
 VERSION = "patch-038"  # shown by the patch installer, so a PC can be checked for the code it really runs
 _lock = threading.Lock()
@@ -176,16 +179,30 @@ def check(commands: list[list[str]], base_env: dict[str, str] | None = None, *,
     return {"missing": missing, "tools": reports, "auto_install": installed}
 
 
+def packages_for(missing: list[str]) -> tuple[list[str], list[str]]:
+    """The ready packages that hold these missing tools, and the tools that no ready package holds."""
+    tools = [m.split(" ", 1)[0] for m in missing]
+    names = [name for name, holds in PACKAGES.items() if any(t in holds for t in tools)]
+    return names, [t for t in tools if t in pr.PROBE and not any(t in holds for holds in PACKAGES.values())]
+
+
 def guidance(missing: list[str], auto_install_results: list[dict[str, Any]] | None = None) -> str:
     """The message a person reads on the task and on the pipeline stage."""
+    names, unpacked = packages_for(missing)
     text = (f"{PREFIX}: {', '.join(missing)}. This is the PC's build environment, not the code, so no agent is"
-            " asked to fix it (agents cannot install tools). No administrator needed:\n"
-            "1. Copy the portable runtime bundle (AAI_Portable_Runtime_Windows_x64) to this PC and unpack it next to"
-            " the AAI folder; AAI finds it there on the next Retry. Or run:\n"
-            "   RUNTIME_MANAGER.cmd verify-bundle <bundle folder>\n"
-            "   RUNTIME_MANAGER.cmd install-bundle <bundle folder>\n"
-            "2. RUNTIME_MANAGER.cmd  (each tool should say installed, from development_tools)\n"
-            "3. Retry this stage. Details: docs/PORTABLE_RUNTIME_NO_ADMIN.md.")
+            " asked to fix it (agents cannot install tools). No administrator needed:\n")
+    steps = []
+    if names or not unpacked:
+        what = " and ".join(f"{n}.zip" for n in names or PACKAGES)
+        steps.append(f"Copy {what} to this PC and unpack it in Downloads, on the Desktop or next to the AAI folder.")
+    if unpacked:
+        steps.append(f"No ready AAI package holds {', '.join(unpacked)}. Ask IT for the official ZIP of it, or make a"
+                     " package on a PC with internet: docs/PORTABLE_RUNTIME_NO_ADMIN.md, \"Making your own bundle\".")
+    steps.append("Retry this stage. AAI finds the package, checks it and installs it. That can take a few minutes."
+                 if names or not unpacked else "Retry this stage.")
+    text += "\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1))
+    text += ("\nBy hand instead: RUNTIME_MANAGER.cmd install-bundle <package folder>, then RUNTIME_MANAGER.cmd to see"
+             " each tool. Details: docs/PORTABLE_RUNTIME_NO_ADMIN.md.")
     rejected = [r for r in auto_install_results or [] if r.get("result") == "rejected"]
     if rejected:
         text += "\nA bundle was found but not used: " + "; ".join(f"{r['bundle']}: {r['error']}" for r in rejected)
@@ -248,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  NOT used: {r['error']}")
         for line in r.get("log", []):
             print("  " + line)
-    report = [pr.probe(exe) for exe in ("java", "javac", "mvn", "node", "npm")]
+    report = [pr.probe(exe) for exe in ("java", "javac", "mvn", "node", "npm", "dotnet")]
     for r in report:
         print(f"  {r['tool']:6} {r['status']:12} {r['version'] or '':12} {r['path'] or ''}")
     if "--json" in (argv or sys.argv[1:]):
