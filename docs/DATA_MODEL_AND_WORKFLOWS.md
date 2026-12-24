@@ -22,7 +22,7 @@ approves it.
 | Database | Scripts written | Run by AAI's tests on a real server |
 |---|---|---|
 | SQLite | Yes | Yes |
-| PostgreSQL | Yes | Yes, version 16 |
+| PostgreSQL | Yes | Yes, versions 16 and 18 |
 | MySQL | Yes | Yes, version 8.0 |
 | SQL Server | Yes | **No** |
 | Oracle | Yes | **No** |

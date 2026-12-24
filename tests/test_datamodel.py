@@ -93,9 +93,10 @@ class Postgres(Server):
         return cur.fetchall() if cur.description else []
 
     def shape(self):
+        # PostgreSQL 18 also lists NOT NULL (type n) with a name of its own that a renamed table keeps; is_nullable compares it.
         return [sorted(self.do("SELECT table_name, column_name, data_type, is_nullable, column_default, character_maximum_length, numeric_precision,"
                                " numeric_scale FROM information_schema.columns WHERE table_schema='aai_model'")),
-                sorted(self.do("SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE contype<>'p' AND"
+                sorted(self.do("SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE contype NOT IN ('p', 'n') AND"
                                " connamespace='aai_model'::regnamespace")),
                 sorted(self.do("SELECT tablename, indexdef FROM pg_indexes WHERE schemaname='aai_model' AND indexname NOT LIKE '%_pkey'"))]
 
