@@ -20,6 +20,7 @@ window.LABEL_EN = {
   required: "Required", security_mode: "Security", verify_tls: "Check the certificate (TLS)", tls: "Use TLS", secret: "Password or token",
 };
 window.LABEL_AR = {
+  live: "مباشر",  epic_type: "نوع عنصر الملحمة", feature_type: "نوع عنصر الميزة", story_type: "نوع عنصر قصة المستخدم",
   id: "الرقم", action: "الإجراء", active: "نشط", actor: "المستخدم", actor_type: "نوع المستخدم", agent: "الوكيل", agent_id: "الوكيل", allowed_origins: "المواقع المسموحة",
   applied_at: "وقت التطبيق", approval_id: "الموافقة", architecture: "البنية", auto_report: "تقرير تلقائي", automation_mode: "وضع الأتمتة", available: "متاح",
   avg_context_pct: "متوسط استخدام السياق (%)", avg_latency_ms: "متوسط الزمن (مللي ثانية)", base_url: "العنوان", blocker: "العائق", body: "التفاصيل",

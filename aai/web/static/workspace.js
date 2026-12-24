@@ -194,8 +194,8 @@
         h("span", { class: "row" }, write && d.editable ? h("button", { class: "btn small primary", testid: "ws-save", onclick: () => guarded(() => save()) }, t("ws_save")) : null,
           write ? h("button", { class: "btn small danger", testid: "ws-delete", onclick: () => guarded(remove) }, t("ws_delete_file")) : null),
         hand ? h("div", { class: "ws-note small", testid: "ws-by-hand" }, h("span", { dir: "auto" }, `✎ ${t("ws_by_hand").replace("{by}", () => hand.by)}`), " ",
-          write ? h("button", { class: "btn small", testid: "ws-hand-back", onclick: () => guarded(async () => { await api("POST", `/api/projects/${pid}/ws/hand-back?path=${encodeURIComponent(S.file)}`); toast(t("ws_handed_back")); await loadTree(); drawHead(); }) }, t("ws_hand_back")) : null) : null,
-        !d.binary && !d.editable ? h("p", { class: "ws-note muted small" }, t("ws_read_only")) : null);
+          write ? h("button", { class: "btn small", testid: "ws-hand-back", onclick: () => guarded(async () => { await api("POST", `/api/projects/${pid}/ws/hand-back?path=${encodeURIComponent(S.file)}`); toast(t("ws_handed_back")); await loadTree(); drawHead(); }) }, t("ws_hand_back")) : null) : "",
+        !d.binary && !d.editable ? h("p", { class: "ws-note muted small" }, t("ws_read_only")) : "");
     }
     async function remove() {
       const path = S.file;

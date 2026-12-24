@@ -118,8 +118,8 @@
   }
 
   // ---------------- stand-up overview ----------------
-  PAGES.standup = (page, arg) => {
-    if (arg) return meetingRoom(page, Number(arg));
+  PAGES.standup = async (page, arg) => {
+    if (arg) return A.projectScope(page, (pid, body) => meetingRoom(body, Number(arg)), { wanted: (await api("GET", `/api/meetings/${Number(arg)}`)).project_id });
     return projectPicker(page, async (pid, body) => {
       const d = await api("GET", `/api/projects/${pid}/standup`);
       const run = can("standup.run");

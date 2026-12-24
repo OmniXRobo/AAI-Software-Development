@@ -402,7 +402,7 @@
 
   // ---------------- approvals ----------------
   PAGES.approvals = async (page, arg) => {
-    if (arg) return approvalDetail(page, Number(arg));
+    if (arg) return projectScope(page, (pid, body) => approvalDetail(body, Number(arg)), { wanted: (await api("GET", `/api/approvals/${Number(arg)}`)).project_id });
     return projectScope(page, approvals, { first: ALL });
   };
   async function approvals(pid, page, projects) {

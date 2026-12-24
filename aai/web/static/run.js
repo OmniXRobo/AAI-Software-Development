@@ -12,7 +12,7 @@
     rn_preparing: "is being prepared", rn_building: "is being compiled", rn_running: "is running", rn_paused: "stopped at a line", rn_open_app: "Open the application", rn_accounts: "Test accounts",
     rn_continue: "Continue", rn_next: "Next line", rn_step: "Into the call", rn_out: "Out of the call", rn_calls: "How the program got here", rn_values: "Values", rn_eval: "Value of an expression", rn_eval_do: "Show",
     rn_why_break: "The program stopped at your line", rn_why_step: "The program stopped at the next line", rn_why_error: "The program stopped at an error", rn_no_values: "No values at this line.",
-    rn_marks: "Stop at", rn_unmark: "Do not stop at", rn_fix: "Ask an agent to fix this", rn_fixing: "The development agent got the task", rn_output: "Output", rn_noted: "The program stops there the next time it reaches the line.",
+    rn_library: "Library code in between", rn_marks: "Stop at", rn_unmark: "Do not stop at", rn_fix: "Ask an agent to fix this", rn_fixing: "The development agent got the task", rn_output: "Output", rn_noted: "The program stops there the next time it reaches the line.",
     rn_wait_break: "The program runs. It stops when it reaches one of your lines.", rn_no_marks: "No line is chosen, so the program will not stop.",
   });
   Object.assign(window.I18N.ar, {
@@ -23,7 +23,7 @@
     rn_preparing: "قيد التحضير", rn_building: "قيد التجميع", rn_running: "قيد التشغيل", rn_paused: "متوقف عند سطر", rn_open_app: "فتح التطبيق", rn_accounts: "حسابات الاختبار",
     rn_continue: "متابعة", rn_next: "السطر التالي", rn_step: "الدخول إلى الاستدعاء", rn_out: "الخروج من الاستدعاء", rn_calls: "كيف وصل البرنامج إلى هنا", rn_values: "القيم", rn_eval: "قيمة تعبير", rn_eval_do: "عرض",
     rn_why_break: "توقف البرنامج عند السطر الذي اخترته", rn_why_step: "توقف البرنامج عند السطر التالي", rn_why_error: "توقف البرنامج عند خطأ", rn_no_values: "لا توجد قيم عند هذا السطر.",
-    rn_marks: "التوقف عند", rn_unmark: "عدم التوقف عند", rn_fix: "اطلب من وكيل إصلاح ذلك", rn_fixing: "استلم وكيل التطوير المهمة", rn_output: "المخرجات", rn_noted: "سيتوقف البرنامج هناك عند وصوله إلى السطر في المرة القادمة.",
+    rn_library: "كود المكتبات بينها", rn_marks: "التوقف عند", rn_unmark: "عدم التوقف عند", rn_fix: "اطلب من وكيل إصلاح ذلك", rn_fixing: "استلم وكيل التطوير المهمة", rn_output: "المخرجات", rn_noted: "سيتوقف البرنامج هناك عند وصوله إلى السطر في المرة القادمة.",
     rn_wait_break: "البرنامج يعمل، وسيتوقف عند وصوله إلى أحد السطور التي اخترتها.", rn_no_marks: "لم يتم اختيار أي سطر، لذلك لن يتوقف البرنامج.",
   });
 
@@ -121,8 +121,8 @@
         view.url && run ? h("a", { class: "btn small primary", href: view.url, target: "_blank", rel: "noopener", testid: "rn-url" }, `${t("rn_open_app")} (${view.url})`) : null,
         run && write ? h("button", { class: "btn small danger", testid: "rn-stop", onclick: () => guarded(async () => { await api("POST", `/api/ws/jobs/${id}/stop`); await poll(); }) }, t("rn_stop")) : null,
         view.status === "failed" && can("task.create") ? h("button", { class: "btn small", testid: "rn-fix", onclick: () => guarded(fix) }, t("rn_fix")) : null),
-      view.error ? h("p", { class: "error", dir: "auto", testid: "rn-error" }, line(view.error)) : null,
-      view.url && run && options.users.length ? h("details", {}, h("summary", {}, t("rn_accounts")), h("ul", { class: "ws-list" }, options.users.map((u) => h("li", { dir: "auto" }, `${u.role || ""}: `, h("code", {}, u.username), " / ", h("code", {}, u.password))))) : null);
+      view.error ? h("p", { class: "error", dir: "auto", testid: "rn-error" }, line(view.error)) : "",
+      view.url && run && options.users.length ? h("details", {}, h("summary", {}, t("rn_accounts")), h("ul", { class: "ws-list" }, options.users.map((u) => h("li", { dir: "auto" }, `${u.role || ""}: `, h("code", {}, u.username), " / ", h("code", {}, u.password))))) : "");
     }
     async function fix() {
       const text = [...out.childNodes].map((x) => x.textContent).join("\n");
@@ -140,14 +140,15 @@
       if (!debugging()) { debug.replaceChildren(); return; }
       if (!stop) { debug.replaceChildren(h("p", { class: "muted", testid: "rn-waiting" }, t(marks().length ? "rn_wait_break" : "rn_no_marks"))); return; }
       const typed = debug.querySelector("input"), text = h("input", { testid: "rn-expr", dir: "ltr", "aria-label": t("rn_eval"), placeholder: "order.total", value: typed ? typed.value : "" }), focus = typed && document.activeElement === typed;
-      const why = /exception|error/i.test(stop.why) ? "rn_why_error" : /break/i.test(stop.why) ? "rn_why_break" : "rn_why_step", at = stop.stack[stop.frame] || {};
+      const at = stop.stack[stop.frame] || {}, top = stop.stack[0] || {}, why = /exception|error|: /i.test(stop.why) ? "rn_why_error" : (ws.marks.get(top.file) || new Set()).has(top.line) ? "rn_why_break" : "rn_why_step";
       debug.replaceChildren(h("div", { class: "rn-stopped" }, h("p", { testid: "rn-why" }, h("b", {}, t(why)), " ", h("code", { dir: "ltr" }, `${at.file || ""}:${at.line || ""}`), why === "rn_why_error" ? h("span", { dir: "auto" }, ` ${stop.why}`) : null),
         write ? h("div", { class: "row" }, [["continue", "rn_continue", 1], ["next", "rn_next"], ["step", "rn_step"], ["out", "rn_out"]].map(([k, word, main]) => h("button", { class: `btn small${main ? " primary" : ""}`, testid: `rn-do-${k}`, onclick: () => act(k) }, t(word)))) : null,
         h("div", { class: "rn-cols" },
           h("div", {}, h("h4", {}, t("rn_values")), stop.variables.length ? h("div", { class: "scroll" }, h("table", { testid: "rn-values" }, h("tbody", {}, stop.variables.map((v) => h("tr", {}, h("th", { scope: "row", dir: "ltr" }, v.name), h("td", { dir: "ltr" }, h("code", {}, v.value)), h("td", { class: "muted small", dir: "ltr" }, v.type || "")))))) : h("p", { class: "muted small" }, t("rn_no_values")),
             write ? h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); if (text.value.trim()) act("eval", { text: text.value.trim(), at: stop.frame }); } }, text, h("button", { class: "btn small", testid: "rn-eval" }, t("rn_eval_do"))) : null,
             view.values.length ? h("ul", { class: "ws-list", testid: "rn-evals" }, [...view.values].reverse().map((v) => h("li", { dir: "ltr" }, h("code", {}, v.expression), " = ", h("code", {}, v.value)))) : null),
-          h("div", {}, h("h4", {}, t("rn_calls")), h("ol", { class: "ws-list", testid: "rn-stack" }, stop.stack.map((f, i) => h("li", {}, f.ours ? h("button", { class: `rn-link${i === stop.frame ? " now" : ""}`, type: "button", dir: "ltr", disabled: !write, onclick: () => act("frame", { at: i }) }, `${f.function} · ${f.file.split("/").at(-1)}:${f.line}`) : h("span", { class: "muted small", dir: "ltr" }, `${f.function}`))))))));
+          h("div", {}, h("h4", {}, t("rn_calls")), h("ol", { class: "ws-list", testid: "rn-stack" }, stop.stack.map((f, i) => [f, i]).filter(([f, i]) => f.ours || i === 0).map(([f, i]) => h("li", {}, f.ours ? h("button", { class: `rn-link${i === stop.frame ? " now" : ""}`, type: "button", dir: "ltr", disabled: !write, onclick: () => act("frame", { at: i }) }, `${f.function} · ${f.file.split("/").at(-1)}:${f.line}`) : h("span", { class: "muted small", dir: "ltr" }, f.function)))),
+            stop.stack.some((f, i) => i && !f.ours) ? h("details", {}, h("summary", { class: "muted small" }, t("rn_library")), h("p", { class: "muted small", dir: "ltr" }, stop.stack.filter((f, i) => i && !f.ours).map((f) => f.function).join(" ← "))) : null))));
       if (focus) debug.querySelector("input").focus();
     }
     async function follow() {  // the editor shows the line where the program stands

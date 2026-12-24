@@ -543,7 +543,8 @@ label.inline input { width: auto; }
 /* ---- run and debug ---- */
 .rn-bar, .rn-runs, .rn-head { flex-wrap: wrap; align-items: center; gap: .5rem; }
 .rn-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; border-inline-start: 1px solid var(--border); padding-inline-start: .6rem; }
-.rn-group select { width: auto; max-width: 18rem; }
+.rn-group { flex: 0 1 auto; }
+.rn-bar .rn-group select { width: auto; max-width: 18rem; }
 .rn-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; text-align: start; }
 .rn-link.now { font-weight: 700; }
 .rn-marks:empty, .rn-runs:empty { display: none; }
