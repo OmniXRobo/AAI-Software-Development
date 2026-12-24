@@ -21,6 +21,8 @@ import re
 import xml.etree.ElementTree as ET  # nosec B405 - parses the project's own pom.xml, no entity expansion
 from pathlib import Path
 
+from ..workspace import human
+
 SEED_BOOT_VERSION = "3.5.16"
 PARENT_PATH = ("org", "springframework", "boot", "spring-boot-starter-parent")
 NS = "{http://maven.apache.org/POM/4.0.0}"
@@ -202,6 +204,7 @@ def repair(text: str, boot: str | None = None) -> tuple[str, list[str]]:
     return out, notes
 
 
+@human.kept
 def repair_file(workspace: Path) -> list[str]:
     """Repair the project's top-level pom.xml in place; a copy of the old one is kept in docs/aai/backups."""
     pom = Path(workspace) / "pom.xml"

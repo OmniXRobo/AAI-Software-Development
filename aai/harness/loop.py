@@ -23,8 +23,10 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from ..llm.json_repair import parse_lenient
+from ..llm.stop import Stopped
 from ..llm.types import ChatMessage, ChatRequest, LLMError, ToolCall, estimate_tokens
 from ..security.redaction import redact_text
+from ..workspace import human
 from . import diagnose
 from .filehash import HASHES
 from .policy import PolicyError
@@ -33,6 +35,7 @@ from .tools import ToolContext, ToolRegistry, ToolResult, run_argv
 from .build_recovery import fingerprint, maven_argv, failure_hint
 
 
+LOOK_TOOLS = {"read_file", "list_files", "search_code"}
 READ_ONLY_TOOLS = {"read_file", "list_files", "search_code", "git_diff"}
 WRITE_TOOLS = {"write_file", "edit_file"}
 READ_STREAK_NUDGE = 6
@@ -505,6 +508,9 @@ class AgentRunner:
         model_used = ""
         started = time.monotonic()
         metrics = state.setdefault("development_metrics", {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "model_seconds": 0.0, "tool_seconds": 0.0}) if coding else None
+        about = human.note(ctx.policy.workspace, state)
+        if about and not (state["messages"] and state["messages"][-1]["content"] == about):
+            state["messages"].append({"role": "user", "content": about})
         ceiling = agent.max_steps + (state.get("retry_origin_step", 0) if coding or agent.id == "ui_ux_design" else 0)
 
         while state["step"] < ceiling:
@@ -543,6 +549,12 @@ class AgentRunner:
                     chain = self._tier(agent, task, state, hooks) or chain
                 resp = self.gateway.chat(agent.model_purpose, req, required=agent.required_capabilities,
                                          **({"models": chain} if chain else {}))
+            except Stopped:  # paused or cancelled while the model was writing: this step is repeated on resume
+                state["step"] -= 1
+                hooks.checkpoint(state["step"], state)
+                why = "cancel" if hooks.control() == "cancel" else "pause"
+                return RunResult("cancelled" if why == "cancel" else "paused", f"{why} requested", state["step"],
+                                 state=state, model_used=model_used)
             except LLMError as e:
                 hooks.emit("llm_error", {"error": str(e)})
                 state["step"] -= 1  # this step did not happen; it is repeated when the task resumes
@@ -612,14 +624,17 @@ class AgentRunner:
                 state["strategy_warnings"] += 1
                 if coding:
                     state["build_attempts"][key] = state["build_attempts"].get(key, 0) + 1
-                if (state["build_attempts"][key] if coding else state["strategy_warnings"]) > 1:
+                state["looped"] = True  # ask the next question a little differently
+                looking = call.name in LOOK_TOOLS
+                if (state["build_attempts"][key] if coding else state["strategy_warnings"]) > (3 if looking else 1):
                     return self._end(hooks, state, ctx, agent, verify_cmds, source_mode,
                                      f"Agent repeated the same action ({call.name}) without progress.", model_used)
                 if not coding:
                     state["action_counts"][key] = 0
                 state["messages"].append({"role": "user", "content": "You have repeated the same action several "
-                                          "times without progress. Stop and choose a DIFFERENT strategy: re-read the"
-                                          " relevant files and the last error, then try another approach."})
+                                          "times without progress. " + (_after_looking(agent, task, coding) if looking else
+                                          "Stop and choose a DIFFERENT strategy: re-read the"
+                                          " relevant files and the last error, then try another approach.")})
                 hooks.emit("strategy_change", {"tool": call.name})
                 hooks.checkpoint(state["step"], state)
                 continue
@@ -702,11 +717,21 @@ class AgentRunner:
                 result = ToolResult(False, "Refused: notes are written at most once and are not progress. Fix the"
                                     " first error of the verification output in the code or pom.xml now (read the"
                                     " file, then write_file it whole), or call finish naming the blocker.")
+            elif call.name in ("write_file", "edit_file", "delete_file") \
+                    and (why_not := human.refuse(ctx.policy.workspace, state, _rel(ctx, call))):
+                result = ToolResult(False, "NOT CHANGED: " + why_not)
             elif (seen := self._unchanged_read(state, ctx, call, visible_from)) is not None:
                 result = seen
             else:
                 result = self.registry.execute(ctx, call.name, call.arguments)
                 self._remember_read(state, ctx, call, result)
+            if result.ok and call.name in ("read_file", "write_file", "edit_file", "delete_file"):
+                rel = _rel(ctx, call)
+                if human.owns(ctx.policy.workspace, rel):
+                    if call.name == "read_file":
+                        state.setdefault("human_seen", {})[rel] = human.files(ctx.policy.workspace)[rel].get("sha")
+                    else:  # it read the person's version and built on it
+                        human.forget(ctx.policy.workspace, [rel])
             if metrics is not None:
                 metrics["tool_seconds"] += time.monotonic() - tool_start
                 if call.name not in ("read_file", "list_files", "search_code"):
@@ -1120,6 +1145,31 @@ def _is_check(result: Any) -> bool:
     argv = result.data.get("argv")
     return bool(argv) and result.data.get("exit_code") is not None and (
         reusable(argv) or Path(argv[0]).name.lower().split(".")[0] in ("mvn", "gradle", "npm", "dotnet", "phpunit"))
+
+
+def _rel(ctx: ToolContext, call: ToolCall) -> str:
+    """The workspace path a file tool names, in one spelling."""
+    try:
+        root = Path(ctx.policy.workspace).resolve()
+        return ctx.policy.resolve(str(call.arguments.get("path") or "")).resolve().relative_to(root).as_posix()
+    except (PolicyError, ValueError, OSError):
+        return ""
+
+
+def _after_looking(agent: AgentSpec, task: dict[str, Any], coding: bool) -> str:
+    """The next concrete step for an agent that keeps reading. Found on the intranet PC (#88, #94): told only to
+    "choose a different strategy", the model read the same file again and the task ended with nothing written."""
+    if coding:
+        return ("You already have that result and it does not change. Do not read or search again now: write or edit the"
+                " next file, or run the tests.")
+    kind = re.search(r"save_artifact kind\s+'(\w+)'", str(task.get("instructions") or ""))
+    if kind and "save_artifact" in agent.tools:
+        return ("You already have that result and it does not change. Do not read or search again. Write the document now"
+                f" from what you know and save it with save_artifact kind '{kind[1]}' (a long one in parts: the first with"
+                " mode 'replace', the next with mode 'append'); mark what you could not find as an open question. Then"
+                " call finish.")
+    return ("You already have that result and it does not change. Do not read or search again: call finish now with what"
+            " you found, and name what you could not find.")
 
 
 def _short_args(args: dict[str, Any]) -> dict[str, Any]:

@@ -20,6 +20,11 @@
     su_minutes: "Minutes", su_approve: "Approve minutes", su_publish: "Publish action items to TFS", su_memory: "Changes since the previous stand-up",
     su_baseline: "First stand-up of this project: no previous meeting to compare with.", su_speak: "Read replies aloud",
     su_voice_none: "No offline voice installed for this language on this PC", su_voice_using: "Offline voice",
+    su_evidence: "Where this comes from", su_details: "Details for the team", su_tell: "Say what is needed. AAI carries it out.", su_task: "Work item", su_no_tasks: "There is no work item for this now.", su_day_note: "The daily meeting is about yesterday and today: what was done, what is being done now, which problems there were, and what help is needed from people.",
+    su_m_done: "Finished since the last meeting", su_m_new: "New problems", su_m_solved: "Problems that were solved", su_m_wait: "Still waiting for", su_m_again: "Open for three meetings or longer", su_nothing: "Nothing",
+    su_st_speaking: "Speaking", su_st_facilitating: "Leads the meeting", su_st_waiting: "Waits for help", su_st_running: "Working", su_st_completed: "Finished work", su_st_queued: "Starts next", su_st_idle: "Nothing to do", su_st_muted: "Muted",
+    su_a_prioritize: "Do a work item earlier or later", su_a_retry: "Try a work item again", su_a_pause: "Pause a work item", su_a_resume: "Continue a paused work item", su_a_remind: "Remind a person", su_a_action_item: "Note something to do", su_a_assign: "Give an agent new work", su_a_change_request: "Ask for a change",
+    su_f_priority: "How urgent (1 = first, 9 = last)", su_f_recipient_type: "Remind a", su_f_recipient: "Who", su_f_text: "What", su_f_owner_type: "Who does it: a", su_f_owner: "Name", su_f_due_date: "Until", su_f_related: "About work item (optional)", su_f_agent_id: "Agent", su_f_title: "Short title", su_f_instructions: "What to do", su_f_pipeline_id: "Delivery", su_f_description: "What should change",
     su_select: "Speak next", su_mute: "Mute", su_unmute: "Unmute", su_ai: "AI", su_elapsed: "Elapsed",
     su_facts_note: "Agents report only what the execution history records. Each statement lists its evidence.",
     su_remaining: "items left", su_show: "Show", bl_sync: "Refresh from live state", bl_chain: "Dependency chain",
@@ -41,6 +46,11 @@
     su_minutes: "المحضر", su_approve: "اعتماد المحضر", su_publish: "نشر بنود العمل في TFS", su_memory: "التغييرات منذ الاجتماع السابق",
     su_baseline: "أول اجتماع لهذا المشروع: لا يوجد اجتماع سابق للمقارنة.", su_speak: "قراءة الردود بصوت مسموع",
     su_voice_none: "لا يوجد صوت غير متصل مثبت لهذه اللغة على هذا الجهاز", su_voice_using: "الصوت المحلي",
+    su_evidence: "مصدر هذه المعلومة", su_details: "تفاصيل للفريق", su_tell: "اذكر المطلوب وسينفذه النظام.", su_task: "بند العمل", su_no_tasks: "لا يوجد بند عمل مناسب الآن.", su_day_note: "يتناول الاجتماع اليومي أمس واليوم: ما تم إنجازه، وما يجري الآن، والمشكلات، والمساعدة المطلوبة من الأشخاص.",
+    su_m_done: "ما تم إنجازه منذ الاجتماع السابق", su_m_new: "مشكلات جديدة", su_m_solved: "مشكلات تم حلها", su_m_wait: "ما زال ينتظر", su_m_again: "مفتوحة منذ ثلاثة اجتماعات أو أكثر", su_nothing: "لا شيء",
+    su_st_speaking: "يتحدث", su_st_facilitating: "يدير الاجتماع", su_st_waiting: "ينتظر المساعدة", su_st_running: "يعمل", su_st_completed: "أنجز عمله", su_st_queued: "يبدأ لاحقاً", su_st_idle: "لا عمل لديه", su_st_muted: "مكتوم",
+    su_a_prioritize: "تقديم بند عمل أو تأخيره", su_a_retry: "إعادة محاولة بند عمل", su_a_pause: "إيقاف بند عمل مؤقتاً", su_a_resume: "متابعة بند عمل متوقف", su_a_remind: "تذكير شخص", su_a_action_item: "تدوين أمر مطلوب", su_a_assign: "إسناد عمل جديد إلى وكيل", su_a_change_request: "طلب تغيير",
+    su_f_priority: "الأولوية (1 = أولاً، 9 = أخيراً)", su_f_recipient_type: "تذكير", su_f_recipient: "من", su_f_text: "ماذا", su_f_owner_type: "المنفذ", su_f_owner: "الاسم", su_f_due_date: "حتى", su_f_related: "بخصوص بند العمل (اختياري)", su_f_agent_id: "الوكيل", su_f_title: "عنوان قصير", su_f_instructions: "المطلوب", su_f_pipeline_id: "مسار التسليم", su_f_description: "ما الذي يجب تغييره",
     su_select: "يتحدث التالي", su_mute: "كتم", su_unmute: "إلغاء الكتم", su_ai: "ذكاء اصطناعي", su_elapsed: "المدة",
     su_facts_note: "يعرض الوكلاء فقط ما يسجله سجل التنفيذ، ويذكر كل بيان دليله.",
     su_remaining: "بنود متبقية", su_show: "عرض", bl_sync: "تحديث من الحالة الفعلية", bl_chain: "سلسلة الاعتماد",
@@ -53,8 +63,6 @@
   const ICON = { users: "\u{1F465}", clipboard: "\u{1F4CB}", network: "\u{1F310}", code: "\u{1F4BB}", database: "\u{1F5C4}",
     checklist: "✅", plug: "\u{1F50C}", shield: "\u{1F6E1}", chart: "\u{1F4CA}", palette: "\u{1F3A8}", rocket: "\u{1F680}",
     book: "\u{1F4D8}", headset: "\u{1F3A7}", cpu: "\u{1F9E0}", gauge: "\u{1F4C8}", map: "\u{1F5FA}", flag: "\u{1F3C1}", bot: "\u{1F916}", "": "\u{1F916}" };
-  const STATUS_TEXT = { speaking: "Speaking", facilitating: "Facilitating", waiting: "Waiting", running: "Working",
-    completed: "Completed work", queued: "Queued work", idle: "No activity", muted: "Muted" };
   const avatar = (c) => c.avatar ? h("img", { class: "su-avatar", src: c.avatar, alt: "" }) : h("span", { class: "su-avatar", "aria-hidden": "true" }, ICON[c.icon] || ICON.bot);
 
   // ---------------- offline text-to-speech ----------------
@@ -110,8 +118,8 @@
   }
 
   // ---------------- stand-up overview ----------------
-  PAGES.standup = (page, arg) => {
-    if (arg) return meetingRoom(page, Number(arg));
+  PAGES.standup = async (page, arg) => {
+    if (arg) return A.projectScope(page, (pid, body) => meetingRoom(body, Number(arg)), { wanted: (await api("GET", `/api/meetings/${Number(arg)}`)).project_id });
     return projectPicker(page, async (pid, body) => {
       const d = await api("GET", `/api/projects/${pid}/standup`);
       const run = can("standup.run");
@@ -121,7 +129,7 @@
         const lang = h("select", { testid: "su-lang" }, [["en", "English"], ["ar", "العربية"], ["bilingual", "English + العربية"]].map(([k, v]) => h("option", { value: k }, v)));
         parts.push(h("div", { class: "card", testid: "su-new" }, h("h3", {}, t("su_new")),
           d.active_sprint ? h("p", { class: "muted" }, `${d.active_sprint.name}: ${d.active_sprint.start_date} → ${d.active_sprint.end_date}`) : null,
-          h("p", { class: "muted" }, t("su_facts_note")),
+          h("p", { class: "muted" }, t("su_day_note")),
           h("div", { class: "two" }, h("label", {}, h("span", {}, t("su_kind")), kind), h("label", {}, h("span", {}, t("su_lang")), lang)),
           h("div", { class: "row" },
             h("button", { class: "btn primary", testid: "su-prepare", onclick: () => guarded(async () => {
@@ -192,24 +200,24 @@
     const ctl = (op, body) => guarded(async () => { m = await api("POST", `/api/meetings/${mid}/control/${op}`, body); draw(m); });
     function draw(mv) {
       const elapsed = mv.started_at ? Math.max(0, Math.round(((mv.ended_at ? new Date(mv.ended_at) : new Date()) - new Date(mv.started_at)) / 1000) - mv.paused_seconds) : 0;
-      header.replaceChildren(h("div", {}, h("div", { class: "su-title" }, `AAI Stand-Up Meeting · ${mv.title}`),
+      header.replaceChildren(h("div", {}, h("div", { class: "su-title" }, mv.title),
         h("div", { class: "su-sub" }, `${mv.kind_label}${mv.sprint ? " · " + mv.sprint.name : ""} · ${mv.period_start ? fmt(mv.period_start) : t("su_baseline")} → ${fmt(mv.period_end)}`)),
         h("div", { class: "su-head-right" }, pill(mv.status), h("span", {}, `${t("su_elapsed")} ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`),
           h("span", {}, `${mv.remaining} ${t("su_remaining")}`)));
       grid.replaceChildren(...mv.cards.map((c) => h("div", { class: `su-card st-${c.status}`, testid: `su-card-${c.agent_id}` },
         avatar(c), h("div", { class: "su-name" }, c.name, h("span", { class: "su-ai" }, t("su_ai"))), h("div", { class: "su-role" }, c.role),
-        h("div", { class: "su-status" }, h("span", { class: "dot" }), STATUS_TEXT[c.status] || c.status), c.detail ? h("div", { class: "su-detail" }, c.detail) : null,
+        h("div", { class: "su-status" }, h("span", { class: "dot" }), t(`su_st_${c.status}`)), c.detail ? h("div", { class: "su-detail" }, c.detail) : null,
         run && mv.status === "live" && c.agent_id !== "scrum_master" ? h("div", { class: "row" },
           h("button", { class: "btn small", testid: `su-select-${c.agent_id}`, onclick: () => ctl("select", { agent_id: c.agent_id }) }, t("su_select")),
           h("button", { class: "btn small", testid: `su-mute-${c.agent_id}`, onclick: () => ctl(mv.muted.includes(c.agent_id) ? "unmute" : "mute", { agent_id: c.agent_id }) },
             mv.muted.includes(c.agent_id) ? t("su_unmute") : t("su_mute"))) : null)));
-      const lang = showLang.value;
+      const lang = showLang.value, shown = new Set([...log.querySelectorAll("details[open]")].map((x) => x.dataset.turn));
       log.replaceChildren(...mv.turns.filter((x) => x.language === lang || x.speaker_type !== "agent").map((x) =>
         h("div", { class: `su-turn ${x.speaker_type}`, testid: `su-turn-${x.id}` },
           h("div", { class: "su-turn-head" }, h("b", {}, x.speaker_name), x.speaker_type === "agent" ? h("span", { class: "su-ai" }, t("su_ai")) : null,
-            h("span", { class: "muted small" }, ` ${x.topic} · ${fmt(x.ts)}`)),
+            h("span", { class: "muted small" }, ` ${x.topic_label || x.topic} · ${fmt(x.ts)}`)),
           h("div", { dir: "auto" }, x.text),
-          x.evidence.length ? h("div", { class: "muted small" }, x.evidence.join(" · ")) : null)));
+          x.evidence.length ? h("details", { class: "muted small", "data-turn": x.id, open: shown.has(String(x.id)) }, h("summary", {}, t("su_evidence")), x.evidence.join(" · ")) : null)));
       log.scrollTop = log.scrollHeight;
       if (A.voice && A.voice.meetingActive(mid)) A.voice.meetingSpeak(mid, spoken);  // voice meeting: each agent's own server voice
       else if (speakBox.checked) {
@@ -234,25 +242,35 @@
     const ACTIONS = { prioritize: ["task_id", "priority"], retry: ["task_id"], pause: ["task_id"], resume: ["task_id"],
       remind: ["recipient_type", "recipient", "text"], action_item: ["text", "owner_type", "owner", "due_date", "related"],
       assign: ["agent_id", "title", "instructions", "priority"], change_request: ["pipeline_id", "title", "description"] };
-    const action = h("select", { testid: "su-action" }, Object.keys(ACTIONS).map((k) => h("option", { value: k }, label(k))));
+    const action = h("select", { testid: "su-action" }, Object.keys(ACTIONS).map((k) => h("option", { value: k }, t(`su_a_${k}`))));
     const fields = h("div", { class: "two" });
     const inputs = {};
+    // Work is chosen by its name. Each instruction offers the work it can be used for.
+    const FITS = { prioritize: ["queued", "paused", "waiting_approval", "blocked"], retry: ["failed", "blocked", "cancelled"], pause: ["running", "queued"], resume: ["paused"] };
+    const tasks = run ? await api("GET", `/api/tasks?project_id=${m.project_id}&view=list`) : [], pipes = run ? await api("GET", `/api/pipelines?project_id=${m.project_id}`) : [];
+    const pick = (k, rows) => h("select", { testid: `su-arg-${k}` }, rows.map(([v, name]) => h("option", { value: v }, name)));
     const drawFields = () => {
-      fields.replaceChildren(...ACTIONS[action.value].map((k) => {
-        inputs[k] = k === "owner_type" ? h("select", { testid: `su-arg-${k}` }, ["user", "role", "agent"].map((o) => h("option", { value: o }, label(o))))
-          : k === "recipient_type" ? h("select", { testid: `su-arg-${k}` }, ["role", "user"].map((o) => h("option", { value: o }, label(o))))
-          : h("input", { testid: `su-arg-${k}`, type: k === "due_date" ? "date" : "text" });
-        return h("label", {}, h("span", {}, k), inputs[k]);
-      }));
+      const fits = tasks.filter((x) => (FITS[action.value] || []).includes(x.status));
+      const input = (k) => {
+        if (k === "task_id") return pick(k, fits.map((x) => [x.id, `#${x.id} ${x.title}`]));
+        if (k === "pipeline_id") return pick(k, pipes.map((x) => [x.id, x.title]));
+        if (k === "agent_id") return pick(k, Object.values(ids).map((i) => [i.agent_id, `${i.display_name} (${i.role_title})`]));
+        if (k === "owner_type") return pick(k, ["user", "role", "agent"].map((o) => [o, label(o)]));
+        if (k === "recipient_type") return pick(k, ["role", "user"].map((o) => [o, label(o)]));
+        if (k === "instructions" || k === "description") return h("textarea", { rows: 2, testid: `su-arg-${k}` });
+        return h("input", { testid: `su-arg-${k}`, ...(k === "priority" ? { type: "number", min: 1, max: 9, value: action.value === "prioritize" ? 1 : 5 } : { type: k === "due_date" ? "date" : "text" }) });
+      };
+      fields.replaceChildren(...ACTIONS[action.value].map((k) => { inputs[k] = input(k); return h("label", {}, h("span", {}, t(k === "task_id" ? "su_task" : `su_f_${k}`)), inputs[k]); }),
+        ACTIONS[action.value].includes("task_id") && !fits.length ? h("p", { class: "muted small" }, t("su_no_tasks")) : "");
     };
     action.addEventListener("change", drawFields); drawFields();
     const pane = [];
     const paneBox = h("div");
     if (run) pane.push(h("div", { class: "card", testid: "su-ask" }, h("h3", {}, t("su_question")), h("div", { class: "row" }, h("span", {}, t("su_ask_target")), target),
-      voiceInput(q, { bind_type: "meeting", bind_id: mid, project_id: m.project_id, mode: "meeting", get: () => ({ after_turn: spoken }) }), q, h("button", { class: "btn primary", testid: "su-ask-send", onclick: () => guarded(async () => {
+      voiceInput(q, { bind_type: "meeting", bind_id: mid, project_id: m.project_id, mode: "meeting", language: m.language === "bilingual" ? null : m.language, get: () => ({ after_turn: spoken, language: showLang.value }) }), q, h("button", { class: "btn primary", testid: "su-ask-send", onclick: () => guarded(async () => {
         if (!q.value.trim()) return;
         m = await api("POST", `/api/meetings/${mid}/ask`, { question: q.value, target: target.value }); q.value = ""; draw(m); }) }, t("su_ask"))),
-    h("div", { class: "card", testid: "su-instruct" }, h("h3", {}, t("su_instruct")), h("label", {}, h("span", {}, t("su_action")), action), fields,
+    h("div", { class: "card", testid: "su-instruct" }, h("h3", {}, t("su_instruct")), h("p", { class: "muted small" }, t("su_tell")), h("label", {}, h("span", {}, t("su_action")), action), fields,
       h("button", { class: "btn", testid: "su-instruct-send", onclick: () => guarded(async () => {
         const args = {};
         for (const [k, el] of Object.entries(inputs)) if (ACTIONS[action.value].includes(k) && el.value !== "") args[k] = /^(task_id|priority|pipeline_id)$/.test(k) ? Number(el.value) : el.value;
@@ -276,12 +294,11 @@
     }
 
     const cmp = await api("GET", `/api/meetings/${mid}/compare`);
-    memory.append(h("h3", {}, t("su_memory")), cmp.baseline ? h("p", { class: "muted" }, t("su_baseline")) : h("div", {},
-      h("p", {}, `Completed since ${fmt(cmp.previous.period_end)}: ${cmp.completed_since.map((c) => `#${c.task_id} ${c.title}`).join("; ") || "-"}`),
-      h("p", {}, `New blockers: ${cmp.new_blockers.map((b) => `#${b.id} ${b.description}`).join("; ") || "-"}`),
-      h("p", {}, `Resolved blockers: ${cmp.resolved_blockers.map((b) => `#${b.id} (${b.resolution_evidence})`).join("; ") || "-"}`),
-      h("p", {}, `Still waiting: ${cmp.still_waiting.map((w) => `${w.agent_id}: ${w.description}`).join("; ") || "-"}`),
-      cmp.repeated_blockers.length ? h("p", { class: "notice" }, `Open across 3+ meetings: ${cmp.repeated_blockers.map((b) => `#${b.id}`).join(", ")}`) : null));
+    const said = (key, rows) => h("li", {}, h("b", {}, `${t(key)}: `), rows.length ? rows.map((x, i) => [i ? "; " : "", h("span", { dir: "auto" }, x)]) : t("su_nothing"));
+    memory.append(h("details", {}, h("summary", {}, t("su_memory")), cmp.baseline ? h("p", { class: "muted" }, t("su_baseline")) : h("ul", {},
+      said("su_m_done", cmp.completed_since.map((c) => c.title)), said("su_m_new", cmp.new_blockers.map((x) => x.description)),
+      said("su_m_solved", cmp.resolved_blockers.map((x) => x.description)), said("su_m_wait", cmp.still_waiting.map((w) => `${(ids[w.agent_id] || {}).display_name || label(w.agent_id)}: ${w.description}`)),
+      cmp.repeated_blockers.length ? said("su_m_again", cmp.repeated_blockers.map((x) => x.description)) : null)));
 
     page.append(h("div", { class: "su-room", testid: "su-room" }, header, grid,
       h("div", { class: "su-main" }, h("div", { class: "card su-transcript-card" },
@@ -372,13 +389,14 @@
   };
 
   // ---------------- notifications ----------------
-  PAGES.notifications = async (page) => {
-    const list = await api("GET", "/api/notifications");
+  PAGES.notifications = (page) => A.projectScope(page, notifications, { first: A.ALL_PROJECTS });
+  async function notifications(pid, page) {
+    const list = await api("GET", `/api/notifications${pid ? `?project_id=${pid}` : ""}`);
     page.append(h("div", { class: "card", testid: "nt-list" }, list.length ? h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, ["", "kind", "title", "body", "created_at", ""].map((c) => h("th", {}, label(c))))),
       h("tbody", {}, list.map((n) => h("tr", { class: n.read ? "muted" : "" }, h("td", {}, n.read ? "" : "●"), h("td", {}, n.kind),
         h("td", {}, n.link ? h("a", { href: n.link }, n.title) : n.title), h("td", { dir: "auto" }, n.body), h("td", {}, fmt(n.created_at)),
         h("td", {}, n.read ? "" : h("button", { class: "btn small", testid: `nt-read-${n.id}`, onclick: () => guarded(async () => {
           await api("POST", `/api/notifications/${n.id}/read`); route(); }) }, t("nt_read")))))))) : h("p", { class: "empty" }, t("no_data"))));
-  };
+  }
 })();

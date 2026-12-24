@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .agents.catalog import AgentCatalog
+from .approvals.autopilot import Autopilot
 from .approvals.engine import ApprovalEngine
 from .backup import automatic_backup
 from .config import Settings, load_settings
@@ -59,6 +60,7 @@ from .voice.transcriber import VoiceService
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
 from .workspace.files import WorkspaceFiles
+from .workspace.jobs import Jobs
 
 
 class Factory:
@@ -101,6 +103,7 @@ class Factory:
                                          ignore_dirs=settings.get("knowledge.ignore_dirs"), gateway=self.gateway,
                                          use_embeddings=bool(settings.get("knowledge.use_embeddings")))
         self.approvals = ApprovalEngine(self.db)
+        self.approvals.autopilot = Autopilot(self.db, self.audit)
         self.orchestrator = Orchestrator(self.db, gateway=self.gateway, registry=self.registry,
                                          catalog=self.catalog, knowledge=self.knowledge, approvals=self.approvals,
                                          audit=self.audit, workspaces=settings.path("workspaces"),
@@ -152,6 +155,8 @@ class Factory:
         self.ws_files = WorkspaceFiles(workspace_of=self.orchestrator.workspace, knowledge=self.knowledge,
                                        busy=self.orchestrator.busy_task, harness_cfg=settings.data["harness"],
                                        audit=self.audit)
+        self.jobs = Jobs(policy_of=self.ws_files._policy, workspace_of=self.orchestrator.workspace, audit=self.audit,
+                         verify_of=self.pipelines.verify_commands)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,

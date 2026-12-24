@@ -12,7 +12,7 @@ window.LABEL_EN = {
   error_rate_pct: "Errors (%)", tfs_id: "TFS number", agent_id: "Agent", task_id: "Task", fix_task_id: "Repair task", approval_id: "Approval",
   missing_adapters: "Still needs", model_purpose: "Model used for", rule_key: "Rule", minutes_status: "Minutes", parent_fields: "Depends on",
   body: "Details", done_items: "Finished work", checks: "Checks", ram_mb: "Memory (MB)", new_application: "New application",
-  semi_automatic: "Semi-automatic", fully_automatic: "Fully automatic", dotnet: ".NET", php: "PHP", javascript: "JavaScript", typescript: "TypeScript",
+  semi_automatic: "Ask at every step", fully_automatic: "Ask at stage approvals only", autopilot: "Fully automated (no approvals)", approved_automatically: "Approved automatically", dotnet: ".NET", php: "PHP", javascript: "JavaScript", typescript: "TypeScript",
   uat: "UAT", cicd: "CI/CD", ci_server: "Build server", smtp: "E-mail (SMTP)", web_app: "Web application", deploy_target: "Deployment target",
   sqlserver: "SQL Server", postgresql: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", db2: "Db2", qa: "QA", ui_ux: "UI/UX", llm: "Local model", gpu: "GPU", ui: "User interface",
   database_connections: "Database connections", browser_automation: "Browser automation", needs_attention: "Needs attention",
@@ -20,6 +20,7 @@ window.LABEL_EN = {
   required: "Required", security_mode: "Security", verify_tls: "Check the certificate (TLS)", tls: "Use TLS", secret: "Password or token",
 };
 window.LABEL_AR = {
+  live: "مباشر",  epic_type: "نوع عنصر الملحمة", feature_type: "نوع عنصر الميزة", story_type: "نوع عنصر قصة المستخدم",
   id: "الرقم", action: "الإجراء", active: "نشط", actor: "المستخدم", actor_type: "نوع المستخدم", agent: "الوكيل", agent_id: "الوكيل", allowed_origins: "المواقع المسموحة",
   applied_at: "وقت التطبيق", approval_id: "الموافقة", architecture: "البنية", auto_report: "تقرير تلقائي", automation_mode: "وضع الأتمتة", available: "متاح",
   avg_context_pct: "متوسط استخدام السياق (%)", avg_latency_ms: "متوسط الزمن (مللي ثانية)", base_url: "العنوان", blocker: "العائق", body: "التفاصيل",
@@ -66,7 +67,7 @@ window.LABEL_AR = {
   degraded: "أداء منخفض", healthy: "سليم", disabled: "معطل", deployed: "منشور", building: "قيد البناء", production: "الإنتاج", development: "التطوير", test: "الاختبار", uat: "اختبار القبول",
   "needs approval": "يحتاج إلى موافقة", read: "قراءة", change: "تغيير", new: "جديد", yes: "نعم", no: "لا", all: "الكل", none: "لا شيء", default: "افتراضي", other: "أخرى", unknown: "غير معروف",
   // scenarios, roles and other choices
-  new_application: "تطبيق جديد", maintenance: "صيانة", integration: "تكامل", modernization: "تحديث", semi_automatic: "شبه تلقائي", fully_automatic: "تلقائي بالكامل",
+  new_application: "تطبيق جديد", maintenance: "صيانة", integration: "تكامل", modernization: "تحديث", semi_automatic: "السؤال عند كل خطوة", fully_automatic: "السؤال عند اعتماد المراحل فقط", autopilot: "تلقائي بالكامل (دون موافقات)", approved_automatically: "تمت الموافقة تلقائياً",
   administrator: "مسؤول النظام", developer: "مطوّر", project_manager: "مدير مشروع", architect: "مهندس بنية", business_analyst: "محلل أعمال", tester: "مختبِر", qa: "الجودة", qa_lead: "قائد الجودة",
   security_officer: "مسؤول الأمن", viewer: "مشاهد", operator: "مشغّل", devops: "عمليات التطوير", business_owner_role: "مالك العمل", web_app: "تطبيق ويب", deploy_target: "هدف النشر",
   smtp: "البريد (SMTP)", ci_server: "خادم البناء", message_broker: "وسيط الرسائل", tfs: "TFS", browser_automation: "أتمتة المتصفح", database_connections: "اتصالات قواعد البيانات",
@@ -222,3 +223,5 @@ Object.assign(window.TEXT_AR, {
 });
 Object.assign(window.I18N.en, { ws_unsaved: "{file} has changes that are not saved. Open the other file and lose them?", ws_discard: "Discard the changes" });
 Object.assign(window.I18N.ar, { ws_unsaved: "في {file} تغييرات غير محفوظة. هل تريد فتح الملف الآخر وفقدانها؟", ws_discard: "تجاهل التغييرات" });
+Object.assign(window.I18N.en, { open_tasks_word: "open tasks", code: "Code", approved_automatically_by: "Approved automatically. {by} allowed AAI to approve in this project." });
+Object.assign(window.I18N.ar, { open_tasks_word: "مهام مفتوحة", code: "الكود", approved_automatically_by: "تمت الموافقة تلقائياً. سمح {by} للنظام بالموافقة في هذا المشروع." });

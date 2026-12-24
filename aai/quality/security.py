@@ -29,7 +29,7 @@ from ..storage.db import Database, dumps, loads, now_iso
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 TRIAGE = ("open", "false_positive", "accepted_risk", "fixed")
-SKIP_DIRS = {".git", "node_modules", "bin", "obj", "target", "build", "dist", "vendor", "__pycache__", ".venv",
+SKIP_DIRS = {".git", ".aai_human", "node_modules", "bin", "obj", "target", "build", "dist", "vendor", "__pycache__", ".venv",
              "venv", "packages", ".idea", ".vs"}
 MAX_FILES, MAX_BYTES = 20000, 1_500_000
 

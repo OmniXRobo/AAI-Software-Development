@@ -115,20 +115,43 @@ class FactCollector:
             if t["status"] in ("failed", "blocked") and (_between(t["finished_at"], since, until) or t["status"] == "blocked"):
                 problems.append({**ref, "kind": "task_" + t["status"], "detail": (t["error"] or "")[:300],
                                  "ts": t["finished_at"]})
+        for p in problems:
+            p["state"] = self._outcome(project_id, p)
+        before = [t for t in tasks if t["status"] == "succeeded" and since and t["finished_at"] and t["finished_at"] <= since]
+        last = max(before, key=lambda t: t["finished_at"], default=None)
         waiting = []
         if self.blockers:
             waiting = [b for b in self.blockers.list(project_id) if b["agent_id"] == agent_id]
         return {
             "agent_id": agent_id, "period": {"since": since, "until": until},
+            "last_done": {k: last[k] for k in ("title", "finished_at")} | {"task_id": last["id"]} if last else None,
             "completed": completed, "files_changed": files[:50], "tests": tests,
             "tests_passed": sum(1 for t in tests if t["ok"]), "tests_failed": sum(1 for t in tests if not t["ok"]),
             "tfs_items": sorted(set(tfs)), "current": current, "problems": problems, "fixed": fixed,
             "waiting": [{"id": b["id"], "description": b["description"], "waiting_on_type": b["waiting_on_type"],
+                         "kind": b["kind"],
                          "waiting_on": b["waiting_on"], "waiting_on_name": b.get("waiting_on_name"),
                          "required_action": b["required_action"], "waiting_hours": b.get("waiting_hours"),
                          "blocking_ref": b["blocking_ref"], "task_id": b["task_id"]} for b in waiting],
             "next": nxt[:5], "estimate": self.duration_estimate(agent_id) if (current or nxt) else None,
         }
+
+    def _outcome(self, project_id: int, problem: dict[str, Any]) -> str:
+        """solved | dropped | open: what became of the work a problem belongs to (this task, or a later one for it)."""
+        plain = problem["title"].replace("RECOVERY: ", "")
+        rows = self.db.query("SELECT id, title, status FROM tasks WHERE project_id=? AND id>=?",
+                             (project_id, problem["task_id"]))
+        same = [t for t in rows if t["id"] == problem["task_id"] or t["title"].replace("RECOVERY: ", "") == plain]
+        if any(t["status"] == "succeeded" for t in same):
+            return "solved"
+        return "dropped" if same and all(t["status"] == "cancelled" for t in same) else "open"
+
+    def finished_between(self, project_id: int, since: str | None, until: str) -> int:
+        sql, params = "SELECT COUNT(*) AS n FROM tasks WHERE project_id=? AND status='succeeded' AND finished_at<=?", [project_id, until]
+        if since:
+            sql += " AND finished_at>?"
+            params.append(since)
+        return int((self.db.one(sql, params) or {"n": 0})["n"])
 
     def dependency_edges(self, project_id: int) -> list[dict[str, Any]]:
         """Real waiting relations between agents in this project (from open blockers on queued tasks)."""

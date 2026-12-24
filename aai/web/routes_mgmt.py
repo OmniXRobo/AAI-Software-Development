@@ -17,12 +17,17 @@ from pydantic import BaseModel, Field
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     lang: str = "en"
+    project_id: int | None = None
 
 
 def register(app: FastAPI, f: Any, *, session: Callable[..., Any], need: Callable[[str], Any],
              check_project: Callable[..., None], visible_projects: Callable[..., list[dict[str, Any]]]) -> None:
 
-    def scope(ctx: Any) -> list[int] | None:
+    def scope(ctx: Any, project_id: int | None = None) -> list[int] | None:
+        """The projects a page may show: the one chosen in its project list, else all this person may see."""
+        if project_id is not None:
+            check_project(ctx, project_id)
+            return [project_id]
         if "administrator" in ctx.user.roles:
             return None
         return [p["id"] for p in visible_projects(ctx)]
@@ -30,7 +35,7 @@ def register(app: FastAPI, f: Any, *, session: Callable[..., Any], need: Callabl
     # --- Management AI Command Center (spec 20) --------------------------------------
     @app.post("/api/command/ask")
     def command_ask(body: AskIn, ctx: Any = Depends(need("management.view"))) -> dict[str, Any]:
-        res = f.command.ask(body.question, user=ctx.user.username, project_ids=scope(ctx), lang=body.lang)
+        res = f.command.ask(body.question, user=ctx.user.username, project_ids=scope(ctx, body.project_id), lang=body.lang)
         f.audit.record(actor=ctx.user.username, action="command.ask", details={"intent": res["intent"],
                                                                                 "mode": res["mode"]})
         return res
@@ -41,13 +46,13 @@ def register(app: FastAPI, f: Any, *, session: Callable[..., Any], need: Callabl
 
     # --- Agent Performance Scorecard (spec 35) ----------------------------------------
     @app.get("/api/scorecard")
-    def scorecard(group: str = "agent", days: int = 0,
+    def scorecard(group: str = "agent", days: int = 0, project_id: int | None = None,
                   ctx: Any = Depends(need("management.view"))) -> dict[str, Any]:
         if group not in ("agent", "model"):
             raise ValueError("group must be 'agent' or 'model'")
         since = ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="milliseconds")
                  if days > 0 else None)
-        return {"group": group, "since": since, "rows": f.scorecard.compute(project_ids=scope(ctx), since=since,
+        return {"group": group, "since": since, "rows": f.scorecard.compute(project_ids=scope(ctx, project_id), since=since,
                                                                              group=group)}
 
     register_reports(app, f, need=need, check_project=check_project, scope=scope)
@@ -82,11 +87,16 @@ def register_reports(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
     from ..reports.engine import FORMATS, FREQUENCIES, LANGS, ReportError
 
     @app.get("/api/reports")
-    def reports(ctx: Any = Depends(need("management.view"))) -> dict[str, Any]:
+    def reports(project_id: int | None = None, ctx: Any = Depends(need("management.view"))) -> dict[str, Any]:
         sc = scope(ctx)
+        runs, schedules = f.reports.runs(sc), f.reports.schedules()
+        if project_id is not None:  # what is about this project; a report about several names them all
+            check_project(ctx, project_id)
+            runs = [r for r in runs if project_id in (r["params"].get("projects") or [])]
+            schedules = [s for s in schedules if s["project_id"] in (None, project_id)]
         return {"kinds": f.reports.kinds(), "formats": list(FORMATS), "languages": list(LANGS),
-                "frequencies": list(FREQUENCIES), "runs": f.reports.runs(sc),
-                "schedules": [s for s in f.reports.schedules() if sc is None or s["created_by"] == ctx.user.username
+                "frequencies": list(FREQUENCIES), "runs": runs,
+                "schedules": [s for s in schedules if sc is None or s["created_by"] == ctx.user.username
                               or (s["project_id"] is not None and s["project_id"] in sc)]}
 
     @app.post("/api/reports")
@@ -413,8 +423,8 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
         return git(lambda: f.git.push(pid, body.remote, body.branch, ctx.user.username))
 
     # --- CI/CD --------------------------------------------------------------------------
-    def ci_conns(ctx: Any) -> list[dict[str, Any]]:
-        sc = scope(ctx)
+    def ci_conns(ctx: Any, project_id: int | None = None) -> list[dict[str, Any]]:
+        sc = scope(ctx, project_id)
         return [c for c in f.connections.list(kind="ci_server")
                 if c["enabled"] and (sc is None or c["project_id"] is None or c["project_id"] in sc)]
 
@@ -425,9 +435,9 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
         return ci_mod.CIClient(conn["config"], f.connections.secret(cid)), conn
 
     @app.get("/api/cicd")
-    def cicd(ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+    def cicd(project_id: int | None = None, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
         out = []
-        for conn in ci_conns(ctx):
+        for conn in ci_conns(ctx, project_id):
             item = {"id": conn["id"], "name": conn["name"], "type": conn["config"]["type"], "url": conn["config"]["url"],
                     "allow_trigger": conn["config"].get("allow_trigger", False), "project_id": conn["project_id"]}
             c = ci_mod.CIClient(conn["config"], f.connections.secret(conn["id"]))
@@ -438,7 +448,7 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
             finally:
                 c.close()
             out.append(item)
-        sc = scope(ctx)
+        sc = scope(ctx, project_id)
         return {"servers": out, "targets": [{"name": c["name"], "environment": c["config"].get("environment"),
                                              "url": c["config"].get("url")}
                                             for c in f.connections.list(kind="deploy_target") if c["enabled"]
@@ -474,8 +484,8 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
             raise PermissionError("This application belongs to a project you are not assigned to.")
 
     @app.get("/api/applications")
-    def applications(ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
-        sc = scope(ctx)
+    def applications(project_id: int | None = None, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        sc = scope(ctx, project_id)
         from ..enterprise.catalog import DEP_KINDS, FIELDS, MOD_STATUS
         return {"apps": f.app_catalog.list(sc), "graph": f.app_catalog.enterprise_view(sc), "fields": FIELDS,
                 "dependency_kinds": DEP_KINDS, "modernization_statuses": [m for m in MOD_STATUS if m]}
@@ -718,8 +728,8 @@ def register_platform(app: FastAPI, f: Any, *, need: Callable[[str], Any], check
         return r
 
     @app.get("/api/maps/layers")
-    def map_layers(ctx: Any = Depends(need("project.read"))) -> list[dict[str, Any]]:
-        return f.maps.layers(scope(ctx))
+    def map_layers(project_id: int | None = None, ctx: Any = Depends(need("project.read"))) -> list[dict[str, Any]]:
+        return f.maps.layers(scope(ctx, project_id))
 
     @app.get("/api/maps/layers/{lid}/geojson")
     def map_geojson(lid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:

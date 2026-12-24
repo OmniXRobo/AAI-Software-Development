@@ -1,7 +1,20 @@
 # Known limitations
 
-Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.1.0
-(23 December 2026).
+Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.2.0
+(24 December 2026).
+
+## Version 1.2.0
+
+* **Fully automated mode is only as good as the model.** Nobody reads the requirements, stories, tests and design before they
+  are used. AAI checks their form and sends a thin breakdown back, but it cannot know what you meant. Failed builds, tests
+  and security checks still stop the work.
+* The debugger stops at lines in Java and Python only. Lines inside a nested Java class cannot be chosen. Java test
+  debugging was tried with Maven 3.9 and Surefire 3.2, on Linux.
+* Runs from the workspace use a copy of the project and end when AAI stops. An application or debugger that nobody looks at
+  for four hours is stopped.
+* A step of an agent that is paused while its model writes is repeated after "Resume the agents".
+* The new Arabic texts were written without a native speaker.
+* The TFS types "Epic, Issue, Task" were tested with a test double that answers like Azure DevOps, not with a real server.
 
 ## Version 1.1.0
 

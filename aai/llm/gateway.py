@@ -20,6 +20,7 @@ import httpx
 
 from ..storage.db import Database, now_iso
 from .adapters import ADAPTERS, Adapter
+from . import stop
 from .types import ChatRequest, ChatResponse, LLMError, estimate_tokens
 
 _sleep: Callable[[float], None] = time.sleep  # tests replace it
@@ -163,14 +164,21 @@ class Gateway:
                 errors.append(f"{mid}: endpoint {model['endpoint']} not available or not in allowed hosts")
                 continue
             slot = self._slots[model["endpoint"]]
-            if not self._enter(model["endpoint"], slot, slot_timeout):
+            must_stop, left = stop.check_of_this_thread(), False
+            if not self._enter(model["endpoint"], slot, slot_timeout, must_stop):
                 errors.append(f"{mid}: endpoint queue timeout")
                 continue
             try:
                 for attempt in range(max_retries + 1):
                     started = time.monotonic()
                     try:
-                        resp = adapter.chat(model, req)
+                        if must_stop is None:
+                            resp = adapter.chat(model, req)
+                        else:
+                            if must_stop():
+                                raise stop.Stopped
+                            resp = stop.call(lambda a=adapter, m=model: a.chat(m, req), must_stop,
+                                             lambda e=model["endpoint"], s=slot: self._leave(e, s))
                         resp.model_id, resp.endpoint_id = mid, model["endpoint"]
                         resp.served_model = str((resp.raw or {}).get("model") or "")
                         if not resp.prompt_tokens:
@@ -191,8 +199,12 @@ class Gateway:
                             break
                         if attempt < max_retries:
                             _sleep(min(2 ** attempt, 30))
+            except stop.Left:
+                left = True  # the call is still ending: it frees the slot itself
+                raise
             finally:
-                self._leave(model["endpoint"], slot)
+                if not left:
+                    self._leave(model["endpoint"], slot)
         raise LLMError("All models failed for '" + purpose + "': " + " | ".join(errors))
 
     def stream(self, purpose: str, req: ChatRequest) -> Iterator[str]:
@@ -207,14 +219,25 @@ class Gateway:
             self._leave(model["endpoint"], slot)
 
     # --- queue (one slot per allowed concurrent request on an endpoint) -----------------------------
-    def _enter(self, eid: str, slot: threading.BoundedSemaphore, timeout: float | None) -> bool:
+    def _enter(self, eid: str, slot: threading.BoundedSemaphore, timeout: float | None,
+               must_stop: Any = None) -> bool:
         with self._queue_lock:
             self._waiting[eid] = self._waiting.get(eid, 0) + 1
-        ok = slot.acquire(timeout=timeout) if timeout is not None else slot.acquire()
-        with self._queue_lock:
-            self._waiting[eid] -= 1
-            if ok:
-                self._inflight[eid] = self._inflight.get(eid, 0) + 1
+        ok = False
+        try:
+            if must_stop is None:
+                ok = slot.acquire(timeout=timeout) if timeout is not None else slot.acquire()
+            else:
+                until = time.monotonic() + (timeout if timeout is not None else float("inf"))
+                while not ok and time.monotonic() < until:
+                    ok = slot.acquire(timeout=max(0.01, min(stop.ASK_SECONDS, until - time.monotonic())))
+                    if not ok and must_stop():
+                        raise stop.Stopped
+        finally:
+            with self._queue_lock:
+                self._waiting[eid] -= 1
+                if ok:
+                    self._inflight[eid] = self._inflight.get(eid, 0) + 1
         return ok
 
     def _leave(self, eid: str, slot: threading.BoundedSemaphore) -> None:

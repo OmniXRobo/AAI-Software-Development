@@ -194,7 +194,9 @@ class FakeTfs:
         self.ops = []
         self.plans = []
         self.suites = []
-        self.types = ["Epic", "Feature", "User Story", "Test Case", "Acceptance Criteria"]
+        self.fields: dict[str, list[str]] = {}  # type -> its fields; a type not listed: the server does not say
+        self.links: list[tuple[int, str, int]] = []
+        self.types = ["Epic", "Feature", "User Story", "Test Case", "Acceptance Criteria", "Bug", "Task"]
         self.members: dict[int, list[int]] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -211,19 +213,28 @@ class FakeTfs:
             assert "SELECT" in json.loads(request.content)["query"]
             return httpx.Response(200, json={"workItems": [{"id": i} for i in self.items]})
         if path.endswith("/Fleet/_apis/wit/workitemtypes"):
-            return httpx.Response(200, json={"value": [{"name": n} for n in self.types]})
+            return httpx.Response(200, json={"value": [
+                {"name": n, **({"fields": [{"referenceName": x} for x in self.fields[n]]} if n in self.fields else {})}
+                for n in self.types]})
         if path.endswith("/_apis/wit/workitems") and request.method == "GET":
             ids = [int(i) for i in request.url.params["ids"].split(",")]
             return httpx.Response(200, json={"value": [{"id": i, "fields": self.items[i]} for i in ids if i in self.items]})
         if "/_apis/wit/workitems/$" in path and request.method == "PATCH":
             assert request.headers["content-type"] == "application/json-patch+json"
             ops = json.loads(request.content)
+            kind = path.rsplit("$", 1)[1]
+            if kind not in self.types:
+                return httpx.Response(404, json={"message": f"VS402323: Work item type {kind} does not exist in project"})
             self.ops.append(ops)
             new_id = max(self.items) + 1
             self.items[new_id] = {"System.WorkItemType": path.rsplit("$", 1)[1],
                                   **{o["path"].split("/")[-1]: o["value"] for o in ops if o["path"].startswith("/fields")}}
             return httpx.Response(200, json={"id": new_id, "rev": 1, "url": f"https://tfs/{new_id}"})
         if "/_apis/wit/workitems/" in path and request.method == "PATCH":
+            for o in json.loads(request.content):
+                if o["path"] == "/relations/-":
+                    self.links.append((int(path.rsplit("/", 1)[1]), o["value"]["rel"],
+                                       int(o["value"]["url"].rsplit("/", 1)[1])))
             return httpx.Response(200, json={"id": int(path.rsplit("/", 1)[1]), "rev": 2})
         return httpx.Response(404, json={"message": "not found"})
 

@@ -8,11 +8,12 @@ next to the agents that change them.
 
 | Area | What it does | Where |
 |---|---|---|
-| File explorer | All workspace files, grouped by folder; refreshes every 10 s. Build folders (`bin`, `obj`, `target`, `node_modules`, caches) are hidden | left |
+| File explorer | All workspace files, grouped by folder; refreshes every 5 s. ✎ marks files a person changed. New file and Delete file. Build folders (`bin`, `obj`, `target`, `node_modules`, caches) are hidden | left |
 | Search | Text (plain or regex), file names (wildcards) and symbols (from the project index) | left |
 | Editor | Syntax colouring for Python, Java, C#, PHP, JavaScript/TypeScript, SQL, HTML/XML, CSS and shell; Save creates a checkpoint first | centre |
 | Outline and dependencies | Symbols of the open file; what it imports (resolved to project files) and which files import it. "Index project now" builds the index when it is missing | centre |
 | Agent chat | Conversations per project with one agent or a group; text or voice input; history kept and resumable | right |
+| Run and debug | Compile, run all tests or one, start the application, and debug: stop at a line, see values, go line by line, ask the value of an expression. See below | bottom |
 | Changes | Compare the workspace with any checkpoint; side-by-side blocks; accept all, reject all, reject one file, keep selected blocks, revert the workspace | bottom |
 | Terminal | Build, test and debug commands from the allowed executable list, run in the workspace without a shell | bottom |
 | Tasks | Checklist of the project's tasks with status, links to each task's execution log and changes, and the new-task form | bottom |
@@ -35,7 +36,12 @@ A checkpoint records every file of the workspace (path and SHA-256) and keeps ea
 - Every path goes through the same policy as agents: inside the workspace only, no symlink escapes, `.git`
   protected.
 - Saving, reviewing changes and running commands are refused while an agent task of the project is running or
-  stopping, so code is never edited by two writers at once. The page shows which task is running.
+  stopping, so code is never edited by two writers at once. The page shows which task is running, and **Pause agents and
+  edit** stops the project's agents, also in the middle of a model's answer. No task of the project starts until **Resume the
+  agents**. The tasks then go on where they were.
+- If somebody else changed the file after you opened it, AAI does not save over it. You choose which text stays.
+- A file you changed is protected: AAI's own generators leave it alone, and an agent must read your version before it may
+  change it. "Let AAI manage this file again" ends that.
 - Commands use the executable allow-list from the harness settings, as an argument list, never through a shell.
 - Every save and command is recorded in the audit log.
 
@@ -58,6 +64,18 @@ eligibility defect."*
 Questions that are not instructions are answered by each addressed agent from its recorded task history (the
 same grounded answers as in stand-ups); free-form answers need a local model and say so when none is available.
 
+## Run and debug
+
+1. Open **Run and debug** below the editor and press **Compile**, **Run all tests** or **Start the application**. The output
+   appears while it runs. A place such as `Order.java:12` in the output opens the file at that line.
+2. To stop at a line, click its number in the editor (or press F9 on the line) and choose a **Debug** button. When the program
+   reaches the line, the page shows the values there and how the program got there. Go on with *Next line*, *Into the
+   call*, *Out of the call* or *Continue*, or write an expression to see its value.
+3. After a failure, **Ask an agent to fix this** creates a task for the development agent with the error and the output.
+
+Everything runs in a copy of the saved files, so it works while an agent is busy and leaves nothing behind. The commands
+follow the project's technology and `docs/aai/run.json`, and pass the same allow-list as the agents' commands.
+
 ## Permissions
 
 | Action | Permission |
@@ -74,7 +92,7 @@ same grounded answers as in stand-ups); free-form answers need a local model and
 
 ## Not built yet
 
-- A real debugger (breakpoints, stepping). Debug output comes from commands run in the terminal.
+- Breakpoints for .NET, PHP and Node.js. Their tests and applications run with live output.
 - A graphical dependency graph; dependencies are shown as lists.
-- Live streaming of terminal output; output appears when the command ends (time limit from the harness settings).
+- Live output in the Terminal tab (Run and debug has it); output appears when the command ends (time limit from the harness settings).
 - Merging an agent's change with a person's concurrent edit: edits are refused while the agent runs instead.

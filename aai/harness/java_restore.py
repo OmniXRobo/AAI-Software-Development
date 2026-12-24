@@ -25,6 +25,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from ..workspace import human
 from .java_scaffold import (MARK, RULES_BEGIN, RULES_END, base_package, files_for, persistence, scaffolded_fields,
                             shape)
 
@@ -74,6 +75,7 @@ def _stray(ws: Path, rel: str, text: str) -> bool:
             and not re.search(r"Application(Tests?|IT)\.java$", name))
 
 
+@human.kept
 def restore(ws: Path, task_id: Any) -> dict[str, list[str]]:
     """Scaffolded files back to AAI's templates (rules kept), stray classes aside. Returns what changed."""
     from .java_scaffold import quarantine
@@ -118,6 +120,7 @@ def restore(ws: Path, task_id: Any) -> dict[str, list[str]]:
     return {"restored": restored, "moved": moved}
 
 
+@human.kept
 def put_back(ws: Path, task_id: Any, moved: list[str]) -> None:
     """The build needed the classes moved aside: put them back where they were."""
     for rel in moved:
@@ -149,6 +152,7 @@ def has_snapshot(ws: Path, task_id: Any) -> bool:
     return (Path(ws) / SNAP / f"task-{task_id}").is_dir()
 
 
+@human.kept
 def back_to(ws: Path, task_id: Any) -> list[str]:
     """Put src/ and pom.xml back as they were in the snapshot; the attempt goes to quarantine. Returns the files that
     differed."""
@@ -205,6 +209,7 @@ def guard_scaffold_write(ws: Path, p: Path) -> str | None:
     return None
 
 
+@human.kept
 def fix_pom(ws: Path, output: str) -> list[str]:
     """fix v24: the pom.xml problems Maven names (unresolvable plugins and dependencies, a wrong parent), fixed in
     place. A copy of the old pom.xml is kept in docs/aai/backups."""
@@ -228,6 +233,7 @@ def fix_pom(ws: Path, output: str) -> list[str]:
     return notes
 
 
+@human.kept
 def rebuild_pom(ws: Path) -> list[str]:
     """fix v24: pom.xml from AAI's template, with what the scaffold and the application foundation need."""
     from . import java_app, maven_pom
@@ -250,6 +256,7 @@ def _backup(ws: Path, text: str, name: str) -> None:
         b.write_text(text, encoding="utf-8")
 
 
+@human.kept
 def clear_broken_rules(ws: Path, output: str, task_id: Any) -> list[str]:
     """fix v24: a scaffolded service whose AAI:RULES block no longer compiles gets an empty block; the old service is
     kept in quarantine."""

@@ -1,11 +1,11 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.1.0 (code patch-036)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.2.0 (code patch-037)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on every 1.0.26 installation: the one from the installer
-and the one with any of the later patches.
+No administrator rights and no internet are needed. It works on version 1.1.0 and on every 1.0.26 installation,
+with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
 stops it, checks the files against their SHA-256 and the database for damage, takes a backup of your data, installs,
@@ -14,7 +14,8 @@ starts AAI and tells you SUCCESS or FAILED with the reason. Running it again is 
 Finish or stop running agent tasks first if you can. A task that was running starts again after the upgrade.
 
 AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sign-offs, users and settings are kept.
-A pipeline continues at the row where it was; nothing has to be approved again.
+A pipeline continues at the row where it was; nothing has to be approved again. The new fully automated mode is off until
+you switch it on for a project.
 
 TO UNDO (Windows): double-click ROLLBACK_PATCH.cmd.
 TO UNDO (Linux):   bash rollback.sh /path/to/AAI
@@ -22,7 +23,7 @@ The program files go back to the version you had. Your data stays as it is, with
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new: docs\RELEASE_NOTES_V1.1.0.md in your AAI folder. What was tested, and what could not be tested:
-docs\ACCEPTANCE_REPORT_V1.1.0.md.
+What is new: docs\RELEASE_NOTES_V1.2.0.md in your AAI folder. What was tested, and what could not be tested:
+docs\ACCEPTANCE_REPORT_V1.2.0.md.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

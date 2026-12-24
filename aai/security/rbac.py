@@ -86,6 +86,11 @@ CONFIRMERS: dict[str, set[str]] = {
 PIPELINE_DECIDERS = {"administrator", "product_owner", "project_manager", "technical_lead"}
 
 
+# Who may let the "Fully automated" mode release to production and run live business functions without asking: only
+# the role that approves those releases one by one.
+AUTOPILOT_LIVE_ROLES = STAGE_APPROVERS["production_release"]
+
+
 def permissions_for(roles: Iterable[str]) -> set[str]:
     out: set[str] = set()
     for role in roles:

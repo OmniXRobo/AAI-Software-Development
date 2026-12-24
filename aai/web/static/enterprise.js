@@ -2,7 +2,7 @@
    (requirements, reverse engineering, modernization, master data, architecture, UI/UX). Text uses textContent. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, agentName, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, projectPicker, PAGES } = window.AAI;
+  const { h, api, t, tr, label, agentName, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, projectPicker, projectScope, ALL_PROJECTS, PAGES } = window.AAI;
   const SVG = "http://www.w3.org/2000/svg";
 
   Object.assign(window.I18N.en, {
@@ -74,8 +74,9 @@
   });
 
   // ---------------- CI/CD ----------------
-  PAGES.cicd = async (page) => {
-    const d = await api("GET", "/api/cicd");
+  PAGES.cicd = (page) => projectScope(page, cicd, { first: ALL_PROJECTS });
+  async function cicd(pid, page) {
+    const d = await api("GET", `/api/cicd${pid ? `?project_id=${pid}` : ""}`);
     if (!d.servers.length) page.append(h("p", { class: "notice" }, t("ci_none")));
     d.servers.forEach((s) => {
       const out = h("pre", { class: "log", dir: "ltr" });
@@ -90,12 +91,15 @@
         }) }, `${t("ci_trigger")}: ${j.job}`))) : null, out));
     });
     page.append(h("div", { class: "card" }, h("h3", {}, t("ci_targets")), table(["name", "environment", "url"], d.targets)));
-  };
+  }
 
   // ---------------- application catalogue ----------------
   PAGES.applications = async (page, arg) => {
-    const d = await api("GET", "/api/applications");
-    if (arg) return appDetail(page, Number(arg), d);
+    if (arg) return appDetail(page, Number(arg), await api("GET", "/api/applications"));
+    return projectScope(page, applications, { first: ALL_PROJECTS });
+  };
+  async function applications(pid, page) {
+    const d = await api("GET", `/api/applications${pid ? `?project_id=${pid}` : ""}`);
     page.append(h("div", { class: "card" }, h("h3", {}, t("ap_view")), depGraph(d.graph)),
       h("div", { class: "card" }, table(["name", "technology", "business_owner", "technical_owner", "modernization_status", "open_defects", "business_rules"],
         d.apps.map((a) => ({ id: a.id, name: a.name, ...a.data, open_defects: a.measured.open_defects ?? "—", business_rules: a.measured.business_rules ?? "—" })),
@@ -105,7 +109,7 @@
       page.append(h("div", { class: "card" }, h("h3", {}, t("ap_new")), field(t("name"), name),
         h("button", { class: "btn primary", onclick: () => guarded(async () => { const a = await api("POST", "/api/applications", { name: name.value, data: {} }); location.hash = `#/applications/${a.id}`; }) }, t("ap_new"))));
     }
-  };
+  }
   async function appDetail(page, id, d) {
     const a = await api("GET", `/api/applications/${id}`);
     const inputs = {};

@@ -45,7 +45,11 @@ def _validate_tfs(cfg: dict[str, Any]) -> dict[str, Any]:
            "allow_write": bool(cfg.get("allow_write", False)),
            "verify_tls": bool(cfg.get("verify_tls", True)),
            "ca_bundle": cfg.get("ca_bundle") or None,
-           "story_type": str(cfg.get("story_type", "User Story")),  # "Product Backlog Item" for Scrum
+           # Preferred work item types. When the project does not have one, AAI uses what its process has instead
+           # (see TfsClient.type_for).
+           "epic_type": str(cfg.get("epic_type") or "Epic").strip(),
+           "feature_type": str(cfg.get("feature_type") or "Feature").strip(),
+           "story_type": str(cfg.get("story_type") or "User Story").strip(),
            "test_case_type": str(cfg.get("test_case_type", "Test Case")),
            # Work item type for one acceptance criterion under its story. Empty: use the project's own "Acceptance
            # Criteria" type when it has one. "none": keep the criteria in the story only.

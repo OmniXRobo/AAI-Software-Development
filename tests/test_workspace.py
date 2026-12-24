@@ -102,7 +102,7 @@ def test_chat_answers_from_history_and_confirmed_plan(factory, fake_server):
                         created_by="admin")
     cid = chat.create(pid, title="Backend", participants=["backend_development", "database_development"], actor="dev")
     c = chat.post(cid, actor="dev", text="What did you complete?", target="backend_development")
-    assert f"#{done}" in c["messages"][-1]["text"] and c["messages"][-1]["evidence"] == [f"task:{done}"]
+    assert "Reporting module skeleton" in c["messages"][-1]["text"] and c["messages"][-1]["evidence"] == [f"task:{done}"]
     c = chat.post(cid, actor="dev", text="What are you waiting for?", target="all")
     assert [m["author"] for m in c["messages"][-2:]] == ["backend_development", "database_development"]
     fake_server.fail_times = 50  # no model: rule-based planner
@@ -153,4 +153,4 @@ def test_workspace_api(factory):
         assert r.status_code == 400
         conv = c.post(f"/api/projects/{pid}/ws/conversations", json={"title": "t", "participants": ["backend_development"]}).json()
         r = c.post(f"/api/ws/conversations/{conv['id']}/messages", json={"text": "What is next?", "target": "backend_development"})
-        assert "no queued task" in r.json()["messages"][-1]["text"]
+        assert "nothing to work on" in r.json()["messages"][-1]["text"]

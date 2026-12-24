@@ -18,7 +18,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -28,11 +28,13 @@ from pydantic import BaseModel, Field
 from .. import PRODUCT_NAME, __version__
 from ..agents.catalog import IMPLEMENTED_ADAPTERS
 from ..app import Factory
+from ..approvals.autopilot import MODE as AUTOPILOT, AutopilotError
 from ..approvals.engine import ApprovalError
 from ..backup import create_backup, list_backups, verify_backup
 from ..config import find_secret_keys
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..harness.policy import PolicyError
+from ..orchestrator import live
 from ..orchestrator.engine import OrchestratorError
 from ..llm.manager import ManagerError
 from ..prereq.detector import detect_all, gpu_status, system_resources
@@ -41,7 +43,10 @@ from ..standup.meetings import KINDS as MEETING_KINDS
 from ..integrations.connections import ConnectionError_
 from ..integrations.email import EmailError
 from ..operations.registry import OpsError
-from ..security.rbac import PERMISSIONS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
+from ..workspace import human
+from ..workspace.files import EditConflict
+from ..security.redaction import redact_text
+from ..security.rbac import PERMISSIONS, PIPELINE_DECIDERS, ROLE_PERMISSIONS, STAGE_APPROVERS, can_access_project, has_permission, \
     permissions_for
 from .middleware import MB, BodyLimit, Compress
 
@@ -67,6 +72,11 @@ class ProjectIn(BaseModel):
     automation_mode: str | None = None
     source_path: str | None = None
     department: str | None = Field(None, max_length=120)
+
+
+class AutomationIn(BaseModel):
+    mode: str
+    production: bool = False  # also release to production without asking
 
 
 class TaskIn(BaseModel):
@@ -164,6 +174,22 @@ class StageActionIn(BaseModel):
 class WsFileIn(BaseModel):
     path: str = Field(min_length=1, max_length=500)
     content: str
+    base_sha: str | None = None  # the version that was opened; without it the file is saved as it is
+    new: bool = False
+
+
+class WsJobIn(BaseModel):
+    kind: Literal["compile", "test", "start", "debug_app", "debug_test"]
+    file: str = Field(default="", max_length=500)
+    breakpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+
+
+class WsDebugIn(BaseModel):
+    do: Literal["break", "clear", "continue", "step", "next", "out", "eval", "frame"]
+    file: str = Field(default="", max_length=500)
+    line: int = Field(default=0, ge=0)
+    text: str = Field(default="", max_length=2000)
+    at: int = Field(default=0, ge=0)
 
 
 class WsRunIn(BaseModel):
@@ -410,6 +436,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.stop_runner()
         f.scheduler.stop()
         f.orchestrator.stop_workers()
+        f.jobs.stop_all()
         f.llm.shutdown()
 
     app = FastAPI(title=PRODUCT_NAME, version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
@@ -573,8 +600,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     # --- dashboard ------------------------------------------------------------------
     @app.get("/api/dashboard")
-    def dashboard(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
-        stats = f.orchestrator.stats()
+    def dashboard(project_id: int | None = None, ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
+        if project_id:
+            check_project(ctx, project_id)
+        stats = f.orchestrator.stats(project_id)
         agents = f.catalog.list()
         stats["agents_total"] = len(agents)
         stats["agents_available"] = sum(a["available"] for a in agents)
@@ -583,11 +612,21 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         stats["llm_performance"] = f.gateway.performance_window()
         stats["recent_tasks"] = [{k: t[k] for k in ("id", "project_id", "title", "agent_id", "status", "stage",
                                                     "created_at", "finished_at", "error")}
-                                 for t in f.orchestrator.task_list(limit=15)
+                                 for t in f.orchestrator.task_list(project_id, limit=15)
                                  if can_access_project(ctx.user.roles, ctx.user.projects, t["project_id"])]
         stats["audit_chain"] = f.audit.status()
         stats["data_label"] = "live"  # the dashboard never shows demonstration data
         return stats
+
+    @app.get("/api/live")
+    def live_view(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """What the agents do now and how far the projects are; the screens ask for it every few seconds."""
+        if project_id:
+            check_project(ctx, project_id)
+        view = live.snapshot(f.db, [p for p in visible_projects(ctx) if not project_id or p["id"] == project_id],
+                             f.orchestrator.holds())
+        view["tasks"] = f.access.filter(ctx.user, "tasks", view["tasks"])
+        return view
 
     # --- projects ---------------------------------------------------------------------
     @app.get("/api/projects")
@@ -596,7 +635,16 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.post("/api/projects")
     def new_project(body: ProjectIn, ctx: Ctx = Depends(need("project.create"))) -> dict[str, Any]:
-        pid = f.orchestrator.create_project(created_by=ctx.user.username, **body.model_dump())
+        data = body.model_dump()
+        autopilot = data["automation_mode"] == AUTOPILOT
+        if autopilot:
+            if not set(ctx.user.roles) & PIPELINE_DECIDERS:
+                raise HTTPException(403, "Only administrators, product owners, project managers or technical leads can"
+                                         " choose the Fully automated mode")
+            data["automation_mode"] = "fully_automatic"
+        pid = f.orchestrator.create_project(created_by=ctx.user.username, **data)
+        if autopilot:
+            f.approvals.autopilot.set(pid, AUTOPILOT, live=False, user=ctx.user)
         if "administrator" not in ctx.user.roles and pid not in ctx.user.projects:
             f.users.update(ctx.user.id, projects=list(ctx.user.projects) + [pid])
         return f.orchestrator.project(pid)
@@ -607,7 +655,21 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         p = f.orchestrator.project(pid)
         p["knowledge"] = f.knowledge.stats(pid)
         p["workspace"] = str(f.orchestrator.workspace(pid))
+        p["autopilot"] = f.approvals.autopilot.state(pid)
         return p
+
+    @app.post("/api/projects/{pid}/automation")
+    def project_automation(pid: int, body: AutomationIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """Which decisions AAI waits for in this project; also for a project whose delivery is running."""
+        check_project(ctx, pid)
+        try:
+            state = f.approvals.autopilot.set(pid, body.mode, live=body.production, user=ctx.user)
+        except AutopilotError as e:
+            raise HTTPException(400, str(e)) from e
+        approved = f.approvals.approve_waiting(pid)
+        f.orchestrator.sync_approvals()
+        f.pipelines.wake()
+        return {"automation_mode": body.mode, "autopilot": state, "approved_now": approved}
 
     @app.post("/api/projects/{pid}/index")
     def index_project(pid: int, ctx: Ctx = Depends(need("knowledge.index"))) -> dict[str, Any]:
@@ -747,9 +809,12 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     # --- approvals ---------------------------------------------------------------------
     @app.get("/api/approvals")
-    def approvals(status: str | None = None, limit: int | None = None,
+    def approvals(status: str | None = None, limit: int | None = None, project_id: int | None = None,
                   ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
-        return f.access.filter(ctx.user, "approvals", [a for a in f.approvals.list(status=status, limit=limit)
+        if project_id:
+            check_project(ctx, project_id)
+        return f.access.filter(ctx.user, "approvals", [a for a in f.approvals.list(status=status, project_id=project_id,
+                                                                                    limit=limit)
                                                        if can_access_project(ctx.user.roles, ctx.user.projects,
                                                                              a["project_id"])])
 
@@ -1071,7 +1136,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.get("/api/projects/{pid}/ws/tree")
     def ws_tree(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         check_project(ctx, pid)
-        return {"files": f.ws_files.tree(pid), "busy_task": f.orchestrator.busy_task(pid)}
+        return {"files": f.ws_files.tree(pid), "busy_task": f.orchestrator.busy_task(pid),
+                "hold": f.orchestrator.holds().get(pid), "by_hand": human.files(f.orchestrator.workspace(pid))}
 
     @app.get("/api/projects/{pid}/ws/file")
     def ws_read(pid: int, path: str, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
@@ -1083,7 +1149,36 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.put("/api/projects/{pid}/ws/file")
     def ws_write(pid: int, body: WsFileIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
         check_project(ctx, pid)
-        return f.ws_files.write(pid, body.path, body.content, actor=ctx.user.username, checkpoints=f.checkpoints)
+        try:
+            return f.ws_files.write(pid, body.path, body.content, actor=ctx.user.username, checkpoints=f.checkpoints,
+                                    base_sha=body.base_sha, new=body.new)
+        except EditConflict as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.delete("/api/projects/{pid}/ws/file")
+    def ws_delete(pid: int, path: str, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.ws_files.delete(pid, path, actor=ctx.user.username, checkpoints=f.checkpoints)
+
+    @app.post("/api/projects/{pid}/ws/hand-back")
+    def ws_hand_back(pid: int, path: str, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.ws_files.hand_back(pid, path, actor=ctx.user.username)
+
+    @app.post("/api/projects/{pid}/ws/hold")
+    def ws_hold(pid: int, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        """'Pause agents and edit': the project's agents stop at a safe point and wait until the person is done."""
+        check_project(ctx, pid)
+        if not has_permission(ctx.user.roles, "task.control"):
+            raise PermissionError("Pausing the agents needs the permission task.control")
+        return {"hold": f.orchestrator.hold(pid, ctx.user.username), "busy_task": f.orchestrator.busy_task(pid)}
+
+    @app.post("/api/projects/{pid}/ws/release")
+    def ws_release(pid: int, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        if not has_permission(ctx.user.roles, "task.control"):
+            raise PermissionError("Resuming the agents needs the permission task.control")
+        return {"resumed": f.orchestrator.release(pid, ctx.user.username)}
 
     @app.get("/api/projects/{pid}/ws/search")
     def ws_search(pid: int, q: str, kind: str = "text", regex: bool = False,
@@ -1104,6 +1199,40 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def ws_run(pid: int, body: WsRunIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
         check_project(ctx, pid)
         return f.ws_files.run(pid, body.argv, actor=ctx.user.username, cwd=body.cwd)
+
+    # Compile, test, start and debug (aai/workspace/jobs.py)
+    @app.get("/api/projects/{pid}/ws/jobs")
+    def ws_jobs(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return {"options": f.jobs.options(pid), "jobs": f.jobs.list(pid)}
+
+    @app.post("/api/projects/{pid}/ws/jobs")
+    def ws_job_start(pid: int, body: WsJobIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.jobs.start(pid, body.kind, actor=ctx.user.username, file=body.file, breakpoints=body.breakpoints)
+
+    def job_for(ctx: Ctx, jid: int) -> Any:
+        job = f.jobs.get(jid)
+        check_project(ctx, job.pid)
+        return job
+
+    @app.get("/api/ws/jobs/{jid}")
+    def ws_job(jid: int, after: int = 0, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        return job_for(ctx, jid).view(after)
+
+    @app.post("/api/ws/jobs/{jid}/stop")
+    def ws_job_stop(jid: int, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        job_for(ctx, jid)
+        return f.jobs.stop(jid, actor=ctx.user.username)
+
+    @app.post("/api/ws/jobs/{jid}/debug")
+    def ws_job_debug(jid: int, body: WsDebugIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        job = job_for(ctx, jid)
+        if body.do == "eval":  # an expression runs code: recorded like a command of the terminal
+            f.audit.record(actor=ctx.user.username, action="workspace.debug_eval", project_id=job.pid,
+                           target=redact_text(body.text)[:300])
+        job.act(body.do, file=body.file, line=body.line, text=body.text, at=body.at)
+        return {"ok": True}
 
     @app.get("/api/projects/{pid}/ws/checkpoints")
     def ws_checkpoints(pid: int, ctx: Ctx = Depends(need("project.read"))) -> list[dict[str, Any]]:
@@ -1389,8 +1518,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         return f.blockers.chain(bid)
 
     @app.get("/api/notifications")
-    def notifications(unread: bool = False, ctx: Ctx = Depends(session)) -> list[dict[str, Any]]:
-        return f.notifier.for_user(ctx.user.username, ctx.user.roles, unread_only=unread)
+    def notifications(unread: bool = False, project_id: int | None = None,
+                      ctx: Ctx = Depends(session)) -> list[dict[str, Any]]:
+        rows = f.notifier.for_user(ctx.user.username, ctx.user.roles, unread_only=unread)
+        return [n for n in rows if n["project_id"] in (None, project_id)] if project_id else rows
 
     @app.post("/api/notifications/{nid}/read")
     def notification_read(nid: int, ctx: Ctx = Depends(session)) -> dict[str, Any]:
@@ -1691,6 +1822,13 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.skip(pid, body.stage, user=ctx.user, reason=body.note)
         return f.pipelines.get(pid)
 
+    @app.post("/api/pipelines/{pid}/run_skipped")
+    def pipeline_run_skipped(pid: int, body: StageActionIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """'Create in TFS now' on a TFS row that was skipped."""
+        pipeline_for(ctx, pid)
+        f.pipelines.run_skipped(pid, body.stage, user=ctx.user)
+        return f.pipelines.get(pid)
+
     @app.post("/api/pipelines/{pid}/cancel")
     def pipeline_cancel(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         pipeline_for(ctx, pid)
@@ -1881,8 +2019,11 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         return {"ok": True}
 
     @app.get("/api/audit")
-    def audit(limit: int = 200, ctx: Ctx = Depends(need("audit.read"))) -> dict[str, Any]:
-        return {"records": f.audit.list(limit=min(limit, 1000)), "chain": f.audit.verify()}
+    def audit(limit: int = 200, project_id: int | None = None,
+              ctx: Ctx = Depends(need("audit.read"))) -> dict[str, Any]:
+        if project_id:
+            check_project(ctx, project_id)
+        return {"records": f.audit.list(limit=min(limit, 1000), project_id=project_id), "chain": f.audit.verify()}
 
     from . import routes_mgmt
     routes_mgmt.register(app, f, session=session, need=need, check_project=check_project,

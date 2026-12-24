@@ -37,10 +37,10 @@ SM = "scrum_master"
 # English terms match at the start of a word ("fix" matches "fixed", not "prefix"); Arabic terms match anywhere
 # because Arabic attaches prefixes such as ال and و to words.
 _INTENT_TERMS: list[tuple[str, str, str]] = [
-    ("waiting", r"wait|block|stuck|depend", r"انتظ|عائق|عوائق|متوقف"),
-    ("next", r"next|plan|tomorrow", r"التالي|القادم|ستعمل|خطة"),
+    ("help", r"help|need|wait|block|stuck|depend", r"مساعد|تحتاج|انتظ|عائق|عوائق|متوقف"),
+    ("current", r"next|plan|tomorrow", r"التالي|القادم|ستعمل|خطة"),
     ("estimate", r"how long|when will|estimat|eta|finish by", r"متى|كم من الوقت|تقدير"),
-    ("fixed", r"fix|resolv|solved", r"أصلح|إصلاح"),
+    ("problems", r"fix|resolv|solved", r"أصلح|إصلاح"),
     ("problems", r"problem|issue|error|fail|bug", r"مشكل|خطأ|فشل"),
     ("current", r"working on|doing|current|progress|right now", r"تعمل|حالياً|الآن|قيد"),
     ("completed", r"complet|done|finish|did you|deliver", r"أنجز|انتهي|اكتمل|ماذا فعلت"),
@@ -124,9 +124,18 @@ class MeetingEngine:
         self.blockers.sync(project_id)
         prev = self.previous(project_id)
         since, until = (prev["period_end"] if prev else None), now_iso()
+        last, today, earlier = since, None, 0
+        if kind in ("daily", "async"):  # yesterday and today, by this computer's clock
+            midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+            yesterday = (midnight - timedelta(days=1)).replace(tzinfo=None).astimezone()
+            today, since = (d.astimezone(timezone.utc).isoformat(timespec="milliseconds") for d in (midnight, yesterday))
+            if last is None or last < since:
+                earlier = self.facts.finished_between(project_id, last, since)
         agents = self.facts.active_agents(project_id, since, until)
         agents = [a for a in agents if a in self.ids.catalog.agents and a != SM]
         facts = {a: self.facts.for_agent(project_id, a, since, until) for a in agents}
+        for x in facts.values():
+            x["period"]["today"] = today
         edges = [e for e in self.facts.dependency_edges(project_id) if e["from_agent"] in facts]
         seen, agenda = set(), [{"type": "open"}]
         for a in agents:
@@ -146,7 +155,8 @@ class MeetingEngine:
             " (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (project_id, sprint["id"] if sprint else None, kind, ttl[:200], organizer, "ready", language,
              prev["id"] if prev else None, since, until, dumps([SM] + agents), dumps(humans or [organizer]),
-             dumps(agenda), dumps({"facts": facts, "edges": edges, "muted": [], "instructions": []}), now_iso()))
+             dumps(agenda), dumps({"facts": facts, "edges": edges, "muted": [], "instructions": [],
+                                   "today": today, "last_meeting": last, "earlier": earlier}), now_iso()))
         mid = int(cur.lastrowid)
         self.audit.record(actor=organizer, action="meeting.prepare", project_id=project_id, target=f"meeting:{mid}",
                           details={"kind": kind, "agents": len(agents), "since": since})
@@ -185,13 +195,10 @@ class MeetingEngine:
         facts, langs = m["summary"]["facts"], self._langs(m)
         if item["type"] == "open":
             n = len(facts)
-            texts = {}
-            for lang in langs:
-                period = (render.t(lang, "since", ts=m["period_start"][:16].replace("T", " ")) if m["period_start"]
-                          else render.t(lang, "baseline"))
-                kind = (KINDS_AR if lang == "ar" else KINDS)[m["kind"]]
-                texts[lang] = (render.t(lang, "open", part="morning", title=kind, n=n) if n
-                               else render.t(lang, "open_none")) + " " + period
+            by_day = "today" in m["summary"] and m["summary"]["today"]
+            texts = {lang: render.opening(lang, (KINDS_AR if lang == "ar" else KINDS)[m["kind"]], n, by_day=bool(by_day),
+                                          last=m["summary"].get("last_meeting") or (None if by_day else m["period_start"]),
+                                          earlier=m["summary"].get("earlier", 0)) for lang in langs}
             self._turn(m, "agent", SM, "opening", texts)
         elif item["type"] == "agent":
             f = facts[item["agent_id"]]
@@ -201,18 +208,22 @@ class MeetingEngine:
         elif item["type"] == "edge":
             a_name = self.ids.name(item["to_agent"])
             self._turn(m, "agent", item["from_agent"], "dependency",
-                       {lang: render.t(lang, "edge", a=a_name, dep=item["dep_id"], title=item["dep_title"],
-                                       status=item["dep_status"], t=item["task_id"]) for lang in langs},
+                       {lang: render.t(lang, "edge", a=a_name, dep=render.work([item["dep_title"]], lang),
+                                       t=render.work([item["task_title"]], lang)) for lang in langs},
                        [f"task:{item['task_id']}", f"task:{item['dep_id']}"])
-            live = self.db.one("SELECT status FROM tasks WHERE id=?", (item["dep_id"],))
-            self._turn(m, "agent", item["to_agent"], "dependency",
-                       {lang: render.t(lang, "edge_reply", dep=item["dep_id"], status=live["status"] if live else "?")
-                        for lang in langs}, [f"task:{item['dep_id']}"])
+            live = self.db.one("SELECT status FROM tasks WHERE id=?", (item["dep_id"],)) or {"status": ""}
+            key = {"succeeded": "edge_done", "running": "edge_run", "failed": "edge_fail", "blocked": "edge_fail"}.get(
+                live["status"], "edge_wait")
+            self._turn(m, "agent", item["to_agent"], "dependency", {lang: render.t(lang, key) for lang in langs},
+                       [f"task:{item['dep_id']}"])
         elif item["type"] == "close":
             s = self.stats(m)
-            self._turn(m, "agent", SM, "closing", {lang: render.t(lang, "close", c=s["completed"], p=s["in_progress"],
-                                                                  b=s["open_blockers"], a=s["action_items"])
-                                                   for lang in langs})
+            self._turn(m, "agent", SM, "closing", {lang: render.closing(lang, s, self._needs(m, lang)) for lang in langs})
+
+    @staticmethod
+    def _needs(m: dict[str, Any], lang: str) -> list[str]:
+        """Everything the team asks of people, each once."""
+        return list(dict.fromkeys(x for f in m["summary"]["facts"].values() for x in render.help_lines(f, lang)))
 
     def stats(self, m: dict[str, Any]) -> dict[str, int]:
         facts = m["summary"]["facts"]
@@ -335,24 +346,26 @@ class MeetingEngine:
             text, ok = self._llm_answer(agent_id, question, f, lang, scope=f"{m['project_id']}:{m['id']}")
             if ok or not intent:
                 return text, (sections.get(intent, ("", []))[1] if intent else [])
+        if intent == "help" and render.waits(f, lang):
+            text, ev = sections["help"]
+            return " ".join([*render.waits(f, lang), text]), ev
         if intent in sections:
             return sections[intent]
         if intent == "estimate":
-            return sections["next"]
+            return render.estimate(f, lang), sections.get("current", ("", []))[1]
         if intent == "tests":
-            return (render.t(lang, "tests", p=f["tests_passed"], f=f["tests_failed"]) + " " + "; ".join(
-                f"#{x['task_id']} {x['command']}: {'ok' if x['ok'] else 'failed'}" for x in f["tests"][-6:]),
-                [f"task:{x['task_id']}" for x in f["tests"][-6:]])
+            return render.tests(f, lang), [f"task:{x['task_id']}" for x in f["tests"][-6:]]
         if intent == "files":
-            return (f"{render.t(lang, 'files')}: " + (", ".join(f["files_changed"]) or "-"),
-                    [f"task:{c['task_id']}" for c in f["completed"]])
+            return render.files(f, lang), [f"task:{c['task_id']}" for c in f["completed"]]
         return self._llm_answer(agent_id, question, f, lang, scope=f"{m['project_id']}:{m['id']}")[0], []
 
     def _llm_answer(self, agent_id: str, question: str, facts: dict[str, Any], lang: str, *, scope: str = "") -> tuple[str, bool]:
         from ..llm.types import ChatMessage, ChatRequest
         sysmsg = ("You are an AI agent answering a manager's question in a stand-up meeting. Answer ONLY from the "
                   "FACTS JSON below, which is the recorded execution history. If the facts do not contain the answer, "
-                  "say that it is not recorded. Never invent tasks, results, dates or estimates. Quote task ids. "
+                  "say that it is not recorded. Never invent tasks, results, dates or estimates. The manager is not technical: "
+                  "use everyday words, describe work by what it is for, and give no task numbers, file names, commands, "
+                  "program names or error messages. "
                   f"Reply in {'Arabic' if lang == 'ar' else 'English'}, in at most 4 sentences.\nFACTS:\n"
                   + json.dumps(facts, ensure_ascii=False)[:12000])
         import hashlib
@@ -535,6 +548,7 @@ class MeetingEngine:
         rows = self.db.query("SELECT * FROM meeting_turns WHERE meeting_id=? AND id>? ORDER BY id", (mid, after_id))
         for r in rows:
             r["evidence"] = loads(r["evidence"], [])
+            r["topic_label"] = render.topic(r["language"], r["topic"])
         return rows
 
     def view(self, mid: int) -> dict[str, Any]:
@@ -552,29 +566,19 @@ class MeetingEngine:
                 status = "muted"
             elif current and (current.get("agent_id") == a or current.get("from_agent") == a):
                 status = "speaking"
-            elif f and f["waiting"]:
+            elif f and any(w["waiting_on_type"] != "agent" for w in f["waiting"]):
                 status = "waiting"
             elif f and f["current"]:
                 status = "running"
+            elif f and f["waiting"]:
+                status = "waiting"
             elif f and f["completed"]:
                 status = "completed"
             elif f and f["next"]:
                 status = "queued"
             else:
                 status = "idle"
-            detail = ""
-            if f:
-                if f["waiting"]:
-                    w = f["waiting"][0]
-                    who = str(w.get("waiting_on_name") or w["waiting_on"])
-                    detail = "Waiting for " + (who.replace(",", " / ").replace("_", " ") if w["waiting_on_type"] == "role"
-                                               else who)
-                elif f["current"]:
-                    detail = f"#{f['current'][0]['task_id']} {f['current'][0]['status']}"
-                elif f["completed"]:
-                    detail = f"{len(f['completed'])} task(s) completed"
-                elif f["next"]:
-                    detail = f"Next: #{f['next'][0]['task_id']} {f['next'][0]['title']}"
+            detail = render.card(f, self._langs(m)[0]) if f else ""
             cards.append({"agent_id": a, "name": ident["display_name"], "role": ident["role_title"] or ident["catalog_name"],
                           "icon": ident["icon"], "avatar": ident["avatar"], "gender": ident["gender"],
                           "status": status, "detail": detail, "is_ai": True})
@@ -682,15 +686,14 @@ class MeetingEngine:
         e = html.escape
         langs = {"en"} if lang == "en" else {"ar"} if ar else {"en", "ar"}
         rows = "".join(f"<tr><td>{e(t['ts'][11:19])}</td><td>{e(t['speaker_name'])}"
-                       f"{' (AI)' if t['speaker_type'] == 'agent' else ''}</td><td>{e(t['topic'])}</td>"
+                       f"{' (AI)' if t['speaker_type'] == 'agent' else ''}</td><td>{e(render.topic(lang, t['topic']))}</td>"
                        f"<td dir='auto'>{e(t['text'])}</td><td>{e(', '.join(t['evidence']))}</td></tr>"
                        for t in d["turns"] if t["language"] in langs or t["speaker_type"] != "agent")
         items = "".join(f"<tr><td>{i['id']}</td><td dir='auto'>{e(i['text'])}</td><td>{e(i['owner'])}</td>"
                         f"<td>{e(i['due_date'] or '')}</td><td>{e(i['status'])}</td><td>{i['tfs_id'] or ''}</td></tr>"
                         for i in d["action_items"])
-        blk = "".join(f"<tr><td>{b['id']}</td><td dir='auto'>{e(b['description'])}</td>"
-                      f"<td>{e(str(b.get('waiting_on_name') or b['waiting_on']))}</td><td>{b['waiting_hours']}</td>"
-                      f"<td>{e(b['severity'])}</td></tr>" for b in d["blockers"])
+        blk = "".join(f"<tr><td dir='auto'>{e(x)}</td><td>{b['waiting_hours']}</td></tr>" for b in d["blockers"]
+                      if (x := render.help_line(b, "ar" if ar else "en")))
         att = ", ".join(e(a["name"]) + " (AI)" for a in d["attendees"]["ai_agents"])
         hum = ", ".join(e(h) for h in d["attendees"]["humans"])
         st = d["stats"]
@@ -709,14 +712,14 @@ class MeetingEngine:
                 f"<tr><td>{L('Minutes', 'المحضر')}</td><td>{e(mt['minutes_status'])}"
                 f"{' - ' + e(mt['minutes_approved_by']) if mt['minutes_approved_by'] else ''}</td></tr>"
                 f"<tr><td>{L('Summary', 'الملخص')}</td><td>{st['completed']} {L('completed', 'منجزة')}, {st['in_progress']}"
-                f" {L('in progress', 'قيد التنفيذ')}, {st['open_blockers']} {L('open blockers', 'عوائق مفتوحة')}</td></tr></table>"
+                f" {L('in progress', 'قيد التنفيذ')}, {st['open_blockers']} {L('waiting for something', 'بانتظار إجراء')}</td></tr></table>"
                 f"<h2>{L('Discussion', 'النقاش')}</h2><table><tr><th>{L('Time', 'الوقت')}</th><th>{L('Speaker', 'المتحدث')}"
                 f"</th><th>{L('Topic', 'الموضوع')}</th><th>{L('Statement', 'البيان')}</th><th>{L('Evidence', 'الدليل')}"
                 f"</th></tr>{rows}</table><h2>{L('Action items', 'بنود العمل')}</h2><table><tr><th>#</th><th>"
                 f"{L('Action', 'البند')}</th><th>{L('Owner', 'المسؤول')}</th><th>{L('Due', 'الاستحقاق')}</th><th>"
-                f"{L('Status', 'الحالة')}</th><th>TFS</th></tr>{items}</table><h2>{L('Open blockers', 'العوائق المفتوحة')}</h2>"
-                f"<table><tr><th>#</th><th>{L('Blocker', 'العائق')}</th><th>{L('Waiting on', 'بانتظار')}</th><th>"
-                f"{L('Hours', 'ساعات')}</th><th>{L('Severity', 'الخطورة')}</th></tr>{blk}</table>"
+                f"{L('Status', 'الحالة')}</th><th>TFS</th></tr>{items}</table><h2>{L('Help needed from people', 'المساعدة المطلوبة من الأشخاص')}</h2>"
+                f"<table><tr><th>{L('What to do', 'المطلوب')}</th><th>{L('Waiting for (hours)', 'مدة الانتظار (ساعات)')}</th>"
+                f"</tr>{blk}</table>"
                 f"<p>{L('All agent statements are generated from recorded execution history; references in the Evidence column.', 'جميع بيانات الوكلاء مولدة من سجل التنفيذ الفعلي، والمراجع في عمود الدليل.')}</p>"
                 "</body></html>")
 

@@ -3,7 +3,7 @@
     python tools/installer_check.py --full NEW.zip [--old OLD.zip --upgrade UPGRADE_FOLDER]
 
 --full     the full installer of this version: it is installed, started and stopped.
---old      the full installer of version 1.0.26: it is installed, gets a project, a pipeline and a file, then the upgrade
+--old      the full installers of earlier versions (one or more): each is installed, gets a project, a pipeline and a file, then the upgrade
            is applied, checked, undone, and the content is compared after each step.
 
 Works on Windows (install.ps1) and Linux (install.sh). Nothing outside the temporary folder is changed, except the
@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -113,7 +114,7 @@ def expect(what: str, found: object, wanted: object) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--full", type=Path, required=True)
-    ap.add_argument("--old", type=Path)
+    ap.add_argument("--old", type=Path, nargs="+", default=[])
     ap.add_argument("--upgrade", type=Path)
     a = ap.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -136,13 +137,14 @@ def main() -> int:
         fresh.start()
         expect("sign-in after the restore", fresh.sign_in()["projects"], ["Kept project"])
         fresh.aai("stop")
-        if a.old:
-            old = Installed(a.old.resolve(), Path(tmp) / "old", in_place=True)
-            print("Installed", a.old.name, flush=True)
+        for package in a.old:
+            earlier = re.search(r"_V([\d.]+)_", package.name)[1]
+            old = Installed(package.resolve(), Path(tmp) / f"old-{earlier}", in_place=True)
+            print("Installed", package.name, flush=True)
             old.seed()
             before = old.content()
             tool = [str(old.python), "-I", str(a.upgrade.resolve() / "patch_tool.py")]
-            for step, version in (("apply", new), ("apply", new), ("rollback", "1.0.26"), ("apply", new)):
+            for step, version in (("apply", new), ("apply", new), ("rollback", earlier), ("apply", new)):
                 done = subprocess.run([*tool, step, str(old.root)], capture_output=True, text=True, errors="replace", timeout=1200)
                 print("\n".join("        " + ln for ln in done.stdout.splitlines()), flush=True)
                 expect(f"{step}: exit code", done.returncode, 0)

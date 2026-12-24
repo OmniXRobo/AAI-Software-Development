@@ -132,7 +132,7 @@ def test_retry_of_the_row_continues_with_the_open_stories(factory, fake_server, 
                                            (["User Story", "Acceptance Criteria"], {"criteria_type": "none"}, "keeps acceptance criteria")])
 def test_without_the_type_test_cases_link_to_the_story(factory, fake_server, env, types, cfg, said):  # noqa: F811
     users, fake, pid = env
-    fake.types = types
+    fake.types = ["Epic", "Feature", "Test Case", *types]
     c = factory.connections
     for old in c.list(None, "tfs"):
         c.delete(old["id"], actor="admin")
