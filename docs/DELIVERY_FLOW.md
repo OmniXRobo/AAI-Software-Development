@@ -28,6 +28,24 @@ The user manual is written in English and Arabic and comes with a narrated video
 | 13 | User manual and videos | Documentation agent, AAI | The agent writes `docs/aai/USER_MANUAL.md` (English) and `docs/aai/USER_MANUAL.ar.md` (Arabic) with the same section ids and the end-to-end screenshots. AAI publishes `help/index.html` (choose English or العربية), `help/en/` and `help/ar/` (text, photos, PDF and a narrated video with subtitles), and the F1 script `help/f1-help.js`. See "User manual videos" below. |
 | 14 | Approve production, deploy, support | Release manager, AAI | Production deployment always needs approval. The support assistant answers from the approved documentation, now including the user manual. |
 
+## What development starts from
+
+When the technology is chosen, AAI puts a small working application into an empty project before the agent starts, so
+the agent changes working code instead of inventing a structure. It has sign-in, the roles editor and viewer, one
+business object with create, read, update and delete, an SQL database, a page, tests, and `docs/aai/run.json` with
+`docs/aai/access_matrix.json`, which AAI uses to start and check the application. Nothing is downloaded.
+
+| Technology | Choice on the form | Needs on the PC | Tests |
+|---|---|---|---|
+| Python | FastAPI | Python that comes with AAI | pytest |
+| PHP | Plain PHP (works offline) | PHP 8 with SQLite | `php tests/run.php` |
+| Node.js | Web pages without packages (works offline) | Node.js 22 | `node --test` |
+| .NET | ASP.NET Core Web API + web pages (works offline) | .NET SDK 8 | its own test program |
+| Java | Spring Boot | JDK 17 and Maven | JUnit; see [JAVA_SCAFFOLD.md](JAVA_SCAFFOLD.md) |
+
+The code is in `aai/starters/` (Java: `aai/pipeline/java_scaffold.py`). A project that already has source files is never
+touched. AAI then runs the tests, starts the application and checks every role itself, in every one of these languages.
+
 ## The two-pane view
 
 The pipeline page shows the stages with their state on one side, and "Progress, screens and manual" on the other:

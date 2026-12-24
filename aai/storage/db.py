@@ -874,6 +874,40 @@ MIGRATIONS: list[str] = [
         patch_version TEXT NOT NULL
     );
     """,
+    # 19: indexes for the lists the dashboard asks for, reuse of build and test results, solution memory.
+    # Only additions: a rolled-back older AAI works on this data unchanged.
+    """
+    CREATE INDEX idx_tasks_project_status ON tasks(project_id, status);
+    CREATE INDEX idx_tasks_queue ON tasks(status, priority, id);
+    CREATE INDEX idx_task_events_kind ON task_events(task_id, kind);
+    CREATE INDEX idx_llm_usage_ts ON llm_usage(ts);
+    CREATE INDEX idx_audit_project ON audit(project_id, id);
+    CREATE INDEX idx_sessions_expires ON sessions(expires_at);
+    CREATE TABLE command_results (
+        key TEXT PRIMARY KEY,
+        project_id INTEGER NOT NULL,
+        task_id INTEGER,
+        argv TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        output TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_command_results_project ON command_results(project_id, created_at);
+    CREATE TABLE solution_memory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        task_id INTEGER,
+        signature TEXT NOT NULL,
+        error TEXT NOT NULL,
+        files TEXT NOT NULL DEFAULT '[]',
+        change TEXT NOT NULL DEFAULT '',
+        outcome TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_solution_memory ON solution_memory(project_id, signature, id)
+    """,
 ]
 
 
@@ -908,6 +942,8 @@ class Database:
     def migrate(self) -> int:
         with self._lock:
             version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < version < len(MIGRATIONS):
+                self._keep_copy(version)
             for i, script in enumerate(MIGRATIONS[version:], start=version + 1):
                 self._conn.execute("BEGIN")
                 try:
@@ -919,6 +955,35 @@ class Database:
                     self._conn.execute("ROLLBACK")
                     raise
             return len(MIGRATIONS)
+
+    def _keep_copy(self, version: int, keep: int = 2) -> Path | None:
+        """A copy of the data file before an upgrade changes its structure (``aai.db.before-v19``); the newest two
+        are kept. The upgrade does not start when the copy cannot be made."""
+        if self.path == ":memory:":
+            return None
+        path = Path(self.path)
+        target = path.with_name(f"{path.name}.before-v{len(MIGRATIONS)}")
+        if not target.exists():
+            partial = target.with_name(target.name + ".partial")
+            partial.unlink(missing_ok=True)
+            self.backup_to(partial)
+            partial.replace(target)
+        copies = sorted(path.parent.glob(f"{path.name}.before-v*"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in [c for c in copies if c != target and not c.name.endswith(".partial")][keep - 1:]:
+            old.unlink(missing_ok=True)
+        return target
+
+    def schema_status(self) -> dict[str, Any]:
+        with self._lock:
+            version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+        return {"version": version, "expected": len(MIGRATIONS), "newer_than_program": version > len(MIGRATIONS)}
+
+    def integrity(self) -> dict[str, Any]:
+        """SQLite's own check of the data file (``quick_check``) and of the links between tables."""
+        with self._lock:
+            found = [r[0] for r in self._conn.execute("PRAGMA quick_check(20)").fetchall()]
+            links = len(self._conn.execute("PRAGMA foreign_key_check").fetchall())
+        return {"ok": found == ["ok"], "problems": [] if found == ["ok"] else found, "broken_links": links}
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -959,7 +1024,13 @@ class _Tx:
 
     def __enter__(self) -> Database:
         self.db._lock.acquire()
-        self.db._conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.db._conn.execute("BEGIN IMMEDIATE")
+        except BaseException:
+            # A locked file or a transaction inside a transaction: without this release every later database call,
+            # in every thread, would wait for ever.
+            self.db._lock.release()
+            raise
         return self.db
 
     def __exit__(self, exc_type, exc, tb) -> None:

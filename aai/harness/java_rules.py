@@ -215,7 +215,7 @@ def apply(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any], 
             hooks.emit("scaffold_rules", {"stories": sids, "kept": False, "reason": "no checks"})
             return f"no checks could be derived for {', '.join(sids)}"
         body = "\n".join(x for x in (f"        // AAI rules for {', '.join(sids)}", code, cross) if x)
-        start, end = svc_before.index(RULES_BEGIN) + len(RULES_BEGIN), svc_before.index(RULES_END)
+        end = svc_before.index(RULES_END)
         svc_path.write_text(svc_before[:end].rstrip(" ") + body.lstrip("\n") + "\n" + svc_before[end:], encoding="utf-8")
         tests = cross_tests(entity, made, sids) if test_before else ""
         variants = [test_before] if test_before else [None]

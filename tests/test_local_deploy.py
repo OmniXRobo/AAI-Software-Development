@@ -2,7 +2,6 @@
 import json
 import socket
 import sys
-from pathlib import Path
 
 from aai.integrations import deploy, local_deploy
 

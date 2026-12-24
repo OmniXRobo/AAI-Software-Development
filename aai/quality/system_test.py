@@ -2,13 +2,13 @@
 
 The pipeline's "Automated functional, UI (Playwright), API and security tests on the test server" stage asked the
 model to write Python Playwright scripts and run them. On the intranet PC the local model could not even finish a
-code review by exploring (#59). For apps built by the Spring Boot scaffold, AAI runs the tests itself against the
+code review by exploring (#59). For every application with a run configuration and access rules, AAI runs the tests itself against the
 DEPLOYED application, with the same checks as the app verification (evidence.run_gate with base_url):
 - sign-in for every test account, and a wrong password refused
 - every access rule with every role (allowed and denied)
 - every page opened in a browser, with no errors and no garbled text, and every approved screen found
 - every screen's form submitted in the browser, and the saved record found in its list (fix v19)
-- the Maven tests and the trace from each story to its code and tests
+- the application's own tests and the trace from each story to its code and tests
 
 docs/aai/TEST_REPORT.md lists each test case of docs/aai/test_cases.json with the result of its story's checks.
 The test cases' steps are NOT executed one by one: the report says so, and the manual testing stage covers them.
@@ -85,9 +85,19 @@ def report(ev: dict[str, Any], cases: list[dict[str, Any]], url: str) -> tuple[s
     return verdict, "\n".join(lines) + "\n"
 
 
-def run(ws: Path, url: str, *, browser: bool = True) -> tuple[str, str, dict[str, Any]]:
-    from .evidence import run_gate
-    ev = run_gate(ws, language="java", browser=browser, base_url=url)
+def applies(ws: Path) -> bool:
+    """AAI can test the deployed application itself: it knows how to sign in and who may call what."""
+    try:
+        cfg, matrix = (json.loads((ws / f).read_text(encoding="utf-8")) for f in ("docs/aai/run.json", "docs/aai/access_matrix.json"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(cfg, dict) and bool(cfg.get("start") and cfg.get("users") and matrix)
+
+
+def run(ws: Path, url: str, *, browser: bool = True,
+        commands: list[list[str]] | None = None) -> tuple[str, str, dict[str, Any]]:
+    from .evidence import language_of, run_gate
+    ev = run_gate(ws, language=language_of(ws), browser=browser, base_url=url, commands=commands)
     try:
         cases = json.loads((ws / "docs/aai/test_cases.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):

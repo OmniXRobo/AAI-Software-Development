@@ -20,7 +20,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +46,70 @@ jobs:
           extensions: pdo_sqlite, sqlite3
       - name: Install pinned dependencies
         run: python -m pip install -r requirements-dev.txt
+      - name: Browsers for the interface tests
+        shell: bash
+        run: |
+          python -m playwright install ${{ runner.os == 'Linux' && '--with-deps chromium firefox webkit' || 'chromium' }}
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); print('AAI_TEST_BROWSER=' + p.chromium.executable_path); p.stop()" >> "$GITHUB_ENV"
       - name: Python tests
         run: python -m pytest -q -p no:cacheprovider -ra
+      - name: Python tests with AAI's own data in PostgreSQL (server mode)
+        if: runner.os == 'Linux' && !cancelled()
+        env:
+          PGPASSWORD: aai-ci
+          AAI_TEST_POSTGRES: host=127.0.0.1 port=5432 dbname=aai_test user=aai
+          AAI_TEST_PG: 127.0.0.1:5432:aai_test:aai:aai-ci
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "CREATE USER aai PASSWORD 'aai-ci'" -c "CREATE DATABASE aai_test OWNER aai"
+          psql -h 127.0.0.1 -U aai aai_test -c "CREATE TABLE buses (id int PRIMARY KEY, plate text NOT NULL)" -c "INSERT INTO buses VALUES (1, 'DXB-1001')"
+          python -m pytest -q -p no:cacheprovider -n 4 --dist loadfile
       - name: UI script test
         run: node tests/test_progress_ui.js
+      - name: Every page in Firefox and WebKit (Safari)
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          python tools/ui_check.py --out ui-firefox --browser firefox --lang en,ar --no-shots
+          python tools/ui_check.py --out ui-webkit --browser webkit --lang en,ar --no-shots
+      - name: Every page in Microsoft Edge
+        if: runner.os == 'Windows' && !cancelled()
+        run: python tools/ui_check.py --out ui-edge --executable "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --lang en,ar --no-shots
+      - name: Hostile requests to every route
+        if: ${{ !cancelled() }}
+        run: python tools/attack_check.py
+
+  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26 and undoes the upgrade.
+  installers:
+    name: installers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install setuptools wheel -r requirements.txt
+      - name: Build the packages
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -sSfL -o python.nupkg https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg
+            HOW="--target win_amd64 --runtime-nupkg $PWD/python.nupkg"
+          else
+            HOW="--target manylinux2014_x86_64 --no-runtime"
+          fi
+          python installer/build_installer.py $HOW --out dist/new
+          python installer/upgrade/build_upgrade.py --out dist/upgrade
+          git worktree add old ce72234
+          cp installer/build_installer.py old/installer/
+          (cd old && python installer/build_installer.py $HOW --out ../dist/old)
+      - name: Install, start, back up, restore, upgrade, undo
+        run: python tools/installer_check.py --full dist/new/*.zip --old dist/old/*.zip --upgrade dist/upgrade/AAI_V*_Upgrade_Installer/

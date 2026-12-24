@@ -1,16 +1,36 @@
-# Known Limitations — V1.0 development build
+# Known limitations
 
-Stated plainly so nobody relies on something that has not been proven.
+Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 1.1.0
+(23 December 2026).
+
+## Version 1.1.0
+
+* **Not measured here:** the user's own PC, a graphics card, models larger than 3 billion parameters, a real TFS, Active
+  Directory, Exchange or SQL Server, and real microphones and loudspeakers. None of them exists in the build environment.
+* **A very small model still cannot finish most programming tasks alone.** The figures for a 3 billion parameter model
+  are in the acceptance report. AAI stops wrong work from being accepted; it cannot make a weak model write good code.
+* **No operating system sandbox.** A build tool that an agent may run can still execute scripts of the project, with the
+  rights of the Windows user who runs AAI. This cannot be closed safely within the present design: it needs a separate
+  low-privilege account, a virtual machine or a container. See item 5.
+* Tests of PHP, Node.js and .NET applications count as one result for the whole suite. AAI cannot yet say which single
+  test file passed there, as it does for Python.
+* A Java application on "This PC as the test server" uses a database in memory, so its test data is gone after a new
+  deployment.
+* The history of agent steps grows with use. AAI does not delete it by itself, because it is evidence.
+* Requests with a foreign `Host` header are answered. The sign-in cookie belongs to the real address, so this gives no
+  access. In server mode the reverse proxy should accept only the real name.
+* The new Arabic texts were written without a native speaker and need a reading by one.
 
 ## Not verified
 1. **The enterprise acceptance test has NOT passed.** The first real run (Bus Trip, gpt-oss-20b and Qwen3-8B on a
    4-core CPU machine without GPU) was not accepted: see `docs/verification/BUS_TRIP_ROOT_CAUSE_ANALYSIS.md`.
    The platform corrections are in this build; the repeat run needs the GPU server
    (`docs/GPU_SERVER_RECOMMENDATION.md`). Agent quality with stronger models is unmeasured until then.
-2. **The Windows installer was built but not run on Windows.** `install.ps1`, the bundled Python 3.12 runtime,
-   Windows Credential Manager (keyring) and the `.cmd` service scripts are untested on Windows.
-3. Prerequisite detection was exercised on Linux only; Windows paths (registry, `Program Files`, `vswhere`)
-   are coded but untested.
+2. The program and its test suite run on Windows Server in the automatic tests, and version 1.0.26 runs on a user's
+   Windows PC. The full installer and the upgrade are installed and tested there too. Windows Credential Manager and a
+   double-click on the `.cmd` files are not part of the automatic tests.
+3. Prerequisite detection of installed programs (registry, `Program Files`, `vswhere`) was not tested on a PC that has
+   all of them.
 4. Arabic UI strings were written by the developer and need review by a native speaker.
 
 ## By design in this build
@@ -23,14 +43,13 @@ Stated plainly so nobody relies on something that has not been proven.
    ignores proxy settings can still open sockets. Use Windows Firewall rules for hard isolation.
 7. Code intelligence is regex/heuristic based (symbols, references, imports), not compiler-accurate.
    Impact analysis can miss dynamic calls (reflection, DI by name, dynamic SQL).
-8. SQLite is the only storage backend. It suits a single PC or a small team server; PostgreSQL for larger
-   server mode is planned.
-9. Sign-in is local accounts only (no LDAP/Active Directory yet).
+8. SQLite suits a single PC or a small team server; server mode can use PostgreSQL (item 41).
+9. Sign-in through a directory is described in item 40.
 10. HTTPS is not built in; server mode must sit behind a TLS reverse proxy (IIS/nginx). Default bind is 127.0.0.1.
 11. Every agent's tools are built, but 11 agents need a connection to a real system first (see the Agents page) are listed but unavailable and fail honestly if assigned.
 17. The TFS adapter was tested only against a REST test double; it supports personal access tokens, not
     Windows (NTLM/Kerberos) sign-in. Test plans/test results sync is not built yet.
-18. Browser automation was verified with Chromium on Linux; the Windows Edge channel is untested. The browser
+18. Browser automation was verified with Chromium on Linux and on Windows Server. The browser
     snapshot is heuristic (selectors from data-testid/id/name/text) and may miss controls inside iframes or
     canvas-drawn screens.
 12. The 50 agents are logical roles over 7 capability profiles; they share one harness. Specialisation comes
@@ -44,10 +63,11 @@ Stated plainly so nobody relies on something that has not been proven.
     browser it fails instead of passing. It checks pages, sign-in, every access rule with every role, claimed
     files, traceability and tests; it does not yet generate and run a full business-workflow script by itself
     (that remains the system-test agent's job, checked by the test report).
-20. Security foundation kits exist for Python (FastAPI) and PHP. Java and .NET have none yet; the platform names
-    Spring Security and ASP.NET Core Identity instead, and the gate's kit check applies only where a kit exists.
-21. The agentic coding benchmark runs Python, PHP and Java tasks; C#/.NET tasks are skipped where no .NET SDK
-    is installed (recorded as skipped, never as passed).
+20. The starters give Python, PHP, Node.js and .NET applications sign-in and roles from the first day, and Java has its
+    own foundation. An application with another framework uses that framework's own security; the gate's kit check
+    applies only where a kit exists.
+21. The agentic coding benchmark skips tasks of a language that is not installed (recorded as skipped, never as
+    passed).
 
 ## Operational
 15. Closing the browser does not stop agents. The service keeps running until stopped; the optional idle
@@ -118,14 +138,14 @@ Stated plainly so nobody relies on something that has not been proven.
 36. Command Center: answers to known questions come from the database; record text (task titles, messages) stays in
     the language it was written in, so Arabic mode can show English record text. Other questions need a local model.
 37. Reports: Excel files carry no logo; PDF needs the installed Edge or Chromium. Charts are bar charts only.
-38. Security testing is static (source rules, bandit, semgrep with local rules, .NET vulnerable packages). There is
-    no dynamic testing (DAST) and no fuzzing. semgrep and dotnet run only if installed on the PC.
+38. Security testing of generated applications is static (source rules, bandit, semgrep with local rules, .NET
+    vulnerable packages) plus the access check of every role on the running application. There is no full dynamic scan. semgrep and dotnet run only if installed on the PC.
 39. Source control: push uses the remote's own credential helper; tested with local repositories only, not against
     TFS Git, Azure DevOps Server or another Git server. TFVC is not supported.
 40. Enterprise sign-in was tested against LDAP and OpenID Connect test doubles, not a real Active Directory or
     Keycloak. Directory accounts cannot sign in with a local password. SAML is not supported.
 41. Server mode can keep AAI's data in PostgreSQL (verified with PostgreSQL 16), but 80 concurrent users have not
-    been load-tested. Record-level and field-level policies cover tasks, approvals, defects, support tickets, change
+    been load-tested on a server (8 at the same time were, see the acceptance report). Record-level and field-level policies cover tasks, approvals, defects, support tickets, change
     requests and projects; other records (pipelines, files, reports) follow project-level access only. Policies
     filter what the API returns; the database itself has no row-level security.
 42. Patches are checked against a SHA-256 published through an approved channel; they are not code-signed. Apply and

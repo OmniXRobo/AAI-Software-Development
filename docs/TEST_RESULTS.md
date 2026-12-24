@@ -1,4 +1,7 @@
-# Test Results — V1.0 development build
+# Test Results
+
+The results of version 1.1.0 are in [ACCEPTANCE_REPORT_V1.1.0.md](ACCEPTANCE_REPORT_V1.1.0.md). This page keeps the results of the
+earlier builds.
 
 Date: 2026-12-02. Environment: Linux x86_64 container, Python 3.13, no GPU, no internet access to model hosts.
 Raw outputs are kept in `docs/verification/`.

@@ -23,6 +23,45 @@ import httpx
 from .types import ChatMessage, ChatRequest, ChatResponse, LLMError, ToolCall, estimate_tokens
 
 
+def repeats(text: str, *, tail: int = 1600, longest: int = 320) -> bool:
+    """True when the end of an answer is one short piece again and again. Small models can fall into this and then
+    write until the token limit, which takes minutes on a PC without a graphics card."""
+    end = text[-tail:]
+    if len(end) < tail // 2:
+        return False
+    if any(end[-800 + n:] == end[-800:-n] for n in (1, 2, 4)):
+        return True  # only empty lines, spaces or one sign
+    if len(end) < tail:
+        return False
+    # The distance between the last 40 characters and their previous place is the length of the piece.
+    at = end.rfind(end[-40:], 0, tail - 1)
+    period = tail - 40 - at
+    return at >= 0 and period <= longest and end[period:] == end[:-period]
+
+
+class _Answer:
+    """Collects a streamed answer and says when to stop because it only repeats itself."""
+
+    def __init__(self) -> None:
+        self.parts: list[str] = []
+        self.looped = False
+        self._tail = ""
+        self._since = 0
+
+    def add(self, piece: str) -> bool:
+        self.parts.append(piece)
+        self._tail = (self._tail + piece)[-1600:]
+        self._since += len(piece)
+        if self._since >= 200:
+            self._since = 0
+            self.looped = repeats(self._tail)
+        return self.looped
+
+    @property
+    def text(self) -> str:
+        return "".join(self.parts)
+
+
 class Adapter:
     kind = "base"
 
@@ -123,7 +162,9 @@ class OpenAICompatibleAdapter(Adapter):
         if req.json_mode and not native:
             body["response_format"] = {"type": "json_object"}
         t0 = time.monotonic()
-        data = self._post("/v1/chat/completions", body)
+        # An answer in the engine's native tool format arrives in one piece; any other is read while it is written, so
+        # that an answer that only repeats itself can be stopped.
+        data = self._post("/v1/chat/completions", body) if native else self._read_stream(body)
         try:
             msg = data["choices"][0]["message"]
         except (KeyError, IndexError, TypeError) as e:
@@ -134,7 +175,54 @@ class OpenAICompatibleAdapter(Adapter):
         return ChatResponse(content=msg.get("content") or "", tool_calls=calls,
                             prompt_tokens=int(usage.get("prompt_tokens") or 0),
                             completion_tokens=int(usage.get("completion_tokens") or 0),
-                            latency_ms=int((time.monotonic() - t0) * 1000), raw=data)
+                            latency_ms=int((time.monotonic() - t0) * 1000), raw=data,
+                            looped=bool(data.get("looped")))
+
+    def _read_stream(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The answer in the shape of a normal one. The timeout is for silence, not for the whole answer."""
+        path = "/v1/chat/completions"
+        answer, usage, served, finished = _Answer(), {}, "", False
+        deadline = time.monotonic() + max(900.0, self.timeout * 2)
+        try:
+            with self._client.stream("POST", path, json={**body, "stream": True,
+                                                         "stream_options": {"include_usage": True}}) as r:
+                if r.status_code >= 400:
+                    why = r.read()[:300].decode(errors="replace")
+                    if r.status_code in (400, 422, 501) and "stream" in why.lower():
+                        return self._post(path, body)  # a server without streaming
+                    raise LLMError(f"{self.base_url}{path} returned HTTP {r.status_code}: {why}",
+                                   retryable=r.status_code >= 500 or r.status_code == 429)
+                if "event-stream" not in r.headers.get("content-type", ""):
+                    return json.loads(r.read())  # the server ignored "stream" and sent the whole answer
+                for line in r.iter_lines():
+                    if time.monotonic() > deadline:
+                        raise LLMError(f"{self.base_url}{path}: the answer took too long", retryable=False)
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        finished = True
+                        break
+                    chunk = json.loads(payload)
+                    if chunk.get("error"):
+                        raise LLMError(f"{self.base_url}{path}: {str(chunk['error'])[:300]}")
+                    usage, served = chunk.get("usage") or usage, chunk.get("model") or served
+                    for choice in chunk.get("choices") or []:
+                        finished = finished or bool(choice.get("finish_reason"))
+                        answer.add((choice.get("delta") or {}).get("content") or "")
+                    if answer.looped:
+                        finished = True
+                        break  # leaving closes the connection, and the engine stops
+        except httpx.TimeoutException as e:
+            raise LLMError(f"Timeout calling {self.base_url}{path}", retryable=False) from e
+        except httpx.HTTPError as e:
+            raise LLMError(f"Cannot reach {self.base_url}{path}: {e}") from e
+        except ValueError as e:
+            raise LLMError(f"{self.base_url}{path} returned non-JSON") from e
+        if not finished:
+            raise LLMError(f"{self.base_url}{path}: the connection ended before the answer was complete")
+        return {"choices": [{"message": {"content": answer.text}}], "usage": usage, "model": served,
+                "looped": answer.looped}
 
     def stream_chat(self, model: dict[str, Any], req: ChatRequest) -> Iterator[str]:
         body = {"model": model["model"], "temperature": req.temperature, "stream": True,
@@ -210,13 +298,14 @@ class OllamaAdapter(Adapter):
         return ChatResponse(content=msg.get("content") or "", tool_calls=calls,
                             prompt_tokens=int(data.get("prompt_eval_count") or 0),
                             completion_tokens=int(data.get("eval_count") or 0),
-                            latency_ms=int((time.monotonic() - t0) * 1000), raw=data)
+                            latency_ms=int((time.monotonic() - t0) * 1000), raw=data,
+                            looped=bool(data.get("looped")))
 
     def _chat_stream(self, body: dict[str, Any]) -> dict[str, Any]:
         """Ollama NDJSON: timeout is an idle timeout, not the whole generation.
         Preserve tools and usage; never accept a disconnected partial answer.
         """
-        chunks: list[str] = []
+        answer = _Answer()
         calls: list[dict[str, Any]] = []
         final: dict[str, Any] | None = None
         deadline = time.monotonic() + max(900.0, self.timeout * 2)
@@ -235,13 +324,16 @@ class OllamaAdapter(Adapter):
                         raise LLMError(str(chunk["error"]), retryable=False)
                     msg = chunk.get("message") or {}
                     if msg.get("content"):
-                        chunks.append(msg["content"])
+                        answer.add(msg["content"])
                     for call in msg.get("tool_calls") or []:
                         if call not in calls:
                             calls.append(call)
                     if chunk.get("done") is True:
                         final = chunk
                         break
+                    if answer.looped:
+                        final = {"model": chunk.get("model"), "done": True, "looped": True}
+                        break  # leaving closes the connection, and the engine stops
         except httpx.TimeoutException as e:
             raise LLMError(f"Ollama stalled at {self.base_url}/api/chat (no response data within "
                            f"{self.timeout:g}s); check model load, GPU/RAM and server logs", retryable=False) from e
@@ -250,7 +342,7 @@ class OllamaAdapter(Adapter):
         if final is None:
             raise LLMError("Ollama stream ended before completion", retryable=False)
         final = dict(final)
-        final["message"] = {"content": "".join(chunks), "tool_calls": calls}
+        final["message"] = {"content": answer.text, "tool_calls": calls}
         return final
 
     def stream_chat(self, model: dict[str, Any], req: ChatRequest) -> Iterator[str]:

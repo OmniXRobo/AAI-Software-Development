@@ -1,0 +1,10 @@
+[
+  {"id": "AM-1", "method": "GET", "path": "/api/items", "roles": ["editor", "viewer"]},
+  {"id": "AM-2", "method": "POST", "path": "/api/items", "roles": ["editor"], "body": {"code": "AM-2", "name": "Access check"}},
+  {"id": "AM-3", "method": "PUT", "path": "/api/items/{item_id}", "roles": ["editor"], "body": {"code": "AM-3", "name": "Access check"}},
+  {"id": "AM-4", "method": "DELETE", "path": "/api/items/{item_id}", "roles": ["editor"]},
+  {"id": "AM-5", "method": "GET", "path": "/api/me", "roles": ["editor", "viewer"]},
+  {"id": "AM-6", "method": "GET", "path": "/health", "roles": ["*"]},
+  {"id": "AM-7", "method": "POST", "path": "/auth/login", "roles": ["*"]},
+  {"id": "AM-8", "method": "POST", "path": "/auth/logout", "roles": ["*"]}
+]

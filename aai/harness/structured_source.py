@@ -5,7 +5,7 @@ import json
 import re
 import time
 from pathlib import Path, PurePosixPath
-from ..llm.types import ChatMessage, ChatRequest, LLMError, estimate_tokens
+from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..security.redaction import redact_text
 from .development_progress import read_plan
 from .policy import PolicyError

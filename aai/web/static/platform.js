@@ -2,7 +2,7 @@
    manager. Map positions come only from imported data; a trip's status changes only by a recorded event. */
 (() => {
   "use strict";
-  const { h, api, t, pill, fmt, guarded, table, can, toast, PAGES } = window.AAI;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, PAGES } = window.AAI;
   const SVG = "http://www.w3.org/2000/svg";
 
   Object.assign(window.I18N.en, {
@@ -108,12 +108,12 @@
     for (const l of layers.filter((x) => x.kind === "geojson")) state.vectors.push({ layer: l, fc: await api("GET", `/api/maps/layers/${l.id}/geojson`) });
     const m = mapView(state);
     const values = new Set(); state.vectors.forEach(({ fc }) => fc.features.forEach((f) => values.add(f.properties.status || f.properties.kind || "")));
-    const filter = h("select", { testid: "map-filter" }, h("option", { value: "*" }, t("mp_all")), [...values].filter(Boolean).map((x) => h("option", { value: x }, x)));
+    const filter = h("select", { testid: "map-filter" }, h("option", { value: "*" }, t("mp_all")), [...values].filter(Boolean).map((x) => h("option", { value: x }, label(x))));
     filter.addEventListener("change", () => { state.filter = filter.value; m.draw(); });
     const layerList = h("div", {}, layers.map((l) => { const cb = h("input", { type: "checkbox", checked: true });
       cb.addEventListener("change", () => { cb.checked ? state.visible.add(l.id) : state.visible.delete(l.id); m.draw(); });
       return h("label", { class: "row" }, cb, h("span", {}, `${l.name} (${l.kind}${l.meta.features ? `, ${l.meta.features}` : ""})`), h("span", { class: "muted" }, l.meta.attribution),
-        can("project.write") ? h("button", { class: "btn danger", onclick: () => guarded(async () => { await api("DELETE", `/api/maps/layers/${l.id}`); window.AAI.route(); }) }, "✖") : null); }));
+        can("project.write") ? h("button", { class: "btn danger", onclick: () => guarded(async () => { if (!await confirmed(`${t("delete")}: ${l.name}?`, t("delete"))) return; await api("DELETE", `/api/maps/layers/${l.id}`); window.AAI.route(); }) }, "✖") : null); }));
     const featRows = [];
     state.vectors.forEach(({ layer, fc }) => fc.features.forEach((f) => featRows.push({ layer, f })));
     const features = h("div", { class: "table-wrap" }, h("table", { testid: "map-features" }, h("tbody", {}, featRows.map(({ layer, f }) => h("tr", {},

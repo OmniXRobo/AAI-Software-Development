@@ -1,8 +1,9 @@
 """Bounded build progress tracking; no database or workspace mutations."""
 import hashlib
 import os
-import shutil
 from pathlib import Path
+
+from .filehash import HASHES
 
 IGNORED = {".git", "target", "node_modules", "dist", "build", ".angular", "__pycache__", ".venv", "venv", ".gradle", "logs"}
 
@@ -24,7 +25,7 @@ def fingerprint(root):
                 if count > 20000 or size > 128*1024*1024:
                     return None
                 h.update(str(p.relative_to(root)).encode("utf-8"))
-                h.update(hashlib.sha256(p.read_bytes()).digest())
+                h.update(bytes.fromhex(HASHES.get(p)))
         return h.hexdigest()
     except OSError:
         return None

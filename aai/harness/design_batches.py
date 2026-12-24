@@ -9,7 +9,7 @@ from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, ScreenParser, validate,
 from ..security.redaction import redact_text
 from .loop import RunResult, untrusted
 from .qa_batches import _requirements_excerpt
-from .light_design import low_memory, restyle, compose, repair_selectors, bilingual, choose_layout
+from .light_design import compose, repair_selectors, bilingual, choose_layout
 
 def digest(s):
     return hashlib.sha256(s.encode()).hexdigest()

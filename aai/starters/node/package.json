@@ -1,0 +1,9 @@
+{
+  "name": "items",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Uses only what Node.js itself contains, so it needs no packages from the internet",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node src/server.js", "test": "node --test" }
+}

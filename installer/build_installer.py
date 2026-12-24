@@ -95,11 +95,13 @@ def check_wheels(wheels: Path, target: str = "win_amd64") -> None:
         name, version = w.name.split("-")[:2]
         have.setdefault(_norm(name), set()).add(version)
     req = pinned(ROOT / "requirements.txt")
+    wanted = pyproject_deps()
     if not target.startswith("win"):
         for n in windows_only(ROOT / "requirements.txt"):
             req.pop(n, None)
+            wanted.pop(n, None)
     problems = [f"{n}=={v} is in pyproject.toml but not pinned in requirements.txt"
-                for n, v in pyproject_deps().items() if req.get(n) != v]
+                for n, v in wanted.items() if req.get(n) != v]
     problems += [f"{n}=={v} has no wheel in wheels/" for n, v in req.items() if v not in have.get(n, set())]
     if problems:
         raise SystemExit("Package check failed:\n  " + "\n  ".join(problems))
@@ -128,6 +130,12 @@ def bundle_vc_runtime(dest: Path, python_version: str, target: str, out: Path) -
         (dest / "VC_RUNTIME_LICENSE.txt").write_bytes(
             z.read(next(n for n in z.namelist() if n.endswith("licenses/LICENSE"))))
     return f"Microsoft C++ runtime {VC_RUNTIME.split('==')[1]} from {wheel.name} (sha256 {sha256(wheel)})"
+
+
+def windows_text(path: Path) -> bytes:
+    """A .cmd or .txt file with Windows line ends, whatever computer builds the package. cmd.exe can miss a label in a
+    file with Linux line ends."""
+    return path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
 
 
 def make_ico(path: Path) -> None:
@@ -214,7 +222,10 @@ def main() -> int:
                                                       args.out)
     # 4. scripts, config, docs
     for item in (ROOT / "installer" / "scripts").iterdir():
-        shutil.copy2(item, stage / item.name)
+        if item.suffix == ".cmd":
+            (stage / item.name).write_bytes(windows_text(item))
+        else:
+            shutil.copy2(item, stage / item.name)
     (stage / "config").mkdir()
     shutil.copy2(ROOT / "config" / "aai.example.json", stage / "config" / "aai.example.json")
     # Screenshots stay in the repository; the package carries the text documents and reports only.

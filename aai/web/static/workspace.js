@@ -4,7 +4,7 @@
    All text is inserted with textContent. */
 (() => {
   "use strict";
-  const { h, api, t, pill, fmt, toast, guarded, projectPicker, voiceInput, can, every, PAGES, taskForm } = window.AAI;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, toast, guarded, projectPicker, voiceInput, can, every, PAGES, taskForm } = window.AAI;
 
   Object.assign(window.I18N.en, {
     ws_files: "Files", ws_search: "Search", ws_text: "Text", ws_filenames: "File names", ws_symbols: "Symbols",
@@ -118,15 +118,19 @@
       tree.scrollTop=scroll;
       return d;
     }
+    const unsaved = () => S.ed && !S.ed.ta.readOnly && S.ed.ta.value !== S.saved;
     async function openFile(path, line) {
+      if (unsaved() && !await confirmed(t("ws_unsaved").replace("{file}", () => S.file), t("ws_discard"))) return;
       const d = await api("GET", `/api/projects/${pid}/ws/file?path=${encodeURIComponent(path)}`);
       S.file = path;
       edHead.replaceChildren(h("b", { testid: "ws-path" }, path), h("span", { class: "muted small" }, ` ${d.language || ""} · ${d.size} B`),
         write && !d.binary ? h("button", { class: "btn small primary", testid: "ws-save", onclick: () => guarded(async () => {
           const r = await api("PUT", `/api/projects/${pid}/ws/file`, { path, content: S.ed.ta.value });
-          toast(`${t("ws_saved")} #${r.checkpoint}`); await loadCps(); }) }, t("ws_save")) : null);
-      if (d.binary) { edBox.replaceChildren(h("p", { class: "muted" }, "Binary file")); S.ed = null; }
-      else { S.ed = editor(d.content, d.language, !write); edBox.replaceChildren(S.ed.el); if (line) S.ed.goto(line); }
+          S.saved = S.ed.ta.value; toast(`${t("ws_saved")} #${r.checkpoint}`); await loadCps(); }) }, t("ws_save")) : null);
+      if (d.binary) { edBox.replaceChildren(h("p", { class: "muted" }, tr("Binary file"))); S.ed = null; }
+      else { S.ed = editor(d.content, d.language, !write); S.saved = S.ed.ta.value; edBox.replaceChildren(S.ed.el);
+        S.ed.ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); const b = edHead.querySelector("[data-testid=ws-save]"); if (b) b.click(); } });
+        if (line) S.ed.goto(line); }
       const deps = await api("GET", `/api/projects/${pid}/ws/deps?path=${encodeURIComponent(path)}`);
       side.replaceChildren(h("h4", {}, t("ws_outline")),
         d.outline.length ? h("ul", { class: "ws-list" }, d.outline.map((s) => h("li", {}, A({ onclick: () => S.ed && S.ed.goto(s.line) }, `${s.kind} ${s.name}`), h("span", { class: "muted small" }, ` :${s.line}`)))) : h("p", { class: "muted small" }, deps.indexed ? "—" : t("ws_not_indexed")),
@@ -176,7 +180,7 @@
       S.conv = c;
       target.replaceChildren(h("option", { value: "all" }, t("ws_everyone")), ...c.participants.map((p) => h("option", { value: p }, nameOf[p] || p)));
       chatLog.replaceChildren(...c.messages.map((m) => h("div", { class: `chat-msg ${m.author_type === "human" ? "user" : "bot"}`, testid: `ws-msg-${m.id}` },
-        h("div", { class: "small" }, h("b", {}, m.author_name), m.author_type === "agent" ? h("span", { class: "su-ai" }, "AI") : null,
+        h("div", { class: "small" }, h("b", {}, m.author_name), m.author_type === "agent" ? h("span", { class: "su-ai" }, tr("AI")) : null,
           h("span", { class: "muted" }, ` ${m.target && m.author_type === "human" ? "→ " + (nameOf[m.target] || m.target) + " · " : ""}${fmt(m.ts)}`)),
         h("div", { dir: "auto" }, m.text),
         m.evidence.length ? h("div", { class: "muted small" }, m.evidence.join(" · ")) : null,
@@ -260,7 +264,7 @@
         out.textContent = `$ ${cmd.value}\n${r.output}\n(${r.duration_ms} ms)`; out.classList.toggle("bad", !r.ok);
       });
       cmd.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
-      panel.replaceChildren(h("p", { class: "muted small" }, "Build, test and debug commands from the allowed list run in the project workspace (no shell)."),
+      panel.replaceChildren(h("p", { class: "muted small" }, tr("Build, test and debug commands from the allowed list run in the project workspace (no shell).")),
         h("div", { class: "row" }, cmd, h("button", { class: "btn", testid: "ws-run", onclick: run }, t("ws_run"))), out);
     }
     async function tasksTab() {
@@ -294,7 +298,7 @@
       const docs = tr.files.filter((f) => f.path.startsWith("docs/"));
       panel.replaceChildren(h("p", {}, h("b", {}, p.name), ` · ${p.scenario} · ${p.automation_mode}`), p.description ? h("p", { dir: "auto" }, p.description) : null,
         p.knowledge ? h("p", { class: "muted" }, `Index: ${p.knowledge.files} files, ${p.knowledge.lines} lines, ${p.knowledge.symbols} symbols`) : null,
-        h("h4", {}, "Requirements, stories, tests and decisions (traceability documents)"),
+        h("h4", {}, tr("Requirements, stories, tests and decisions (traceability documents)")),
         docs.length ? h("ul", { class: "ws-list" }, docs.map((f) => h("li", {}, A({ onclick: () => guarded(() => openFile(f.path)) }, f.path)))) : h("p", { class: "empty" }, t("no_data")));
     }
     const TABS = { changes: ["ws_changes", changesTab], terminal: ["ws_terminal", terminalTab], tasks: ["ws_tasks", tasksTab], logs: ["ws_logs", logsTab], context: ["ws_context", contextTab] };
@@ -305,10 +309,10 @@
     }
     tabs.append(...Object.entries(TABS).map(([k, [label]]) => { const b = h("button", { class: "btn small", testid: `ws-tab-${k}`, onclick: () => show(k) }, t(label)); b.dataset.k = k; return b; }));
 
-    body.replaceChildren(busy, progress.el, h("div", { class: "ws-grid" },
+    body.replaceChildren(busy, h("div", { class: "ws-grid" },
       h("div", { class: "card ws-left" }, h("h3", {}, t("ws_files")), h("div", { class: "row" }, q, mode), results, tree),
       h("div", { class: "card ws-center" }, edHead, h("div", { class: "ws-center-grid" }, edBox, side)),
-      chat), h("div", { class: "card" }, tabs, panel));
+      chat), h("div", { class: "card" }, tabs, panel), progress.el);
     await Promise.all([loadTree(),progress.update()]);
     await loadConvs();
     show("changes");

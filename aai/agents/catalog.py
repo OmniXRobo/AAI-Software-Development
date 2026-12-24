@@ -208,16 +208,18 @@ class AgentCatalog:
                 base.update({k: v for k, v in patch.items() if k != "id"})
                 self.agents[aid] = base
 
-    def availability(self, aid: str) -> tuple[bool, list[str]]:
-        status = self.adapter_status() if self.adapter_status else {}
+    def availability(self, aid: str, status: dict[str, tuple[bool, str]] | None = None) -> tuple[bool, list[str]]:
+        if status is None:
+            status = self.adapter_status() if self.adapter_status else {}
         missing = [n for n in self.agents[aid].get("needs", [])
                    if n not in IMPLEMENTED_ADAPTERS or (n in status and not status[n][0])]
         return not missing, missing
 
     def list(self) -> list[dict[str, Any]]:
         out = []
+        status = self.adapter_status() if self.adapter_status else {}  # once for the list, not once per agent
         for aid, a in self.agents.items():
-            ok, missing = self.availability(aid)
+            ok, missing = self.availability(aid, status)
             out.append({**copy.deepcopy(a), "available": ok, "missing_adapters": missing})
         return out
 

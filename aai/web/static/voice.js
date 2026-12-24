@@ -13,7 +13,7 @@
 (() => {
   "use strict";
   const A = window.AAI;
-  const { h, api, t, toast, guarded, can } = A;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, toast, guarded, can } = A;
 
   Object.assign(window.I18N.en, {
     vd_dictate: "Dictate", vd_stop: "Stop", vd_cancel: "Cancel", vd_recording: "Recording", vd_paused_hint: "Pauses are fine; press Stop when you have finished.",
@@ -469,7 +469,7 @@
       onclick: () => guarded(() => openConversation(opts.get ? { ...opts, ...opts.get() } : opts)) }, "〰");
     config().then((c) => {
       if (!c.stt_ready || !c.stt_ready.length) {
-        mic.disabled = true; status.textContent = `${t("voice_unavailable")}: ${(c.stt || []).map((s) => s.reason).join("; ") || c.error || ""}`;
+        mic.disabled = true; status.textContent = t("voice_unavailable"); status.title = (c.stt || []).map((s) => s.reason).join("; ") || c.error || "";
       } else status.textContent = "";
       if (!c.accepting) { mic.disabled = true; wave.disabled = true; status.textContent = t("vd_unavailable"); }
     });
@@ -503,7 +503,7 @@
       api("GET", "/api/voice/benchmarks"), api("GET", "/api/voice/hardware")]);
     const card = (testid, title, ...kids) => h("div", { class: "card", testid }, h("h3", {}, title), ...kids);
     const tbl = (head, rows) => (!rows.length ? h("p", { class: "empty" }, t("no_data")) : h("div", { class: "table-wrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, head.map((x) => h("th", {}, x)))), h("tbody", {}, rows.map((r) => h("tr", {}, r.map((x) => h("td", {}, x ?? ""))))))));
+      h("thead", {}, h("tr", {}, head.map((x) => h("th", {}, label(x))))), h("tbody", {}, rows.map((r) => h("tr", {}, r.map((x) => h("td", {}, x ?? ""))))))));
     const svc = (op) => h("button", { class: "btn small", testid: `vp-service-${op}`, disabled: !can("system.control"), onclick: () => guarded(async () => { await api("POST", `/api/voice/service/${op}`); A.route(); }) }, t(`vp_${op}`));
     const box = h("textarea", { rows: 4, testid: "voice-test-text", dir: "auto" });
     const parts = [

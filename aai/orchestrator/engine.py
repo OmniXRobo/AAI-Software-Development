@@ -17,7 +17,6 @@ import shutil
 from datetime import datetime, timezone
 import socket
 import threading
-import time
 import traceback
 from pathlib import Path
 from typing import Any
@@ -27,6 +26,8 @@ from ..approvals.engine import ApprovalEngine, artifact_hash
 from ..harness.loop import AgentRunner
 from ..harness.build_recovery import reset_for_retry
 from ..harness.policy import Policy
+from ..harness.result_cache import ResultCache
+from ..harness.solution_memory import SolutionMemory
 from ..harness.tools import ToolContext, ToolRegistry
 from ..knowledge.engine import KnowledgeEngine
 from ..security.audit import AuditLog
@@ -230,6 +231,26 @@ class Orchestrator:
             t["result"] = loads(t["result"], None)
         return rows
 
+    LIST_FIELDS = ("id", "project_id", "parent_id", "title", "agent_id", "stage", "status", "priority", "attempts",
+                   "max_attempts", "created_by", "created_at", "started_at", "finished_at", "heartbeat_at", "model_used")
+
+    def task_list(self, project_id: int | None = None, status: str | None = None,
+                  limit: int = 500) -> list[dict[str, Any]]:
+        """Tasks for a list on the screen: without instructions, results and commands (megabytes in a long project),
+        with the first 300 characters of the error and whether the result was verified."""
+        sql, params = f"SELECT {', '.join(self.LIST_FIELDS)}, SUBSTR(error, 1, 300) AS error," \
+                      " CASE WHEN result LIKE '%\"verified\": true%' THEN 1 ELSE 0 END AS verified FROM tasks WHERE 1=1", []
+        if project_id:
+            sql += " AND project_id=?"
+            params.append(project_id)
+        if status:
+            sql += " AND status=?"
+            params.append(status)
+        rows = self.db.query(sql + " ORDER BY id DESC LIMIT ?", params + [limit])  # nosec B608 - fixed column names
+        for r in rows:
+            r["verified"] = bool(r["verified"])
+        return rows
+
     def events(self, task_id: int, after_id: int = 0) -> list[dict[str, Any]]:
         rows = self.db.query("SELECT * FROM task_events WHERE task_id=? AND id>? ORDER BY id", (task_id, after_id))
         for r in rows:
@@ -355,7 +376,7 @@ class Orchestrator:
         return n
 
     def _block_dependents(self) -> None:
-        for t in self.db.query("SELECT id, depends_on FROM tasks WHERE status='queued'"):
+        for t in self.db.query("SELECT id, depends_on FROM tasks WHERE status='queued' AND depends_on<>'[]'"):
             deps = loads(t["depends_on"], [])
             if not deps:
                 continue
@@ -377,11 +398,15 @@ class Orchestrator:
             busy_writers = {r["project_id"] for r in self.db.query(
                 "SELECT t.project_id, t.agent_id FROM tasks t WHERE t.status IN ('running','cancel_requested',"
                 "'pause_requested')") if not self.catalog.agents.get(r["agent_id"], {}).get("read_only")}
-            for t in self.db.query("SELECT * FROM tasks WHERE status='queued' ORDER BY priority ASC, id ASC"):
+            # Without the instructions: with hundreds of queued tasks they are megabytes, and only one is started.
+            queued = self.db.query("SELECT id, project_id, agent_id, created_by, depends_on FROM tasks"
+                                   " WHERE status='queued' ORDER BY priority ASC, id ASC")
+            for t in queued:
                 # Old superseded design tasks may remain queued after a previous
                 # pipeline-wide retry. Block only exact duplicates with a currently
                 # linked replacement; retain every record and never cancel running work.
                 if t["agent_id"] in ("ui_ux_design", "test_case_generation") and t["created_by"].startswith("pipeline:"):
+                    t.update(self.db.one("SELECT title, instructions, verify_commands FROM tasks WHERE id=?", (t["id"],)))
                     duplicate = self.db.one(
                         "SELECT other.id FROM pipeline_stages ps JOIN tasks other ON ps.task_id=other.id"
                         " WHERE other.project_id=? AND other.created_by=? AND other.title=? AND other.agent_id=?"
@@ -423,14 +448,23 @@ class Orchestrator:
                         set(self.harness_cfg.get("allowed_executables", [])),
                         int(self.harness_cfg.get("command_timeout_seconds", 600)),
                         int(self.harness_cfg.get("max_output_chars", 20000)), read_only=agent.read_only)
+        # Cancel and the kill switch stop a running build now, not when it ends. A pause waits for the command.
+        policy.interrupted = lambda: self.kill_switch() or hooks.control() == "cancel"
+        if self.harness_cfg.get("reuse_results", True):
+            policy.results = ResultCache(self.db, policy.workspace, task["project_id"], tid, emit=hooks.emit,
+                                         hours=float(self.harness_cfg.get("reuse_results_hours", 12)))
         ctx = ToolContext(policy, task_id=tid, project_id=task["project_id"],
                           services={**self.services, "knowledge": self.knowledge, "orchestrator": self,
+                                    "solutions": SolutionMemory(self.db),
                                     "cleanups": []})
         checkpoint = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (tid,))
         resume = loads(checkpoint["state"]) if checkpoint else None
         run_task = dict(task)
         if not resume:
             try:
+                # The agents search and the context come from the index: bring it up to date first (unchanged files are
+                # not read). Embeddings stay with "Index project", which may take long on a local model.
+                self.knowledge.index(task["project_id"], policy.workspace, embed=False)
                 run_task["context"] = self.knowledge.build_context(task["project_id"],
                                                                    f"{task['title']} {task['instructions']}")
             except Exception:
@@ -464,6 +498,12 @@ class Orchestrator:
             self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (result.status, tid))
             hooks.emit(result.status, {"step": result.steps})
             return result.status
+        if result.status == "failed" and policy.interrupted():
+            # The build was stopped by a person; its "failure" says nothing about the task.
+            status = "cancelled" if hooks.control() == "cancel" else "paused"
+            self.db.execute("UPDATE tasks SET status=?, worker=NULL WHERE id=?", (status, tid))
+            hooks.emit(status, {"step": result.steps})
+            return status
         payload = {"summary": result.summary, "steps": result.steps, "verification": result.verification,
                    "verified": bool(result.verification) and all(v["ok"] for v in result.verification)}
         self.db.execute("UPDATE tasks SET model_used=? WHERE id=?", (result.model_used, tid))

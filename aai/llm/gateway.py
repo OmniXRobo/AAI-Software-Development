@@ -25,12 +25,18 @@ from .types import ChatRequest, ChatResponse, LLMError, estimate_tokens
 _sleep: Callable[[float], None] = time.sleep  # tests replace it
 
 
+_ADDED = ("calls", "ok_calls", "prompt_tokens", "completion_tokens", "ok_ms", "timed")
+
+
 class Gateway:
     def __init__(self, llm_config: dict[str, Any], db: Database | None = None, *,
                  transports: dict[str, httpx.BaseTransport] | None = None,
                  adapters: dict[str, Adapter] | None = None,
                  secrets: Callable[[str], str | None] | None = None) -> None:
         self.db = db
+        self._totals: dict[tuple[str, str, bool], dict[str, int]] = {}  # see usage_summary
+        self._totals_to = 0
+        self._totals_lock = threading.Lock()
         self._transports = transports or {}
         self._injected = adapters or {}
         self._secrets = secrets or (lambda _name: None)
@@ -112,6 +118,13 @@ class Gateway:
 
     def chain(self, purpose: str) -> list[str]:
         return self.routes.get(purpose) or self.routes.get("default", [])
+
+    def tier_chain(self, purpose: str, tier: str) -> list[str] | None:
+        """The models for a task of this size (see ``tiers``), with the normal route behind them; None: use the route."""
+        named = [m for m in (self.config.get("tiers") or {}).get(tier) or [] if m in self.models]
+        if not named or (purpose != "default" and self.routes.get(purpose)):
+            return None
+        return list(dict.fromkeys([*named, *self.chain(purpose)]))
 
     def model_for(self, purpose: str) -> dict[str, Any] | None:
         chain = self.chain(purpose)
@@ -254,30 +267,49 @@ class Gateway:
     def _usage(self, mid: str, eid: str, purpose: str, resp: ChatResponse | None, error: str | None, *, failure_ms: int = 0) -> None:
         if self.db is None:
             return
-        cur = self.db.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens,"
-                        " latency_ms, ok, error) VALUES (?,?,?,?,?,?,?,?,?)",
-                        (now_iso(), mid, eid, purpose, resp.prompt_tokens if resp else 0,
-                         resp.completion_tokens if resp else 0, resp.latency_ms if resp else failure_ms,
-                         int(resp is not None), error))
-        if cur.lastrowid is not None:
-            self.db.execute("INSERT INTO llm_usage_patch_versions(usage_id,patch_version) VALUES (?,?)"
-                            " ON CONFLICT(usage_id) DO NOTHING", (cur.lastrowid, "1.0.8"))
+        with self.db.transaction() as tx:  # usage_summary must never see a call without its mark
+            cur = tx.execute("INSERT INTO llm_usage (ts, model_id, endpoint_id, purpose, prompt_tokens, completion_tokens,"
+                             " latency_ms, ok, error) VALUES (?,?,?,?,?,?,?,?,?)",
+                             (now_iso(), mid, eid, purpose, resp.prompt_tokens if resp else 0,
+                              resp.completion_tokens if resp else 0, resp.latency_ms if resp else failure_ms,
+                              int(resp is not None), error))
+            if cur.lastrowid is not None:
+                tx.execute("INSERT INTO llm_usage_patch_versions(usage_id,patch_version) VALUES (?,?)"
+                           " ON CONFLICT(usage_id) DO NOTHING", (cur.lastrowid, "1.0.8"))
 
     def usage_summary(self, period: str = "all") -> list[dict[str, Any]]:
+        """Calls per model and purpose. The table only grows, so each call is added up once: a page that is open all day
+        does not read the whole history again every few seconds."""
         if self.db is None:
             return []
-        where, params = ("", ())
-        if period == "current":
-            where, params = (" WHERE id IN (SELECT usage_id FROM llm_usage_patch_versions WHERE patch_version=?)",
-                             ("1.0.8",))
-        elif period == "historical":
-            where, params = (" WHERE id NOT IN (SELECT usage_id FROM llm_usage_patch_versions WHERE patch_version=?)",
-                             ("1.0.8",))
-        return self.db.query("SELECT model_id, purpose, COUNT(*) AS calls, SUM(ok) AS ok_calls,"
-                             " COUNT(*)-SUM(ok) AS failed_calls,"
-                             " SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,"
-                             " CAST(AVG(CASE WHEN ok=1 THEN latency_ms END) AS INTEGER) AS avg_latency_ms"
-                             " FROM llm_usage" + where + " GROUP BY model_id, purpose ORDER BY calls DESC", params)
+        with self._totals_lock:
+            newest = self.db.one("SELECT COALESCE(MAX(id),0) AS n FROM llm_usage")["n"]
+            if newest > self._totals_to:
+                for r in self.db.query(
+                        "SELECT u.model_id, u.purpose, CASE WHEN v.usage_id IS NULL THEN 0 ELSE 1 END AS marked, COUNT(*) AS calls,"
+                        " SUM(u.ok) AS ok_calls, COALESCE(SUM(u.prompt_tokens),0) AS prompt_tokens,"
+                        " COALESCE(SUM(u.completion_tokens),0) AS completion_tokens,"
+                        " COALESCE(SUM(CASE WHEN u.ok=1 THEN u.latency_ms END),0) AS ok_ms,"
+                        " COUNT(CASE WHEN u.ok=1 THEN u.latency_ms END) AS timed"
+                        " FROM llm_usage u LEFT JOIN llm_usage_patch_versions v ON v.usage_id=u.id AND v.patch_version=?"
+                        " WHERE u.id>? AND u.id<=? GROUP BY u.model_id, u.purpose, marked", ("1.0.8", self._totals_to, newest)):
+                    have = self._totals.setdefault((r["model_id"], r["purpose"], bool(r["marked"])), dict.fromkeys(_ADDED, 0))
+                    for k in _ADDED:
+                        have[k] += int(r[k])
+                self._totals_to = newest
+            wanted = {"current": (True,), "historical": (False,)}.get(period, (True, False))
+            groups: dict[tuple[str, str], dict[str, int]] = {}
+            for (model, purpose, marked), t in self._totals.items():
+                if marked in wanted:
+                    g = groups.setdefault((model, purpose), dict.fromkeys(_ADDED, 0))
+                    for k in _ADDED:
+                        g[k] += t[k]
+        rows = [{"model_id": model, "purpose": purpose, "calls": g["calls"], "ok_calls": g["ok_calls"],
+                 "failed_calls": g["calls"] - g["ok_calls"], "prompt_tokens": g["prompt_tokens"],
+                 "completion_tokens": g["completion_tokens"],
+                 "avg_latency_ms": g["ok_ms"] // g["timed"] if g["timed"] else None}
+                for (model, purpose), g in groups.items()]
+        return sorted(rows, key=lambda r: -r["calls"])
 
     def performance_window(self) -> dict[str, Any]:
         return {"version": "1.0.8", "started_at": self._baseline_ts,

@@ -36,6 +36,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
+from .. import proc
+
 RUN_CONFIG = "docs/aai/run.json"
 ACCESS_MATRIX = "docs/aai/access_matrix.json"
 EVIDENCE_DIR = "docs/aai/evidence"
@@ -52,6 +54,16 @@ CODE_EXT = {".py", ".java", ".cs", ".php", ".js", ".ts", ".jsx", ".tsx", ".html"
             ".twig", ".blade.php", ".vue", ".kt", ".go", ".rb", ".xml", ".json", ".css", ".yml", ".yaml"}
 DENIED = {401, 403}
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+# What the tools print when tests passed, with the number of tests (Node.js, Jest and Vitest, Mocha, PHPUnit, Pest and
+# Laravel, .NET), and what a test file of these languages contains.
+PASSED_TESTS = [re.compile(x, re.M) for x in (
+    r"^(?:#|\u2139) pass (\d+)", r"^\s*Tests:?\s[^\n]*?(\d+) passed", r"^\s*(\d+) passing\b", r"^OK \((\d+) tests?",
+    r"^Tests: (\d+), Assertions:", r"\bPassed:\s+(\d+)")]
+PASS_LINE = re.compile(r"^PASS \S", re.M)
+HAS_TEST = re.compile(r"\b(?:test|it|check)\s*\(|\[(?:Fact|Theory|Test|TestMethod)\b|function\s+test\w|#\[Test\]|@test\b", re.I)
+COMMANDS = {"php": [["php", "tests/run.php"]], "javascript": [["npm", "test"]], "dotnet": [["dotnet", "test"]]}
+INSTALLED = {"npm": "node_modules", "composer": "vendor"}
 
 # Marker of each security foundation kit (aai/kits); the gate checks that the application really uses it.
 KIT_MARKERS = {"python": "aai_security", "php": "AaiSecurity"}
@@ -214,8 +226,8 @@ def run_python_tests(work: Path, timeout: int = 600) -> dict[str, Any]:
     """Run pytest once with a JUnit report; return the outcome per test file (real results only)."""
     junit = work / ".aai_junit.xml"
     try:
-        r = subprocess.run([_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
-                           cwd=work, capture_output=True, text=True, timeout=timeout, env=_env())
+        r = proc.run([_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
+                     cwd=work, timeout=timeout, env=_env())
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"pytest did not finish in {timeout} s", "files": {}}
     files: dict[str, dict[str, int]] = {}
@@ -252,8 +264,7 @@ def run_java_tests(work: Path, timeout: int = 1200) -> dict[str, Any]:
     """Run the Maven tests once (offline) and read the Surefire reports; the outcome per test file."""
     env, argv = _portable(_env(), ["mvn", "-q", "test"])
     try:
-        r = subprocess.run(argv, cwd=work, capture_output=True, text=True, timeout=timeout, env=env,
-                           encoding="utf-8", errors="replace")
+        r = proc.run(argv, cwd=work, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"mvn test did not finish in {timeout} s", "files": {}}
     except OSError as e:
@@ -275,6 +286,65 @@ def run_java_tests(work: Path, timeout: int = 1200) -> dict[str, Any]:
             else:
                 st["passed"] += 1
     return {"ran": True, "exit_code": r.returncode, "tail": (r.stdout + r.stderr)[-1500:], "files": files}
+
+
+def language_of(ws: Path) -> str:
+    """The language of an application, from the build files in its workspace."""
+    if any((ws / f).is_file() for f in ("pom.xml", "build.gradle", "build.gradle.kts")):
+        return "java"
+    if next(ws.glob("*.sln"), None) or next(ws.glob("*.csproj"), None) or next(ws.glob("*/*.csproj"), None):
+        return "dotnet"
+    if (ws / "composer.json").is_file() or (ws / "public/index.php").is_file() or next(ws.glob("*.php"), None):
+        return "php"
+    return "javascript" if (ws / "package.json").is_file() else "python"
+
+
+def run_other_tests(work: Path, commands: list[list[str]], timeout: int = 1200) -> dict[str, Any]:
+    """Run the build and test commands of a PHP, Node.js or .NET application. These tools have no common report, so
+    the result is that of the whole suite: it counts for a test file only when every command succeeded, the tools said
+    that tests ran, and the file holds tests. After a failure the files named in the output failed, or all of them."""
+    out, code = "", 0
+    if not commands:
+        return {"ran": False, "error": "no build and test commands are set for this technology", "files": {}}
+    for command in commands:
+        if command[1:2] == ["install"] and command[0] in INSTALLED and (work / INSTALLED[command[0]]).is_dir():
+            continue  # the packages came with the workspace; AAI downloads nothing here
+        env, argv = _portable(_env(), command)
+        try:
+            r = proc.run(argv, cwd=work, timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            return {"ran": False, "error": f"{' '.join(command)} did not finish in {timeout} s", "files": {}}
+        except OSError as e:
+            return {"ran": False, "error": f"{command[0]} could not run: {e}", "files": {}}
+        out += re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+        code = r.returncode
+        if code:
+            break
+    passed = max([int(m.group(1)) for x in PASSED_TESTS for m in x.finditer(out)] + [len(PASS_LINE.findall(out))])
+    tests = [p for p in _test_files(work) if HAS_TEST.search(p.read_text(encoding="utf-8", errors="replace"))]
+    named = {p for p in tests if p.name in out} or set(tests)
+    files = {p.relative_to(work).as_posix(): {"passed": int(not code), "failed": int(code != 0 and p in named), "skipped": 0}
+             for p in tests} if passed or code else {}
+    return {"ran": True, "exit_code": code, "tail": out[-1500:], "files": files, "passed_tests": passed, "per_file": False}
+
+
+def _copy_application(ws: Path, dest: Path) -> None:
+    """A copy to test in, without what the tools make. ``bin`` and ``obj`` are build output only beside a .NET project;
+    elsewhere they are source (Symfony's bin/console). Packages of Node.js are used in place: they are large."""
+    def skip(folder: str, names: list[str]) -> set[str]:
+        output = any(n.endswith((".csproj", ".fsproj", ".vbproj")) for n in names)
+        return {n for n in names if n in COPY_SKIP and (output or n not in ("bin", "obj"))}
+    shutil.copytree(ws, dest, ignore=skip)
+    packages = ws / "node_modules"
+    if packages.is_dir():
+        try:
+            if os.name == "nt":
+                import _winapi
+                _winapi.CreateJunction(str(packages), str(dest / "node_modules"))  # needs no administrator
+            else:
+                (dest / "node_modules").symlink_to(packages, target_is_directory=True)
+        except OSError:
+            shutil.copytree(packages, dest / "node_modules")
 
 
 def traceability(ws: Path, stories: list[dict[str, Any]], cases: list[dict[str, Any]], plan: list[dict[str, Any]],
@@ -370,7 +440,7 @@ class RunningApp:
     def __init__(self, ws: Path, cfg: dict[str, Any], log: Path) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="aai-verify-"))
         self.work = self.tmp / "app"
-        shutil.copytree(ws, self.work, ignore=shutil.ignore_patterns(*COPY_SKIP))
+        _copy_application(ws, self.work)
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         self.cfg = cfg
@@ -384,7 +454,8 @@ class RunningApp:
         if cmd[0] in ("python", "python3"):
             cmd[0] = _python()
         env = _env()
-        env.update({"PORT": str(self.port), **{k: str(v) for k, v in (self.cfg.get("env") or {}).items()}})
+        env.update({"PORT": str(self.port),
+                    **{k: str(v).replace("{port}", str(self.port)) for k, v in (self.cfg.get("env") or {}).items()}})
         env, cmd = _portable(env, cmd)
         self.log.parent.mkdir(parents=True, exist_ok=True)
         build = [str(c) for c in self.cfg.get("build") or []]
@@ -393,15 +464,15 @@ class RunningApp:
             # ending mvn.cmd spring-boot:run would leave the server running).
             env_b, build = _portable(env, build)
             try:
-                b = subprocess.run(build, cwd=self.work, env=env_b, capture_output=True, text=True, timeout=1200,
-                                   encoding="utf-8", errors="replace")
+                b = proc.run(build, cwd=self.work, env=env_b, timeout=1200)
             except (OSError, subprocess.TimeoutExpired) as e:
                 return f"The build ({' '.join(build[:3])}) could not run: {e}"
             if b.returncode != 0:
                 return f"The build ({' '.join(self.cfg['build'])}) failed: " + (b.stdout + b.stderr)[-600:]
         out = self.log.open("wb")
         try:
-            self.proc = subprocess.Popen(cmd, cwd=self.work, stdout=out, stderr=subprocess.STDOUT, env=env)
+            self.proc = subprocess.Popen(cmd, cwd=self.work, stdout=out, stderr=subprocess.STDOUT, env=env,
+                                         stdin=subprocess.DEVNULL, start_new_session=os.name != "nt")
         except OSError as e:
             return f"Could not start {cmd[0]}: {e}"
         import httpx
@@ -431,11 +502,7 @@ class RunningApp:
 
     def stop(self) -> None:
         if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+            proc.kill_tree(self.proc)  # "npm start" and "dotnet run" start the server as a second program
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
@@ -669,7 +736,7 @@ def check_access(client_factory: Any, base: str, cfg: dict[str, Any], matrix: li
                 r = client.request(method, base + path, headers=headers, follow_redirects=False, timeout=20,
                                    **({"json": body} if body is not None and method in WRITE_METHODS else {}))
                 code = r.status_code
-            except Exception as e:  # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 code, r = 0, None
             to_login = code in (302, 303, 307) and r is not None and "login" in r.headers.get("location", "").lower()
             denied = code in DENIED or to_login
@@ -737,13 +804,14 @@ class _Deployed:
 
 
 def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | None = None, browser: bool = True,
-             start_wait: float = 60.0, base_url: str | None = None) -> dict[str, Any]:
+             start_wait: float = 60.0, base_url: str | None = None,
+             commands: list[list[str]] | None = None) -> dict[str, Any]:
     """Collect the evidence and decide. Writes docs/aai/evidence/EVIDENCE.json and VERIFICATION_REPORT.md. With
     base_url, the deployed application there is checked instead of a copy AAI starts, and the files go to
-    docs/aai/evidence/test_server/."""
+    docs/aai/evidence/test_server/. ``commands`` are the project's build and test commands (PHP, Node.js, .NET)."""
     t0 = time.time()
     ws = ws.resolve()
-    if language == "java":
+    if language in ("java", "dotnet"):
         start_wait = max(start_wait, 180.0)  # a Spring Boot jar on an office PC can take a minute to start
     out_dir = ws / EVIDENCE_DIR / ("test_server" if base_url else "")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -763,18 +831,20 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
     ev["claims"] = claim_rows
 
     test_results = None
-    if language in ("python", "java"):
-        # Java since fix v14: found on the intranet PC, every story was "partial: its tests not run" because only
-        # Python tests were ever run.
+    if language:
+        # Every language. Found on the intranet PC (Java, fix v14) and in the platform audit (PHP, Node.js, .NET): when
+        # the tests of a language are not run, every story stays "partial: its tests not run" and nothing can pass.
         with tempfile.TemporaryDirectory(prefix="aai-tests-") as td:
             work = Path(td) / "w"
-            shutil.copytree(ws, work, ignore=shutil.ignore_patterns(*COPY_SKIP))
-            test_results = run_python_tests(work) if language == "python" else run_java_tests(work)
+            _copy_application(ws, work)
+            test_results = (run_python_tests(work) if language == "python" else run_java_tests(work) if language == "java"
+                            else run_other_tests(work, commands if commands is not None else COMMANDS.get(language, [])))
         ev["tests"] = test_results
         if test_results.get("ran") and test_results.get("exit_code") not in (0, None):
             findings.append(_finding("tests", "suite", "The test suite fails: " + test_results.get("tail", "")[-400:]))
         if not test_results.get("files"):
-            findings.append(_finding("tests", "none", "No tests were collected."))
+            findings.append(_finding("tests", "none", "No tests were collected."
+                                     + (f" ({test_results['error']})" if test_results.get("error") else "")))
 
     # --- the running application
     pages: dict[str, dict[str, Any]] = {}
@@ -1041,7 +1111,7 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
 
 def report_markdown(ev: dict[str, Any]) -> str:
     cov = ev.get("coverage", {})
-    lines = [f"# Verification report (evidence gate)", "",
+    lines = ["# Verification report (evidence gate)", "",
              f"VERDICT: {ev['verdict']}  ", f"Run {ev.get('started')}, {ev.get('seconds')} s. Nothing in this report"
              " comes from a language model: every line is a check AAI ran.", "",
              f"Story coverage: {cov.get('implemented', 0)} of {cov.get('stories', 0)} implemented"

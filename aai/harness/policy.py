@@ -16,6 +16,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, Callable
 
 SHELLS = {"sh", "bash", "zsh", "fish", "cmd", "powershell", "pwsh", "wsl"}
 _SHELL_META = re.compile(r"[;&|`$<>]|\$\(")
@@ -42,6 +43,10 @@ class Policy:
     command_timeout: int = 600
     max_output_chars: int = 20000
     read_only: bool = False
+    # Asked about once a second while a command runs: True stops the command and everything it started.
+    interrupted: Callable[[], bool] | None = None
+    # Results of builds and tests on unchanged source (harness.result_cache); None: always run.
+    results: Any = None
 
     def __post_init__(self) -> None:
         self.workspace = Path(self.workspace).resolve()

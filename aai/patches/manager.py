@@ -181,14 +181,24 @@ class PatchManager:
                     added.append(rel)
             (code_backup).mkdir(parents=True, exist_ok=True)
             (code_backup / "added.json").write_text(json.dumps(added))
-            for rel in man.get("files", {}):
-                target = self.root / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                tmp = target.with_name(target.name + ".aai-new")
-                tmp.write_bytes(z.read(f"files/{rel}"))
-                tmp.replace(target)
-            for rel in man.get("delete") or []:
-                (self.root / rel).unlink(missing_ok=True)
+            try:
+                for rel in man.get("files", {}):
+                    target = self.root / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = target.with_name(target.name + ".aai-new")
+                    try:
+                        tmp.write_bytes(z.read(f"files/{rel}"))
+                        tmp.replace(target)
+                    finally:
+                        tmp.unlink(missing_ok=True)
+                for rel in man.get("delete") or []:
+                    (self.root / rel).unlink(missing_ok=True)
+            except OSError as e:  # a file in use, a full disk: never leave half a version installed
+                self._put_back(code_backup)
+                self.audit.record(actor=actor, action="patch.apply", target=f"patch:{res['number']:03d}",
+                                  result="failed", details={"error": str(e)[:300], "files_put_back": True})
+                raise PatchError(f"The patch could not be written ({e}). Every file was put back; AAI is unchanged."
+                                 ) from e
         self.db.execute("UPDATE patches SET status='applied', applied_by=?, applied_at=?, backup=? WHERE id=?",
                         (actor, now_iso(), json.dumps({"data": str(data_backup), "code": str(code_backup)}), patch_id))
         self.audit.record(actor=actor, action="patch.apply", target=f"patch:{res['number']:03d}",
@@ -196,6 +206,17 @@ class PatchManager:
                                    "data_backup": str(data_backup)})
         return {"applied": res["number"], "files": len(man.get("files", {})), "data_backup": str(data_backup),
                 "restart_required": True}
+
+    def _put_back(self, code: Path) -> None:
+        for rel in json.loads((code / "added.json").read_text()):
+            (self.root / rel).unlink(missing_ok=True)
+        saved = code / "files"
+        if saved.is_dir():
+            for p in saved.rglob("*"):
+                if p.is_file():
+                    target = self.root / p.relative_to(saved)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(p, target)
 
     def rollback(self, patch_id: int, actor: str, *, restore: Any) -> dict[str, Any]:
         row = self.db.one("SELECT * FROM patches WHERE id=?", (patch_id,))
@@ -206,15 +227,7 @@ class PatchManager:
         info = json.loads(row["backup"])
         code = Path(info["code"])
         man = loads(row["manifest"], {})
-        for rel in json.loads((code / "added.json").read_text()):
-            (self.root / rel).unlink(missing_ok=True)
-        saved = code / "files"
-        if saved.is_dir():
-            for p in saved.rglob("*"):
-                if p.is_file():
-                    target = self.root / p.relative_to(saved)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(p, target)
+        self._put_back(code)
         restored = None
         if man.get("has_migrations"):
             # The data file is replaced underneath an open SQLite connection otherwise, and the next write reports

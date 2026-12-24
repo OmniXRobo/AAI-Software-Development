@@ -5,7 +5,7 @@
 (() => {
   "use strict";
   const A = window.AAI;
-  const { h, api, t, pill, fmt, toast, guarded, table, projectPicker, voiceInput, can, every, route, PAGES } = A;
+  const { h, api, t, tr, label, confirmed, ask, rowOpens, show, readable, empty, pill, fmt, toast, guarded, table, projectPicker, voiceInput, can, every, route, PAGES } = A;
 
   Object.assign(window.I18N.en, {
     g_meetings: "Meetings & Team", standup: "AI Stand-Up Meetings", blockers: "Blocker Management",
@@ -137,7 +137,7 @@
       parts.push(h("div", { class: "card", testid: "su-items" }, h("h3", {}, t("su_open_items")),
         itemsTable(d.action_items, run)));
       if (run) {
-        const sn = h("input", { placeholder: "Sprint 12", testid: "sprint-name" }), sg = h("input", { placeholder: "Goal", testid: "sprint-goal" });
+        const sn = h("input", { placeholder: "Sprint 12", testid: "sprint-name" }), sg = h("input", { placeholder: label("goal"), testid: "sprint-goal" });
         const s1 = h("input", { type: "date", testid: "sprint-start" }), s2 = h("input", { type: "date", testid: "sprint-end" });
         parts.push(h("div", { class: "card", testid: "su-sprints" }, h("h3", {}, t("su_sprints")),
           table(["id", "name", "goal", "start_date", "end_date", "status"], d.sprints),
@@ -162,11 +162,11 @@
   function itemsTable(items, run) {
     if (!items.length) return h("p", { class: "empty" }, t("no_data"));
     return h("div", { class: "table-wrap" }, h("table", { testid: "su-items-table" },
-      h("thead", {}, h("tr", {}, ["id", "text", "owner", "due_date", "status", "related", "tfs_id", ""].map((c) => h("th", {}, c)))),
+      h("thead", {}, h("tr", {}, ["id", "text", "owner", "due_date", "status", "related", "tfs_id", ""].map((c) => h("th", {}, label(c))))),
       h("tbody", {}, items.map((i) => h("tr", {}, h("td", {}, i.id), h("td", { dir: "auto" }, i.text), h("td", {}, `${i.owner_type}: ${i.owner}`),
         h("td", {}, i.due_date || ""), h("td", {}, pill(i.status)), h("td", {}, i.related || ""), h("td", {}, i.tfs_id ? `#${i.tfs_id}` : ""),
         h("td", {}, run && i.status === "open" ? h("button", { class: "btn small", testid: `item-done-${i.id}`, onclick: () => guarded(async () => {
-          await api("POST", `/api/action-items/${i.id}/status`, { status: "done" }); route(); }) }, "done") : ""))))));
+          await api("POST", `/api/action-items/${i.id}/status`, { status: "done" }); route(); }) }, t("dp_done")) : ""))))));
   }
 
   // ---------------- meeting room (matches the stand-up mockup) ----------------
@@ -234,13 +234,13 @@
     const ACTIONS = { prioritize: ["task_id", "priority"], retry: ["task_id"], pause: ["task_id"], resume: ["task_id"],
       remind: ["recipient_type", "recipient", "text"], action_item: ["text", "owner_type", "owner", "due_date", "related"],
       assign: ["agent_id", "title", "instructions", "priority"], change_request: ["pipeline_id", "title", "description"] };
-    const action = h("select", { testid: "su-action" }, Object.keys(ACTIONS).map((k) => h("option", { value: k }, k)));
+    const action = h("select", { testid: "su-action" }, Object.keys(ACTIONS).map((k) => h("option", { value: k }, label(k))));
     const fields = h("div", { class: "two" });
     const inputs = {};
     const drawFields = () => {
       fields.replaceChildren(...ACTIONS[action.value].map((k) => {
-        inputs[k] = k === "owner_type" ? h("select", { testid: `su-arg-${k}` }, ["user", "role", "agent"].map((o) => h("option", { value: o }, o)))
-          : k === "recipient_type" ? h("select", { testid: `su-arg-${k}` }, ["role", "user"].map((o) => h("option", { value: o }, o)))
+        inputs[k] = k === "owner_type" ? h("select", { testid: `su-arg-${k}` }, ["user", "role", "agent"].map((o) => h("option", { value: o }, label(o))))
+          : k === "recipient_type" ? h("select", { testid: `su-arg-${k}` }, ["role", "user"].map((o) => h("option", { value: o }, label(o))))
           : h("input", { testid: `su-arg-${k}`, type: k === "due_date" ? "date" : "text" });
         return h("label", {}, h("span", {}, k), inputs[k]);
       }));
@@ -308,25 +308,25 @@
         chainBox.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("bl_chain")),
           h("ol", {}, c.path.map((p) => h("li", {}, `#${p.id} ${p.agent_name || ""}: ${p.description}`))),
           h("p", {}, h("b", {}, `${t("bl_root")}: `), `${c.root.description} → ${c.root.required_action}`),
-          c.cycle ? h("p", { class: "notice" }, "Circular dependency detected") : null)); }) }, t("bl_chain")),
+          c.cycle ? h("p", { class: "notice" }, tr("Circular dependency detected")) : null)); }) }, t("bl_chain")),
         run && b.manual ? h("button", { class: "btn small", testid: `bl-resolve-${b.id}`, onclick: () => guarded(async () => {
-          const note = prompt(t("bl_evidence")); if (!note) return; // eslint-disable-line no-alert
+          const note = await ask(t("bl_evidence")); if (!note) return;
           await api("POST", `/api/blockers/${b.id}/resolve`, { note }); route(); }) }, t("bl_resolve")) : null)));
     const parts = [h("div", { class: "card", testid: "bl-open" }, h("h3", {}, t("blockers")),
       rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "bl-table" },
-        h("thead", {}, h("tr", {}, ["id", "blocker", "agent", "waiting on", "required action", "severity", "waiting", "escalation", ""].map((c) => h("th", {}, c)))),
+        h("thead", {}, h("tr", {}, ["id", "blocker", "agent", "waiting on", "required action", "severity", "waiting", "escalation", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, rows))) : h("p", { class: "empty" }, t("no_data"))), chainBox];
     if (run) {
-      const desc = h("input", { testid: "bl-desc" }), wt = h("select", { testid: "bl-wtype" }, ["role", "user", "agent", "external", "infrastructure"].map((x) => h("option", { value: x }, x)));
-      const wo = h("input", { testid: "bl-won" }), sev = h("select", { testid: "bl-sev" }, ["low", "medium", "high", "critical"].map((x) => h("option", { value: x }, x)));
+      const desc = h("input", { testid: "bl-desc" }), wt = h("select", { testid: "bl-wtype" }, ["role", "user", "agent", "external", "infrastructure"].map((x) => h("option", { value: x }, label(x))));
+      const wo = h("input", { testid: "bl-won" }), sev = h("select", { testid: "bl-sev" }, ["low", "medium", "high", "critical"].map((x) => h("option", { value: x }, label(x))));
       const ra = h("input", { testid: "bl-action" });
       parts.push(h("div", { class: "card", testid: "bl-new" }, h("h3", {}, t("bl_new")),
-        h("div", { class: "two" }, h("label", {}, h("span", {}, "description"), desc), h("label", {}, h("span", {}, "waiting on type"), wt),
-          h("label", {}, h("span", {}, "waiting on"), wo), h("label", {}, h("span", {}, "severity"), sev), h("label", {}, h("span", {}, "required action"), ra)),
+        h("div", { class: "two" }, h("label", {}, h("span", {}, label("description")), desc), h("label", {}, h("span", {}, label("waiting on type")), wt),
+          h("label", {}, h("span", {}, label("waiting on")), wo), h("label", {}, h("span", {}, label("severity")), sev), h("label", {}, h("span", {}, label("required action")), ra)),
         h("button", { class: "btn", testid: "bl-create", onclick: () => guarded(async () => {
           await api("POST", `/api/projects/${pid}/blockers`, { description: desc.value, waiting_on_type: wt.value, waiting_on: wo.value, severity: sev.value, required_action: ra.value }); route(); }) }, t("bl_new"))));
     }
-    parts.push(h("div", { class: "card" }, h("h3", {}, "Resolved"), table(["id", "description", "resolved_at", "resolution_evidence"], resolved.slice(0, 50))));
+    parts.push(h("div", { class: "card" }, h("h3", {}, tr("Resolved")), table(["id", "description", "resolved_at", "resolution_evidence"], resolved.slice(0, 50))));
     body.replaceChildren(...parts);
   });
 
@@ -338,8 +338,8 @@
     const editor = h("div", { testid: "id-editor" });
     const edit = (a) => {
       const f = {};
-      const field = (k, el) => { f[k] = el; return h("label", {}, h("span", {}, k), el); };
-      const opt = (vals, cur) => vals.map((v) => h("option", { value: v, selected: v === cur }, v || "-"));
+      const field = (k, el) => { f[k] = el; return h("label", {}, h("span", {}, label(k)), el); };
+      const opt = (vals, cur) => vals.map((v) => h("option", { value: v, selected: v === cur }, label(v) || "—"));
       const file = h("input", { type: "file", accept: "image/png,image/jpeg", testid: "id-avatar" });
       let avatarData = a.avatar;
       file.addEventListener("change", () => { const r = new FileReader(); r.onload = () => { avatarData = r.result; }; if (file.files[0]) r.readAsDataURL(file.files[0]); });
@@ -352,7 +352,7 @@
           field("voice_id", h("select", { testid: "id-voice" }, opt(["", ...tts.voices.map((v) => v.id)], a.voice_id || ""))),
           field("language", h("select", {}, opt(["auto", "en", "ar"], a.language))), field("speaking_rate", h("input", { type: "number", step: "0.1", min: "0.5", max: "2", value: a.speaking_rate })),
           field("speaking_style", h("input", { value: a.speaking_style })), field("preferences", h("input", { value: a.preferences }))),
-        h("label", {}, h("span", {}, "avatar (PNG/JPEG)"), file),
+        h("label", {}, h("span", {}, tr("Picture (PNG or JPEG)")), file),
         h("div", { class: "row" }, h("button", { class: "btn primary", testid: "id-save", onclick: () => guarded(async () => {
           const patch = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, k === "speaking_rate" ? Number(el.value) : el.value]));
           patch.avatar = avatarData || null;
@@ -361,12 +361,12 @@
           h("button", { class: "btn", testid: "id-voice-test", onclick: () => {
             const lang = a.language === "ar" ? "ar" : "en";
             speak(lang === "ar" ? `مرحباً، أنا ${a.display_name}` : `Hello, I am ${a.display_name}, ${a.role_title}.`, lang, a)
-              .then((ok) => { if (!ok) toast(t("su_voice_none"), true); }); } }, "▶ voice"))));
+              .then((ok) => { if (!ok) toast(t("su_voice_none"), true); }); } }, `▶ ${label("voice")}`))));
     };
     page.append(h("div", { class: "card", testid: "id-list" }, h("p", { class: "muted" }, t("id_note")),
       manage ? h("button", { class: "btn", testid: "id-example", onclick: () => guarded(async () => {
         const r = await api("POST", "/api/agents/identities-example-team"); toast(`${r.applied.length}`); route(); }) }, t("id_example")) : null,
-      h("div", { class: "su-grid" }, list.map((a) => h("div", { class: `su-card${manage ? " clickable" : ""}`, testid: `id-card-${a.agent_id}`, onclick: manage ? () => edit(a) : null },
+      h("div", { class: "su-grid" }, list.map((a) => h("div", { class: `su-card${manage ? " clickable" : ""}`, testid: `id-card-${a.agent_id}`, ...(manage ? { ...rowOpens(() => { edit(a); editor.scrollIntoView({ block: "nearest" }); }), class: "su-card clickable", role: "button" } : {}) },
         avatar(a), h("div", { class: "su-name" }, a.display_name, h("span", { class: "su-ai" }, t("su_ai"))),
         h("div", { class: "su-role" }, a.role_title), h("div", { class: "muted small" }, a.agent_id))))), editor);
   };
@@ -375,7 +375,7 @@
   PAGES.notifications = async (page) => {
     const list = await api("GET", "/api/notifications");
     page.append(h("div", { class: "card", testid: "nt-list" }, list.length ? h("div", { class: "table-wrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, ["", "kind", "title", "body", "created_at", ""].map((c) => h("th", {}, c)))),
+      h("thead", {}, h("tr", {}, ["", "kind", "title", "body", "created_at", ""].map((c) => h("th", {}, label(c))))),
       h("tbody", {}, list.map((n) => h("tr", { class: n.read ? "muted" : "" }, h("td", {}, n.read ? "" : "●"), h("td", {}, n.kind),
         h("td", {}, n.link ? h("a", { href: n.link }, n.title) : n.title), h("td", { dir: "auto" }, n.body), h("td", {}, fmt(n.created_at)),
         h("td", {}, n.read ? "" : h("button", { class: "btn small", testid: `nt-read-${n.id}`, onclick: () => guarded(async () => {

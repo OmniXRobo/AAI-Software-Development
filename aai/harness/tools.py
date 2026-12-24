@@ -19,7 +19,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import proc
 from ..llm.types import ToolSpec
+from . import diagnose
 from .policy import Policy, PolicyError
 
 
@@ -80,6 +82,8 @@ class ToolRegistry:
             problems = validate_args(tool.parameters, args)
             if problems:
                 return ToolResult(False, "Invalid arguments: " + "; ".join(problems))
+            if tool.mode in ("write", "execute"):
+                ctx.services["index_stale"] = True
             return tool.handler(ctx, args)
         except PolicyError as e:
             return ToolResult(False, f"BLOCKED by policy: {e}", {"blocked": True})
@@ -200,6 +204,8 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     end = min(len(lines), int(args.get("end_line", start + 399)))
     body = "\n".join(f"{i:>5}| {lines[i - 1]}" for i in range(start, end + 1))
     more = f"\n... ({len(lines) - end} more lines)" if end < len(lines) else ""
+    if p.suffix == ".py":
+        more += diagnose.syntax_note(args["path"], "\n".join(lines) + "\n", ctx.policy.workspace)
     return ToolResult(True, body + more, {"lines": len(lines)})
 
 
@@ -319,7 +325,13 @@ def same_code(before: str, after: str) -> bool:
 def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     from ..pipeline.artifacts import placeholder
     if placeholder(args["content"]):
-        return ToolResult(False, "Refusing context placeholder as file content; read the actual file.")
+        now = ""
+        p = ctx.policy.resolve(args["path"])
+        if p.is_file() and p.stat().st_size <= 4000:
+            text = p.read_text(encoding="utf-8", errors="replace")
+            now = f" The file is now:\n{text}" + diagnose.syntax_note(args["path"], text, ctx.policy.workspace)
+        return ToolResult(False, "Refused: 'content' is a note about older text, not source code. Send the complete real"
+                          f" text of {args['path']} in 'content'.{now}")
     kind = _artifact_kind(ctx, args["path"])
     if kind:
         return _as_artifact(ctx, kind, args["content"], f"Wrote {args['path']}")
@@ -331,6 +343,15 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     guarded = guard_scaffold_write(ctx.policy.workspace, p)
     if guarded:
         return ToolResult(False, guarded, {"soft": True, "blocked": "aai_owned"})
+    written = [ln for ln in str(args["content"]).splitlines() if ln.strip()]
+    if written and all(re.match(r" *\d+\| ?", ln) for ln in written) and p.suffix not in (".md", ".txt", ".csv"):
+        # A small model copied the line numbers of read_file into the file, and only the lines it had read.
+        first = int(written[0].split("|")[0])
+        if first > 1:
+            shown = p.read_text(encoding="utf-8", errors="replace")[:6000] if p.is_file() else ""
+            return ToolResult(False, f"Refused: this is only a part of the file, from line {first}. Nothing was written."
+                              f" Send the whole file, without line numbers.\nIt is now:\n{shown}", {"soft": True})
+        args = {**args, "content": _unnumber(args["content"])}
     refusal = _toolchain_refusal(args["path"], args["content"])
     if refusal:
         return ToolResult(False, refusal, {"blocked": "toolchain"})
@@ -380,6 +401,7 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if missing:
         extra += ("\nThese project classes it imports do not exist: " + ", ".join(missing[:8]) + ". Create each one"
                   " with write_file, or import the class that does exist, before running the build.")
+    extra += diagnose.syntax_note(args["path"], args["content"], ctx.policy.workspace)
     changed = not (before and same_code(before, args["content"]))
     if not changed:
         extra += ("\nNothing changed: the content is the same as before apart from spaces or line endings. This"
@@ -520,6 +542,18 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, "old_text and new_text are identical, so nothing would change. Decide what the code"
                           " should become and put that in new_text, or write the whole file with write_file.",
                           {"soft": True})
+    if not args["old_text"].strip():
+        # Small models send an empty old_text for "put this at the top" or together with the whole new file.
+        new_text = str(args.get("new_text", ""))
+        imports = [ln for ln in new_text.splitlines() if ln.strip()]
+        if text.strip() and text.strip() in new_text:
+            args = {**args, "old_text": text, "new_text": new_text.rstrip("\n") + "\n"}
+        elif imports and p.suffix == ".py" and all(re.match(r"(?:from \S+ )?import \S", ln) for ln in imports) \
+                and re.match(r"(?:from (?!__future__)|import |def |class |@|#)", text):
+            args = {**args, "old_text": text, "new_text": "\n".join(imports) + "\n" + text}
+        else:
+            return ToolResult(False, "old_text is empty, so it is not clear where new_text belongs. Copy the lines to replace"
+                              " into old_text, or send the whole file with write_file (replace_whole_file: true).", {"soft": True})
     count = text.count(args["old_text"])
     if count == 0 and _NUMBERED.match(args["old_text"] or ""):
         # Found in the Bus Trip acceptance test: the agent copied read_file's "    1| " line numbers into its edit.
@@ -567,6 +601,7 @@ def _edit_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if not changed:
         extra += ("\nNothing changed: the file is the same as before apart from spaces or line endings. This is not"
                   " progress; change the code that the problem is in.")
+    extra += diagnose.syntax_note(args["path"], new, ctx.policy.workspace)
     return ToolResult(True, f"Edited {args['path']}.{extra}", {"diff": _diff(args["path"], text, new),
                                                                "changed": changed})
 
@@ -648,9 +683,15 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
         resolved = resolve_command(argv, env, portable)
         if name_of(argv[0]) == "composer" and len(resolved) > len(argv):
             policy.check_command(["php", *resolved[1:]])
-        proc = subprocess.run(resolved, cwd=workdir, env=env, capture_output=True, text=True,
-                              timeout=min(int(timeout or policy.command_timeout), policy.command_timeout),
-                              shell=False, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+        reused = policy.results.find(argv, workdir, resolved) if policy.results else None
+        if reused is not None:
+            return reused
+        done = proc.run(resolved, cwd=workdir, env=env, cancel=policy.interrupted,
+                        timeout=min(int(timeout or policy.command_timeout), policy.command_timeout))
+    except proc.Cancelled as e:
+        return ToolResult(False, "Command stopped: the task was cancelled or all agents were paused.\n"
+                          + e.output[-policy.max_output_chars:], {"exit_code": None, "interrupted": True,
+                                                                  "duration_ms": int((time.monotonic()-t0)*1000)})
     except (FileNotFoundError, PermissionError, ValueError, OSError) as exc:
         return ToolResult(False, f"Command unavailable: {argv[0]}: {exc}", {"exit_code": None})
     except subprocess.TimeoutExpired as e:
@@ -658,13 +699,23 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
             return x.decode("utf-8", errors="replace") if isinstance(x, bytes) else (x or "")
         partial = decode(e.stdout) + "\n" + decode(e.stderr)
         return ToolResult(False, f"Command timed out after {min(int(timeout or policy.command_timeout), policy.command_timeout)}s\n" + partial[-policy.max_output_chars:], {"exit_code": None, "duration_ms": int((time.monotonic()-t0)*1000)})
-    out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+    out = (done.stdout or "") + (("\n[stderr]\n" + done.stderr) if done.stderr else "")
     limit = policy.max_output_chars
     if len(out) > limit:
         out = out[: limit // 2] + "\n... (output truncated) ...\n" + out[-limit // 2:]
-    return ToolResult(proc.returncode == 0, f"exit code {proc.returncode}\n{out}",
-                      {"exit_code": proc.returncode, "argv": argv,
-                       "duration_ms": int((time.monotonic() - t0) * 1000)})
+    first = diagnose.first_error(out, policy.workspace) if done.returncode else ""
+    root = policy.workspace.resolve()
+    lost = re.search(r"No module named '(\w+)", first)
+    if done.returncode and lost and workdir != root and ((root / lost[1]).is_dir() or (root / f"{lost[1]}.py").is_file()):
+        first += f"\n'{lost[1]}' is in the project folder, and the command ran in the folder {cwd}. Run it with cwd \".\"."
+    if done.returncode == 5 and "pytest" in argv and workdir != root:
+        first = f"pytest found no tests in the folder {cwd}. Run it in the project folder: cwd \".\"."
+    result = ToolResult(done.returncode == 0, f"exit code {done.returncode}\n" + (f"FIRST ERROR: {first}\n" if first else "") + out,
+                        {"exit_code": done.returncode, "argv": argv,
+                         "duration_ms": int((time.monotonic() - t0) * 1000)})
+    if policy.results:
+        policy.results.keep(argv, workdir, resolved, result)
+    return result
 
 
 def _run_command(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
@@ -691,6 +742,8 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     source_only = ctx.services.get("source_only_generation", False)
     knowledge = ctx.services.get("knowledge")
     if not source_only and knowledge is not None and ctx.project_id is not None:
+        if ctx.services.pop("index_stale", False):  # files were written since: only those are read again
+            knowledge.index(ctx.project_id, ctx.policy.workspace, embed=False)
         hits = [h for h in knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))
                 if not _noise_path(str(h.get("path") or ""))]
         if hits:
@@ -718,6 +771,9 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
 
 
 def _git_diff(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    if not any((d / ".git").exists() for d in (ctx.policy.workspace, *ctx.policy.workspace.parents)):
+        return ToolResult(True, "This project has no git history, so there is nothing to compare. Use list_files and"
+                                " read_file to see the code.")
     policy = Policy(ctx.policy.workspace, {"git_diff"}, {"git"}, ctx.policy.command_timeout,
                     ctx.policy.max_output_chars)
     return run_argv(policy, ["git", "diff", "--stat", "--patch"] if args.get("patch", True) else ["git", "status",

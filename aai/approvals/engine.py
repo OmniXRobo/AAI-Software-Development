@@ -67,7 +67,8 @@ class ApprovalEngine:
                                          " approval_decisions WHERE approval_id=? ORDER BY id", (approval_id,))
         return row
 
-    def list(self, *, status: str | None = None, project_id: int | None = None) -> list[dict[str, Any]]:
+    def list(self, *, status: str | None = None, project_id: int | None = None,
+             limit: int | None = None) -> list[dict[str, Any]]:
         sql, params = "SELECT * FROM approvals WHERE 1=1", []
         if status:
             sql += " AND status=?"
@@ -75,7 +76,11 @@ class ApprovalEngine:
         if project_id:
             sql += " AND project_id=?"
             params.append(project_id)
-        rows = self.db.query(sql + " ORDER BY id DESC", params)
+        sql += " ORDER BY id DESC"
+        if limit:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        rows = self.db.query(sql, params)
         for r in rows:
             r["policy"] = loads(r["policy"], {})
         return rows

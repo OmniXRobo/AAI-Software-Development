@@ -281,7 +281,10 @@ def test_a_second_java_class_of_the_same_name_is_refused(tmp_path):
 def test_history_keeps_writes_in_the_action_shape():
     from aai.harness.loop import _history_record, _upgrade_history
     rec = json.loads(_history_record("write_file", {"path": "A.java", "content": "x" * 50}))
-    assert rec == {"tool": "write_file", "args": {"path": "A.java", "content": "[50 chars; read the saved file if needed]"}}
+    assert rec == {"tool": "write_file", "args": {"path": "A.java", "content": "x" * 50}}
+    # Large content is left out: a note in its place was copied by a real 3B model as the content of the file.
+    rec = json.loads(_history_record("write_file", {"path": "A.java", "content": "x" * 5000}))
+    assert rec == {"tool": "write_file", "args": {"path": "A.java"}}
     msgs = [{"role": "assistant", "content": json.dumps({"completed_action_candidate": "write_file", "path": "A.java",
                                                          "kind": None, "name": None, "note": "omitted"})}]
     _upgrade_history(msgs)
@@ -320,3 +323,25 @@ def test_tool_error_stop_ends_with_the_build(factory, fake_server):
     failed = [e["data"]["error"] for e in o.events(tid) if e["kind"] == "failed"]
     assert failed and "consecutive tool errors" in failed[0] and "Verification fails" in failed[0]
     assert "verification" in [e["kind"] for e in o.events(tid)]
+
+
+def test_line_numbers_of_read_file_never_reach_a_file(tmp_path):
+    ctx, reg, ws = _ctx(tmp_path)
+    before = (ws / "Trip.java").read_text()
+    r = reg.execute(ctx, "write_file", {"path": "Trip.java", "content": "    4|     public String details() {\n", "replace_whole_file": True})
+    assert not r.ok and "from line 4" in r.output and "public class Trip" in r.output
+    assert (ws / "Trip.java").read_text() == before
+    r = reg.execute(ctx, "write_file", {"path": "a.py", "content": "    1| def f():\n    2|     return 1\n"})
+    assert r.ok and (ws / "a.py").read_text() == "def f():\n    return 1\n"
+
+
+def test_an_edit_without_old_text(tmp_path):
+    ctx, reg, ws = _ctx(tmp_path)
+    code = "def total(items):\n    return round2(sum(items))\n"
+    line = "from app.util import round2"
+    for new_text in (line, f"{line}\n\n{code}"):
+        (ws / "a.py").write_text(code)
+        r = reg.execute(ctx, "edit_file", {"path": "a.py", "old_text": "", "new_text": new_text})
+        assert r.ok and (ws / "a.py").read_text().startswith(line) and (ws / "a.py").read_text().endswith(code), r.output
+    r = reg.execute(ctx, "edit_file", {"path": "Trip.java", "old_text": " ", "new_text": "int x;"})
+    assert not r.ok and "old_text is empty" in r.output and (ws / "Trip.java").read_text() == JAVA

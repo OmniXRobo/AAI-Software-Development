@@ -410,7 +410,7 @@ def build(ws: Path) -> dict[str, str]:
                 md += [f"### {t['steps']}", ""] + [f"{i}. {x}" for i, x in enumerate(steps, 1)] + [""]
         md += [f"## {t['tasks']} {{#common-tasks}}", ""] + [f"- {x}" for x in tasks or [t["home_text"][0]]] + [""]
         md += [f"## {t['roles']} {{#roles}}", "", t["roles_intro"], ""]
-        md += [f"- " + t["role_line"].format(role=_role_name(r, words, lang), can=_join(c, lang) or t["nothing"])
+        md += ["- " + t["role_line"].format(role=_role_name(r, words, lang), can=_join(c, lang) or t["nothing"])
                for r, c in can.items()] + [""]
         faq = [("q_save", "a_save"), ("q_denied", "a_denied"), ("q_lang", "a_lang")]
         if any(not s.get("built") for s in screens):

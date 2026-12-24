@@ -1,4 +1,8 @@
-"""Test deployment of a scaffolded Spring Boot app on this PC (fix v18).
+"""Test deployment of a finished application on this PC.
+
+A Java application is deployed as described first. Every other application (Python, PHP, Node.js, .NET) is deployed
+from its docs/aai/run.json: a copy of the project in `.aai_deploy/test/app`, built with "build" and started with
+"start" on 127.0.0.1. Its data folder (APP_DATA) is `.aai_deploy/test/data`, which stays between deployments.
 
 Found on the intranet PC: row 18 ("Deploy to the test server") was blocked because no test deployment target
 existed, and AAI offered no deploy command for the apps its scaffold builds. An administrator can now press "Use
@@ -30,17 +34,31 @@ from typing import Any
 
 import httpx
 
+from ..proc import run as run_tree
+
 PORT = 18080
 MARKER = "--aai.deploy=test"
 AAI_ROOT = Path(__file__).resolve().parents[2]
 
 
-def local_target(port: int = PORT) -> dict[str, Any]:
+def run_config(ws: Path) -> dict[str, Any]:
+    try:
+        cfg = json.loads((ws / "docs/aai/run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def deployable(ws: Path) -> bool:
+    return (ws / "pom.xml").is_file() or bool(run_config(ws).get("start"))
+
+
+def local_target(port: int = PORT, health: str = "/login") -> dict[str, Any]:
     """The deploy_target configuration for "this PC"."""
     code = ("import sys; sys.path.insert(0, sys.argv[1]); from aai.integrations.local_deploy import main;"
             " sys.exit(main(sys.argv[2:]))")
     return {"environment": "test", "command": [sys.executable, "-c", code, str(AAI_ROOT), "--port", str(port)],
-            "workdir": ".", "url": f"http://127.0.0.1:{port}", "health_path": "/login", "timeout_seconds": 1500}
+            "workdir": ".", "url": f"http://127.0.0.1:{port}", "health_path": health, "timeout_seconds": 1500}
 
 
 def _say(msg: str) -> None:
@@ -55,13 +73,20 @@ def _process_command(pid: int) -> str | None:
         return None
 
 
-def _ours(pid: int) -> bool:
+def _ours(pid: int, program: str | None = None) -> bool:
+    """Is this still the server that a deployment started? ``program`` is what it was (None: a Java application)."""
     cmd = _process_command(pid)
     if not cmd:
         return False
     if os.name == "nt":
-        return Path(cmd).name.lower() in ("java.exe", "javaw.exe")
-    return MARKER in cmd
+        name = Path(cmd).name.lower()
+        return name == program.lower() if program else name in ("java.exe", "javaw.exe")
+    if program is None:
+        return MARKER in cmd
+    try:
+        return b"AAI_DEPLOY=test" in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError:
+        return False
 
 
 def _port_free(port: int) -> bool:
@@ -78,11 +103,12 @@ def stop(state_file: Path) -> str:
     if not state_file.is_file():
         return "no earlier test deployment"
     try:
-        pid = int(json.loads(state_file.read_text(encoding="utf-8"))["pid"])
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        pid, program = int(state["pid"]), state.get("program")
     except (OSError, ValueError, KeyError, TypeError):
         state_file.unlink(missing_ok=True)
         return "unreadable state of the earlier deployment removed"
-    if not _ours(pid):
+    if not (_ours(pid, program) if program else _ours(pid)):
         state_file.unlink(missing_ok=True)
         return f"the earlier deployment (process {pid}) is no longer running"
     try:
@@ -90,7 +116,7 @@ def stop(state_file: Path) -> str:
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=60)
         else:
             import signal
-            os.kill(pid, signal.SIGTERM)
+            (os.killpg if program else os.kill)(pid, signal.SIGTERM)
     except (OSError, subprocess.SubprocessError) as e:
         return f"could not stop process {pid}: {e}"
     for _ in range(60):
@@ -101,18 +127,82 @@ def stop(state_file: Path) -> str:
     return f"stopped the earlier deployment (process {pid})"
 
 
+def _serve(cmd: list[str], folder: Path, env: dict[str, str], port: int, health: str, wait: float,
+           state: dict[str, Any], data: str) -> int:
+    """Start the server in the background and wait until it answers. Returns the exit code of the deployment."""
+    deploy = folder if "jar" in state else folder.parent
+    state_file = deploy / "server.json"
+    log = open(deploy / "server.log", "w", encoding="utf-8")  # noqa: SIM115 - handed to the server process
+    kw: dict[str, Any] = {"cwd": str(folder), "env": env, "stdout": log, "stderr": subprocess.STDOUT,
+                          "stdin": subprocess.DEVNULL, "close_fds": True}
+    if os.name == "nt":
+        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+    else:
+        kw["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **kw)
+    state_file.write_text(json.dumps({"pid": proc.pid, "port": port, **state, "started": time.time()}),
+                          encoding="utf-8")
+    _say(f"3. Started the application (process {proc.pid}) on http://127.0.0.1:{port}"
+         + data)
+    deadline = time.time() + wait
+    url = f"http://127.0.0.1:{port}{health}"
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            log.flush()
+            _say(f"FAILED: the application stopped (exit {proc.returncode}). Log:\n"
+                 + (deploy / "server.log").read_text(encoding="utf-8", errors="replace")[-3000:])
+            state_file.unlink(missing_ok=True)
+            return 4
+        try:
+            if httpx.get(url, timeout=5, trust_env=False).status_code < 500:
+                _say(f"4. The application answers at {url}.")
+                return 0
+        except httpx.HTTPError:
+            pass
+        time.sleep(2)
+    _say(f"FAILED: the application did not answer at {url} within {int(wait)} s. Log: {deploy / 'server.log'}")
+    return 5
+
+
+def _from_run_config(ws: Path, cfg: dict[str, Any], deploy: Path, port: int, wait: float) -> int:
+    """Deploy an application from its docs/aai/run.json."""
+    from ..quality.evidence import _copy_application, _portable, _python
+    app = deploy / "app"
+    shutil.rmtree(app, ignore_errors=True)
+    if app.exists():
+        _say(f"FAILED: the earlier copy in {app} is still used by a program. Close it, then deploy again.")
+        return 3
+    _copy_application(ws, app)
+    (deploy / "data").mkdir(exist_ok=True)
+    env = {**os.environ, "HOST": "127.0.0.1", "PORT": str(port), "APP_DATA": str(deploy / "data"), "AAI_DEPLOY": "test",
+           **{k: str(v).replace("{port}", str(port)) for k, v in (cfg.get("env") or {}).items()}}
+    if cfg.get("build"):
+        env_b, build = _portable(env, [str(c) for c in cfg["build"]])
+        _say("2. Building: " + " ".join(build))
+        r = run_tree(build, cwd=app, env=env_b, timeout=1200)
+        if r.returncode != 0:
+            _say("FAILED: the build failed:\n" + (r.stdout + r.stderr)[-3000:])
+            return 3
+    else:
+        _say("2. Nothing to build.")
+    # The test accounts have known passwords, so the application may only be reached from this PC.
+    start = [str(c).replace("{port}", str(port)).replace("0.0.0.0", "127.0.0.1") for c in cfg["start"]]
+    if start[0] in ("python", "python3"):
+        start[0] = _python()
+    env, cmd = _portable(env, start)
+    program = Path(shutil.which(cmd[0], path=env.get("PATH")) or cmd[0]).resolve().name
+    return _serve(cmd, app, env, port, str(cfg.get("health") or "/"), wait, {"program": program},
+                  f". Its data is kept in {deploy / 'data'} between deployments.")
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Deploy a scaffolded Spring Boot app on this PC for testing.")
+    ap = argparse.ArgumentParser(description="Deploy the application on this PC for testing.")
     ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--wait", type=float, default=240.0)
     args = ap.parse_args(argv)
     ws = Path(os.environ.get("AAI_WORKSPACE") or ".").resolve()
     from ..quality.evidence import _portable
-    run_cfg: dict[str, Any] = {}
-    try:
-        run_cfg = json.loads((ws / "docs/aai/run.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
+    run_cfg = run_config(ws)
     deploy = ws / ".aai_deploy" / "test"
     deploy.mkdir(parents=True, exist_ok=True)
     state_file = deploy / "server.json"
@@ -121,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         _say(f"FAILED: port {args.port} on 127.0.0.1 is used by another program. Free it, or choose another port"
              " for the test target on the Integration page.")
         return 2
+    if not (ws / "pom.xml").is_file() and run_cfg.get("start"):
+        return _from_run_config(ws, run_cfg, deploy, args.port, args.wait)
     from ..harness import java_app
     if java_app.applies(ws):
         # fix v19: the deployed app gets AAI's current screens, sign-in and settings (a project scaffolded by an
@@ -131,8 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     env = {**os.environ}
     env, build = _portable(env, ["mvn", "-q", "package", "-DskipTests"])
     _say("2. Building: " + " ".join(build))
-    r = subprocess.run(build, cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=1200, stdin=subprocess.DEVNULL)
+    r = run_tree(build, cwd=ws, env=env, timeout=1200)
     if r.returncode != 0:
         _say("FAILED: the build failed:\n" + (r.stdout + r.stderr)[-3000:])
         return 3
@@ -149,36 +240,8 @@ def main(argv: list[str] | None = None) -> int:
                         "SPRING_DATASOURCE_DRIVER_CLASS_NAME": "org.h2.Driver", "SPRING_JPA_HIBERNATE_DDL_AUTO": "create-drop"})
     env2, cmd = _portable(app_env, ["java", "-jar", str(jar), f"--server.port={args.port}",
                                     "--server.address=127.0.0.1", MARKER])
-    log = open(deploy / "server.log", "w", encoding="utf-8")  # noqa: SIM115 - handed to the server process
-    kw: dict[str, Any] = {"cwd": str(deploy), "env": env2, "stdout": log, "stderr": subprocess.STDOUT,
-                          "stdin": subprocess.DEVNULL, "close_fds": True}
-    if os.name == "nt":
-        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-    else:
-        kw["start_new_session"] = True
-    proc = subprocess.Popen(cmd, **kw)
-    state_file.write_text(json.dumps({"pid": proc.pid, "port": args.port, "jar": str(jar), "started": time.time()}),
-                          encoding="utf-8")
-    _say(f"3. Started the application (process {proc.pid}) on http://127.0.0.1:{args.port}"
-         " with an in-memory test database: data is not kept between deployments.")
-    deadline = time.time() + args.wait
-    url = f"http://127.0.0.1:{args.port}/login"
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            log.flush()
-            _say(f"FAILED: the application stopped (exit {proc.returncode}). Log:\n"
-                 + (deploy / "server.log").read_text(encoding="utf-8", errors="replace")[-3000:])
-            state_file.unlink(missing_ok=True)
-            return 4
-        try:
-            if httpx.get(url, timeout=5, trust_env=False).status_code < 500:
-                _say(f"4. The application answers at {url}.")
-                return 0
-        except httpx.HTTPError:
-            pass
-        time.sleep(2)
-    _say(f"FAILED: the application did not answer at {url} within {int(args.wait)} s. Log: {deploy / 'server.log'}")
-    return 5
+    return _serve(cmd, deploy, env2, args.port, "/login", args.wait, {"jar": str(jar)},
+                  " with an in-memory test database: data is not kept between deployments.")
 
 
 if __name__ == "__main__":

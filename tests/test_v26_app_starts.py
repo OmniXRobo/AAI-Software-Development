@@ -2,7 +2,6 @@
 starting". v24 had rebuilt pom.xml from AAI's template, where H2 was test-only: the tests passed, but app.jar (which
 run.json starts on H2) stopped with "Cannot load driver class: org.h2.Driver". The row showed only the exit code."""
 import re
-from pathlib import Path
 
 from aai.harness import java_app, maven_pom
 from aai.quality.evidence import start_cause

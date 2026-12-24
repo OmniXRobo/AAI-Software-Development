@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
 from .agents.catalog import AgentCatalog
 from .approvals.engine import ApprovalEngine
+from .backup import automatic_backup
 from .config import Settings, load_settings
 from .enterprise import graph as graph_mod
 from .enterprise.catalog import AppCatalog
@@ -171,12 +173,21 @@ class Factory:
         self.pipelines.speech = self.speech
         self.pipelines.manual_video = dict(settings.get("pipeline.manual_video", {}) or {})
         self.patches = PatchManager(self.db, home=settings.home, audit=self.audit)
+        self.scheduler.extra_ticks.append(lambda *_a: automatic_backup(self))
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary
 
     def _voice_tick(self, *_a: Any) -> None:
         """Scheduler tick: transcript retention (spoken progress runs on the voice service's own pump)."""
         self.voice_orch.cleanup()
+
+    def _browser_status(self) -> tuple[bool, str]:
+        """Looking for installed browsers starts each one to read its version: remembered for five minutes."""
+        at, value = getattr(self, "_browser_seen", (0.0, None))
+        if value is None or time.monotonic() - at > 300:
+            value = browser_adapter.playwright_status()
+            self._browser_seen = (time.monotonic(), value)
+        return value
 
     @staticmethod
     def _background(fn: Any, *args: Any) -> None:
@@ -197,7 +208,7 @@ class Factory:
     def adapter_status(self) -> dict[str, tuple[bool, str]]:
         """Available = adapter code usable here AND an enabled connection configured (no pretending)."""
         configured = self.connections.kinds_configured()
-        pw_ok, pw_msg = browser_adapter.playwright_status()
+        pw_ok, pw_msg = self._browser_status()
         return {
             "browser_automation": (pw_ok and "web_app" in configured,
                                    pw_msg if not pw_ok else ("ready" if "web_app" in configured
