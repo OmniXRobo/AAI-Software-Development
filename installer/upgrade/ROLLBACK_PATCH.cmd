@@ -1,5 +1,5 @@
 @echo off
-rem Double-click to UNDO the upgrade to AAI 1.2.0. No administrator needed.
+rem Double-click to UNDO the upgrade to AAI 1.3.0. No administrator needed.
 rem It stops AAI, restores the files as they were before the upgrade; your data is kept, and starts AAI again.
 setlocal
 call :find_aai

@@ -111,6 +111,7 @@ def tester(config: dict[str, Any], secret: str | None) -> tuple[bool, str]:
 class Mailer:
     def __init__(self, db: Database, connections: Any, audit: Any) -> None:
         self.db, self.connections, self.audit = db, connections, audit
+        self.conflict: Any = None  # ApprovalEngine.conflict, set by the Factory
 
     # ------------------------------------------------------------------ basics
     def connection(self, project_id: int | None = None) -> dict[str, Any]:
@@ -216,6 +217,10 @@ class Mailer:
                     out.append(u["email"])
         return sorted(set(out))
 
+    def not_allowed(self, approval: dict[str, Any]) -> list[str]:
+        """People whose approval would be refused (segregation of duties): they are not asked for it."""
+        return [u["username"] for u in self._users() if self.conflict and self.conflict(approval, u["username"])]
+
     def approvers(self, approval: dict[str, Any]) -> list[str]:
         roles = set(STAGE_APPROVERS.get(approval["stage"], set()))
         policy = approval.get("policy") or {}
@@ -223,7 +228,7 @@ class Mailer:
             roles &= set(policy.get("roles", []))
         done = {d["username"] for d in approval.get("decisions", [])}
         return self.addresses(roles=sorted(roles), project_id=approval["project_id"],
-                              exclude=[approval["requested_by"], *done])
+                              exclude=[approval["requested_by"], *done, *self.not_allowed(approval)])
 
     # ------------------------------------------------------------------ hooks
     def on_notification(self, note: dict[str, Any]) -> None:

@@ -64,7 +64,7 @@ def test_rules_versioning_and_context(kdb, tmp_path):
     k = KnowledgeEngine(kdb)
     rid = k.upsert_rule(1, "BR-001", "Medical clearance", "Driver needs valid medical clearance",
                         body={"fields": ["driver"]}, source="TripService.java:4", created_by="agent")
-    k.set_rule_status(rid, "approved")
+    k.set_rule_status(rid, "approved", by="po")
     # changing an approved rule creates a new draft version; approved v1 stays
     rid2 = k.upsert_rule(1, "BR-001", "Medical clearance", "Changed text", body={}, source="", created_by="agent")
     assert rid2 != rid
@@ -73,6 +73,7 @@ def test_rules_versioning_and_context(kdb, tmp_path):
     k.add_decision(1, "Use Spring Boot 3", "Approved by TL", author="lead")
     ctx = k.build_context(1, "driver")
     assert "RECENT DECISIONS" in ctx
+    assert "BR-001 v1: Medical clearance - Driver needs" in ctx  # in effect until the new draft is approved
 
 
 def test_data_matrix_cascade_order_and_cycles(kdb):

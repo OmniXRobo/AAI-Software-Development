@@ -8,7 +8,7 @@ from test_api import login
 from test_pipeline import (PYN, STORIES, Model, act, approve, drive, env, server, stage, status,  # noqa: F401
                            tone_voice)
 
-from aai.approvals.autopilot import AutopilotError
+from aai.approvals.engine import ApprovalError
 from aai.pipeline import breakdown
 from aai.web.server import create_app
 
@@ -29,7 +29,7 @@ def test_no_approval_is_asked_until_production_and_every_one_is_recorded(factory
     users, fake, pid = env
     f, P = factory, factory.pipelines
     fake_server.replies = Model()
-    f.approvals.autopilot.set(pid, "autopilot", live=False, user=users["product_owner"])
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
     mails = []
     f.approvals.listeners.append(mails.append)
     p = start(f, pid)
@@ -53,20 +53,41 @@ def test_no_approval_is_asked_until_production_and_every_one_is_recorded(factory
     assert stage(f, p, "approve_production")["message"] == "Approved"
 
 
-def test_release_manager_can_let_it_release_too(factory, fake_server, env, python_stack):  # noqa: F811
+def test_the_permission_of_1_2_0_to_release_without_asking_has_ended(factory, fake_server, env, python_stack):  # noqa: F811
+    """Owner's decision of 24 December 2026: a person approves production, also where the old option was already on."""
     users, _, pid = env
+    f, P = factory, factory.pipelines
     fake_server.replies = Model()
+    mode = f.approvals.autopilot
+    mode.set(pid, "autopilot", user=users["product_owner"])
+    f.db.execute("UPDATE system_state SET value=? WHERE key=?",
+                 (json.dumps({"by": "po", "live_by": "rm", "at": "2026-12-24"}), f"autopilot:{pid}"))
+    assert mode.covers(pid, "production_release") is None and mode.covers(pid, "operations") is None
+    assert mode.end_live_permission() == 1 and mode.end_live_permission() == 0
+    assert any(e["action"] == "project.production_asks_again" for e in f.audit.list(limit=20))
+    p = start(f, pid)
+    drive(f)
+    row = stage(f, p, "approve_production")
+    assert row["status"] == "waiting" and mode.state(pid)["on"]
+    # A release that 1.2.0 had already approved by itself, but not deployed yet, goes to a person.
+    f.db.execute("UPDATE approvals SET status='approved', policy=? WHERE id=?",
+                 (json.dumps({"type": "any", "automatic": {"by": "rm"}}), row["approval_id"]))
+    drive(f)
+    again = stage(f, p, "approve_production")
+    assert again["status"] == "waiting" and again["approval_id"] != row["approval_id"]
+    assert status(f, p)["deploy_production"] == "pending"
+    with pytest.raises(ApprovalError):
+        f.approvals.require_approved(row["approval_id"], f.approvals.get(row["approval_id"])["artifact_hash"],
+                                     "production_release")
+    approve(f, p, "approve_production", users["release_manager"])
+    assert P.get(p)["status"] == "completed"
+
+
+def test_the_mode_ends_with_the_account_of_the_person_who_allowed_it(factory, env):  # noqa: F811
+    users, _, pid = env
     mode = factory.approvals.autopilot
-    with pytest.raises(AutopilotError, match="release manager"):
-        mode.set(pid, "autopilot", live=True, user=users["administrator"])
-    factory.users.update(users["release_manager"].id, roles=["release_manager", "project_manager"])
-    both = factory.users.get(users["release_manager"].id)
-    assert mode.set(pid, "autopilot", live=True, user=both)["live"]
-    p = start(factory, pid)
-    drive(factory)
-    assert factory.pipelines.get(p)["status"] == "completed", status(factory, p)
-    # the permission ends with the account of the person who gave it
-    factory.users.update(both.id, active=False)
+    mode.set(pid, "autopilot", user=users["product_owner"])
+    factory.users.update(users["product_owner"].id, active=False)
     assert mode.state(pid)["on"] is False and mode.covers(pid, "requirements") is None
 
 
@@ -102,7 +123,7 @@ def test_a_failed_row_is_tried_again_and_tfs_is_skipped_but_failures_are_not_hid
     model = Model()
     model.review = "VERDICT: FAIL\ntrip.py: the clearance rule is wrong."
     fake_server.replies = model
-    f.approvals.autopilot.set(pid, "autopilot", live=False, user=users["administrator"])
+    f.approvals.autopilot.set(pid, "autopilot", user=users["administrator"])
     p = start(f, pid)
     for _ in range(12):  # the service calls this every few seconds; one step may only skip a row
         drive(f)

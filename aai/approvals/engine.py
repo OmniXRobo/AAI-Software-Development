@@ -10,6 +10,10 @@
   Any rejection rejects.
 * ``production_release`` always requires an approval; this is enforced again by the deployment
   gate (``require_approved``), not only by configuration.
+* Segregation of duties: in the stages of the setting ``approvals.separation_of_duties``, a person who started the work
+  or changed it by hand cannot approve it (``conflict``). The parts of AAI that request approvals say who these people
+  are (``involved``); a request made in the name of a pipeline therefore does not hide the person behind it.
+* A rejection needs a reason: the next attempt works from it.
 """
 
 from __future__ import annotations
@@ -18,7 +22,8 @@ import hashlib
 from typing import Any
 
 from ..security.auth import User
-from ..security.rbac import can_approve_stage
+from ..security.rbac import STAGE_APPROVERS, can_access_project, can_approve_stage
+from .autopilot import PERSON_ONLY
 from ..storage.db import Database, dumps, loads, now_iso
 
 
@@ -35,6 +40,9 @@ class ApprovalEngine:
     def __init__(self, db: Database) -> None:
         self.db = db
         self.autopilot: Any = None  # approvals.autopilot.Autopilot, set by the Factory
+        # callables (approval) -> {user name: what the person did}: the people behind a request
+        self.involved: list[Any] = []
+        self.separated: set[str] = {"production_release", "business_rules"}  # settings "approvals.separation_of_duties"
         self.listeners: list[Any] = []  # called with the new approval id (e-mail to approvers)
 
     def request(self, *, project_id: int, stage: str, title: str, artifact_ref: str, artifact_sha: str,
@@ -108,6 +116,30 @@ class ApprovalEngine:
             r["automatic"] = r["policy"].get("automatic")
         return rows
 
+    def conflict(self, approval: dict[str, Any], username: str) -> str | None:
+        """Why this person must not approve the request, or None."""
+        name = username.casefold()
+        if str(approval["requested_by"]).casefold() == name:
+            return "You cannot approve your own request."
+        if approval["stage"] not in self.separated:
+            return None
+        people = {who.casefold(): why for ask in self.involved for who, why in ask(approval).items()}
+        if name not in people:
+            return None
+        return (f"You cannot approve this: you {people[name]}. Another person with the role"
+                f" {' or '.join(sorted(STAGE_APPROVERS.get(approval['stage'], set()))).replace('_', ' ')} must decide"
+                " (segregation of duties).")
+
+    def approvers(self, approval: dict[str, Any]) -> list[str]:
+        """The active people who may approve this request."""
+        out = []
+        for u in self.db.query("SELECT username, roles, projects FROM users WHERE active=1 ORDER BY username"):
+            roles = loads(u["roles"], [])
+            if can_approve_stage(roles, approval["stage"]) and not self.conflict(approval, u["username"]) \
+                    and can_access_project(roles, loads(u["projects"], []), approval["project_id"]):
+                out.append(u["username"])
+        return out
+
     def decide(self, approval_id: int, user: User, decision: str, *, artifact_sha: str, comment: str = "") -> str:
         if decision not in ("approve", "reject"):
             raise ApprovalError("Decision must be approve or reject")
@@ -122,8 +154,11 @@ class ApprovalEngine:
             roles = [r for r in roles if r in policy.get("roles", [])]
         if not roles:
             raise ApprovalError(f"You are not an authorised approver for stage '{a['stage']}'.")
-        if a["requested_by"] == user.username:
-            raise ApprovalError("You cannot approve your own request.")
+        if decision == "reject" and not comment.strip():
+            raise ApprovalError("Write the reason for the rejection in the comment: the next attempt works from it.")
+        conflict = self.conflict(a, user.username)
+        if conflict and (decision == "approve" or a["requested_by"] == user.username):
+            raise ApprovalError(conflict)
         if any(d["username"] == user.username for d in a["decisions"]):
             raise ApprovalError("You have already decided on this approval.")
         role = next((r for r in roles if r not in {d["role"] for d in a["decisions"]}), roles[0])
@@ -159,6 +194,11 @@ class ApprovalEngine:
             return True
         return False
 
+    @staticmethod
+    def without_a_person(approval: dict[str, Any]) -> bool:
+        """An automatic approval of 1.2.0 for something only a person may approve: it no longer counts."""
+        return bool(approval["automatic"]) and approval["stage"] in PERSON_ONLY
+
     def require_approved(self, approval_id: int | None, current_sha: str, stage: str) -> None:
         """Hard gate used before irreversible actions (e.g. production deployment)."""
         if approval_id is None:
@@ -166,3 +206,5 @@ class ApprovalEngine:
         a = self.get(approval_id)
         if a["stage"] != stage or a["status"] != "approved" or a["artifact_hash"] != current_sha:
             raise ApprovalError(f"No valid approval for '{stage}' on this exact artifact.")
+        if self.without_a_person(a):
+            raise ApprovalError(f"Stage '{stage}' must be approved by a person; this approval was made automatically.")

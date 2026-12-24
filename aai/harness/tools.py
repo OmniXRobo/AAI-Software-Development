@@ -780,6 +780,34 @@ def _git_diff(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                                                                                                     "--short"])
 
 
+def _delegation_refused(ctx: ToolContext, orch: Any, agent_id: str) -> str | None:
+    """The limits of delegation. Without them one weak model filled the queue: 25 levels of the same task."""
+    if "delegate" in orch.catalog.agents[agent_id].get("tools", []):
+        return (f"'{agent_id}' only splits work, as you do. Give the sub-task to the agent that does the work, or finish"
+                " with your plan.")
+    from ..agents.contracts import DELEGATION
+    limits = {**DELEGATION, **(orch.harness_cfg.get("delegation") or {})}
+    children = orch.db.one("SELECT COUNT(*) AS n FROM tasks WHERE parent_id=?", (ctx.task_id,))["n"]
+    if children >= limits["max_children"]:
+        return f"You already created {children} sub-tasks, the most one task may have. Finish with your plan."
+    depth, root = 0, ctx.task_id
+    while depth <= limits["max_depth"]:
+        parent = orch.db.one("SELECT parent_id FROM tasks WHERE id=?", (root,))
+        if not parent or not parent["parent_id"]:
+            break
+        root, depth = parent["parent_id"], depth + 1
+    if depth >= limits["max_depth"]:
+        return f"This task is already {depth} levels below the first one. Do the work here, or finish with your plan."
+    total, level = 0, [root]
+    while level and total < limits["max_total"]:
+        level = [r["id"] for r in orch.db.query(
+            f"SELECT id FROM tasks WHERE parent_id IN ({','.join('?' * len(level))})", level)]  # nosec B608
+        total += len(level)
+    if total >= limits["max_total"]:
+        return f"This piece of work already has {total} sub-tasks, the most allowed. Finish with your plan."
+    return None
+
+
 def _delegate(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     orch = ctx.services.get("orchestrator")
     if orch is None or ctx.project_id is None:
@@ -792,8 +820,17 @@ def _delegate(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, f"There is no agent '{args['agent_id']}'. " + (f"Closest: {', '.join(close)}. "
                                                                                 if close else "")
                           + f"Use one of: {', '.join(sorted(known))}.")
+    refusal = _delegation_refused(ctx, orch, agent_id)
+    if refusal:
+        return ToolResult(False, refusal)
     args = {**args, "agent_id": agent_id}
-    child = orch.create_task(project_id=ctx.project_id, title=args["title"], instructions=args["instructions"],
+    own = {r["id"] for r in orch.db.query("SELECT id FROM tasks WHERE parent_id=?", (ctx.task_id,))}
+    after = []
+    for x in args.get("depends_on") or []:
+        if not str(x).lstrip("#").isdigit() or int(str(x).lstrip("#")) not in own:
+            return ToolResult(False, f"depends_on: #{x} is not one of the sub-tasks you created ({sorted(own) or 'none'}).")
+        after.append(int(str(x).lstrip("#")))
+    child = orch.create_task(depends_on=after, project_id=ctx.project_id, title=args["title"], instructions=args["instructions"],
                              agent_id=args["agent_id"], parent_id=ctx.task_id, created_by="agent",
                              verify_commands=args.get("verify_commands", []))
     return ToolResult(True, f"Created sub-task #{child} for agent {args['agent_id']}.", {"task_id": child})
@@ -856,7 +893,8 @@ def builtin_registry() -> ToolRegistry:
     reg.register(Tool("git_diff", "Show the current uncommitted changes in the workspace.",
                       _obj({"patch": {"type": "boolean"}}, []), "read", _git_diff))
     reg.register(Tool("delegate", "Create a sub-task for another agent.",
-                      _obj({"title": s, "instructions": s, "agent_id": s, "verify_commands": {"type": "array"}},
+                      _obj({"title": s, "instructions": s, "agent_id": s, "verify_commands": {"type": "array"},
+                            "depends_on": {"type": "array", "description": "numbers of your sub-tasks that must finish first"}},
                            ["title", "instructions", "agent_id"]), "control", _delegate))
     reg.register(Tool("record_decision", "Record a project decision in persistent knowledge.",
                       _obj({"title": s, "body": s}, ["title", "body"]), "control", _record_decision))

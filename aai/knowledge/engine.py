@@ -314,10 +314,19 @@ class KnowledgeEngine:
             used += len(text)
             return True
 
-        approved = [r for r in self.rules(project_id) if r["status"] == "approved"]
+        approved = self.effective_rules(project_id)
         if approved:
-            add("APPROVED BUSINESS RULES (latest versions):\n" + "\n".join(
-                f"- {r['rule_key']} v{r['version']}: {r['name']} - {r['description']}" for r in approved[:30]) + "\n")
+            # Half of the space at most, and never cut without saying so: the agent can ask for the rest.
+            lines, size = [], 0
+            for r in approved:
+                line = f"- {r['rule_key']} v{r['version']}: {r['name']} - {r['description'][:400]}"
+                if size + len(line) > budget_chars // 2:
+                    lines.append(f"- AND {len(approved) - len(lines)} MORE APPROVED RULES that do not fit here:"
+                                 f" {', '.join(x['rule_key'] for x in approved[len(lines):])[:600]}")
+                    break
+                lines.append(line)
+                size += len(line)
+            add("APPROVED BUSINESS RULES (in effect):\n" + "\n".join(lines) + "\n")
         decisions = self.db.query("SELECT title, body, ts FROM decisions WHERE project_id=? ORDER BY id DESC LIMIT 5",
                                   (project_id,))
         if decisions:
@@ -334,12 +343,14 @@ class KnowledgeEngine:
     # --- business rules (spec 28) ------------------------------------------------
     def upsert_rule(self, project_id: int, rule_key: str, name: str, description: str, *, body: dict[str, Any],
                     source: str, created_by: str) -> int:
-        """Never edits an approved rule in place: a change creates a new draft version."""
+        """Never edits an approved rule in place: a change creates a new draft version. The approved version stays in
+        effect until the new one is approved."""
         latest = self.db.one("SELECT * FROM business_rules WHERE project_id=? AND rule_key=? ORDER BY version DESC"
                              " LIMIT 1", (project_id, rule_key))
         if latest and latest["status"] == "draft":
-            self.db.execute("UPDATE business_rules SET name=?, description=?, body=?, source=? WHERE id=?",
-                            (name, description, dumps(body), source, latest["id"]))
+            editors = sorted({*loads(latest["editors"], []), latest["created_by"], created_by})
+            self.db.execute("UPDATE business_rules SET name=?, description=?, body=?, source=?, editors=? WHERE id=?",
+                            (name, description, dumps(body), source, dumps(editors), latest["id"]))
             return latest["id"]
         version = (latest["version"] + 1) if latest else 1
         cur = self.db.execute("INSERT INTO business_rules (project_id, rule_key, version, name, description, body,"
@@ -348,10 +359,40 @@ class KnowledgeEngine:
                                created_by, now_iso()))
         return int(cur.lastrowid)
 
-    def set_rule_status(self, rule_id: int, status: str) -> None:
+    # "superseded" is set by AAI when a newer version is approved.
+    RULE_STEPS = {"draft": ("approved", "rejected"), "rejected": ("draft",), "approved": ("retired",)}
+
+    def set_rule_status(self, rule_id: int, status: str, *, by: str, comment: str = "",
+                        separate: bool = True) -> None:
+        """Decide a rule version. ``separate``: whoever wrote it cannot approve it."""
         if status not in ("draft", "approved", "rejected", "retired"):
             raise ValueError("Invalid rule status")
-        self.db.execute("UPDATE business_rules SET status=? WHERE id=?", (status, rule_id))
+        with self.db.transaction():
+            rule = self.db.one("SELECT * FROM business_rules WHERE id=?", (rule_id,))
+            if rule is None:
+                raise ValueError("Rule not found")
+            if status not in self.RULE_STEPS.get(rule["status"], ()):
+                raise ValueError(f"A rule that is {rule['status']} cannot become {status}." + (
+                    " Save the rule with your change: AAI makes a new draft version, and the approved one stays in"
+                    " effect until the draft is approved." if status == "draft" else ""))
+            writers = {w.casefold() for w in [*loads(rule["editors"], []), rule["created_by"]]}
+            if status == "approved" and separate and by.casefold() in writers:
+                raise ValueError("You wrote this version of the rule. Another business analyst or product owner must"
+                                 " approve it (segregation of duties).")
+            if status == "approved":
+                self.db.execute("UPDATE business_rules SET status='superseded' WHERE project_id=? AND rule_key=?"
+                                " AND status='approved'", (rule["project_id"], rule["rule_key"]))
+            self.db.execute("UPDATE business_rules SET status=?, decided_by=?, decided_at=?, decision_comment=?"
+                            " WHERE id=?", (status, by, now_iso(), comment.strip()[:2000] or None, rule_id))
+
+    def effective_rules(self, project_id: int) -> list[dict[str, Any]]:
+        """The approved version of each rule, also while a newer version is still a draft. A retired rule is not in
+        effect, even when data of an older AAI still says "approved" for an earlier version of it."""
+        out: dict[str, dict[str, Any]] = {}
+        for r in self.rules(project_id, all_versions=True):  # newest version first
+            if r["status"] in ("approved", "retired"):
+                out.setdefault(r["rule_key"], r)
+        return [r for r in out.values() if r["status"] == "approved"]
 
     def rules(self, project_id: int, *, all_versions: bool = False) -> list[dict[str, Any]]:
         rows = self.db.query("SELECT * FROM business_rules WHERE project_id=? ORDER BY rule_key, version DESC",
@@ -359,6 +400,7 @@ class KnowledgeEngine:
         out, seen = [], set()
         for r in rows:
             r["body"] = loads(r["body"], {})
+            r["editors"] = loads(r["editors"], [])
             if all_versions or r["rule_key"] not in seen:
                 out.append(r)
             seen.add(r["rule_key"])

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..harness.loop import AgentSpec
+from .contracts import contract, role_text
 
 READ = {"list_files", "read_file", "search_code", "record_decision", "save_artifact", "graph_impact", "finish"}
 ANALYST = READ | {"propose_business_rule"}
@@ -199,6 +200,7 @@ def default_catalog() -> dict[str, dict[str, Any]]:
 class AgentCatalog:
     def __init__(self, overrides_path: Path | None = None) -> None:
         self.path = overrides_path
+        self.delegation: dict[str, int] = {}  # settings "harness.delegation"; set by the Factory
         # Returns {adapter: (available, reason)}; set by the Factory. Without it only code presence counts.
         self.adapter_status: Callable[[], dict[str, tuple[bool, str]]] | None = None
         self.reload()
@@ -224,7 +226,8 @@ class AgentCatalog:
         status = self.adapter_status() if self.adapter_status else {}  # once for the list, not once per agent
         for aid, a in self.agents.items():
             ok, missing = self.availability(aid, status)
-            out.append({**copy.deepcopy(a), "available": ok, "missing_adapters": missing})
+            out.append({**copy.deepcopy(a), "available": ok, "missing_adapters": missing,
+                        "contract": contract(a, limits=self.delegation)})
         return out
 
     def spec(self, aid: str, harness_cfg: dict[str, Any] | None = None) -> AgentSpec:
@@ -232,7 +235,7 @@ class AgentCatalog:
             raise KeyError(f"Unknown agent '{aid}'")
         a = self.agents[aid]
         h = harness_cfg or {}
-        return AgentSpec(id=aid, name=a["name"], instructions=a["instructions"], tools=set(a["tools"]),
+        return AgentSpec(id=aid, name=a["name"], instructions=role_text(a) + a["instructions"], tools=set(a["tools"]),
                          model_purpose=a.get("model_purpose", aid),
                          max_steps=int(a.get("max_steps", h.get("max_steps", 40))),
                          max_repeat_actions=int(h.get("max_repeat_actions", 3)),
