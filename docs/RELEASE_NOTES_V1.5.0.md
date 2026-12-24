@@ -17,8 +17,8 @@ everything of [1.4.1](RELEASE_NOTES_V1.4.1.md). Audit, plan and changed modules:
 * **The dashboard is a command centre**: all deliveries, what waits for you, agents at work, quality, system health and the last 14 days.
 * **The workspace works like a development tool**: folders, several open files, assistant and agents beside the code, and below it run and
   tests, problems, terminal, changes, Git, tasks and traceability. Text that is not saved survives a visit to another page.
-* **Saving works while Windows holds a file.** A virus scanner can hold a new file for a moment. AAI then waited for nothing and showed
-  an error. Settings, stored secrets and delivery documents are now tried again for about three seconds.
+* **Two people can save settings at the same moment.** One of them could get "Permission denied" on Windows, or one change was lost. Now
+  both are kept. AAI also tries again for about three seconds when another program, such as a virus scanner, holds the file.
 * **One design on every screen**, in English and Arabic, light and dark.
 
 **A person still approves the production release**, also in Full Auto Mode. Failed tests and security checks are never overridden.

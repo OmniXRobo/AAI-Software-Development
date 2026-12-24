@@ -48,8 +48,9 @@ def test_the_password_is_asked_on_top_of_the_page_and_typed_text_stays(app, brow
     pg.click(BY("session-continue"))
     pg.wait_for_selector(BY("session-dialog"), state="detached")
     assert pg.input_value(BY("setting-reports-organization")) == "Roads Authority"
-    pg.click(BY("settings-save"))
-    pg.locator(".toast").first.wait_for()
+    with pg.expect_response(lambda r: r.request.method != "GET" and r.url.endswith("/api/settings")) as saved:
+        pg.click(BY("settings-save"))  # the message "signed in again" may still be there: wait for the answer itself
+    assert saved.value.ok
     assert f.settings.get("reports.organization") == "Roads Authority"
 
     # an idle rule of the organization: a warning first, and one click keeps the person signed in
