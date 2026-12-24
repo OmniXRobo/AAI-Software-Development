@@ -18,7 +18,7 @@
     au_semi_automatic: "Ask at every step", au_fully_automatic: "Ask at stage approvals only", au_autopilot: "Fully automated (no approvals)",
     au_semi_automatic_hint: "A person approves every task and every stage.",
     au_fully_automatic_hint: "Tasks start by themselves. A person approves the requirements, stories, tests, design and releases.",
-    au_autopilot_hint: "AAI goes from stage to stage by itself: requirements, stories, tests, design, technology, development, test server, sign-offs. Every automatic approval is recorded. Failed builds, tests and security checks still stop the work.",
+    au_autopilot_hint: "AAI goes through the whole delivery by itself: requirements, data model, workflows and rules, tests, design, development, test server and sign-offs. When a step fails it tries other ways, sets aside what cannot be done now and goes on with everything else. Every automatic approval is recorded. Failed builds, tests and security checks are never overridden, and the report at the end says what is not finished.",
     au_since: "allowed by {by} on {at}", au_live_off: "Production release: asks a person", au_off: "This mode is not active: the person who allowed it no longer has the role. Switch it on again.",
     au_done: "Saved.", au_approved: "{n} waiting approvals were approved automatically.",
   });
@@ -35,7 +35,7 @@
     au_semi_automatic: "السؤال عند كل خطوة", au_fully_automatic: "السؤال عند اعتماد المراحل فقط", au_autopilot: "تلقائي بالكامل (دون موافقات)",
     au_semi_automatic_hint: "يوافق شخص على كل مهمة وكل مرحلة.",
     au_fully_automatic_hint: "تبدأ المهام تلقائياً، ويعتمد شخص المتطلبات والقصص والاختبارات والتصميم والإصدارات.",
-    au_autopilot_hint: "ينتقل النظام من مرحلة إلى أخرى بنفسه: المتطلبات والقصص والاختبارات والتصميم والتقنية والتطوير وخادم الاختبار والتأكيدات. تُسجَّل كل موافقة تلقائية. ويظل فشل البناء أو الاختبارات أو الفحص الأمني يوقف العمل.",
+    au_autopilot_hint: "ينجز النظام التسليم كله بنفسه: المتطلبات ونموذج البيانات ومسارات العمل والقواعد والاختبارات والتصميم والتطوير وخادم الاختبار والتأكيدات. عند فشل خطوة يجرّب طرقاً أخرى، ويؤجل ما لا يمكن إنجازه الآن ويواصل كل ما سواه. تُسجَّل كل موافقة تلقائية. ولا يُتجاوز أبداً فشل البناء أو الاختبارات أو الفحوص الأمنية، ويوضح التقرير النهائي ما لم يكتمل.",
     au_since: "سمح به {by} بتاريخ {at}", au_live_off: "الإطلاق إلى الإنتاج: يُسأل شخص", au_off: "هذا الوضع غير مفعّل: لم يعد لدى من سمح به الدور المطلوب. يرجى تفعيله من جديد.",
     au_done: "تم الحفظ.", au_approved: "تمت الموافقة تلقائياً على {n} من الطلبات المنتظرة.",
   });
@@ -77,6 +77,7 @@
       ticks.length = 0;
       const names = new Map(data.projects.map((p) => [p.id, p.name]));
       const held = data.projects.filter((p) => p.hold);
+      el.classList.toggle("idle", quiet && !held.length && !data.tasks.length);
       el.replaceChildren(h("div", { class: "card-head" }, h("h3", {}, t("lv_title")), data.tasks.length ? h("span", { class: "pill s-running" }, num(data.tasks.length)) : null),
         ...held.map((p) => h("div", { class: "notice live-hold", testid: `live-hold-${p.id}` }, h("span", { dir: "auto" }, `${pid ? "" : `${p.name}: `}${t("lv_paused_by").replace("{by}", () => p.hold.by)}`), " ",
           can("project.write") && can("task.control") ? h("button", { class: "btn small primary", testid: `resume-agents-${p.id}`, onclick: () => guarded(async () => { await api("POST", `/api/projects/${p.id}/ws/release`); toast(t("lv_resumed")); await update(true); }) }, t("lv_resume")) : null)),

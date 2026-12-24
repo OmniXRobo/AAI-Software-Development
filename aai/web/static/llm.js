@@ -33,7 +33,7 @@
   const num = (v, d = 1) => (v === null || v === undefined ? "—" : Number(v).toFixed(d));
 
   PAGES.llm = async (page) => {
-    const tabs = h("div", { class: "row ws-tabs" });
+    const tabs = h("div", { class: "tabs card-tabs", role: "tablist" });
     const container = h("div", { testid: "llm-panel" });
     const TABS = { overview: ["llm_overview", overview], models: ["llm_models", models], processes: ["llm_processes", processes],
       routing: ["llm_routing", routing], bench: ["llm_bench", bench], config: ["llm_config", config] };
@@ -43,7 +43,7 @@
     let overviewGeneration = 0;
     let overviewBusy = false;
     function show(key) {
-      tabs.querySelectorAll("button").forEach((b) => { b.classList.toggle("primary", b.dataset.k === key); b.setAttribute("aria-pressed", String(b.dataset.k === key)); });
+      tabs.querySelectorAll("button").forEach((b) => { b.setAttribute("aria-selected", String(b.dataset.k === key)); });
       activeTab = key;
       overviewGeneration++;
       if (!panels[key].firstChild) panels[key].append(window.AAI.skeleton());
@@ -51,7 +51,7 @@
       guarded(() => TABS[key][1]());
     }
     tabs.append(...Object.entries(TABS).filter(([k]) => manage() || !["config"].includes(k)).map(([k, [name]]) => {
-      const b = h("button", { class: "btn small", testid: `llm-tab-${k}`, onclick: () => show(k) }, t(name)); b.dataset.k = k; return b; }));
+      const b = h("button", { type: "button", role: "tab", testid: `llm-tab-${k}`, onclick: () => show(k) }, t(name)); b.dataset.k = k; return b; }));
     page.append(h("div", { class: "card" }, tabs, container));
 
     // ---------------- overview ----------------

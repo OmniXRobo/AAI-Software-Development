@@ -36,6 +36,7 @@ from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..harness.policy import PolicyError
 from ..orchestrator import live
 from ..orchestrator.engine import OrchestratorError
+from ..pipeline import delivery_report
 from ..llm.manager import ManagerError
 from ..prereq.detector import detect_all, gpu_status, system_resources
 from ..security.auth import AuthError, LoginThrottle, User
@@ -668,6 +669,13 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         stats["data_label"] = "live"  # the dashboard never shows demonstration data
         return stats
 
+    @app.get("/api/command-centre")
+    def command_centre(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """Deliveries, quality, trend and system health for the dashboard: only the projects this person may see."""
+        if project_id:
+            check_project(ctx, project_id)
+        return f.overview.view([p for p in visible_projects(ctx) if not project_id or p["id"] == project_id])
+
     @app.get("/api/live")
     def live_view(project_id: int | None = None, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         """What the agents do now and how far the projects are; the screens ask for it every few seconds."""
@@ -1260,6 +1268,17 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def ws_run(pid: int, body: WsRunIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
         check_project(ctx, pid)
         return f.ws_files.run(pid, body.argv, actor=ctx.user.username, cwd=body.cwd)
+
+    @app.get("/api/projects/{pid}/ws/problems")
+    def ws_problems(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return f.diagnostics.list(pid)
+
+    @app.get("/api/projects/{pid}/ws/trace")
+    def ws_trace(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """Story by story: the parts and files that build it, its tests and what was proven."""
+        check_project(ctx, pid)
+        return delivery_report.trace(f.orchestrator.workspace(pid))
 
     # Compile, test, start and debug (aai/workspace/jobs.py)
     @app.get("/api/projects/{pid}/ws/jobs")

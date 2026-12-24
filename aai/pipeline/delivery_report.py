@@ -16,6 +16,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from ..quality import evidence
 from ..storage.db import Database, now_iso
 from .artifacts import ARTIFACTS
 from .full_auto import DONE, held_back
@@ -34,6 +35,19 @@ def _load(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+def trace(ws: Path) -> dict[str, Any]:
+    """Each story with the parts, files and tests that belong to it. The result comes from the last verification; before
+    the first one it is "not run", also when the files are there."""
+    lists = {k: [x for x in _load(ws / ARTIFACTS[k], []) if isinstance(x, dict)] for k in ("user_stories", "test_cases", "dev_plan")}
+    files_there = [{"item": str(i.get("id")), "ok": any(isinstance(f, str) and (ws / f).is_file() for f in i.get("files") or [])} for i in lists["dev_plan"]]
+    proven = _load(ws / evidence.EVIDENCE_JSON, {})
+    known = {r.get("story"): r for r in proven.get("traceability") or []} if isinstance(proven, dict) else {}
+    _, rows = evidence.traceability(ws, lists["user_stories"], lists["test_cases"], lists["dev_plan"], files_there, None, [])
+    for r in rows:
+        r.update({k: known[r["story"]][k] for k in ("result", "status") if k in known.get(r["story"], {})})
+    return {"verified_at": proven.get("started") if known else None, "stories": rows}
 
 
 def _minutes(a: str | None, b: str | None) -> float | None:

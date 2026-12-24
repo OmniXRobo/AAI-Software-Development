@@ -33,6 +33,7 @@ from .llm.benchmark import BenchmarkEngine
 from .llm.gateway import Gateway
 from .llm.manager import LLMManager
 from .management.command_center import CommandCenter
+from .management.overview import Overview
 from .management.scorecard import Scorecard
 from .notify import Notifier
 from .orchestrator.engine import Orchestrator
@@ -64,6 +65,7 @@ from .voice.orchestrator import VoiceOrchestrator
 from .voice.transcriber import VoiceService
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
+from .workspace.diagnostics import Diagnostics
 from .workspace.files import WorkspaceFiles
 from .workspace.jobs import Jobs
 
@@ -177,6 +179,7 @@ class Factory:
                                        audit=self.audit)
         self.jobs = Jobs(policy_of=self.ws_files._policy, workspace_of=self.orchestrator.workspace, audit=self.audit,
                          verify_of=self.pipelines.verify_commands)
+        self.diagnostics = Diagnostics(self.db, workspace_of=self.orchestrator.workspace, jobs=self.jobs)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
@@ -185,6 +188,7 @@ class Factory:
         self.scorecard = Scorecard(self.db, self.catalog)
         self.command = CommandCenter(self.db, gateway=self.gateway, scorecard=self.scorecard, monitor=self.llm.monitor,
                                      connections=self.connections)
+        self.overview = Overview(self.db, gateway=self.gateway, orchestrator=self.orchestrator, pipelines=self.pipelines, home=settings.home)
         self.voice_orch.command, self.voice_orch.chat = self.command, self.chat
         self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
                                     mailer=self.mailer, audit=self.audit, users=self.users)
