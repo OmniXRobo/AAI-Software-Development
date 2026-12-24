@@ -54,7 +54,7 @@ PROPS = """<Project>
   </PropertyGroup>
 </Project>
 """
-CONTENTS = "58a78bd0c2edcec4d361c2a66db62caed71250335a9c442cf1ed09d89a8e2cd1"  # contents_digest() of the released package
+CONTENTS = "059170f963c2a8249ac5e651be7dc0aba074d35f4601d118c5442aa712cf1c9b"  # contents_digest() of the released package
 DATE = (2026, 12, 24, 0, 0, 0)  # fixed, so the same input gives the same archive
 
 
@@ -131,7 +131,7 @@ def main() -> int:
     with zipfile.ZipFile(archive, "w") as z:
         for name in sorted(files):
             info = zipfile.ZipInfo(name, DATE)
-            info.compress_type = zipfile.ZIP_STORED if name.endswith(".nupkg") else zipfile.ZIP_DEFLATED
+            info.compress_type = zipfile.ZIP_STORED if name.endswith(".nupkg") else zipfile.ZIP_LZMA
             z.writestr(info, files[name])
     n = sum(1 for f in files if f.startswith("library-packs/"))
     manifest = {

@@ -50,13 +50,13 @@ on your staging PC (`--tools gradle`).
 
 ## A ready .NET package for Windows (made on 24 December 2026)
 
-`AAI_Portable_Runtime_DotNet_Windows_x64.zip` (about 558 MB) is a second package. It is installed beside the first one
+`AAI_Portable_Runtime_DotNet_Windows_x64.zip` (about 490 MB) is a second package. It is installed beside the first one
 and changes nothing in it. Unpack it in Downloads, on the Desktop or next to the AAI folder, then press **Retry**.
 It needs about 2.5 GB of free disk space while it is installed; the downloaded files can be deleted afterwards.
 
 * **Microsoft .NET SDK 8.0.428** for Windows x64, with the ASP.NET Core and desktop runtimes. It comes from Microsoft's
   own SDK image on mcr.microsoft.com, pinned by its digest.
-* **364 NuGet packages** from nuget.org, listed with their SHA-256 in `tools/dotnet_packages.lock`: Entity Framework
+* **356 NuGet packages** from nuget.org, listed with their SHA-256 in `tools/dotnet_packages.lock`: Entity Framework
   Core 8.0.34 (SQL Server, SQLite, PostgreSQL, in memory), Dapper, JWT, OpenID Connect and Windows sign-in, Identity,
   Swagger, Serilog, FluentValidation, ClosedXML, and the test tools xUnit, NUnit, MSTest, Moq and NSubstitute.
 * A project that asks for an older version of one of these gets the newer version that is in the package, with a warning.
