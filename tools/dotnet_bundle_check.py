@@ -127,7 +127,7 @@ def main() -> int:
     starters.install(starter, "dotnet")
     for argv in starters.STARTERS["dotnet"][0]:
         run(starter, *argv)
-    run(starter, *json.loads((starter / "run.json").read_text(encoding="utf-8"))["build"])
+    run(starter, *json.loads((Path(starters.__file__).parent / "dotnet" / "run.json").read_text(encoding="utf-8"))["build"])
     # 2. A web API with a database, sign-in tokens, API pages and tests, in versions a model tends to write.
     api = projects / "api"
     (api / "src").mkdir(parents=True)
