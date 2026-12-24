@@ -17,6 +17,8 @@ everything of [1.4.1](RELEASE_NOTES_V1.4.1.md). Audit, plan and changed modules:
 * **The dashboard is a command centre**: all deliveries, what waits for you, agents at work, quality, system health and the last 14 days.
 * **The workspace works like a development tool**: folders, several open files, assistant and agents beside the code, and below it run and
   tests, problems, terminal, changes, Git, tasks and traceability. Text that is not saved survives a visit to another page.
+* **Saving works while Windows holds a file.** A virus scanner can hold a new file for a moment. AAI then waited for nothing and showed
+  an error. Settings, stored secrets and delivery documents are now tried again for about three seconds.
 * **One design on every screen**, in English and Arabic, light and dark.
 
 **A person still approves the production release**, also in Full Auto Mode. Failed tests and security checks are never overridden.
@@ -32,10 +34,14 @@ If you do not want AAI to use this PC as a test server: Settings, Delivery Pipel
 
 | Check | Result |
 |---|---|
-| All tests on SQLite, with the browser tests in Chromium | 813 passed, 0 failed, 15 not executed (they need servers or tools that were not running) |
+| All tests on SQLite, with the browser tests in Chromium | 816 passed, 0 failed, 15 not executed (they need servers or tools that were not running) |
 | Tests on PostgreSQL 16, without browser and voice tests | 754 passed, 0 failed |
 | Database scripts on a real MySQL server | 4 passed |
 | Installer on Linux: new installation, upgrade from 1.4.1, undo and upgrade again, with sign-in and data kept | All checks passed |
 | Every page in 2 languages, 2 themes and 2 widths, with accessibility rules (WCAG 2 A and AA) | 424 page views, no problem found |
+
+One open point: in the first automatic Windows run, the paused test delivery got the step of version 1.4.0 ("engineering model") directly after
+the upgrade from 1.2.0 instead of at Resume. Nothing was lost. Four repeats on Linux and a second Windows run did not show it; the check now
+records what AAI did.
 
 Not tested: a real local model. How many deliveries reach their end by themselves on your PC is unknown until the pilot.

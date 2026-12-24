@@ -13,9 +13,10 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
-import os
 from pathlib import Path
 from typing import Any, Callable
+
+from ..storage.files import write_whole
 
 FOLDER = ".aai_human"
 
@@ -33,11 +34,7 @@ def files(ws: Path) -> dict[str, dict[str, Any]]:
 
 
 def _save(ws: Path, data: dict[str, dict[str, Any]]) -> None:
-    p = _index(ws)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    write_whole(_index(ws), json.dumps(data, indent=1, ensure_ascii=False))
 
 
 def sha(ws: Path, rel: str) -> str:

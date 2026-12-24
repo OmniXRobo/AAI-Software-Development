@@ -13,13 +13,17 @@ import copy
 import json
 import os
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .storage.files import write_whole
+
 DEFAULT_PORT = 8765  # SkyGuard QA also defaults to 8765; AAI uses 8790 to avoid conflicts.
 AAI_PORT = 8790
 
+_CHANGING = threading.RLock()  # two people who save settings at the same moment: both changes are kept
 _SECRET_KEY = re.compile(r"(^|[_-])(pat|token|password|passwd|secret|api[_-]?key|apikey)$", re.I)
 
 DEFAULTS: dict[str, Any] = {
@@ -229,23 +233,21 @@ class Settings:
 
     def update(self, patch: dict[str, Any], *, replace: tuple[str, ...] = ()) -> None:
         """Merge ``patch`` into the settings; top-level keys listed in ``replace`` are replaced whole."""
-        merged = deep_merge(self.data, {k: v for k, v in patch.items() if k not in replace})
-        for k in replace:
-            if k in patch:
-                merged[k] = copy.deepcopy(patch[k])
-        candidate = Settings(self.home, merged)
-        errors = type_errors({k: merged[k] for k in patch if k in merged})
-        errors = errors or candidate.validate()
-        if errors:
-            raise ValueError("; ".join(errors))
-        self.data = candidate.data
-        self.save()
+        with _CHANGING:
+            merged = deep_merge(self.data, {k: v for k, v in patch.items() if k not in replace})
+            for k in replace:
+                if k in patch:
+                    merged[k] = copy.deepcopy(patch[k])
+            candidate = Settings(self.home, merged)
+            errors = type_errors({k: merged[k] for k in patch if k in merged})
+            errors = errors or candidate.validate()
+            if errors:
+                raise ValueError("; ".join(errors))
+            candidate.save()  # first the file: what could not be saved does not count
+            self.data = candidate.data
 
     def save(self) -> None:
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.config_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
-        tmp.replace(self.config_path)
+        write_whole(self.config_path, json.dumps(self.data, indent=2))
 
 
 def default_home() -> Path:

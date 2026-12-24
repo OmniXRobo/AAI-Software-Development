@@ -20,8 +20,9 @@ from typing import Any, Callable
 
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..pipeline import criteria
-from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, atomic_text, design_problems, quality_checks, validate
+from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, design_problems, quality_checks, validate
 from ..pipeline.breakdown import _stems
+from ..storage.files import write_whole
 from . import screen_html
 from .app_words import ARABIC, Words
 from .java_ui import app_names
@@ -492,7 +493,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         saved = runner.registry.execute(ctx, "save_artifact", {"kind": "ui_ux_design", "content": text})
         if not saved.ok:
             raise ValueError(saved.output)
-        atomic_text(ctx.policy.resolve(SPECS, for_write=True), _json({"screens": specs, "look": look}) + "\n")
+        write_whole(ctx.policy.resolve(SPECS, for_write=True), _json({"screens": specs, "look": look}) + "\n")
         problems = design_problems(ws / "docs/aai")
         checks = [{"argv": ["design-integrity"], "ok": not problems, "output": "\n".join(problems) or f"{len(specs)} screens, {len(stories)} stories"}]
         hooks.emit("verification", {"results": checks})
@@ -538,6 +539,6 @@ def _set_aside(ctx: Any, wanted: set[str], earlier: set[str], old_way: bool) -> 
         away += [(f"mockups/{f.name}", f.stem, f.read_text(encoding="utf-8", errors="replace")) for f in sorted(stray.glob("*.html"))]
     for rel, stem, text in away:
         copy = f"docs/aai/design_history/current/mockup/{stem}/{hashlib.sha256(text.encode()).hexdigest()}.txt"
-        atomic_text(resolve(copy, for_write=True), text)
+        write_whole(resolve(copy, for_write=True), text)
         resolve(rel, for_write=True).unlink()
     return kept, len(away)

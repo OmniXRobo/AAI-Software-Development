@@ -392,8 +392,8 @@ def _write_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
                           " write_file again with replace_whole_file: true.")
     p.parent.mkdir(parents=True, exist_ok=True)
     if ctx.services.get("source_only_generation"):
-        from ..pipeline.artifacts import atomic_text
-        atomic_text(p, args["content"])
+        from ..storage.files import write_whole
+        write_whole(p, args["content"])
     else:
         p.write_text(args["content"], encoding="utf-8")
     diff = _diff(args["path"], before, args["content"])

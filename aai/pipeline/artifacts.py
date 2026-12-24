@@ -11,14 +11,13 @@ from __future__ import annotations
 import json
 import re
 import hashlib
-import os
-import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 from . import criteria, requirements_check, template_text
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
+from ..storage.files import write_whole
 
 ARTIFACTS: dict[str, str] = {
     "requirements": "docs/aai/REQUIREMENTS.md",
@@ -110,16 +109,6 @@ def design_problems(folder):
             problems.append("Cannot validate story traceability: invalid user stories")
     return problems[:30]
 
-def atomic_text(path, content):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
-        tmp = Path(f.name)
-        f.write(content)
-    try:
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-
 # Earlier versions of these documents are kept in docs/aai/history/ when another one takes their place.
 VERSIONED = {"requirements", "user_stories", "test_cases"}
 HISTORY = "docs/aai/history"
@@ -133,7 +122,7 @@ def keep_version(workspace: Path, kind: str, label: str) -> str | None:
     copy = workspace / HISTORY / f"{current.stem}.{label}{current.suffix}"
     if copy.exists():
         return None
-    atomic_text(copy, current.read_text(encoding="utf-8"))
+    write_whole(copy, current.read_text(encoding="utf-8"))
     return copy.relative_to(workspace).as_posix()
 
 
@@ -450,11 +439,11 @@ def _save(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         group = str(ctx.task_id) if ctx.services.get("design_draft") else "current"
         revision = ctx.policy.resolve(f"docs/aai/design_history/{group}/{kind}/{name or 'design'}/{digest}.txt", for_write=True)
         if not revision.exists():
-            atomic_text(revision, previous)
+            write_whole(revision, previous)
     if path.is_file() and path.read_text(encoding="utf-8") != content:
         keep_version(ctx.policy.workspace, kind, f"before-task-{ctx.task_id}" if ctx.task_id else
                      "version-" + hashlib.sha256(path.read_bytes()).hexdigest()[:12])
-    atomic_text(path, content)
+    write_whole(path, content)
     if ARTIFACTS[kind].endswith(".json"):
         size = f"{len(json.loads(content))} items"
     else:
