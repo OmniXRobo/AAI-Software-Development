@@ -140,6 +140,8 @@ class KnowledgeEngine:
         batch: list[tuple[str, str, str, str, int]] = []
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if d not in self.ignore_dirs and not d.startswith(".")]
+            if Path(dirpath).parts[-2:] == ("docs", "aai") and "history" in dirnames:
+                dirnames.remove("history")  # earlier versions of the documents: an agent must not take them for the current ones
             for fname in filenames:
                 full = Path(dirpath, fname)
                 lang = LANGUAGES.get(full.suffix.lower())

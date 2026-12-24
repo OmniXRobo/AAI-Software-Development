@@ -1,0 +1,198 @@
+"""Task #100 on the intranet PC: one request with 38 epics. AAI keeps the list of epics and asks the model for one piece
+at a time; each piece is checked and saved, and a Retry continues where the work stopped."""
+
+import json
+import re
+
+from aai.harness import requirements_batches as rb
+from aai.harness.criteria_batches import PROMPT as CRITERIA
+from aai.pipeline import criteria
+from tests.test_pipeline import Model, approve, criteria_reply, drive, env, server, stage  # noqa: F401
+
+EPICS = ("Driver Management", "Driver Eligibility Management", "Bus Management", "Bus Maintenance", "Station Management", "Trip Creation",
+         "Trip Editing", "Trip Cancellation", "Trip Approval", "Driver Sign-In", "Break Management", "Dashboard", "Audit Trail")
+PROMPT = """# MASTER USER STORY GENERATION PROMPT
+## Project: City Transport (CTM)
+
+You are required to generate:
+
+1. EPICs.
+2. Features.
+3. User Stories.
+4. Acceptance Criteria.
+5. Rollback Rules.
+
+# 2. HIERARCHY
+
+PROJECT
+  EPIC
+
+Examples:
+
+EPIC-CTM-001
+US-CTM-0001
+
+# 3. EPIC AND FEATURE COVERAGE
+
+At a minimum, cover:
+
+""" + "\n".join(f"{n}. {e}." for n, e in enumerate(EPICS, 1)) + """
+
+Do not limit the number of user stories.
+
+# 4. TEMPLATE
+
+## E. Preconditions
+
+- User must have permission.
+
+# 9. BUS ELIGIBILITY BUSINESS LOGIC
+
+- Bus registration.
+- Bus activation.
+
+# 10. TRIP WORKFLOW
+
+## Trip Creation
+
+Cover:
+
+- Future date selection.
+- Route selection.
+- Station sequence.
+- Driver selection.
+- Save as draft.
+
+## Trip Approval
+
+- Approve.
+- Return for correction.
+
+## Cancellation
+
+- Cancellation reason.
+- Bus release.
+
+# 15. ADDITIONAL USER STORIES THAT MUST NOT BE MISSED
+
+- Bus breakdown before departure.
+- Severe weather.
+- Public holiday scheduling.
+"""
+
+
+def test_the_epics_and_what_each_must_cover_come_from_the_request():
+    got = {e["title"]: e["cover"] for e in rb.epics(PROMPT)}
+    assert list(got) == [*EPICS, "Additional situations"]
+    assert got["Trip Creation"][0] == "Future date selection" and len(got["Trip Creation"]) == 5
+    assert got["Trip Cancellation"] == ["Cancellation reason", "Bus release"]
+    assert "Bus registration" in got["Bus Management"] and "Bus breakdown before departure" in got["Bus Management"]
+    assert got["Additional situations"] == ["Severe weather", "Public holiday scheduling"]
+    assert rb.epics("Build a trip planner.\n\n## Modules\n\n- Trips\n- Drivers\n") == []  # small: the normal way
+
+
+class Writer:
+    """Answers each kind of prompt; ``bad`` maps a word in the prompt to a wrong answer."""
+
+    def __init__(self):
+        self.prompts, self.bad = [], {}
+
+    def __call__(self, body):
+        text = "\n".join(m["content"] for m in body["messages"] if m["role"] == "user")
+        self.prompts.append(text)
+        for word, answer in self.bad.items():
+            if word in text:
+                return answer
+        if text.startswith(CRITERIA):
+            return criteria_reply(text)
+        epic = re.search(r'"(?:epic|title)": "([^".]+)"', text)[1]
+        if text.startswith(rb.SECTION):
+            return json.dumps({"purpose": f"{epic} keeps the records that planners and drivers need every day.", "roles": "Planner",
+                               "functions": [f"Create a {epic} record", f"Change a {epic} record"], "rules": [{"rule": "No double use"}]})
+        if text.startswith(rb.DETAIL):
+            return json.dumps({"business_objective": "Planners need it.", "trigger": "Save is pressed", "preconditions": ["Signed in"],
+                               "main_flow": ["Open", "Fill in", "Save"], "exception_flows": "Database error: nothing is saved",
+                               "rollback": ["No partial record"]})
+        ops = re.search(r'"operations": (\[.*?\]|"[^"]*")', text, re.S)[1]
+        ops = json.loads(ops)
+        return json.dumps({"stories": [{"feature": epic, "title": f"{epic}: {o}", "as_a": "planner", "i_want": f"to use {o}",
+                                        "so_that": "the work is planned", "priority": 1, "acceptance_criteria": [f"{o} is saved"]}
+                                       for o in (ops if isinstance(ops, list) else ["create", "change"])]})
+
+
+def submit(factory, pid, text=PROMPT):
+    tid = factory.orchestrator.create_task(project_id=pid, title="create user stories and acceptance criteria", instructions=text,
+                                           agent_id="business_requirements", created_by="tufail", max_attempts=2, requires_approval=False)
+    factory.orchestrator.run_until_idle()
+    return tid
+
+
+def test_a_large_request_is_worked_through_epic_by_epic(factory, fake_server):
+    pid = factory.orchestrator.create_project(name="CTM", created_by="a")
+    ws = factory.orchestrator.workspace(pid)
+    docs = ws / "docs/aai"
+    docs.mkdir(parents=True)
+    (docs / "REQUIREMENTS.md").write_text("# R\n\n- **Business Rule 1:** [Description of Business Rule 1]\n" * 3, encoding="utf-8")
+    (docs / "user_stories.json").write_text(json.dumps([{"id": "US-001", "title": "[Title of User Story 1 ...]"}]), encoding="utf-8")
+    model = fake_server.replies = Writer()
+    model.bad = {'"epic": "Dashboard"': '{"stories": [{"title": "[Title of User Story 1]"}]}'}
+    tid = submit(factory, pid)
+    t = factory.orchestrator.task(tid)
+    # one epic could not be written: not succeeded, not started again from the beginning, the rest is saved
+    assert t["status"] == "failed" and "Dashboard" in t["error"] and t["attempts"] == 1, t
+    stories = json.loads((docs / "user_stories.json").read_text(encoding="utf-8"))
+    assert stories[0]["id"] == "US-CTM-0001" and {s["epic"] for s in stories} == {*EPICS, "Additional situations"} - {"Dashboard"}
+    before, done = len(stories), len(model.prompts)
+    model.bad = {}
+    factory.orchestrator.control(tid, "retry", "tufail")
+    factory.orchestrator.run_until_idle()
+    t = factory.orchestrator.task(tid)
+    assert t["status"] == "succeeded" and "14 epics" in t["result"]["summary"], t
+    stories = json.loads((docs / "user_stories.json").read_text(encoding="utf-8"))
+    assert len(stories) == before + 2 and len({s["id"] for s in stories}) == len(stories)
+    assert all(s["main_flow"] == ["Open", "Fill in", "Save"] and not criteria.detail_problems(s) for s in stories)
+    assert not any(p.startswith(rb.SECTION) for p in model.prompts[done:])  # not written twice
+    text = (docs / "REQUIREMENTS.md").read_text(encoding="utf-8")
+    assert "[Description" not in text and text.count("\n## ") == 15 and "- rule: No double use" in text
+    assert (docs / f"history/REQUIREMENTS.before-task-{tid}.md").is_file()
+    longest = max(len(p) for p in model.prompts)
+    assert longest < 16_000, longest  # fits a window of 8192 tokens together with the answer
+    # the same request again adds nothing: every epic has its stories
+    submit(factory, pid)
+    assert len(json.loads((docs / "user_stories.json").read_text(encoding="utf-8"))) == len(stories)
+
+
+def test_an_operation_without_a_story_is_asked_for_again_and_then_named(factory, fake_server):
+    pid = factory.orchestrator.create_project(name="CTM", created_by="a")
+    model = fake_server.replies = Writer()
+    model.bad = {'"operations": [\n    "Approve"': json.dumps({"stories": [{
+        "feature": "Approval", "title": "Approve a trip", "as_a": "approver", "i_want": "to approve", "so_that": "it can run",
+        "priority": 1, "acceptance_criteria": ["Approved trips are locked"]}]})}
+    t = factory.orchestrator.task(submit(factory, pid))
+    asked = [p for p in model.prompts if p.startswith(rb.STORIES) and '"epic": "Trip Approval"' in p.split("STORIES THAT EXIST")[0]]
+    assert len(asked) == rb.ATTEMPTS and "No story covers: Return for correction" in asked[1]
+    assert t["status"] == "succeeded" and "Trip Approval: Return for correction" in t["result"]["summary"], t
+
+
+def test_a_delivery_with_a_large_request_uses_it_for_both_stages(factory, fake_server, env):  # noqa: F811
+    users, fake, pid = env
+    writer = Writer()
+    writer.bad = {'"title": "Dashboard"': "{}"}
+    fake_server.replies = writer
+    p = factory.pipelines.start(project_id=pid, request=PROMPT, created_by="admin")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "failed" and "Dashboard" in st["message"], st
+    writer.bad = {}
+    n = len(writer.prompts)
+    factory.pipelines.retry(p, "requirements", user=users["administrator"])
+    drive(factory)
+    again = stage(factory, p, "requirements")
+    assert again["status"] == "succeeded" and again["task_id"] == st["task_id"] and len(writer.prompts) == n + 1
+    approve(factory, p, "approve_requirements", users["business_analyst"])
+    drive(factory)
+    st = stage(factory, p, "user_stories")
+    assert st["status"] == "succeeded" and "14 epics" in st["message"], st
+    stories = json.loads((factory.orchestrator.workspace(pid) / "docs/aai/user_stories.json").read_text(encoding="utf-8"))
+    assert len(stories) == 28 and stories[0]["title"].startswith("Driver Management: Create")
+    assert stage(factory, p, "approve_stories")["status"] == "waiting"

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from ..agents.catalog import AgentCatalog
-from ..agents.contracts import missing_deliverable
+from ..agents.contracts import gave_up, missing_deliverable
 from ..approvals.engine import ApprovalEngine, artifact_hash
 from ..harness.loop import AgentRunner
 from ..harness.build_recovery import reset_for_retry
@@ -51,7 +51,7 @@ class OrchestratorError(Exception):
 
 
 # Failures of work done in saved batches: another attempt would start over, so a person's Retry continues instead.
-RESUMABLE = ("Model unavailable", "QA design incomplete", "Acceptance criteria incomplete")
+RESUMABLE = ("Model unavailable", "QA design incomplete", "Acceptance criteria incomplete", "Requirements incomplete")
 
 
 HEARTBEAT_SECONDS = 30  # how often a running task says that it is alive
@@ -503,8 +503,9 @@ class Orchestrator:
             return None  # a pipeline checks the document of its stage itself
         done = [loads(r["data"], {}) for r in self.db.query(
             "SELECT data FROM task_events WHERE task_id=? AND kind='observation'", (task_id,))]
-        if self.db.one("SELECT id FROM task_events WHERE task_id=? AND kind='design_progress'", (task_id,)):
-            return None  # screens drawn in batches, each saved and checked when it was made
+        if self.db.one("SELECT id FROM task_events WHERE task_id=? AND kind IN ('design_progress', 'requirements_saved',"
+                       " 'criteria_saved')", (task_id,)):
+            return None  # written in batches, each saved and checked when it was made
         return missing_deliverable({**self.catalog.agents[t["agent_id"]], "id": t["agent_id"]}, done)
 
     def handover(self, task: dict[str, Any], limit: int = 5000) -> str:
@@ -624,6 +625,9 @@ class Orchestrator:
             if missing:
                 return self._finish(task, "failed", result=payload, error=f"Nothing was delivered: {missing}",
                                     retry=agent.id != "ui_ux_design")
+            undone = None if result.verification or str(task["created_by"]).startswith("pipeline:") else gave_up(result.summary)
+            if undone:
+                return self._finish(task, "failed", result=payload, error=f"Not done: {undone}")
             return self._finish(task, "succeeded", result=payload)
         from ..harness.prereq_gate import is_prereq_error
         if is_prereq_error(result.error):

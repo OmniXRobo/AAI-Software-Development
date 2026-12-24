@@ -212,6 +212,12 @@ class AgentRunner:
         detail = criteria_batches.applies(agent, task)
         if detail and (resume_state or {}).get("criteria_phase"):
             return criteria_batches.run(self, agent, task, ctx, hooks, resume_state)
+        if agent.id == "business_requirements" and "messages" not in (resume_state or {}) \
+                and "save_artifact" in ctx.policy.allowed_tools:
+            from . import requirements_batches
+            what = requirements_batches.mode(agent, task, Path(ctx.policy.workspace))
+            if what:
+                return requirements_batches.run(self, agent, task, ctx, hooks, resume_state, what)
         result = self._run_task(agent, task, ctx, hooks, resume_state)
         if detail and result.status == "succeeded":
             return criteria_batches.run(self, agent, task, ctx, hooks, result.state or {"step": result.steps})

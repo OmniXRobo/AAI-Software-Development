@@ -859,6 +859,15 @@ def _propose_business_rule(ctx: ToolContext, args: dict[str, Any]) -> ToolResult
         # Small models used this tool to store whole documents (user stories); point them to the right tool.
         return ToolResult(False, "Not saved: a business rule is ONE rule (a short description and its parameters)."
                           " Documents such as user stories, test cases or requirements are saved with save_artifact.")
+    from ..pipeline.template_text import item_problems
+    about = f"{args['name']} {args['description']}"
+    if re.search(r"\b(epics?|user stor(?:y|ies)|requirements?|test cases?)\b[\w\s]{0,20}\bartifacts?\b|\bartifact kinds?\b", about, re.I):
+        # Found on the intranet PC (#100): AAI's own document kinds were proposed as a rule of the customer's business.
+        return ToolResult(False, "Not saved: this describes AAI's documents, not the business. A business rule says what"
+                          " the application must check or decide, e.g. 'A driver with an expired licence cannot be assigned'.")
+    why = item_problems("business_rules", args)
+    if why:
+        return ToolResult(False, f"Not saved: this is a template, not a rule ({'; '.join(why)}). Write the real rule.")
     rid = knowledge.upsert_rule(ctx.project_id, args["rule_key"], args["name"], args["description"],
                                 body=args.get("details", {}), source=args.get("source", ""),
                                 created_by=f"agent:task{ctx.task_id}")
