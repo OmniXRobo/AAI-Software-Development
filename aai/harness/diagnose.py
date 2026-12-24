@@ -233,13 +233,18 @@ def _short(path: str, workspace: Path | None) -> str:
     return path.removeprefix("./")
 
 
+def _place(path: str, workspace: Path | None) -> str:
+    """The file in the project's spelling: with /, on Windows too."""
+    return _short(path, workspace).replace("\\", "/")
+
+
 def first_error(output: str, workspace: Path | None = None) -> str:
     """The first real error of a build or test output as "file line N: message" ('' when none is recognised)."""
     text = re.sub(r"\x1b\[[0-9;]*m", "", output)
     found = [m for rx in ERRORS for m in [rx.search(text)] if m]
     if found:
         m = min(found, key=lambda x: x.start())
-        return f"{_short(m.group('file').strip(), workspace)} line {m.group('line')}: {m.group('text').strip()[:300]}"
+        return f"{_place(m.group('file').strip(), workspace)} line {m.group('line')}: {m.group('text').strip()[:300]}"
     m = PY_ERROR.search(text) or PY_TRACE.search(text)
     if not m:
         return ""
@@ -248,7 +253,7 @@ def first_error(output: str, workspace: Path | None = None) -> str:
     after = PY_PLACE.search(text, m.end(), m.end() + 400)  # pytest names a failing assertion's place after it
     if after and m.group("text").startswith(("assert", "Failed", "AssertionError")):
         places.append((after.group("file") or after.group("file2"), after.group("line") or after.group("line2")))
-    own = [(_short(f, workspace), n) for f, n in places if "site-packages" not in f and "/lib/python" not in f.replace("\\", "/").lower()]
+    own = [(_place(f, workspace), n) for f, n in places if "site-packages" not in f and "/lib/python" not in f.replace("\\", "/").lower()]
     where = f"{own[-1][0]} line {own[-1][1]}: " if own else ""
     return where + m.group("text").strip()[:300]
 
