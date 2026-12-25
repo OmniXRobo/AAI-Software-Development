@@ -1,0 +1,87 @@
+"""Generators: a complete application from an approved blueprint, without a language model.
+
+Each back end has the same addresses, data and answers, so one user interface and one set of checks fit all of them.
+``BACKENDS`` holds only what tests/test_generators.py has really run with all reference blueprints."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from ..engineering import blueprint, datamodel
+from . import definition, laravel, output
+
+VERSION = 1
+HERE = Path(__file__).parent
+BACKENDS: dict[str, ModuleType] = {"laravel": laravel}
+DATABASES = ("postgresql", "sqlite")  # on which the generated applications really run in the tests
+
+
+class GeneratorError(Exception):
+    """The application cannot be generated; the message says what to change."""
+
+
+def _script(statements: list[str]) -> str:
+    return ";\n\n".join(statements) + ";\n\n"
+
+
+def _template(folder: str, values: dict[str, str]) -> dict[str, bytes]:
+    out, base = {}, HERE / folder
+    for path in sorted(base.rglob("*")):
+        if not path.is_file():
+            continue
+        name, data = path.relative_to(base).as_posix(), path.read_bytes()
+        if b"{{" in data:
+            text = data.decode("utf-8")
+            for k, v in values.items():
+                text = text.replace("{{" + k + "}}", v)
+            data = text.encode()
+        out[name.replace("env.example", ".env.example").replace("gitignore.txt", ".gitignore")] = data
+    return out
+
+
+def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str, str]]) -> tuple[list[dict[str, str]], list[str]]:
+    """Every step of the database from the first version on, and the data that the last step would delete."""
+    new = definition.database(bp)
+    if not old or not before:
+        return [{d: _script(datamodel.create(new, d)) for d in DATABASES}], []
+    was = definition.database(old)
+    if was["entities"] == new["entities"]:
+        return before, []
+    plans = {d: datamodel.migration(was, new, d) for d in DATABASES}
+    if blocked := plans["postgresql"]["blocked"]:
+        raise GeneratorError("The database cannot follow this change by itself: " + " ".join(blocked))
+    if not any(p["statements"] for p in plans.values()):
+        return before, []
+    return [*before, {d: _script(p["statements"]) for d, p in plans.items()}], plans["postgresql"]["loses"]
+
+
+def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = None, before: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    """All files of the application: ``files`` (path -> bytes), ``own`` (written once), ``steps`` and ``loses``."""
+    if stack not in BACKENDS:
+        raise GeneratorError(f"There is no generator for {stack}. There are: {', '.join(BACKENDS)}.")
+    if wrong := blueprint.problems(bp):
+        raise GeneratorError("The blueprint is not complete: " + " ".join(wrong[:5]))
+    app = definition.define(bp)
+    database, loses = steps(bp, old, before or [])
+    slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
+    values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
+    files = {f"backend/{n}": d for n, d in _template(stack, values).items()}
+    files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}
+    return {"files": files, "own": BACKENDS[stack].OWN, "steps": database, "loses": loses, "definition": app}
+
+
+def into(root: Path, bp: dict[str, Any], stack: str, *, preview: bool = False, accept_loss: bool = False) -> dict[str, Any]:
+    """Generate the application in a project folder, or say what would change."""
+    was, old = output.record(root), output.last_blueprint(root)
+    if was and was.get("stack") != stack:
+        raise GeneratorError(f"This folder holds an application for {was.get('stack')}. Another technology needs a new folder.")
+    made = generate(bp, stack, old=old if was else None, before=(was or {}).get("steps"))
+    if preview:
+        return {"files": output.plan(root, made["files"], made["own"]), "loses": made["loses"]}
+    if made["loses"] and not accept_loss:
+        raise GeneratorError("This change deletes data: " + "; ".join(made["loses"]) + ". Confirm it first.")
+    facts = {"generator": VERSION, "stack": stack, "blueprint": blueprint.digest(bp), "steps": made["steps"]}
+    return {"files": output.write(root, made["files"], made["own"], facts, bp), "loses": made["loses"]}

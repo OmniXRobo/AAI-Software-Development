@@ -452,9 +452,9 @@ import java.util.function.Predicate;
 
 /** Keep the state of a record together with the record, and save both in ONE transaction. */
 public final class WorkflowEngine {
-    record Step(String role, int count) { }
+    public record Step(String role, int count) { }
 
-    record Transition(List<String> from, String to, List<String> roles, boolean comment, List<String> notBy, List<Step> steps,
+    public record Transition(List<String> from, String to, List<String> roles, boolean comment, List<String> notBy, List<Step> steps,
                       boolean parallel, String rejectTo, String escalateTo, int escalateAfter) { }
 
     record Timeout(int hours, String transition) { }
@@ -505,6 +505,11 @@ public final class WorkflowEngine {
 
     void transition(String name, Transition t) {
         flow.put(name, t);
+    }
+
+    /** One step as the workflow defines it, null for approve, reject and the like. */
+    public Transition find(String name) {
+        return flow.get(name);
     }
 
     void timeout(String state, Timeout t) {
@@ -656,6 +661,12 @@ final class Workflow
      */
     public function __construct(private array $flow, private array $inputs, private array $conditions)
     {
+    }
+
+    /** One step as the workflow defines it, null for approve, reject and the like. @return ?array<string, mixed> */
+    public function transition(string $name): ?array
+    {
+        return $this->flow['transitions'][$name] ?? null;
     }
 
     /** @return array<string, mixed> */
@@ -877,6 +888,9 @@ public sealed class Refused(string code) : Exception(code)
 public sealed class Workflow(string initial, Dictionary<string, Transition> flow, Dictionary<string, StateTimeout> timeouts, RuleInput[] inputs,
     Dictionary<string, Func<Dictionary<string, string?>, bool>> conditions)
 {
+    /// <summary>One step as the workflow defines it, null for approve, reject and the like.</summary>
+    public Transition? Find(string name) => flow.GetValueOrDefault(name);
+
     public WorkflowRecord Start(string actor, string now) => new(initial, now, null, [new(now, actor, "start", "", initial, "")]);
 
     private bool Holds(string name, IReadOnlyDictionary<string, object?> data)

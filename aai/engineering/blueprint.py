@@ -66,6 +66,9 @@ def problems(bp: Any) -> list[str]:
         elif not wrong:
             known_roles(f"workflows.{key}", workflow.roles_of(flow) + [r for t in flow["transitions"].values() for r in t.get("notify", [])])
             known_fields(f"workflows.{key}.inputs", flow["entity"], flow.get("inputs") or {})
+            readers, have = (entities[flow["entity"]].get("access") or {}).get("read", []), inherited(bp) if not out else {}
+            out += [f"workflows.{key}: the role {r} takes part but may not read {flow['entity']}." for r in sorted(set(workflow.roles_of(flow)) & set(have))
+                    if "*" not in readers and not set(have[r]) & set(readers)]
     out += [f"workflows: {n} has more than one workflow." for n in _doubles([w.get("entity") for w in bp.get("workflows", {}).values()])]
     if out:
         return out
