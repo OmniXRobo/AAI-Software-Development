@@ -2,7 +2,7 @@
 
     python tools/installer_check.py --full NEW.zip [--old OLD.zip --upgrade UPGRADE_FOLDER]
 
---full     the full installer of this version: it is installed, started and stopped.
+--full     the full installer of this version: it is installed, started and stopped; on Windows also uninstalled, with the data kept.
 --old      the full installers of earlier versions (one or more): each is installed, gets a project, a pipeline and a file, then the upgrade
            is applied, checked, undone, and the content is compared after each step.
 
@@ -154,6 +154,11 @@ def main() -> int:
         fresh.start()
         expect("sign-in after the restore", fresh.sign_in()["projects"], ["Kept project"])
         fresh.aai("stop")
+        if WINDOWS:
+            before = fresh.content()
+            subprocess.run(["cmd", "/c", str(fresh.root / "UNINSTALL_AAI.cmd"), "/quiet"], capture_output=True, text=True, errors="replace", timeout=600, stdin=subprocess.DEVNULL)
+            expect("uninstall: only the data is left", sorted(x.name for x in fresh.root.iterdir()), ["home"])
+            expect("uninstall: the data is unchanged", fresh.content(), before)
         for package in a.old:
             earlier = re.search(r"_V([\d.]+)_", package.name)[1]
             old = Installed(package.resolve(), Path(tmp) / f"old-{earlier}", in_place=True)
