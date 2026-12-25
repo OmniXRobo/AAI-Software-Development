@@ -168,6 +168,16 @@ def blocks(rules: dict[str, dict[str, Any]], lang: str, depth: int = 2) -> str:
     return "\n".join("    " * depth + line if line else "" for key in order for line in [*_block(key, rules[key], lang), ""]).rstrip()
 
 
+def java_rules(bodies: dict[str, str], package: str) -> str:
+    """The runtime with one function for each name in place of ``decide``."""
+    head = JAVA.replace("NOTE", NOTE).replace("PACKAGE", package).split("    public static Result decide(")[0]
+    return head + "\n\n".join(f"""    public static Result {name}(Map<String, ?> data, String trigger, List<String> roles, String today) {{
+        Run r = new Run(data, trigger, roles, today);
+{body}
+        return r.result();
+    }}""" for name, body in bodies.items()) + "\n}\n"
+
+
 def php_rules(bodies: dict[str, str], package: str) -> str:
     """The class with one function for each name; ``bodies`` come from ``blocks``."""
     made = "\n\n".join(f"""    /** @param array<string, mixed> $data @param list<string> $roles @return array<string, mixed> */
@@ -493,7 +503,7 @@ public final class BusinessRules {
         return n.signum() == 0 ? "0" : n.stripTrailingZeros().toPlainString();
     }
 
-    static String canonical(String kind, Object value) {
+    public static String canonical(String kind, Object value) {
         if (value == null || value.equals("")) return null;
         String text = value.toString();
         switch (kind) {

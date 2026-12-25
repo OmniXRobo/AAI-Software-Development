@@ -11,11 +11,11 @@ from types import ModuleType
 from typing import Any
 
 from ..engineering import blueprint, datamodel
-from . import definition, laravel, output
+from . import definition, laravel, output, spring
 
 VERSION = 1
 HERE = Path(__file__).parent
-BACKENDS: dict[str, ModuleType] = {"laravel": laravel}
+BACKENDS: dict[str, ModuleType] = {"laravel": laravel, "spring": spring}
 DATABASES = ("postgresql", "sqlite")  # on which the generated applications really run in the tests
 
 
