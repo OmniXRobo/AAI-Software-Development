@@ -79,6 +79,23 @@ def database(bp: dict[str, Any]) -> dict[str, Any]:
     return model
 
 
+# Words that workflows often use. A term of the blueprint (terminology) with an Arabic word comes first.
+ARABIC = {
+    "draft": "مسودة", "new": "جديد", "open": "مفتوح", "submitted": "مقدَّم", "in check": "قيد الفحص", "in review": "قيد المراجعة", "in progress": "قيد التنفيذ", "pending": "قيد الانتظار",
+    "approved": "معتمد", "rejected": "مرفوض", "refused": "مرفوض", "cancelled": "ملغى", "closed": "مغلق", "completed": "مكتمل", "done": "منجز", "ordered": "تم الطلب", "posted": "مرحَّل",
+    "ready": "جاهز", "sent": "مرسل", "issued": "صادر", "paid": "مدفوع", "active": "نشط", "inactive": "غير نشط", "on leave": "في إجازة", "left": "غادر", "expired": "منتهي",
+    "submit": "تقديم", "confirm": "تأكيد", "approve": "موافقة", "authorize": "اعتماد", "reject": "رفض", "send back": "إعادة", "give back": "إعادة", "return": "إعادة", "cancel": "إلغاء",
+    "reopen": "إعادة فتح", "expire": "إنهاء المهلة", "close": "إغلاق", "complete": "إكمال", "order": "إصدار أمر شراء", "post": "ترحيل", "release": "إجازة", "send": "إرسال", "issue": "إصدار",
+    "refuse": "رفض", "start": "بدء", "pay": "دفع", "resubmit": "إعادة تقديم", "normal": "عادي", "urgent": "عاجل", "low": "منخفض", "high": "مرتفع", "medium": "متوسط"}
+
+
+def _word(bp: dict[str, Any], name: str) -> dict[str, str]:
+    """A state, a step or a value that has no texts of its own."""
+    label = blueprint.words(name)
+    own = {t["term"].lower(): t["term_ar"] for t in bp.get("terminology", []) if t.get("term_ar")}
+    return {"label": label, "label_ar": own.get(label.lower()) or ARABIC.get(label.lower(), label)}
+
+
 def _labels(x: dict, name: str) -> dict[str, str]:
     return {"label": x.get("label") or blueprint.words(name), "label_ar": x.get("label_ar") or x.get("label") or blueprint.words(name)}
 
@@ -112,7 +129,7 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
                             for x in bp.get("notifications", [])]
     for name, (_, w) in flows.items():
         out["notifications"] += [{"event": f"{name}.{t}", "roles": s["notify"], "text": f"{out['entities'][name]['label']}: {blueprint.words(t)}",
-                                  "text_ar": f"{out['entities'][name]['label_ar']}: {blueprint.words(t)}"}
+                                  "text_ar": f"{out['entities'][name]['label_ar']}: {_word(bp, t)['label_ar']}"}
                                  for t, s in w["transitions"].items() if s.get("notify")]
     return out
 
@@ -127,7 +144,7 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             "type": s["type"], **_labels(t, f.removesuffix("_id")), "help": t.get("help", ""), "help_ar": t.get("help_ar") or t.get("help", ""),
             "required": bool(s.get("required")), "length": s.get("length", 0), "min": s.get("min"), "max": s.get("max"),
             "precision": s.get("precision", 18 if s["type"] == "decimal" else 0), "scale": s.get("scale", 2 if s["type"] == "decimal" else 0),
-            "values": [{"value": v, **_labels(t.get("values", {}).get(str(v), {}), str(v))} for v in s.get("values", [])],
+            "values": [{"value": v, **_word(bp, str(v)), **{k: w for k, w in t.get("values", {}).get(str(v), {}).items() if w}} for v in s.get("values", [])],
             "default": s.get("default"), "unique": bool(s.get("unique")), "to": s.get("to", ""), "cascade": s.get("on_delete") == "cascade",
             "read_roles": t.get("read_roles", ["*"]), "write_roles": t.get("write_roles", ["*"]), "filter_by": t.get("filter_by", {}),
             "compute": t.get("compute"), "rollup": t.get("rollup"), "format": t.get("format", ""),
@@ -151,9 +168,9 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     if flow:
         w = flow[1]
         out["workflow"] = {
-            "key": flow[0], "states": {s: {**_labels({}, s), "final": bool(d.get("final")), "hours": (d.get("timeout") or {}).get("hours", 0)}
+            "key": flow[0], "states": {s: {**_word(bp, s), "final": bool(d.get("final")), "hours": (d.get("timeout") or {}).get("hours", 0)}
                                        for s, d in w["states"].items()},
-            "transitions": {t: {**_labels({}, t), "from": d["from"], "to": d["to"], "roles": d["roles"], "comment": bool(d.get("comment")),
+            "transitions": {t: {**_word(bp, t), "from": d["from"], "to": d["to"], "roles": d["roles"], "comment": bool(d.get("comment")),
                                 "approvals": bool(d.get("approvals"))} for t, d in w["transitions"].items()}}
     return out
 

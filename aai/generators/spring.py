@@ -11,6 +11,7 @@ from .laravel import camel, small
 
 PACKAGE = "application.rules"
 MAIN, TEST = "src/main/java/application", "src/test/java/application"
+PUBLIC = "src/main/resources/static"  # where the built user interface goes
 OWN = ("backend/src/main/java/application/custom/Hooks.java",)
 
 

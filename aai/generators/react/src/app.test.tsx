@@ -1,0 +1,122 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { readAsk, START, writeAsk } from './grid'
+import { dependents } from './inputs'
+import { App } from './main'
+import { go } from './route'
+import { localTime, Text, utcTime } from './text'
+import type { Detail, Entity, Field, Meta } from './types'
+
+const field = (type: Field['type'], label: string, more: Partial<Field> = {}): Field => ({
+  type, label, label_ar: `ع ${label}`, help: '', help_ar: '', required: false, length: 0, min: null, max: null, precision: 0, scale: 0, values: [], default: null, to: '', cascade: false, filter_by: {},
+  format: '', writable: true, ...more,
+})
+const place: Entity = {
+  label: 'Shop', label_ar: 'متجر', plural: 'Shops', plural_ar: 'المتاجر', number: '', attachments: false, title: ['name'], children: [], can: { create: true, read: true, update: true, delete: true },
+  fields: {
+    name: field('text', 'Name', { required: true, length: 40 }), country: field('reference', 'Country', { to: 'country' }), city: field('reference', 'City', { to: 'city', filter_by: { country: 'country' } }),
+    area: field('reference', 'Area', { to: 'area', filter_by: { city: 'city' } }), rent: field('decimal', 'Rent', { scale: 2, format: 'currency' }), secret: field('text', 'Worked out', { writable: false }),
+  },
+  screen: { columns: ['name', 'rent'], sections: [{ title: 'Shop', title_ar: 'متجر', columns: 2, fields: ['name', 'country', 'city', 'area', 'rent', 'secret'] }], sort: 'name', descending: false, hidden: false },
+  workflow: null,
+}
+const meta: Meta = {
+  name: 'Shop office', name_ar: 'إدارة المتاجر', languages: ['en', 'ar'], currency: 'AED', timezone: 'Asia/Dubai', roles: {}, reports: {},
+  person: { id: 1, username: 'sara', name: 'Sara', admin: false, must_change: false, org: null, roles: ['owner'] },
+  modules: [{ key: 'all', label: 'All', label_ar: 'الكل', entities: ['shop'] }], entities: { shop: place },
+}
+const record: Detail = {
+  id: 7, version: 3, number: '', state: '', updated_at: '2026-01-05T08:00:00', updated_by: 'sara', reverses: null, values: { name: 'Corner', country: 1, city: 2, area: 3, rent: '1250.50', secret: 'x' },
+  labels: { country: 'UAE', city: 'Dubai', area: 'Deira' }, can: { update: true, delete: true, actions: [], reverse: false }, pending: null, history: [],
+}
+
+type Answer = [number, unknown]
+let answers: Record<string, Answer>
+const sent: { address: string; body: unknown; headers: Record<string, string> }[] = []
+
+beforeEach(() => {
+  sent.length = 0
+  localStorage.clear()
+  answers = { 'GET meta': [200, meta], 'GET notes': [200, []], 'GET dashboard': [200, { tasks: [], reports: [], notes: 0 }], 'GET views/shop': [200, []], 'GET records/shop/7': [200, record], 'GET records/shop/7/audit': [200, []] }
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    const address = `${init.method} ${path.replace('/api/', '')}`
+    sent.push({ address, body: init.body ? JSON.parse(String(init.body)) : undefined, headers: init.headers as Record<string, string> })
+    const [status, body] = answers[address] ?? answers[address.split('?')[0]!] ?? [404, { error: { code: 'not_found', message: address } }]
+    return new Response(JSON.stringify(body), { status })
+  })
+})
+afterEach(() => {
+  cleanup()
+  go('/')
+})
+
+test('amounts keep every digit, and days and times are those of the time zone of the application', () => {
+  const text = new Text('en', 'AED', 'Asia/Dubai')
+  expect(text.show(field('decimal', 'x', { scale: 2 }), '12345678901234567.89')).toBe('12,345,678,901,234,567.89')
+  expect(text.show(field('date', 'x'), '2026-12-31')).toBe('31 Dec 2026')
+  expect(text.time('2026-12-31T21:30:00')).toMatch(/1 Jan 2027.*01:30/)
+  expect(localTime('2026-12-31T21:30:00', 'Asia/Dubai')).toBe('2027-01-01T01:30')
+  for (const zone of ['Asia/Dubai', 'Europe/Berlin', 'America/New_York', 'UTC']) {
+    for (const day of ['2026-01-15T12:00:00', '2026-03-29T03:30:00', '2026-07-01T23:59:00']) expect(utcTime(localTime(day, zone), zone)).toBe(day)
+  }
+  expect(new Text('ar', 'AED', 'Asia/Dubai').show(field('boolean', 'x'), true)).toBe('نعم')
+})
+
+test('a change empties everything that depends on it', () => {
+  expect(dependents(place, 'country')).toEqual(['city', 'area'])
+  expect(dependents(place, 'area')).toEqual([])
+})
+
+test('the address keeps the table, and a damaged address shows the table as it starts', () => {
+  const ask = { ...START, q: 'x', page: 3, filter: [{ field: 'name', op: '=', value: 'a' }] }
+  expect(readAsk(writeAsk(ask))).toEqual(ask)
+  expect(writeAsk(START)).toBe('')
+  expect(readAsk('{"filter":')).toEqual(START)
+  expect(readAsk('{"filter":"x"}')).toEqual(START)
+})
+
+test('without a session the sign-in opens, and a wrong password says so', async () => {
+  answers['GET meta'] = [401, { error: { code: 'session', message: '' } }]
+  answers['POST login'] = [401, { error: { code: 'sign_in', message: 'no' } }]
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText(/User name/), { target: { value: 'sara' } })
+  fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'wrong' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('User name or password is wrong')
+  expect(sent.at(-1)!.headers['X-Requested-With']).toBe('app')
+})
+
+test('Arabic turns the direction of the page', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'العربية' }))
+  expect(document.documentElement.dir).toBe('rtl')
+  expect(screen.getByRole('link', { name: 'المتاجر' })).toBeTruthy()
+})
+
+test('editing sends only what changed, and a refusal stands at its field', async () => {
+  go('/e/shop/7')
+  answers['PUT records/shop/7'] = [422, { error: { code: 'validation', message: '', fields: { rent: 'too_large' } } }]
+  render(<App />)
+  expect(await screen.findByText(/1,250\.50/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(screen.queryByLabelText('Worked out')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Rent'), { target: { value: '99' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.getByLabelText('Rent').getAttribute('aria-invalid')).toBe('true'))
+  expect(sent.find(s => s.address === 'PUT records/shop/7')!.body).toEqual({ version: 3, values: { rent: '99' } })
+})
+
+test('another country empties city and area and says it', async () => {
+  go('/e/shop/7')
+  answers['GET options/shop/country'] = [200, [{ id: 9, label: 'Oman' }]]
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  const country = screen.getByLabelText('Country')
+  fireEvent.click(country)
+  await screen.findByRole('option', { name: 'Oman' })
+  fireEvent.keyDown(country, { key: 'Enter' })
+  expect((country as HTMLInputElement).value).toBe('Oman')
+  expect((screen.getByLabelText('City') as HTMLInputElement).value).toBe('')
+  expect((screen.getByLabelText('Area') as HTMLInputElement).disabled).toBe(true)
+  expect(screen.getByText(/Emptied because it depends/).textContent).toContain('City, Area')
+})

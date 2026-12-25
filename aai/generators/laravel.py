@@ -9,6 +9,7 @@ from ..engineering import rule_code, workflow_code
 from .definition import flow_cases, merged_rules, rule_cases
 
 PACKAGE = "App\\Rules"
+PUBLIC = "public"  # where the built user interface goes
 OWN = ("backend/app/Custom/Hooks.php",)
 CASTS = {"boolean": "boolean", "integer": "integer", "reference": "integer"}
 

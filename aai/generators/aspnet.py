@@ -11,6 +11,7 @@ from .laravel import camel
 from .spring import cases
 
 PACKAGE = "Application.Rules"
+PUBLIC = "Application/wwwroot"  # where the built user interface goes
 OWN = ("backend/Application/Custom/Hooks.cs",)
 
 

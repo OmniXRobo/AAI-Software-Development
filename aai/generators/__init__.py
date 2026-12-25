@@ -16,6 +16,7 @@ from . import aspnet, definition, laravel, output, spring
 VERSION = 1
 HERE = Path(__file__).parent
 BACKENDS: dict[str, ModuleType] = {"laravel": laravel, "spring": spring, "aspnet": aspnet}
+FRONT_OWN = ("frontend/src/custom.tsx",)
 DATABASES = ("postgresql", "sqlite")  # on which the generated applications really run in the tests
 
 
@@ -69,8 +70,9 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
     values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
     files = {f"backend/{n}": d for n, d in _template(stack, values).items()}
+    files |= {f"frontend/{n}": d for n, d in _template("react", values | {"PUBLIC": f"../backend/{BACKENDS[stack].PUBLIC}", "EMPTY": str(stack != "laravel").lower()}).items()}
     files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}
-    return {"files": files, "own": BACKENDS[stack].OWN, "steps": database, "loses": loses, "definition": app}
+    return {"files": files, "own": (*BACKENDS[stack].OWN, *FRONT_OWN), "steps": database, "loses": loses, "definition": app}
 
 
 def into(root: Path, bp: dict[str, Any], stack: str, *, preview: bool = False, accept_loss: bool = False) -> dict[str, Any]:

@@ -1,0 +1,137 @@
+import { createContext, useContext } from 'react'
+import type { Refusal } from './api'
+import type { Entity, Field, Labels, Language, Meta, Value } from './types'
+
+// Each line: English, Arabic.
+const TEXTS = {
+  home: ['Home', 'الرئيسية'], sign_in: ['Sign in', 'تسجيل الدخول'], sign_out: ['Sign out', 'تسجيل الخروج'], username: ['User name', 'اسم المستخدم'], password: ['Password', 'كلمة المرور'],
+  menu: ['Menu', 'القائمة'], skip: ['Skip to the content', 'انتقل إلى المحتوى'], account: ['My account', 'حسابي'], people: ['People and units', 'المستخدمون والوحدات'], audit_all: ['Activity log', 'سجل النشاط'],
+  reports: ['Reports', 'التقارير'], administration: ['Administration', 'الإدارة'], messages: ['Messages', 'الرسائل'], no_messages: ['No messages.', 'لا توجد رسائل.'], seen: ['Mark all as read', 'تحديد الكل كمقروء'],
+  loading: ['Loading…', 'جارٍ التحميل…'], again: ['Try again', 'أعد المحاولة'], back: ['Back', 'رجوع'], close: ['Close', 'إغلاق'], cancel: ['Cancel', 'إلغاء'], save: ['Save', 'حفظ'], saved: ['Saved.', 'تم الحفظ.'],
+  add: ['New', 'جديد'], edit: ['Edit', 'تعديل'], remove: ['Delete', 'حذف'], remove_sure: ['Delete this record? This cannot be undone.', 'هل تريد حذف هذا السجل؟ لا يمكن التراجع عن ذلك.'],
+  search: ['Search', 'بحث'], filter: ['Filter', 'تصفية'], add_filter: ['Add a condition', 'إضافة شرط'], clear: ['Clear', 'مسح'], columns: ['Columns', 'الأعمدة'], export: ['Export', 'تصدير'], import: ['Import', 'استيراد'],
+  views: ['Saved views', 'العروض المحفوظة'], view_name: ['Name of the view', 'اسم العرض'], save_view: ['Save this view', 'حفظ هذا العرض'], print: ['Print', 'طباعة'],
+  nothing: ['Nothing here yet.', 'لا يوجد شيء بعد.'], nothing_found: ['Nothing fits these conditions.', 'لا يوجد ما يطابق هذه الشروط.'], total: ['{n} in total', 'المجموع {n}'],
+  page: ['Page {n} of {m}', 'الصفحة {n} من {m}'], previous: ['Previous', 'السابق'], next: ['Next', 'التالي'], page_size: ['Rows on a page', 'الصفوف في الصفحة'],
+  number: ['Number', 'الرقم'], state: ['State', 'الحالة'], changed: ['Changed', 'آخر تعديل'], yes: ['Yes', 'نعم'], no: ['No', 'لا'], choose: ['Choose…', 'اختر…'], field: ['Field', 'الحقل'],
+  condition: ['Condition', 'الشرط'], value: ['Value', 'القيمة'], first_choose: ['First choose: {n}', 'اختر أولاً: {n}'], type_search: ['Type to search', 'اكتب للبحث'], emptied: ['Emptied because it depends on the value you changed: {n}', 'تم المسح لأنه يعتمد على القيمة التي غيّرتها: {n}'],
+  worked_out: ['Worked out by the application', 'يُحسب تلقائياً'], history: ['History', 'السجل'], changes: ['Changes', 'التغييرات'], files: ['Files', 'الملفات'], add_file: ['Add a file', 'إضافة ملف'], version: ['Version {n}', 'الإصدار {n}'],
+  file_help: ['PDF, pictures, Word, Excel, CSV or text, at most 10 MB. The same name makes a new version.', 'ملف PDF أو صورة أو Word أو Excel أو CSV أو نص، 10 ميغابايت كحد أقصى. الاسم نفسه ينشئ إصداراً جديداً.'],
+  waits: ['Waits for approval: {n}', 'بانتظار الموافقة: {n}'], waits_escalated: ['Overdue; it was passed on', 'متأخر؛ تم تصعيده'], approve: ['Approve', 'موافقة'], reject: ['Reject', 'رفض'], delegate: ['Pass to another person', 'تفويض شخص آخر'],
+  withdraw: ['Withdraw', 'سحب'], reverse: ['Reverse', 'عكس القيد'], reverses: ['This reverses record {n}.', 'هذا السجل يعكس السجل {n}.'], comment: ['Comment', 'تعليق'], person_short: ['Person', 'مستخدم'], person: ['User name of the person', 'اسم مستخدم الشخص'], confirm: ['Confirm', 'تأكيد'],
+  start: ['Created', 'أُنشئ'], create: ['Created', 'أُنشئ'], update: ['Changed', 'عُدّل'], delete: ['Deleted', 'حُذف'], attach: ['File added', 'أُضيف ملف'], reversed: ['Reversed', 'عُكس'], sign_in_failed: ['Failed sign-in', 'فشل تسجيل الدخول'],
+  hidden_now: ['Done. You no longer have access to this record.', 'تم. لم يعد لديك حق الوصول إلى هذا السجل.'],
+  tasks: ['Waiting for you', 'بانتظارك'], no_tasks: ['Nothing waits for you.', 'لا شيء بانتظارك.'], since: ['since {n}', 'منذ {n}'], by: ['by {n}', 'بواسطة {n}'], table: ['Show as a table', 'عرض كجدول'], none_value: ['(empty)', '(فارغ)'],
+  import_help: ['A CSV file. The first line has the names of the fields: {n}', 'ملف CSV. السطر الأول يحتوي على أسماء الحقول: {n}'], try_first: ['Only check, change nothing', 'فحص فقط دون تغيير'], import_done: ['{n} of {m} lines imported.', 'تم استيراد {n} من {m} سطر.'],
+  import_fine: ['All {m} lines are valid. Nothing was changed yet.', 'جميع الأسطر ({m}) صحيحة. لم يتغير شيء بعد.'], import_bad: ['Nothing was imported. Correct these lines:', 'لم يتم استيراد شيء. صحّح هذه الأسطر:'], line: ['Line {n}', 'السطر {n}'],
+  old_password: ['Present password', 'كلمة المرور الحالية'], new_password: ['New password', 'كلمة المرور الجديدة'], password_help: ['At least 12 characters, without your user name.', '12 حرفاً على الأقل ودون اسم المستخدم.'], change_password: ['Change password', 'تغيير كلمة المرور'],
+  must_change: ['Choose a password of your own first.', 'اختر كلمة مرور خاصة بك أولاً.'], substitute: ['Substitute', 'البديل'], substitute_help: ['While you are away, another person gets your roles until the given time.', 'أثناء غيابك يحصل شخص آخر على أدوارك حتى الوقت المحدد.'], until: ['Until', 'حتى'],
+  users: ['People', 'المستخدمون'], units: ['Units', 'الوحدات'], name: ['Name', 'الاسم'], name_ar: ['Arabic name', 'الاسم بالعربية'], unit: ['Unit', 'الوحدة'], roles: ['Roles', 'الأدوار'], active: ['Active', 'نشط'], admin: ['Administrator', 'مسؤول النظام'],
+  kind: ['Kind', 'النوع'], company: ['Company', 'شركة'], branch: ['Branch', 'فرع'], department: ['Department', 'قسم'], parent: ['Belongs to', 'يتبع'], code: ['Code', 'الرمز'], own_account: ['Another administrator must change your account.', 'يجب أن يغيّر حسابك مسؤول آخر.'],
+  time: ['Time', 'الوقت'], action: ['Action', 'الإجراء'], record: ['Record', 'السجل'], errors: ['Please correct:', 'يرجى التصحيح:'], hints: ['Please note:', 'يرجى الانتباه:'], missing: ['This page does not exist, or you may not see it.', 'هذه الصفحة غير موجودة أو لا يحق لك رؤيتها.'],
+  leave_sure: ['There are changes that are not saved. Leave the page?', 'توجد تغييرات غير محفوظة. هل تريد مغادرة الصفحة؟'], theme: ['Light or dark', 'فاتح أو داكن'], password_optional: ['Empty: the password stays', 'فارغ: تبقى كلمة المرور'],
+  // why the server refused a value
+  required: ['A value is needed.', 'القيمة مطلوبة.'], invalid: ['This is not valid.', 'القيمة غير صحيحة.'], too_long: ['At most {n} characters.', '{n} حرفاً كحد أقصى.'], too_short: ['At least {n} characters.', '{n} أحرف على الأقل.'],
+  too_small: ['At least {n}.', '{n} على الأقل.'], too_large: ['At most {n}.', '{n} كحد أقصى.'], not_allowed: ['Choose one of the given values.', 'اختر إحدى القيم المتاحة.'], not_found: ['This does not exist, or you may not see it.', 'غير موجود أو لا يحق لك رؤيته.'],
+  dependent: ['This does not belong to the values above.', 'لا يتبع القيم المختارة أعلاه.'], duplicate: ['This exists already.', 'موجود مسبقاً.'], unknown: ['Not known.', 'غير معروف.'], not_permitted: ['Your role does not permit this.', 'دورك لا يسمح بذلك.'],
+  // why the server refused a request
+  validation: ['Some values are not valid.', 'بعض القيم غير صحيحة.'], conflict: ['Somebody else has changed this record. Open it again.', 'قام شخص آخر بتغيير هذا السجل. افتحه من جديد.'], locked: ['This record is closed for changes.', 'هذا السجل مغلق أمام التغيير.'],
+  forbidden: ['Your role does not permit this.', 'دورك لا يسمح بذلك.'], offline: ['The server does not answer. Try again in a moment.', 'الخادم لا يستجيب. أعد المحاولة بعد قليل.'], server: ['The server could not do this. The reason is in its log.', 'تعذر على الخادم تنفيذ ذلك. السبب في سجله.'],
+  wrong_state: ['Not possible in this state.', 'غير ممكن في هذه الحالة.'], same_person: ['Another person must do this.', 'يجب أن يقوم بذلك شخص آخر.'], in_use: ['Other records need this one, so it stays.', 'سجلات أخرى تحتاج إليه، لذلك يبقى.'], waiting: ['The record waits for an approval.', 'السجل بانتظار الموافقة.'],
+  not_reversible: ['This record cannot be reversed, or it is reversed already.', 'لا يمكن عكس هذا السجل أو أنه معكوس مسبقاً.'], already: ['You have already approved.', 'لقد وافقت مسبقاً.'], needs_comment: ['Write a comment.', 'اكتب تعليقاً.'], sign_in_wrong: ['User name or password is wrong, or the account is locked for some minutes.', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو أن الحساب مقفل لبضع دقائق.'],
+  op_eq: ['is', 'يساوي'], op_ne: ['is not', 'لا يساوي'], op_lt: ['less than', 'أقل من'], op_le: ['at most', 'لا يزيد عن'], op_gt: ['more than', 'أكبر من'], op_ge: ['at least', 'لا يقل عن'], op_contains: ['contains', 'يحتوي على'], op_empty: ['is empty', 'فارغ'], op_filled: ['is not empty', 'غير فارغ'],
+} satisfies Record<string, [string, string]>
+export type Word = keyof typeof TEXTS
+
+export class Text {
+  constructor(readonly language: Language, readonly currency: string, readonly timezone: string) {}
+
+  private get locale() {
+    return this.language === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB'
+  }
+
+  say(word: Word, values: { n?: string | number; m?: string | number } = {}): string {
+    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', String(values.n ?? '')).replace('{m}', String(values.m ?? ''))
+  }
+
+  /** The word when there is one, otherwise the text itself. */
+  maybe(word: string): string {
+    return word in TEXTS ? this.say(word as Word) : word.replaceAll('_', ' ')
+  }
+
+  label(x: Labels): string {
+    return this.language === 'ar' ? x.label_ar : x.label
+  }
+
+  plural(e: Entity): string {
+    return this.language === 'ar' ? e.plural_ar : e.plural
+  }
+
+  amount(value: string | number, digits?: number, currency = false): string {
+    const style = currency ? { style: 'currency' as const, currency: this.currency } : { minimumFractionDigits: digits, maximumFractionDigits: digits ?? 6 }
+    return new Intl.NumberFormat(this.locale, style).format(value as Intl.StringNumericLiteral)
+  }
+
+  date(day: string): string {
+    return new Intl.DateTimeFormat(this.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`))
+  }
+
+  time(utc: string): string {
+    return new Intl.DateTimeFormat(this.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: this.timezone }).format(new Date(`${utc}Z`))
+  }
+
+  show(field: Field, value: Value, name = ''): string {
+    if (value === null || value === undefined || value === '') return ''
+    if (field.values.length) {
+      const known = field.values.find(v => String(v.value) === String(value))
+      return known ? this.label(known) : String(value)
+    }
+    switch (field.type) {
+      case 'boolean': return this.say(value ? 'yes' : 'no')
+      case 'date': return this.date(String(value))
+      case 'datetime': return this.time(String(value))
+      case 'reference': return name || `#${value}`
+      case 'integer': return field.format === 'percent' ? `${this.amount(value as number)} %` : this.amount(value as number)
+      case 'decimal': return field.format === 'percent' ? `${this.amount(String(value))} %` : this.amount(String(value), field.scale, field.format === 'currency')
+      default: return String(value)
+    }
+  }
+
+  refusal(e: Refusal): string {
+    if (e.reasons.length) return e.reasons.map(r => (r === 'duplicate' ? this.say('duplicate') : r)).join(' ')
+    const word = { sign_in: 'sign_in_wrong', comment: 'needs_comment' }[e.code] ?? e.code
+    return word in TEXTS ? this.say(word as Word) : e.message
+  }
+
+  /** Why the server refused one value. */
+  wrong(code: string, field?: Field): string {
+    const limit = { too_long: field?.length, too_short: field?.min, too_small: field?.min, too_large: field?.max }[code]
+    return code in TEXTS ? this.say(code as Word, { n: String(limit ?? '') }) : code
+  }
+}
+
+/** The clock of the time zone of the application, as an input field shows it, from a UTC time. */
+export function localTime(utc: string, timezone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(`${utc}Z`))
+  const part = (type: string) => parts.find(p => p.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`
+}
+
+/** The UTC time of a clock time in the time zone of the application. */
+export function utcTime(local: string, timezone: string): string {
+  const wanted = Date.parse(`${local}Z`)
+  if (Number.isNaN(wanted)) return ''
+  const shown = (at: number) => Date.parse(`${localTime(new Date(at).toISOString().slice(0, 19), timezone)}Z`)
+  let at = wanted
+  for (let i = 0; i < 2; i++) at += wanted - shown(at) // the second time for days on which the clock changes
+  return new Date(at).toISOString().slice(0, 19)
+}
+
+export interface Shared { meta: Meta; text: Text; reload: () => Promise<void>; tell: (message: string) => void }
+export const Context = createContext<Shared | null>(null)
+export function useApp(): Shared {
+  const found = useContext(Context)
+  if (!found) throw new Error('Outside the application.')
+  return found
+}

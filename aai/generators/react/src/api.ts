@@ -1,0 +1,45 @@
+import type { Ask } from './types'
+
+/** The server refused a request. `fields` says for each field why. */
+export class Refusal extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly fields: Record<string, string> = {}, readonly reasons: string[] = []) {
+    super(message)
+  }
+}
+
+let expired = () => {}
+/** What to do when the session has ended. */
+export function onExpired(job: () => void) {
+  expired = job
+}
+
+export async function api<T>(method: string, path: string, body?: unknown, key?: string): Promise<T> {
+  // The session is in a cookie that scripts cannot read; the extra header proves that the request comes from this page.
+  const headers: Record<string, string> = { 'X-Requested-With': 'app', Accept: 'application/json' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (key) headers['Idempotency-Key'] = key
+  let answer: Response
+  try {
+    answer = await fetch(`/api/${path}`, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) })
+  } catch {
+    throw new Refusal(0, 'offline', 'The server does not answer.')
+  }
+  const data = await answer.json().catch(() => ({}))
+  if (answer.ok) return data as T
+  const error = data.error ?? {}
+  if (answer.status === 401 && error.code === 'session') expired()
+  throw new Refusal(answer.status, error.code ?? 'server', error.message ?? 'The server could not do this.', error.fields ?? {}, error.reasons ?? [])
+}
+
+export function query(values: Record<string, string>): string {
+  const text = new URLSearchParams(Object.entries(values).filter(([, v]) => v !== '')).toString()
+  return text && `?${text}`
+}
+
+export const asked = (ask: Partial<Ask>): string => query({
+  filter: ask.filter?.length ? JSON.stringify(ask.filter) : '', q: ask.q ?? '', sort: ask.sort ?? '', dir: ask.dir ?? '',
+  page: ask.page ? String(ask.page) : '', size: ask.size ? String(ask.size) : '',
+})
+
+/** One key for one intention, so a second click or a repeated request does nothing twice. */
+export const intention = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')

@@ -1,0 +1,131 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import type { Entity, Meta } from '../src/types'
+
+const ADMIN = process.env.APP_ADMIN_PASSWORD ?? ''
+const mark = Date.now().toString(36)
+const KEEPER = { name: `keeper-${mark}`, password: `Browser-check-${mark}` }
+
+async function signIn(page: Page, name: string, password: string) {
+  await page.goto('/')
+  await page.getByLabel('User name').fill(name)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('navigation', { name: 'Menu' })).toBeVisible()
+}
+
+async function clean(page: Page, where: string) {
+  await expect(page.getByText(/^(Loading…|جارٍ التحميل…)$/)).toHaveCount(0)
+  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  expect(found.violations.map(v => `${where}: ${v.id} ${v.nodes.map(n => n.target).join(' ')}`)).toEqual([])
+}
+
+const errors: string[] = []
+test.beforeEach(({ page }) => {
+  errors.length = 0
+  page.on('pageerror', e => errors.push(String(e)))
+  page.on('console', m => m.type() === 'error' && !m.text().includes('Failed to load resource') && errors.push(m.text()))
+})
+test.afterEach(() => expect(errors).toEqual([]))
+
+test('the administrator adds a unit and a person who has every role', async ({ page }) => {
+  await signIn(page, 'admin', ADMIN)
+  await page.getByRole('link', { name: 'People and units' }).click()
+  await page.getByRole('button', { name: 'New: Unit' }).click()
+  await page.getByLabel('Code').fill(`C-${mark}`)
+  await page.getByLabel('Name', { exact: true }).fill('Head office')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: `C-${mark}` })).toBeVisible()
+  await page.getByRole('button', { name: 'New: Person' }).click()
+  const box = page.getByRole('dialog')
+  await box.getByLabel('User name').fill(KEEPER.name)
+  await box.getByLabel('Name', { exact: true }).fill('Keeper')
+  await box.getByLabel('Unit').selectOption({ label: `C-${mark} Head office` })
+  await box.getByLabel('Password').fill('First-password-9876')
+  for (const role of await box.getByRole('group', { name: 'Roles' }).getByRole('checkbox').all()) await role.check()
+  await clean(page, 'person form')
+  await box.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: KEEPER.name })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  // The person must choose an own password first.
+  await page.getByLabel('User name').fill(KEEPER.name)
+  await page.getByLabel('Password').fill('First-password-9876')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByLabel('Present password').fill('First-password-9876')
+  await page.getByLabel('New password').fill(KEEPER.password)
+  await page.getByRole('button', { name: 'Change password' }).click()
+  await expect(page.getByRole('navigation', { name: 'Menu' })).toBeVisible()
+})
+
+for (const language of ['English', 'Arabic', 'English, dark']) {
+  test(`every page of the menu is accessible: ${language}`, async ({ page }) => {
+    await signIn(page, 'admin', ADMIN)
+    if (language === 'Arabic') {
+      await page.getByRole('button', { name: 'العربية' }).click()
+      await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    }
+    if (language === 'English, dark') await page.getByRole('button', { name: 'Light or dark' }).click()
+    const all = async () => page.locator('#menu a').evaluateAll(links => links.map(a => a.getAttribute('href')!))
+    for (const path of [...await all(), '/account', '/notes']) {
+      await page.goto(path)
+      await clean(page, path)
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
+      expect(wide, `${path} is wider than the window`).toBe(false)
+    }
+  })
+}
+
+const simple = (e: Entity) => e.can.create && !e.screen.hidden && Object.values(e.fields).every(f => !(f.required && f.writable && f.type === 'reference')) && e.fields[e.title[0]!]?.type === 'text'
+
+test('a record is created, found, changed and stays after a reload', async ({ page }) => {
+  await signIn(page, KEEPER.name, KEEPER.password)
+  const meta = await (await page.request.get('/api/meta')).json() as Meta
+  const [name, e] = Object.entries(meta.entities).find(([, x]) => simple(x))!
+  await page.goto(`/e/${name}`)
+  await page.getByRole('link', { name: 'New', exact: true }).click()
+  await page.getByRole('button', { name: 'Save' }).click() // empty: every needed field says so
+  await expect(page.getByRole('alert')).toContainText('A value is needed.')
+  await clean(page, `${name}: empty form`)
+  const title = e.title[0]!
+  const fill = async (word: string) => {
+    for (const [n, f] of Object.entries(e.fields)) {
+      if (!f.writable || (!f.required && n !== title)) continue
+      const input = page.getByLabel(f.label, { exact: true }).first()
+      if (f.values.length) await input.selectOption(String(f.values[0]!.value))
+      else if (f.type === 'boolean') await input.selectOption('true')
+      else if (f.type === 'date') await input.fill('2030-06-15')
+      else if (f.type === 'datetime') await input.fill('2030-06-15T09:30')
+      else if (f.type === 'text') await input.fill(`${word}${n}`.slice(0, f.length || 40))
+      else await input.fill(String(Math.max(1, Number(f.min ?? 1))))
+    }
+  }
+  await fill(`a${mark}`)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible()
+  await clean(page, `${name}: record`)
+  await page.goto(`/e/${name}`)
+  await page.getByRole('searchbox').fill(`a${mark}`)
+  await page.getByRole('searchbox').press('Enter')
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+  await page.locator('tbody a').first().click()
+  await page.getByRole('button', { name: 'Edit' }).click()
+  const changed = `b${mark}`
+  await page.getByLabel(e.fields[title]!.label, { exact: true }).first().fill(changed)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(changed)
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(changed)
+})
+
+test('on a telephone the menu opens and nothing is wider than the window', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 })
+  await page.goto('/')
+  await page.getByLabel('User name').fill('admin')
+  await page.getByLabel('Password').fill(ADMIN)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.locator('#menu a').nth(1).click()
+  await expect(page.locator('#menu')).toBeHidden()
+  await clean(page, 'telephone')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+})
