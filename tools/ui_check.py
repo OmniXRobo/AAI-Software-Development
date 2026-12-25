@@ -22,11 +22,11 @@ from pathlib import Path
 
 PW = "Str0ng!Passw0rd#1"
 PAGES = ["dashboard", "command", "scorecard", "pipeline", "workflow", "approvals", "projects", "applications", "graph",
-         "requirements", "reverse", "modernization", "rules", "datamodel", "flows", "matrix", "masterdata", "architecture", "uiux", "workspace",
+         "requirements", "blueprint", "reverse", "modernization", "rules", "datamodel", "flows", "matrix", "masterdata", "architecture", "uiux", "workspace",
          "technology", "database", "integration", "sourcecontrol", "tfs", "cicd", "deployments", "testing", "security",
          "performance", "defects", "reports", "maps", "standup", "blockers", "identities", "notifications", "agents",
          "llm", "gpu", "voice", "support", "scheduler", "users", "roles", "audit", "settings", "health", "backup",
-         "versions", "help"]
+         "versions", "help", *(f"blueprint:{part}" for part in ("tables", "screens", "menu", "dashboard", "flows", "rules", "roles", "connections", "technology", "versions", "build", "document"))]
 
 
 def seed(f) -> dict[str, int]:
@@ -103,6 +103,8 @@ def seed(f) -> dict[str, int]:
     for i in range(12):
         f.gateway._usage("coder", "local-ollama", "default", type("R", (), {
             "prompt_tokens": 2000 + i, "completion_tokens": 300, "latency_ms": 9000 + i * 50})(), None)
+    from aai.generators import references
+    f.models.save(ids[0], "blueprint", "application", "HR Management", references.REFERENCES["hrms"](), by="omar")
     return {"project": ids[0], "pipeline": pipe}
 
 
@@ -181,14 +183,18 @@ def main() -> int:
                     where["page"] = "dashboard"
                     if args.axe:
                         page.evaluate(args.axe.read_text(encoding="utf-8"))
-                    for key in pages:
-                        where["page"] = key
+                    for name in pages:
+                        key, _, part = name.partition(":")
+                        where["page"] = name
                         page.evaluate("k => { location.hash = '#/' + k; }", key)
                         try:
                             page.wait_for_load_state("networkidle", timeout=8000)
                         except Exception:  # noqa: BLE001 - a page that polls quickly is still drawn
                             pass
                         page.wait_for_timeout(120)
+                        if part:  # a part of the page behind a tab
+                            page.locator(f"[data-testid=bp-tab-{part}]").first.click()
+                            page.wait_for_timeout(300)
                         got = page.evaluate(INSPECT)
                         n += 1
                         if got["raw"]:
@@ -200,13 +206,13 @@ def main() -> int:
                         if lang == "ar":
                             latin = [w for w in got["words"] if re.search(r"[A-Za-z]{3}", w) and not re.search(r"[\u0600-\u06ff]", w)]
                             if latin:
-                                untranslated[key] = sorted(set(latin))[:40]
+                                untranslated[name] = sorted(set(latin))[:40]
                         if args.axe:
                             for v in page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa']})).violations"
                                                    ".map(v => ({id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 4).map(n => n.html.slice(0, 160)), n: v.nodes.length}))"):
                                 note("accessibility", v["id"], impact=v["impact"], nodes=v["nodes"], count=v["n"])
                         if not args.no_shots:
-                            page.screenshot(path=str(args.out / f"{key.replace('/', '-')}-{lang}-{theme}-{width}.jpg"),
+                            page.screenshot(path=str(args.out / f"{name.replace('/', '-').replace(':', '-')}-{lang}-{theme}-{width}.jpg"),
                                             type="jpeg", quality=70)
                     ctx.close()
         browser.close()

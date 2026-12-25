@@ -83,7 +83,7 @@
     el.addEventListener("dragend", () => { held = null; el.classList.remove("held"); document.querySelectorAll(".drop-here").forEach((x) => x.classList.remove("drop-here")); });
     el.addEventListener("keydown", (e) => {
       const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: S.lang === "ar" ? 1 : -1, ArrowRight: S.lang === "ar" ? -1 : 1 }[e.key];
-      if (!e.altKey || !step || e.target !== el) return;
+      if (!e.altKey || !step || (e.target !== el && e.target.dataset.handle !== "own")) return;
       e.preventDefault(); e.stopPropagation();
       const at = index + step;
       if (at >= 0 && at < zone.get().length) move(d, zone, index, zone, step > 0 ? at + 1 : at);
@@ -278,7 +278,8 @@
     const zones = modules().map((m, i) => ({ group: "entry", get: () => modules()[i].entities, set: (a) => { modules()[i].entities = a; } }));
     const entry = (zone, n, i) => item(d, zone, i, h("div", { class: `ds-row${((d.body.screens || {})[n] || {}).hidden ? " unseen" : ""}`, tabindex: "0", role: "listitem", testid: `ds-entry-${n}` }, h("b", {}, said({ label: entFacts(d, n).plural, label_ar: entFacts(d, n).plural_ar }, n)), ((d.body.screens || {})[n] || {}).hidden ? h("span", { class: "muted small" }, t("d_hidden")) : null,
       d.readonly ? null : h("select", { class: "ds-to", "aria-label": `${t("d_moves")}: ${entName(d, n)}`, onchange: (e) => { const to = e.target.value; d.change(() => { modules().forEach((m) => { m.entities = m.entities.filter((x) => x !== n); }); if (to) modules().find((m) => m.key === to).entities.push(n); }); } }, h("option", { value: "" }, t("d_no_group")), modules().map((m) => h("option", { value: m.key, selected: m.entities.includes(n) }, said(m, m.key))))));
-    d.paint = () => canvas.replaceChildren(h("div", { class: "card" }, h("p", { class: "muted small" }, t("d_menu_note"), " ", t("d_drag")), drop(d, order, h("div", { class: "ds-modules", testid: "ds-modules" }, modules().map((m, i) => item(d, order, i, tile("ds-module", d.sel.module === m.key, () => { d.sel.module = m.key; d.draw(); }, `ds-module-${m.key}`, h("h4", {}, said(m, m.key)),
+    d.paint = () => canvas.replaceChildren(h("div", { class: "card" }, h("p", { class: "muted small" }, t("d_menu_note"), " ", t("d_drag")), drop(d, order, h("div", { class: "ds-modules", testid: "ds-modules" }, modules().map((m, i) => item(d, order, i, h("section", { class: `ds-module${d.sel.module === m.key ? " on" : ""}`, "aria-label": said(m, m.key) },
+      h("button", { type: "button", class: "btn ghost small", "data-handle": "own", "aria-pressed": String(d.sel.module === m.key), testid: `ds-module-${m.key}`, onclick: () => { d.sel.module = m.key; d.draw(); } }, h("b", {}, said(m, m.key))),
       drop(d, zones[i], h("div", { class: "ds-rows", role: "list", testid: `ds-module-zone-${m.key}` }, m.entities.map((n, k) => entry(zones[i], n, k)), m.entities.length ? null : h("p", { class: "muted small ds-hint" }, t("d_empty_zone"))))))))),
     act(d, t("d_add_module"), "ds-add-module", async () => { const key = await newName(t("d_add_module"), modules().map((m) => m.key)); if (key) { d.sel.module = key; d.change(() => { d.body.modules = [...modules(), { key, label: words(key), entities: [] }]; }); } }),
     rest.get().length ? [h("h4", {}, t("d_no_group")), drop(d, rest, h("div", { class: "ds-rows", role: "list" }, rest.get().map((n, i) => entry(rest, n, i))))] : null));

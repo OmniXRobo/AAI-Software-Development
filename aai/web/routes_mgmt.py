@@ -7,6 +7,7 @@ the projects the signed-in user is assigned to (administrators see all).
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Literal
@@ -320,6 +321,15 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
             testing_now[pid] |= {"ended": True, "error": error}
         threading.Thread(target=work, daemon=True, name=f"performance-{pid}").start()
         return {"started": True}
+
+    @app.get("/api/projects/{pid}/performance/reports/{name}")
+    def performance_report(pid: int, name: str, ctx: Any = Depends(need("project.read"))) -> Any:
+        """The figures (JSON) or every single request (JTL) of one test."""
+        check_project(ctx, pid)
+        folder = (f.orchestrator.workspace(pid) / performance_tests.REPORTS).resolve()
+        if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-z0-9-]{1,40}\.(json|jtl)", name) or (folder / name).resolve().parent != folder or not (folder / name).is_file():
+            raise HTTPException(404, "There is no such report.")
+        return FileResponse(folder / name, media_type="application/octet-stream", filename=name)
 
     @app.get("/api/projects/{pid}/deployments")
     def deployments(pid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:

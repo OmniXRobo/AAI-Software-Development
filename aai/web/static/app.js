@@ -786,13 +786,14 @@
           checks: a.checks.map((c) => `${c.who} ${c.status}${c.ok ? "" : " \u2717"}`).join(", "), ok: a.ok ? "pass" : "FAIL" })), null, "access-table")) : null,
       ver.screenshots.length ? h("div", { class: "shots" }, ver.screenshots.map((x) => h("a", { href: `/api/pipelines/${id}/evidence-shots/${x.file}`, target: "_blank", rel: "noopener", title: x.page },
         h("img", { src: `/api/pipelines/${id}/evidence-shots/${x.file}`, alt: x.page, class: "shot" })))) : null) : null;
+    const repairs = window.AAI.repairList(ver.repairs || [], p.stages);
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
     const view = h("div", { testid: "pipeline-view" }, head.el, report,
       h("div", { class: "card" }, h("h3", {}, t("all_stages")), h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
-      verCard,
+      verCard, repairs,
       acTree.stories.length ? h("div", { class: "card", testid: "pipeline-criteria" }, h("h3", {}, t("ac_title")), criteriaTree(acTree)) : null,
       screensCard,
       h("div", { class: "card", testid: "change-requests" }, h("h3", {}, t("change_requests")),

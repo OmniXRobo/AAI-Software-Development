@@ -103,11 +103,7 @@
     h("div", { class: "card" }, h("h3", {}, t("q_runs")), d.runs.length ? d.runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data"))));
   });
 
-  PAGES.performance = (page) => projectPicker(page, async (pid, body) => {
-    const d = await api("GET", `/api/projects/${pid}/performance`);
-    body.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("q_stages")), table(["title", "status", "finished_at", "evidence"], d.stages)),
-      h("div", { class: "card" }, h("h3", {}, t("q_perf_runs")), d.runs.length ? d.runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data"))));
-  });
+  window.AAI.evidenceRow = evidenceRow; // also used by performance.js
 
   PAGES.deployments = (page) => projectPicker(page, async (pid, body) => {
     const d = await api("GET", `/api/projects/${pid}/deployments`);

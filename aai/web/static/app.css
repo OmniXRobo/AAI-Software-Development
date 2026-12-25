@@ -701,7 +701,7 @@ table.report td:nth-child(2) { white-space: nowrap; }
 @media (max-width: 1200px) { .ds, .ds.two-parts, .ds.left-only { grid-template-columns: minmax(0, 1fr); } .ds-panel, .ds-side { max-height: none; position: static; } .bp-bar { position: static; } }
 .ds-rows { display: grid; gap: .3rem; margin-bottom: .7rem; min-height: 1.6rem; border-radius: var(--radius-s); }
 .ds-row { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: baseline; padding: .4rem .6rem; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface); overflow-wrap: anywhere; }
-.ds-row[role="button"], .ds-cell, .ds-column, .ds-report, .ds-module { cursor: pointer; } [data-item] { touch-action: manipulation; } [data-item][draggable="true"] { cursor: grab; }
+.ds-row[role="button"], .ds-cell, .ds-column, .ds-report { cursor: pointer; } [data-item] { touch-action: manipulation; } [data-item][draggable="true"] { cursor: grab; }
 .ds-row.on, .ds-cell.on, .ds-column.on, .ds-report.on, .ds-module.on, .ds-section.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .ds-row select.ds-to { width: auto; min-height: 1.7rem; margin-inline-start: auto; font-size: .85rem; padding: .1rem .4rem; }
 .held { opacity: .45; } .drop-here { outline: 2px dashed var(--primary); outline-offset: 3px; } .unseen { opacity: .4; border-style: dashed; }
@@ -725,3 +725,11 @@ table.report td:nth-child(2) { white-space: nowrap; }
 .ds-matrix td select { font-size: .82rem; min-height: 1.7rem; padding: .1rem .3rem; min-width: 7.8rem; } .ds-matrix th[scope="row"] { position: sticky; inset-inline-start: 0; background: var(--surface); z-index: 1; }
 .bp-bar .spacer, .bp-point .spacer { flex: 1 1 0; } .bp-body .row .check, .ds-panel .check { margin-bottom: 0; } .ds-panel .check, .ds-props > .row { margin-bottom: .45rem; } .ds-side .row { margin-bottom: .7rem; } .ds-panel h4:first-child, .ds-side h4:first-child, .ds-props h4 { margin-top: 0; }
 .bp-body > .row { margin-bottom: .85rem; }
+
+/* ---- load tests ---- */
+.pf-graphs { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); margin: 1rem 0; }
+.pf-graph { margin: 0; min-width: 0; } .pf-graph figcaption { display: flex; justify-content: space-between; gap: .5rem; font-size: .88rem; font-weight: 600; min-height: 1.4rem; } .pf-now { font-weight: 500; font-variant-numeric: tabular-nums; }
+.pf-plot { position: relative; } .pf-plot svg { display: block; width: 100%; height: 110px; } .pf-top { position: absolute; top: -2px; inset-inline-start: 2px; background: var(--surface); padding: 0 .2rem; }
+.pf-foot { display: flex; justify-content: space-between; }
+.pf-line { fill: none; stroke: var(--good-mark); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; } .pf-line.errors { stroke: var(--bad-mark); }
+.pf-axis, .pf-cursor { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; } .pf-dot { fill: var(--good-mark); stroke: var(--surface); stroke-width: 2; vector-effect: non-scaling-stroke; } .pf-dot.errors { fill: var(--bad-mark); }

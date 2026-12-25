@@ -38,7 +38,7 @@
     b_verify: "بناء التطبيق وفحصه", b_verifying: "يبني AAI التطبيق ويختبره ويشغّله ويفحصه. يستغرق هذا بضع دقائق.", b_results: "نتيجة آخر فحص", b_verify_failed: "تعذر تشغيل الفحص", area: "المجال", check: "الفحص", detail: "التفاصيل", b_docs_note: "المخطط كله كنص، للأجزاء التي ليس لها صفحة خاصة مثل الشخصيات والمصطلحات.",
   });
   Object.assign(window.LABEL_EN, { not_executed: "Not executed", not_applicable: "Not applicable", passed: "Passed", postgresql: "PostgreSQL" });
-  Object.assign(window.LABEL_AR, { not_executed: "لم يُنفَّذ", not_applicable: "لا ينطبق", passed: "ناجح", proposed: "مقترح" });
+  Object.assign(window.LABEL_AR, { decided_by: "قرّره", not_executed: "لم يُنفَّذ", not_applicable: "لا ينطبق", passed: "ناجح", proposed: "مقترح" });
 
   const STATEMENTS = ["requirements", "assumptions", "risks", "security_requirements", "test_scenarios", "acceptance_criteria", "deployment_requirements", "documentation_requirements"];
   const nameOf = (p) => t(p === "requirements" ? "requirements_of" : p);

@@ -1807,7 +1807,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                       for r in (ev.get("browser") or {}).get("pages") or []]},
                 "screenshots": shots, "comparison": ev.get("comparison", {}),
                 "platform": {"false_claims": pc.get("false_claims", 0), "recoveries": pc.get("recoveries", 0),
-                             "fix_cycles": pc.get("fix_cycles", 0)}}
+                             "fix_cycles": pc.get("fix_cycles", 0)}, "repairs": pc.get("repairs") or []}
 
     @app.get("/api/pipelines/{pid}/evidence-shots/{name}")
     def pipeline_evidence_shot(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:

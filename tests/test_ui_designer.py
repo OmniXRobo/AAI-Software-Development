@@ -42,7 +42,7 @@ def names(pg, box, start_of):
 
 def drag(pg, what, where, x=0.5, y=0.5):
     box = pg.locator(BY(where)).bounding_box()
-    pg.locator(BY(what)).drag_to(pg.locator(BY(where)), target_position={"x": box["width"] * x, "y": box["height"] * y})
+    pg.locator(BY(what)).drag_to(pg.locator(BY(where)), source_position={"x": 12, "y": 12}, target_position={"x": box["width"] * x, "y": box["height"] * y})
 
 
 @pytest.mark.parametrize("name", sorted(references.REFERENCES))
@@ -230,3 +230,14 @@ def test_versions_are_compared_and_the_preview_shows_every_file(app, page):  # n
     page.click(BY("bp-choose-spring"))
     page.wait_for_selector(BY("bp-stack-spring") + ".on")
     assert saved(f, page)["stack"]["framework"] == "spring"
+
+
+def test_the_menu_is_arranged(app, page):  # noqa: F811
+    f = app[0]
+    start(f)
+    show(page, "menu")
+    drag(page, "ds-entry-country", "ds-module-zone-people", 0.5, 0.05)
+    page.focus(BY("ds-module-setup"))
+    page.keyboard.press("Alt+ArrowLeft")
+    body = saved(f, page)
+    assert [m["key"] for m in body["modules"]] == ["setup", "people"] and body["modules"][1]["entities"][0] == "country"
