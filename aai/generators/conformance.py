@@ -540,17 +540,146 @@ def visa(w: World, set_back: Callable[[str, int, int], None]) -> list[Check]:
             ("Workflow: third check by condition, reject", risky), ("Workflow: time limit", limit), ("Deleting is not permitted or not possible", never)]
 
 
+class NotExecuted(Exception):
+    """The check could not be made for this application; the message says why."""
+
+
+def _sample(f: dict[str, Any], refs: dict[str, int], variant: int, place: int) -> Any:
+    """A value that fits the field. The variants differ in the dates, because rules often compare them."""
+    if f["values"]:
+        return f["values"][0]["value"]
+    kind = f["type"]
+    if kind == "reference":
+        return refs.get(f["to"])
+    if kind in ("date", "datetime"):
+        day = {0: "2030-06-01", 1: f"2030-{min(12, 1 + place):02d}-01", 2: f"2030-{max(1, 12 - place):02d}-01", 3: "2020-06-01"}[variant]
+        return day if kind == "date" else f"{day}T09:00:00"
+    if kind in ("integer", "decimal"):
+        low, high = f["min"] if f["min"] is not None else 1, f["max"]
+        number = max(low, 1) if high is None else min(max(low, 1), high)
+        return int(number) if kind == "integer" else str(number)
+    if kind == "boolean":
+        return bool(f["default"])
+    text = {"email": "person@example.com", "url": "https://example.com/"}.get(kind) or {"email": "person@example.com", "url": "https://example.com/", "phone": "+971501234567"}.get(f["format"]) or "Sample"
+    return text[: f["length"] or None]
+
+
+def samples(c: Client, app: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    """One record in every table, parents first. Gives the records and, for the others, why there is none."""
+    made: dict[str, dict[str, Any]] = {}
+    refused_: dict[str, str] = {}
+    left = [n for n in app["entities"]]
+    while left:
+        ready = [n for n in left if all(f["to"] in made or f["to"] == n and not f["required"] for f in app["entities"][n]["fields"].values()
+                                        if f["type"] == "reference" and f["required"] and not f["given"])]
+        if not ready:
+            refused_ |= {n: "a table that it needs has no record" for n in left}
+            break
+        # A table with an optional reference waits while its target can still come.
+        name = min(ready, key=lambda n: sum(f["to"] in left and f["to"] != n for f in app["entities"][n]["fields"].values() if f["type"] == "reference"))
+        left.remove(name)
+        entity, refs = app["entities"][name], {k: v["id"] for k, v in made.items()}
+        for variant in range(4):
+            values = {n: _sample(f, refs, variant, i) for i, (n, f) in enumerate(entity["fields"].items()) if not f["given"]}
+            status, got = c.ask("POST", f"records/{name}", {"values": {k: v for k, v in values.items() if v is not None}})
+            if status == 201:
+                made[name] = got
+                break
+            refused_[name] = f"{status} {json.dumps(got.get('error', got) if isinstance(got, dict) else str(got))[:300]}"
+        if name in made:
+            refused_.pop(name, None)
+    return made, refused_
+
+
+def every(w: World, app: dict[str, Any]) -> list[Check]:
+    """Checks that follow from the blueprint alone, for every application."""
+    made: dict[str, dict[str, Any]] = {}
+    people: dict[str, Client] = {}
+
+    def access() -> None:
+        wrong = []
+        for i, (role, r) in enumerate(app["roles"].items()):
+            people[role] = c = w.person(f"role-{i}", "A-SALES", role)
+            for n, e in app["entities"].items():
+                may = {op: "*" in who or bool(set(who) & set(r["includes"])) for op, who in e["access"].items()}
+                if (c.ask("GET", f"records/{n}")[0] == 200) != may["read"]:
+                    wrong.append(f"{role} reads {n}: should be {'permitted' if may['read'] else 'refused'}")
+                if (c.ask("POST", f"records/{n}", {"values": {"no_such_field": 1}})[0] == 403) == may["create"]:
+                    wrong.append(f"{role} creates {n}: should be {'permitted' if may['create'] else 'refused'}")
+            for key, report in app["reports"].items():
+                may_see = "*" in report["roles"] or bool(set(report["roles"]) & set(r["includes"]))
+                if (c.ask("GET", f"reports/{key}")[0] == 200) != may_see:
+                    wrong.append(f"{role} opens report {key}: should be {'permitted' if may_see else 'refused'}")
+        assert not wrong, "; ".join(wrong)
+
+    def create() -> None:
+        c = people["*"] = w.person("everything", "A-SALES", *app["roles"])
+        got, why = samples(c, app)
+        made.update(got)
+        bad = {n: x for n, x in why.items() if x.startswith("5")}
+        assert not bad, bad
+        why = {n: x for n, x in why.items() if app["entities"][n]["access"]["create"]}
+        if why:
+            raise NotExecuted(f"{len(made)} of {len(app['entities'])} tables got a sample record. Not: " + "; ".join(f"{n}: {x}" for n, x in why.items()))
+
+    def change() -> None:
+        c, tried = people["*"], 0
+        for n, one in made.items():
+            e = app["entities"][n]
+            status, seen = c.ask("GET", f"records/{n}/{one['id']}")
+            if status == 404 and "*" not in e["access"]["read"] and not e["access"]["read"]:
+                continue
+            equal(status, 200, f"{n} after creating")
+            for k, v in one["values"].items():
+                if not e["fields"][k]["rollup"]:
+                    equal(seen["values"].get(k), v, f"{n}.{k} after reading again")
+            if e["access"]["update"] and seen["state"] not in e["locked_states"]:
+                got = c.ask("PUT", f"records/{n}/{one['id']}", {"version": seen["version"], "values": {}})
+                if got[0] == 200:
+                    refused(c.ask("PUT", f"records/{n}/{one['id']}", {"version": seen["version"] - 1, "values": {}}), 409, "conflict")
+                    tried += 1
+        if not tried:
+            raise NotExecuted("There is no record that may be changed.")
+
+    def needed() -> None:
+        c = people["*"]
+        for n, e in app["entities"].items():
+            need = [k for k, f in e["fields"].items() if f["required"] and not f["given"] and f["default"] is None]
+            if need and e["access"]["create"]:
+                status, got = c.ask("POST", f"records/{n}", {"values": {}})
+                equal(status, 422, f"{n} without values")
+                assert set(need) <= set(got["error"]["fields"]), f"{n}: {got}"
+
+    def steps() -> None:
+        wrong = []
+        for n, one in made.items():
+            flow = app["entities"][n]["workflow"]
+            state, now = one["state"], people["*"].ask("GET", f"records/{n}/{one['id']}")[1].get("version", 1)
+            for t, step in (flow["transitions"] if flow else {}).items():
+                if state in step["from"]:
+                    for role, r in app["roles"].items():
+                        if not set(step["roles"]) & set(r["includes"]) and people[role].act(n, one["id"], t, "check", version=now)[0] not in (403, 404):
+                            wrong.append(f"{role} may do {t} on {n}")
+        assert not wrong, "; ".join(wrong)
+
+    return [("Access: every role, table and report as approved", access), ("Every table takes a record", create), ("Every record: read again, change, conflict", change),
+            ("Every table: needed values", needed), ("Every first workflow step: only the approved roles", steps)]
+
+
 SCENARIOS = {"hrms": hrms, "procurement": procurement, "visa": visa}
 
 
 def run(base: str, name: str, app: dict[str, Any], set_back: Callable[[str, int, int], None]) -> list[dict[str, str]]:
-    """``set_back(entity, id, hours)`` moves the times in the workflow of a record into the past and runs the regular job."""
+    """``name``: a reference application with its own checks, or empty for any other one. ``set_back(entity, id, hours)`` moves the times
+    in the workflow of a record into the past and runs the regular job."""
     w = World(base)
     out = []
-    for title, check in [*SCENARIOS[name](w, set_back), *security(w, app)]:
+    for title, check in [*(SCENARIOS[name](w, set_back) if name else []), *security(w, app), *every(w, app)]:
         try:
             check()
             out.append({"check": title, "result": "passed", "detail": ""})
+        except NotExecuted as e:
+            out.append({"check": title, "result": "not_executed", "detail": str(e)[:1500]})
         except Exception as e:  # noqa: BLE001 - one failed check must not hide the others
             out.append({"check": title, "result": "failed", "detail": f"{type(e).__name__}: {e}"[:1500]})
     return out

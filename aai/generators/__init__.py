@@ -11,12 +11,13 @@ from types import ModuleType
 from typing import Any
 
 from ..engineering import blueprint, datamodel
-from . import aspnet, definition, laravel, output, spring
+from . import aspnet, definition, extras, laravel, output, spring
 
 VERSION = 1
 HERE = Path(__file__).parent
 BACKENDS: dict[str, ModuleType] = {"laravel": laravel, "spring": spring, "aspnet": aspnet}
 FRONT_OWN = ("frontend/src/custom.tsx",)
+PROJECT_OWN = (".gitignore",)  # a project can have one before
 DATABASES = ("postgresql", "sqlite")  # on which the generated applications really run in the tests
 
 
@@ -72,7 +73,8 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     files = {f"backend/{n}": d for n, d in _template(stack, values).items()}
     files |= {f"frontend/{n}": d for n, d in _template("react", values | {"PUBLIC": f"../backend/{BACKENDS[stack].PUBLIC}", "EMPTY": str(stack != "laravel").lower()}).items()}
     files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}
-    return {"files": files, "own": (*BACKENDS[stack].OWN, *FRONT_OWN), "steps": database, "loses": loses, "definition": app}
+    files |= {n: t.encode() for n, t in extras.files(bp, app, stack, values["DATABASE"]).items()}
+    return {"files": files, "own": (*BACKENDS[stack].OWN, *FRONT_OWN, *PROJECT_OWN), "steps": database, "loses": loses, "definition": app}
 
 
 def into(root: Path, bp: dict[str, Any], stack: str, *, preview: bool = False, accept_loss: bool = False) -> dict[str, Any]:

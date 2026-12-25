@@ -128,6 +128,7 @@ return new class extends Migration
 }};
 """
         out[f"database/steps/{i:04d}.pgsql.sql"], out[f"database/steps/{i:04d}.sqlite.sql"] = step["postgresql"], step["sqlite"]
+    out[".gitignore"] = "vendor/\n.env\n*.sqlite*\n.phpunit.cache/\npublic/assets/\npublic/index.html\n"
     out["definition.json"] = json.dumps(app, ensure_ascii=False, indent=1) + "\n"
     for folder in ("storage/app", "storage/framework/cache/data", "storage/framework/views", "storage/framework/sessions", "storage/logs", "bootstrap/cache"):
         out[f"{folder}/.gitignore"] = "*\n!.gitignore\n"

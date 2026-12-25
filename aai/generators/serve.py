@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from .conformance import ADMIN
+from .stacks import STACKS
 
 NOW = "%Y-%m-%dT%H:%M:%S"
 
@@ -30,7 +31,7 @@ def free_port() -> int:
 
 class Running:
     def __init__(self, root: Path, stack: str, env: dict[str, str], port: int, log: Path) -> None:
-        self.root, self.stack, self.env, self.port, self.log = root / "backend", stack, env, port, log
+        self.root, self.stack, self.env, self.port, self.log = root, STACKS[stack], env, port, log
         self.base = f"http://127.0.0.1:{port}"
         self.process: subprocess.Popen | None = None
 
@@ -41,11 +42,9 @@ class Running:
         return done.stdout
 
     def start(self) -> None:
-        words = {"laravel": ["php", "-S", f"127.0.0.1:{self.port}", "-t", "public", "server.php"],
-                 "spring": ["java", "-jar", "target/application.jar"], "aspnet": ["dotnet", "out/Application.dll"]}[self.stack]
-        if self.stack == "laravel":
-            self.command("php", "artisan", "migrate", "--force")
-            self.command("php", "artisan", "app:first")
+        for words in self.stack.prepare:
+            self.command(*words)
+        words = [w.replace("{port}", str(self.port)) for w in self.stack.start]
         self.process = subprocess.Popen(words, cwd=self.root, env=self.env, stdout=self.log.open("wb"), stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
         end = time.monotonic() + 90
         while time.monotonic() < end:
@@ -67,8 +66,7 @@ class Running:
             self.process.wait(20)
 
     def tick(self) -> None:
-        {"laravel": lambda: self.command("php", "artisan", "app:tick"), "spring": lambda: self.command("java", "-jar", "target/application.jar", "tick"),
-         "aspnet": lambda: self.command("dotnet", "out/Application.dll", "tick")}[self.stack]()
+        self.command(*self.stack.tick)
 
     def sql(self, text: str, *values: Any) -> list[tuple]:
         """Directly in the database, for what no person can do: move the time."""
