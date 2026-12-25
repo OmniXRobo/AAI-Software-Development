@@ -958,7 +958,7 @@ public static partial class RuleRuntime
     public static string? Canonical(string kind, object? value)
     {
         if (value is null or "") return null;
-        var text = value is double d ? ((decimal)d).ToString(Plain) : Convert.ToString(value, Plain) ?? "";
+        var text = value is double d ? decimal.Parse(d.ToString("R", Plain), NumberStyles.Float, Plain).ToString(Plain) : Convert.ToString(value, Plain) ?? "";
         switch (kind)
         {
             case "boolean":

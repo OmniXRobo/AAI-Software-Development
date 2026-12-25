@@ -286,7 +286,8 @@ public sealed partial class Records(Database db, Person person)
         var text = v switch
         {
             null => "0",
-            double d => ((decimal)d).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            double d => decimal.Parse(d.ToString("R", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture),
             _ => Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)!,
         };
         return RuleRuntime.Canonical("number", v is double || text.Length > 25 ? Amounts.Rounded(text, 4) : text)!;

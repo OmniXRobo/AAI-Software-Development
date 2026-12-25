@@ -233,7 +233,7 @@ def test_generated_code_answers_like_the_engine(tmp_path, language, tool, run):
     got, expected = done.stdout.splitlines(), [rt.summary(decide(ALL, d, trigger=t, roles=r, today=day)) for d, t, r, day in _samples()]
     assert len(got) == len(expected)
     wrong = [(s, g, e) for s, g, e in zip(_samples(), got, expected) if g != e]
-    assert not wrong, wrong[0]
+    assert not wrong, "\n".join([f"{len(wrong)} differ", *map(str, wrong[0])])
     assert len({e.split(" ")[0] for e in expected}) == 4
 
 
