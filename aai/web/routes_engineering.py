@@ -175,8 +175,9 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
     @app.post("/api/projects/{pid}/models")
     def save_model(pid: int, body: ModelIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
         check_project(ctx, pid)
-        try:
-            mid = f.models.save(pid, body.kind, body.key, body.name, body.body, by=ctx.user.username, source=body.source)
+        before = f.models.versions(pid, body.kind, body.key) if body.kind == "blueprint" else []
+        try:  # a blueprint keeps the note which approved parts it holds, so that they do not replace what was changed since
+            mid = f.models.save(pid, body.kind, body.key, body.name, body.body, by=ctx.user.username, source=body.source or (before[0]["source"] if before else ""))
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         f.audit.record(actor=ctx.user.username, action="model.save", project_id=pid, target=f"{body.kind}:{body.key}", details={"id": mid})

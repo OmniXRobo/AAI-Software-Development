@@ -34,14 +34,17 @@ from ..integrations import tfs as tfs_mod
 from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
 from ..security.rbac import CONFIRMERS, PIPELINE_DECIDERS, STAGE_APPROVERS
+from ..workspace.checkpoints import built
 from ..storage.db import Database, dumps, loads, now_iso
-from . import breakdown, criteria, model_files, template_text
+from . import blueprints, breakdown, criteria, generation, model_files, repairs, template_text
 from . import recovery as recovery_mod
 from . import delivery_report as report_mod
 from .full_auto import FullAuto
+from .generation import Generation
 from ..harness import prereq_gate
 from ..harness.loop import BUILD_AGENTS
-from .. import kits, starters
+from .. import generators, kits, starters
+from ..generators import stacks
 from .artifacts import ARTIFACTS, cross_check, validate
 
 log = logging.getLogger(__name__)
@@ -62,11 +65,11 @@ def _feature_key(story: dict[str, Any]) -> str:
 # Technology choices offered by the "technology" question. ``verify`` are the build/test commands that
 # development must pass (the harness runs them; the executables must be installed on the PC).
 TECH_OPTIONS: list[dict[str, Any]] = [
-    {"id": "dotnet", "label": ".NET 8 (ASP.NET Core MVC / Razor, C#)", "language": "dotnet",
-     "verify": [["dotnet", "build"], ["dotnet", "test"]]},
-    {"id": "java", "label": "Java 17 (Spring Boot, Maven)", "language": "java", "verify": [["mvn", "-q", "verify"]]},
     {"id": "php", "label": "PHP 8 (Laravel, Composer)", "language": "php",
      "verify": [["composer", "install"], ["php", "artisan", "test"]]},
+    {"id": "java", "label": "Java 17 (Spring Boot, Maven)", "language": "java", "verify": [["mvn", "-q", "verify"]]},
+    {"id": "dotnet", "label": ".NET 8 (ASP.NET Core MVC / Razor, C#)", "language": "dotnet",
+     "verify": [["dotnet", "build"], ["dotnet", "test"]]},
     {"id": "node", "label": "Node.js (React front end + Express API)", "language": "javascript",
      "verify": [["npm", "install"], ["npm", "test"]]},
     {"id": "python", "label": "Python (FastAPI + HTML front end)", "language": "python",
@@ -83,38 +86,41 @@ COMMON_DETAILS: list[dict[str, Any]] = [
         "Organisation standard (from docs/standards if present)", "Language community standard",
         "Strict: static analysis and formatting enforced in the build"]},
     {"key": "database", "label": "Database", "multiple": False, "choices": [
-        "Microsoft SQL Server", "Oracle", "PostgreSQL", "MySQL / MariaDB", "IBM DB2", "SQLite (demonstration only)"]},
+        "PostgreSQL", "Microsoft SQL Server", "Oracle", "MySQL / MariaDB", "IBM DB2", "SQLite (demonstration only)"]},
     {"key": "integration", "label": "Integration", "multiple": True, "choices": [
         "REST API with OpenAPI documentation", "SOAP web services (WSDL)", "Red Hat Fuse / Apache Camel routes",
         "ActiveMQ / JMS messaging", "Kafka events", "Transactional outbox table polled by a worker",
         "File exchange (CSV / XML)", "No external integration"]},
     {"key": "authentication", "label": "Sign-in", "multiple": False, "choices": [
-        "Active Directory / LDAP", "OpenID Connect (Keycloak, AD FS)", "Application accounts (hashed passwords)"]},
+        "Application accounts (hashed passwords)", "Active Directory / LDAP", "OpenID Connect (Keycloak, AD FS)"]},
     {"key": "testing", "label": "Testing", "multiple": True, "choices": [
         "Unit tests for every business rule", "API tests", "Playwright UI tests (Python)", "Database integration tests"]},
 ]
 TECH_DETAILS: dict[str, list[dict[str, Any]]] = {
     "dotnet": [
         {"key": "framework", "label": "Framework", "multiple": False, "choices": [
+            generation.label("aspnet"),
             "ASP.NET Core MVC", "ASP.NET Core Razor Pages", "Blazor Server", "ASP.NET Core Web API + Angular",
             "ASP.NET Core Web API + React",
             {"label": starters.STARTERS["dotnet"][1], "verify": starters.STARTERS["dotnet"][0]}]},
         {"key": "version", "label": "Version", "multiple": False, "choices": [".NET 8 (LTS)", ".NET 6", ".NET Framework 4.8"]},
         {"key": "data_access", "label": "Data access", "multiple": False, "choices": [
-            "Entity Framework Core", "Dapper", "ADO.NET"]},
+            "ADO.NET", "Entity Framework Core", "Dapper"]},
     ],
     "java": [
         {"key": "framework", "label": "Framework", "multiple": False, "choices": [
+            generation.label("spring"),
             "Spring Boot (MVC + Thymeleaf)", "Spring Boot (REST) + Angular", "Spring Boot (REST) + React", "Jakarta EE"]},
         {"key": "version", "label": "Version", "multiple": False, "choices": ["Java 17 (LTS)", "Java 21 (LTS)", "Java 11"]},
         {"key": "build_tool", "label": "Build tool", "multiple": False, "choices": [
             {"label": "Maven", "verify": [["mvn", "-q", "verify"]]},
             {"label": "Gradle", "verify": [["gradle", "build"]]}]},
         {"key": "data_access", "label": "Data access", "multiple": False, "choices": [
-            "Spring Data JPA (Hibernate)", "MyBatis", "JDBC templates"]},
+            "JDBC templates", "Spring Data JPA (Hibernate)", "MyBatis"]},
     ],
     "php": [
         {"key": "framework", "label": "Framework", "multiple": False, "choices": [
+            generation.label("laravel"),
             {"label": "Laravel", "verify": [["composer", "install"], ["php", "artisan", "test"]]},
             {"label": "Symfony", "verify": [["composer", "install"], ["php", "bin/phpunit"]]},
             {"label": "Plain PHP with Composer", "verify": [["composer", "install"], ["php", "vendor/bin/phpunit"]]},
@@ -164,7 +170,17 @@ def check_details(option_id: str, details: dict[str, Any]) -> tuple[dict[str, An
                 verify = labels[v]["verify"]
         if values:
             clean[key] = values if f["multiple"] else values[0]
+    stack = generation.chosen(option_id, clean)
+    if stack:
+        if wrong := generation.conflicts(stack, clean):
+            raise PipelineError(f"AAI cannot make this application from the blueprint with {'; '.join(wrong)}. Choose what is possible, or another framework:"
+                                " then the development agent writes the application.")
+        return clean, stacks.commands(stack)
     return clean, verify
+
+
+def _default_verify(option_id: str) -> list[list[str]]:
+    return next((o["verify"] for o in TECH_OPTIONS if o["id"] == option_id), [])
 
 
 _RULES = ("Work only from the files in the workspace and the information in this task. Mark anything you"
@@ -321,7 +337,7 @@ TEMPLATES: dict[str, list[dict[str, Any]]] = {
 RECOVERY_AGENT = "technical_recovery"
 LANGUAGE = {"python": "python", "php": "php", "java": "java", "dotnet": "dotnet", "node": "javascript"}
 
-SOURCE_SKIP = {".git", ".aai", ".aai_human", ".aai_deploy", ".aai_green", ".pytest_cache", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv"}
+SOURCE_SKIP = {".git", ".aai", ".aai_human", ".aai_deploy", ".aai_green", ".pytest_cache", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv", "vendor"}
 
 
 def source_hash(root: Path) -> str:
@@ -329,7 +345,7 @@ def source_hash(root: Path) -> str:
     h = hashlib.sha256()
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
-        if p.is_file() and not (set(rel.parts) & SOURCE_SKIP):
+        if p.is_file() and not (set(rel.parts) & SOURCE_SKIP) and not built(rel.as_posix()):
             h.update(rel.as_posix().encode())
             h.update(hashlib.sha256(p.read_bytes()).digest())
     return h.hexdigest()
@@ -340,9 +356,9 @@ class _Ctx(dict):
         return ""
 
 
-class PipelineEngine(FullAuto):
+class PipelineEngine(FullAuto, Generation):
     def __init__(self, db: Database, *, orchestrator: Orchestrator, approvals: ApprovalEngine,
-                 connections: ConnectionStore, audit: Any, max_fix_cycles: int = 3) -> None:
+                 connections: ConnectionStore, audit: Any, max_fix_cycles: int = 5) -> None:
         self.db, self.orch, self.approvals, self.connections, self.audit = db, orchestrator, approvals, connections, audit
         self.max_fix_cycles = max_fix_cycles
         self.browser_checks = True
@@ -533,7 +549,8 @@ class PipelineEngine(FullAuto):
                       change_text=change_text, fix_text=fix_text,
                       security_kit=kits.describe(tech.get("id") or ""))
         text = d.get("instructions", "").format_map(values)
-        if d.get("key") == "development" and (made := (self._evidence_of(p, "engineering_model") or {}).get("files")):
+        maker = blueprints.technology(ctx)
+        if d.get("key") == "development" and not maker and (made := (self._evidence_of(p, "engineering_model") or {}).get("files")):
             text += ("\n\nAPPROVED ENGINEERING MODEL. It is approved, so build exactly this: the tables of docs/aai/model/DATA_MODEL.md with the"
                      " script for the chosen database in docs/aai/model/schema/, and the states and rules of the generated code in"
                      " docs/aai/model/code/. Copy that code with its tests into the source folders without changing its logic (only the package"
@@ -546,7 +563,7 @@ class PipelineEngine(FullAuto):
             if own:
                 text += "\n\nREVIEWER FEEDBACK ON YOUR PREVIOUS RESULT (fix all of it, newest last):\n" + "\n".join(
                     f"- {n['detail'][:1500]}" for n in own[-3:])
-        if d.get("plan") and tech.get("id") in starters.STARTERS:
+        if d.get("plan") and not maker and tech.get("id") in starters.STARTERS:
             text += starters.describe(self._workspace(p))
         return text + "\n\n" + _RULES
 
@@ -571,11 +588,14 @@ class PipelineEngine(FullAuto):
             # to the recovery agent with the facts of the earlier attempts.
             ctx["stuck_cycles"] = ctx.get("stuck_cycles", 0) + 1 if last.get("stage") == stage["key"] else 0
             ctx.setdefault("fix_notes", []).append({"stage": stage["key"], "detail": detail, "at": now_iso()})
+            repairs.begin(ctx, stage["key"], detail, self.max_fix_cycles)
             self._set_stage(stage["id"], "failed", message=detail)
             self._save_ctx(p["id"], ctx)
             self._restart(p["id"], target, actor="pipeline", reason=f"{stage['key']} failed: fix cycle"
                                                                      f" {ctx['fix_cycles']}")
             return
+        if target:
+            repairs.stop(ctx, stage["key"], detail, self.max_fix_cycles)
         self._set_stage(stage["id"], "failed", message=detail + ("" if not target else
                         f" (stopped after {self.max_fix_cycles} automatic fix cycles)"))
         self._save_ctx(p["id"], ctx, "needs_attention")
@@ -708,7 +728,13 @@ class PipelineEngine(FullAuto):
             if stage["status"] == "pending" and (stage["type"] == "deploy" or stage["key"] == "development") \
                     and self._reopen_changed(p, stage):
                 return True
-            return getattr(self, f"_run_{stage['type']}")(p, stage, d)
+            progressed = getattr(self, f"_run_{stage['type']}")(p, stage, d)
+            if progressed and p["context"].get("repairs"):
+                now = self.get(p["id"])
+                s = next(x for x in now["stages"] if x["id"] == stage["id"])
+                if repairs.stage_ended(now["context"], s["key"], s["status"], str(s["message"] or "")):
+                    self._save_ctx(p["id"], now["context"])
+            return progressed
         except (PipelineError, OrchestratorError):
             raise
         except Exception as e:  # noqa: BLE001 - any handler bug must surface on the stage, not hang the pipeline
@@ -830,7 +856,7 @@ class PipelineEngine(FullAuto):
                          if isinstance(s, dict) and s.get("epic")}
             except ValueError:
                 pass
-        need = max(len(epics), 1)
+        need = 1 if self._generator(p) else max(len(epics), 1)  # what comes from the blueprint is planned by table, not by epic
         if len(plan) < need:
             return (f"The development plan {ARTIFACTS['dev_plan']} has {len(plan)} item(s); the user stories have"
                     f" {need} epics, so plan at least one item per epic (module or screen) and build them all.")
@@ -1064,6 +1090,10 @@ class PipelineEngine(FullAuto):
 
     def _queue_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any], *,
                      focus: dict[str, Any] | None = None, rounds: int = 1, stalls: int = 0) -> int | None:
+        maker = self._generator(p) if d.get("plan") else None
+        if maker:
+            own = ", ".join([*generators.BACKENDS[maker[0]].OWN, *generators.FRONT_OWN])
+            d = {**d, "instructions": generation.INSTRUCTIONS.replace("{own}", own)}
         text = self._fmt(p, d)
         agent = d["agent"]
         ctx = p["context"]
@@ -1077,6 +1107,8 @@ class PipelineEngine(FullAuto):
                          f" {focus['id']} done: save_artifact kind 'dev_plan', mode 'append', content"
                          f" [{{\"id\": \"{focus['id']}\", \"status\": \"done\", \"files\": [...], \"tests\": [...],"
                          f" \"stories\": [...]}}] (this updates that item), and call finish.")
+                if maker and item.get("note"):
+                    text += f"\n\nWHAT IS OPEN IN THIS ITEM: {item['note']}"
                 ws = self._workspace(p)
                 planned = [str(f) for f in item.get("files") or [] if isinstance(f, str)]
                 new_files = [f for f in planned if not (ws / f).exists()]
@@ -1206,8 +1238,15 @@ class PipelineEngine(FullAuto):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "THEME.json").write_text(json.dumps(self._design_theme(p), indent=2, ensure_ascii=False),
                                                encoding="utf-8")
-        if stage["status"] == "pending" and d.get("plan"):
+        maker = self._generator(p) if d.get("plan") else None
+        if stage["status"] == "pending" and maker:
+            done = self._generate(p, stage, *maker)
+            if done is not None:
+                return done
+        elif stage["status"] == "pending" and d.get("plan"):
             tech = p["context"].get("technology") or {}
+            if blueprints.technology(p["context"]):  # the step that makes the blueprint was skipped or set aside
+                self._without_generator(p, _default_verify(str(tech.get("id"))), "There is no approved blueprint.")
             if starters.fits(tech):
                 starters.install(self._workspace(p), tech["id"])
             kits.install(self._workspace(p), tech.get("id") or "")
@@ -1230,7 +1269,7 @@ class PipelineEngine(FullAuto):
                 self._set_item(p, iid, status="todo", reopened="Revalidated at restart: " + "; ".join(
                     f["message"] for f in findings if str(f.get("item_id")) == iid)[:300])
         if stage["status"] == "pending":
-            if d.get("plan"):
+            if d.get("plan") and not maker:
                 self._cover_epics(p)
             focus = self._next_focus(p) if d.get("plan") else None
             self._queue_agent(p, stage, d, focus=focus, rounds=1, stalls=0)
@@ -1243,6 +1282,10 @@ class PipelineEngine(FullAuto):
             self._block_on_prerequisites(p, stage, [], (err if prereq_gate.is_prereq_error(err) else prereq_gate.guidance(
                 [f"build tools (task #{task['id']} ended on: {err[:200]})"]))[:1800], task_id=task["id"])
             return False
+        if d.get("plan") and p["context"].get("repairs"):
+            repairs.patched(p["context"], recovery_mod.attempt_history(self.orch.events(task["id"]), task),
+                            repairs.change_of(self.orch.services.get("checkpoints"), task["id"]))
+            self._save_ctx(p["id"], p["context"])
         if d.get("plan") and task["status"] in ("succeeded", "failed"):
             # Work through the plan one item per task: found in the Bus Trip acceptance test, a CPU-hosted 20B
             # model refused ("I can't complete this task") when handed the whole application in one task.
@@ -1285,7 +1328,7 @@ class PipelineEngine(FullAuto):
                                                f" task (#{task['id']}): {a['summary'][:300]}")
                         moved_on = True
                 self._save_ctx(p["id"], p["context"])
-            if not finished and self._next_focus(p) is None and self._cover_epics(p):
+            if not finished and not maker and self._next_focus(p) is None and self._cover_epics(p):
                 moved_on = True  # new items to build, not a stall
             if not finished and self._next_focus(p) is None and self._blocked_items(p):
                 blocked = self._blocked_items(p)
@@ -1427,7 +1470,7 @@ class PipelineEngine(FullAuto):
         tech = ctx.get("technology") or {}
         ws = self._workspace(p)
         self._set_stage(stage["id"], "running", message="Starting the application and checking it")
-        if LANGUAGE.get(tech.get("id") or "") == "java":
+        if LANGUAGE.get(tech.get("id") or "") == "java" and not blueprints.technology(ctx):
             from ..harness import java_app
             if java_app.applies(ws):
                 # Sign-in, roles, test accounts, access rules, pages and run.json of a scaffolded Spring Boot app
@@ -1470,6 +1513,13 @@ class PipelineEngine(FullAuto):
                                            f" story coverage {res['coverage']['percent']} %). Full report:"
                                            f" {ev_mod.REPORT_MD}. Fix these:\n" + ev_mod.fix_brief(res))
             return False
+        if "summary" in res:  # an application made by AAI: every check has one of five results
+            n = res["summary"]
+            evidence["summary"] = n
+            open_ = [f"{r['check']} ({r['result'].replace('_', ' ')})" for r in res["results"] if r["result"] in ("blocked", "not_executed")]
+            self._set_stage(stage["id"], "succeeded", evidence=evidence, message=f"Verified: {n['passed']} checks passed (build, own tests, from outside, in a browser, under load), "
+                            f"{res['coverage']['percent']} % of stories implemented and tested." + (f" Not executed: {'; '.join(open_)[:400]}." if open_ else ""))
+            return True
         self._set_stage(stage["id"], "succeeded", evidence=evidence,
                         message=f"Verified: application starts, {len(res.get('browser', {}).get('pages') or [])} pages"
                                 f" opened without errors, access rules hold, {res['coverage']['percent']} % of stories"
@@ -1539,10 +1589,12 @@ class PipelineEngine(FullAuto):
             return True
         k = self.orch.knowledge
         auto, note = self._autopilot(p), ""
-        if auto:
+        stack = blueprints.technology(p["context"])
+        if auto or stack:  # the blueprint needs a data model, so the first draft is written without being asked
             missing = self._drafts(p, stage)
             if missing is None:
                 return False
+        if auto:
             refused = self._approve_drafts(p, auto)
             stage = {**stage, "evidence": {"proposals": next(
                 s["evidence"] for s in self.get(p["id"])["stages"] if s["id"] == stage["id"]).get("proposals", {}),
@@ -1557,13 +1609,18 @@ class PipelineEngine(FullAuto):
             if (stage["status"], stage["message"]) != ("waiting", message):
                 self._set_stage(stage["id"], "waiting", message=message)
             return False
+        if stack:
+            ready, more = self._model_with_generator(p, stage, stack, auto, _default_verify(str(p["context"]["technology"].get("id"))))
+            if not ready:
+                return False
+            note += more
         versions = model_files.in_effect(k, p["project_id"])
         extra = {k2: v for k2, v in (stage["evidence"] or {}).items() if auto and k2 != "versions"}
         if not versions:
             self._set_stage(stage["id"], "succeeded", evidence={**extra, "versions": {}}, message="There are no approved rules with logic, data model or workflows. The development"
                                                               " works from the requirements, stories and design." + note)
             return True
-        made = model_files.write(self._workspace(p), k, p["project_id"], str((p["context"].get("technology") or {}).get("id") or ""))
+        made = model_files.write(self._workspace(p), k, p["project_id"], generation.model_technology(p["context"]))
         self._set_stage(stage["id"], "succeeded", evidence={**extra, "versions": versions, "files": made},
                         message=f"The development gets {len(versions)} approved parts as {len(made)} files in docs/aai/model." + note)
         return True
@@ -1618,7 +1675,12 @@ class PipelineEngine(FullAuto):
         if not auto:
             return False
         choice, why = self._own_technology(p)
-        clean, _ = check_details(choice["id"], {})
+        wanted = generation.STACK_OF.get(choice["id"]) if not choice.pop("by_agent", False) else None
+        if wanted and self._tools(p, stacks.commands(wanted))["missing"] and not self._tools(p, choice["verify"])["missing"]:
+            wanted, why = None, f"{why}; the development agent writes it, because this computer lacks tools for AAI's generator"
+        clean, verify = check_details(choice["id"], {"framework": generation.label(wanted)} if wanted else {})
+        if wanted:
+            choice |= {"generator": wanted, "verify": verify, "label": f"{stacks.STACKS[wanted].language}, {stacks.STACKS[wanted].framework}, React + TypeScript"}
         self._record_answer(p, stage, {**choice, "details": clean, "notes": ""}, by="autopilot", automatic=auto,
                             message=f"{choice['label']}: chosen automatically ({why}); the project is in the Fully"
                                     f" automated mode, allowed by {auto['by']}")
@@ -1642,7 +1704,11 @@ class PipelineEngine(FullAuto):
         found = next((o for o in TECH_OPTIONS if o["language"] == {"typescript": "javascript"}.get(language, language)), None)
         if found:
             return dict(found), "the project's programming language"
-        return dict(by_id["java"]), "AAI's default, as neither the request nor the project names a supported language"
+        for k, stack in generation.STACK_OF.items():  # PHP with Laravel is the standard; the next one when its tools are missing here
+            if not self._tools(p, stacks.commands(stack))["missing"]:
+                return dict(by_id[k]), "AAI's standard, as neither the request nor the project names a supported language" if k == "php" else (
+                    "all its tools are on this computer, which is not so for AAI's standard, PHP with Laravel")
+        return {**by_id["java"], "by_agent": True}, "AAI's default, as neither the request nor the project names a supported language"
 
     def _run_confirmation(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         auto = self._autopilot(p)
@@ -2105,12 +2171,22 @@ class PipelineEngine(FullAuto):
         opts = {"requests": 200, "concurrency": 10, "p95_ms_max": 2000, "error_rate_max": 0.01, "paths": ["/"]}
         opts.update(p["context"].get("options", {}).get("performance", {}))
         self._set_stage(stage["id"], "running", message=f"Load testing {dep['url']}")
-        res = deploy_mod.load_test(dep["url"], opts["paths"], requests=int(opts["requests"]),
-                                   concurrency=int(opts["concurrency"]), p95_ms_max=float(opts["p95_ms_max"]),
-                                   error_rate_max=float(opts["error_rate_max"]))
+        from ..integrations.loadtest import LoadTestError
+        from ..quality import performance
+        res = None
+        if not performance.possible(self._workspace(p), dep["url"]):  # an application made by AAI has real JMeter plans
+            try:
+                res = performance.run(self._workspace(p), dep["url"], str(opts.get("profile") or "load"), p95_ms_max=float(opts["p95_ms_max"]), error_rate_max=float(opts["error_rate_max"]))
+            except LoadTestError as e:
+                self._set_stage(stage["id"], "failed", message=str(e))
+                return False
+        res = res or deploy_mod.load_test(dep["url"], opts["paths"], requests=int(opts["requests"]),
+                                          concurrency=int(opts["concurrency"]), p95_ms_max=float(opts["p95_ms_max"]),
+                                          error_rate_max=float(opts["error_rate_max"]))
         if res["ok"]:
             self._set_stage(stage["id"], "succeeded", evidence=res,
-                            message=f"p95 {res['p95_ms']} ms, errors {res['error_rate']:.1%}, {res['throughput_rps']} req/s")
+                            message=f"p95 {res['p95_ms']} ms, errors {res['error_rate']:.1%}, {res['throughput_rps']} req/s"
+                                    + (f" (JMeter, {res['profile']}, {res['requests']} requests)" if res.get("profile") else ""))
             return True
         self._set_stage(stage["id"], "running", evidence=res)
         self._fail_or_fix(p, stage, d, f"Performance below threshold: p95 {res['p95_ms']} ms (max {opts['p95_ms_max']}),"
@@ -2152,6 +2228,8 @@ class PipelineEngine(FullAuto):
                 choice["verify"] = verify
             choice["details"] = clean
             choice["notes"] = notes.strip()
+            if stack := generation.chosen(choice["id"], clean):
+                choice.update(generator=stack, label=f"{stacks.STACKS[stack].language}, {stacks.STACKS[stack].framework}, React + TypeScript")
             self._record_answer(p, stage, choice, by=user.username,
                                 message=f"{choice['label']} — chosen by {user.username}")
         self.advance(pid)

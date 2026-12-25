@@ -7,11 +7,15 @@ the projects the signed-in user is assigned to (administrators see all).
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+
+from ..generators.extras import LOADS
+from ..quality import performance as performance_tests
 
 
 class AskIn(BaseModel):
@@ -282,7 +286,40 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
         stages = f.db.query("SELECT s.title, s.status, s.finished_at, s.evidence, p.id AS pipeline_id FROM pipeline_stages"
                             " s JOIN pipelines p ON p.id=s.pipeline_id WHERE p.project_id=? AND s.key LIKE"
                             " '%performance%' ORDER BY s.id DESC LIMIT 50", (pid,))
-        return {"runs": _observations(f, pid, ("load_test_run", "jmeter_run", "k6_run")), "stages": stages}
+        ws, target = f.orchestrator.workspace(pid), _test_url(pid)
+        return {"runs": _observations(f, pid, ("load_test_run", "jmeter_run", "k6_run")), "stages": stages, "tests": performance_tests.history(ws),
+                "kinds": [{"id": k, "question": v[0], "seconds": performance_tests.SECONDS[k]} for k, v in LOADS.items()], "running": testing_now.get(pid),
+                "not_possible": performance_tests.possible(ws, target) if target else "No test server is running this application yet."}
+
+    testing_now: dict[int, dict[str, Any]] = {}
+
+    def _test_url(pid: int) -> str | None:
+        row = f.db.one("SELECT context FROM pipelines WHERE project_id=? ORDER BY id DESC LIMIT 1", (pid,))
+        return ((_json.loads(row["context"] or "{}").get("deployments") or {}).get("test") or {}).get("url") if row else None
+
+    @app.post("/api/projects/{pid}/performance/run")
+    def performance_run(pid: int, body: LoadTestIn, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
+        """A load, stress, spike or endurance test with JMeter on the test server, in the background."""
+        check_project(ctx, pid)
+        ws, target = f.orchestrator.workspace(pid), _test_url(pid)
+        why = performance_tests.possible(ws, target) if target else "No test server is running this application yet."
+        if why:
+            raise HTTPException(409, why)
+        if any(not t.get("ended") for t in testing_now.values()):
+            raise HTTPException(409, "A performance test is running. Two at the same time would measure each other.")
+        testing_now[pid] = {"kind": body.kind, "by": ctx.user.username, "ended": False, "error": ""}
+
+        def work() -> None:
+            error, res = "", None
+            try:
+                res = performance_tests.run(ws, target, body.kind)
+            except Exception as e:  # noqa: BLE001 - the page shows it
+                error = str(e)[:1000]
+            f.audit.record(actor=ctx.user.username, action="loadtest.run", project_id=pid, target=target, result="failed" if res is None or not res["ok"] else "ok",
+                           details={"kind": body.kind, "error": error, **({k: res[k] for k in ("requests", "p95_ms", "error_rate")} if res else {})})
+            testing_now[pid] |= {"ended": True, "error": error}
+        threading.Thread(target=work, daemon=True, name=f"performance-{pid}").start()
+        return {"started": True}
 
     @app.get("/api/projects/{pid}/deployments")
     def deployments(pid: int, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
@@ -295,6 +332,10 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
             s["evidence"] = _json.loads(s["evidence"] or "{}")
         return {"pipeline": stages, "agent_runs": _observations(f, pid, ("deploy_run", "deploy_health_check",
                                                                          "ci_trigger_build", "ci_build_status"))}
+
+
+class LoadTestIn(BaseModel):
+    kind: Literal["load", "stress", "spike", "endurance"] = "load"
 
 
 class GitCommitIn(BaseModel):

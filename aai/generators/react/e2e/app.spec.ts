@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import type { Entity, Meta } from '../src/types'
 
 const ADMIN = process.env.APP_ADMIN_PASSWORD ?? ''
-const mark = Date.now().toString(36)
+const mark = process.env.APP_MARK ?? Date.now().toString(36) // the same after a failed test, when Playwright starts a new process
 const KEEPER = { name: `keeper-${mark}`, password: `Browser-check-${mark}` }
 
 async function signIn(page: Page, name: string, password: string) {
@@ -61,6 +61,8 @@ for (const language of ['English', 'Arabic', 'English, dark']) {
   test(`every page of the menu is accessible: ${language}`, async ({ page }) => {
     await signIn(page, 'admin', ADMIN)
     if (language === 'Arabic') {
+      const meta = await (await page.request.get('/api/meta')).json() as Meta
+      test.skip(!meta.languages.includes('ar'), 'The blueprint names no Arabic.')
       await page.getByRole('button', { name: 'العربية' }).click()
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
     }

@@ -33,6 +33,10 @@ FOREIGN = re.compile(
     r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|forgot\w*|reset link)\b", re.I)
 
 
+# Last words of table names that say too little without the words before them.
+GENERAL = {"application", "system", "item", "line", "type", "record", "data", "detail", "status", "state", "group", "list", "entry", "log", "history", "step", "user", "role", "report", "file"}
+
+
 def _text(story: dict[str, Any]) -> str:
     return " ".join(str(story.get(k) or "") for k in ("title", "i_want", "feature"))
 
@@ -49,9 +53,13 @@ def _stems(text: str) -> set[str]:
 def mentioned(text: str, bp: dict[str, Any]) -> list[str]:
     """The entities that a text names by their name, label or plural."""
     have, out = f" {' '.join(_words(text))} ", []
+    last = [_words(n)[-1] for n in bp["data_model"]["entities"]]
     for n in bp["data_model"]["entities"]:
-        about = bp.get("entities", {}).get(n, {})
-        if any(name and f" {' '.join(_words(name))} " in have for name in (n, about.get("label", ""), about.get("plural", ""))):
+        about, short = bp.get("entities", {}).get(n, {}), _words(n)[-1]
+        names = [n, about.get("label", ""), about.get("plural", "")]
+        if last.count(short) == 1 and short not in GENERAL:  # people say "requisition" for "purchase requisition"
+            names.append(short)
+        if any(name and f" {' '.join(_words(name))} " in have for name in names):
             out.append(n)
     return out
 
@@ -87,6 +95,10 @@ def _load(path: Path) -> list[dict[str, Any]]:
     return [x for x in found if isinstance(x, dict) and x.get("id")] if isinstance(found, list) else []
 
 
+def stories(ws: Path) -> list[dict[str, Any]]:
+    return _load(ws / STORIES)
+
+
 def _assume(bp: dict[str, Any], key: str, text: str, covers: list[str], impact: str = "high") -> None:
     have = bp.setdefault("assumptions", [])
     if key not in {a["id"] for a in have}:
@@ -96,6 +108,9 @@ def _assume(bp: dict[str, Any], key: str, text: str, covers: list[str], impact: 
 def _complete(bp: dict[str, Any]) -> None:
     """Without these an application could be generated that nobody can use. Each one is written down as an assumption."""
     entities = bp["data_model"]["entities"]
+    if "localization" not in bp:
+        bp["localization"] = {"languages": ["en", "ar"], "currency": "AED", "timezone": "Asia/Dubai"}
+        _assume(bp, "AS-PLACE", "The application speaks English and Arabic, counts in AED and works in the time zone of Dubai. Names of tables and fields without an Arabic text stay English.", [], "low")
     if not bp["roles"]:
         bp["roles"] = [{"key": "employee", "label": "Employee"}]
         _assume(bp, "AS-ROLES", "The documents name no role, so there is one role, Employee.", [])
@@ -152,7 +167,7 @@ def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]
         return {"body": None, "taken": {}, "left_out": [], "problems": ["There is no approved data model yet. Approve one on the Data Model page, or start from an example."]}
     keep = {k: {"name": r.get("name", ""), "version": r.get("version", 1), "logic": r["logic"]} for k, r in (base or {}).get("business_rules", {}).items()}
     bp = blueprint.merged(base, project={"name": project["name"]}, data_model=model, workflows={**(base or {}).get("workflows", {}), **flows}, facts={**keep, **new_facts} if new_facts else {})
-    _statements(bp, _load(ws / STORIES))
+    _statements(bp, stories(ws))
     bp.setdefault("stack", dict(STANDARD))
     _complete(bp)
     left_out = fit(bp)

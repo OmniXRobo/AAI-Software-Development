@@ -159,7 +159,7 @@ def test_missing_access_is_an_assumption_and_not_silent(tmp_path):
     k.approve("data_model", "main", {"entities": {"tool": {"fields": {"name": {"type": "text", "length": 40, "required": True}}}}})
     body = blueprints.compose(k, tmp_path, PROJECT)["body"]
     assert body["data_model"]["entities"]["tool"]["access"]["delete"] == []
-    assert {a["id"]: a["status"] for a in body["assumptions"]} == {"AS-ROLES": "proposed", "AS-ACCESS-tool": "proposed"}
+    assert {a["id"]: a["status"] for a in body["assumptions"]} == {"AS-PLACE": "proposed", "AS-ROLES": "proposed", "AS-ACCESS-tool": "proposed"}
 
 
 def test_only_stories_that_the_blueprint_answers_are_done(bp):

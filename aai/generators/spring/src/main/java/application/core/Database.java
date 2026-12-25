@@ -4,10 +4,12 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class Database {
     /** A part of a query with its values. Values are always bound, never written into the text. */
     public static final class Sql {
+        private static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,62}");
         final StringBuilder text = new StringBuilder();
         final List<Object> values = new ArrayList<>();
 
@@ -34,6 +37,23 @@ public class Database {
         public Sql add(String more, Object... with) {
             text.append(more);
             Collections.addAll(values, with);
+            return this;
+        }
+
+        /** A table or column. Names cannot be bound as values, so only a plain name gets into the text. */
+        public Sql name(String name) {
+            if (!NAME.matcher(name).matches()) throw new IllegalArgumentException("Not a name of a table or column: " + name);
+            text.append(name);
+            return this;
+        }
+
+        /** Several columns, each with the same text behind it. */
+        public Sql names(Collection<String> names, String each) {
+            String between = "";
+            for (String n : names) {
+                add(between).name(n).add(each);
+                between = ", ";
+            }
             return this;
         }
 
@@ -90,6 +110,11 @@ public class Database {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    public Map<String, Object> row(Sql q) {
+        List<Map<String, Object>> found = rows(q);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     public long count(Sql from) {
         return ((Number) rows(new Sql("SELECT count(*) AS n ").add(from)).get(0).get("n")).longValue();
     }
@@ -104,8 +129,8 @@ public class Database {
 
     /** Insert and give the new id. */
     public long insert(String table, Map<String, Object> row) {
-        Sql q = new Sql("INSERT INTO " + table + " (" + String.join(", ", row.keySet()) + ") VALUES (" + String.join(", ", Collections.nCopies(row.size(), "?"))
-                + ") RETURNING id", row.values().toArray());
+        Sql q = new Sql("INSERT INTO ").name(table).add(" (").names(row.keySet(), "").add(") VALUES (")
+                .add(String.join(", ", Collections.nCopies(row.size(), "?")), row.values().toArray()).add(") RETURNING id");
         return ((Number) rows(q).get(0).get("id")).longValue();
     }
 

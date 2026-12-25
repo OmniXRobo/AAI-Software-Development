@@ -104,22 +104,22 @@ public final class Records {
     // --- reading -------------------------------------------------------------------------------------------------------------
     private Sql visible(String entity, String operation) {
         access.require(Definition.entity(entity).access().get(operation));
-        return new Sql(" FROM " + entity + " WHERE ").add(access.limit(entity, operation));
+        return new Sql(" FROM ").name(entity).add(" WHERE ").add(access.limit(entity, operation));
     }
 
     private Map<String, Object> plainRow(String entity, long id, boolean lock) {
         Definition.entity(entity);
-        return db.row("SELECT * FROM " + entity + " WHERE id = ?" + (lock ? db.lock() : ""), id);
+        return db.row(new Sql("SELECT * FROM ").name(entity).add(" WHERE id = ?", id).add(lock ? db.lock() : ""));
     }
 
     private boolean may(String entity, long id, String operation) {
-        return db.count(new Sql("FROM " + entity + " WHERE id = ? AND ", id).add(access.limit(entity, operation))) > 0;
+        return db.count(new Sql("FROM ").name(entity).add(" WHERE id = ? AND ", id).add(access.limit(entity, operation))) > 0;
     }
 
     private Map<String, Object> row(String entity, long id, String operation, boolean lock) {
         Entity e = Definition.entity(entity);
         if (!operation.equals("read") && !person.has(e.access().get(operation))) throw ApiError.forbidden();
-        List<Map<String, Object>> found = db.rows(new Sql("SELECT * FROM " + entity + " WHERE id = ? AND ", id).add(access.limit(entity, operation))
+        List<Map<String, Object>> found = db.rows(new Sql("SELECT * FROM ").name(entity).add(" WHERE id = ? AND ", id).add(access.limit(entity, operation))
                 .add(lock ? db.lock() : ""));
         if (!found.isEmpty()) return found.get(0);
         if (!operation.equals("read") && may(entity, id, "read")) throw ApiError.forbidden("You may see this record but not change it.");
@@ -245,7 +245,7 @@ public final class Records {
         Map<Long, String> known = titles.computeIfAbsent(entity, k -> new TreeMap<>());
         List<Long> fresh = ids.stream().filter(i -> i != null && !known.containsKey(i)).distinct().toList();
         if (fresh.isEmpty()) return;
-        for (Map<String, Object> r : db.rows(new Sql("SELECT * FROM " + entity + " WHERE ").add(Access.in("id", fresh)))) {
+        for (Map<String, Object> r : db.rows(new Sql("SELECT * FROM ").name(entity).add(" WHERE ").add(Access.in("id", fresh)))) {
             known.put(Person.number(r.get("id")), named(entity, r));
         }
     }
@@ -400,7 +400,7 @@ public final class Records {
         List<Map<String, Object>> out = new ArrayList<>();
         Definition.all().entities().forEach((name, e) -> {
             if (e.workflow() == null) return;
-            Sql q = new Sql("SELECT * FROM " + name + " WHERE sys_waiting IS NOT NULL AND ").add(access.waiting()).add(" AND ").add(access.limit(name, "read"));
+            Sql q = new Sql("SELECT * FROM ").name(name).add(" WHERE sys_waiting IS NOT NULL AND ").add(access.waiting()).add(" AND ").add(access.limit(name, "read"));
             for (Map<String, Object> r : db.rows(q.add(" ORDER BY id LIMIT 100"))) {
                 WorkflowEngine.Pending p = flow(r).pending();
                 if (p.by().equals(person.username())) continue;
@@ -498,11 +498,11 @@ public final class Records {
             Map<String, Object> before = plain(entity, open(entity, id, version, "delete"));
             judge(entity, before, "delete", false);
             for (Definition.Child c : Definition.entity(entity).children()) {
-                for (Map<String, Object> child : db.rows("SELECT id FROM " + c.entity() + " WHERE " + c.field() + " = ?", id)) {
+                for (Map<String, Object> child : db.rows(new Sql("SELECT id FROM ").name(c.entity()).add(" WHERE ").name(c.field()).add(" = ?", id))) {
                     audited(c.entity(), Person.number(child.get("id")), "delete", Map.of("with", Arrays.asList(null, entity + " " + id)));
                 }
             }
-            db.run("DELETE FROM " + entity + " WHERE id = ?", id);
+            db.run(new Sql("DELETE FROM ").name(entity).add(" WHERE id = ?", id));
             done(entity, id, "delete", before, Map.of(), "");
             return null;
         });
@@ -547,8 +547,8 @@ public final class Records {
     }
 
     private static int write(Database db, String entity, long id, Map<String, Object> row, long version) {
-        Sql q = new Sql("UPDATE " + entity + " SET ");
-        q.add(String.join(", ", row.keySet().stream().map(n -> n + " = ?").toList()), row.values().toArray());
+        Sql q = new Sql("UPDATE ").name(entity).add(" SET ");
+        q.names(row.keySet(), " = ?").add("", row.values().toArray());
         return db.run(q.add(" WHERE id = ? AND sys_version = ?", id, version));
     }
 
@@ -587,7 +587,7 @@ public final class Records {
         });
         for (List<String> group : errors.isEmpty() ? groups : List.<List<String>>of()) {
             if (group.stream().anyMatch(n -> row.get(n) == null)) continue;
-            Sql q = new Sql("FROM " + entity + " WHERE id <> ?", id == null ? 0L : id);
+            Sql q = new Sql("FROM ").name(entity).add(" WHERE id <> ?", id == null ? 0L : id);
             for (String n : group) q.add(" AND " + n + " = ?", stored(e.fields().get(n), row.get(n)));
             if (db.count(q) > 0) errors.put(group.get(group.size() - 1), "duplicate");
         }
@@ -604,7 +604,7 @@ public final class Records {
     }
 
     private String choice(Field f, Map<String, Object> row, String name, boolean same) {
-        Sql q = same ? new Sql("SELECT * FROM " + f.to() + " WHERE 1 = 1") : new Sql("SELECT *").add(visible(f.to(), "read"));
+        Sql q = same ? new Sql("SELECT * FROM ").name(f.to()).add(" WHERE 1 = 1") : new Sql("SELECT *").add(visible(f.to(), "read"));
         List<Map<String, Object>> found = db.rows(q.add(" AND id = ?", row.get(name)));
         if (found.isEmpty()) return "not_found";
         for (Map.Entry<String, String> x : f.filterBy().entrySet()) {
@@ -743,7 +743,7 @@ public final class Records {
     private boolean reversible(String entity, Map<String, Object> r) {
         Definition.Reversal v = Definition.entity(entity).reversal();
         return v != null && v.states().contains(String.valueOf(r.get("sys_state"))) && r.get("sys_reverses") == null && person.has(v.roles())
-                && db.row("SELECT id FROM " + entity + " WHERE sys_reverses = ?", r.get("id")) == null;
+                && db.row(new Sql("SELECT id FROM ").name(entity).add(" WHERE sys_reverses = ?", r.get("id"))) == null;
     }
 
     /** Corrects a posted record by a second one with the opposite amounts. The posted record itself never changes. */
@@ -782,9 +782,9 @@ public final class Records {
             Definition.all().entities().forEach((name, e) -> {
                 if (e.workflow() == null) return;
                 WorkflowEngine workflow = RuleBook.workflow(name);
-                for (Map<String, Object> one : db.rows("SELECT id FROM " + name + " WHERE sys_flow IS NOT NULL ORDER BY id")) {
+                for (Map<String, Object> one : db.rows(new Sql("SELECT id FROM ").name(name).add(" WHERE sys_flow IS NOT NULL ORDER BY id"))) {
                     count[0] += db.transaction(() -> {
-                        Map<String, Object> r = db.row("SELECT * FROM " + name + " WHERE id = ?" + db.lock(), one.get("id"));
+                        Map<String, Object> r = db.row(new Sql("SELECT * FROM ").name(name).add(" WHERE id = ?", one.get("id")).add(db.lock()));
                         if (r == null) return 0;
                         WorkflowEngine.Rec flow = flow(r);
                         String now = Definition.now();

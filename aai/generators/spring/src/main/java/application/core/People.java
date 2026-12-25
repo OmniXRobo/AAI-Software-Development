@@ -1,5 +1,6 @@
 package application.core;
 
+import application.core.Database.Sql;
 import application.rules.BusinessRules;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -113,7 +114,7 @@ public final class People {
                 member = id;
                 List<Object> values = new ArrayList<>(row.values());
                 values.add(id);
-                if (db.run("UPDATE sys_users SET " + String.join(", ", row.keySet().stream().map(n -> n + " = ?").toList()) + " WHERE id = ?", values.toArray()) != 1) {
+                if (db.run(new Sql("UPDATE sys_users SET ").names(row.keySet(), " = ?").add(" WHERE id = ?", values.toArray())) != 1) {
                     throw ApiError.notFound();
                 }
                 db.run("DELETE FROM sys_user_roles WHERE member = ?", id);

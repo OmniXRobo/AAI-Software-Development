@@ -129,7 +129,7 @@ class Factory:
         self.scheduler = Scheduler(self.db, self.orchestrator, self.audit)
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
-                                        max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
+                                        max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 5)))
         self.pipelines.offline_target = self._this_pc_as_test_server
         self.requirements = RequirementsPackages(orchestrator=self.orchestrator, pipelines=self.pipelines,
                                                  knowledge=self.knowledge, audit=self.audit)

@@ -113,6 +113,11 @@ def _browser_tests(run: _Run, work: Path, base: str, chromium: str, keep: Path) 
         run.add("Browser", "Playwright tests", "failed", (done.stdout + done.stderr)[-1500:])
     for title, ok, spec in tests:
         errors = [e.get("message", "") for t in spec["tests"] for r in t["results"] for e in r.get("errors", [])]
+        left_out = {t.get("status") for t in spec["tests"]} == {"skipped"}  # never counted as passed
+        why = "; ".join(str(a.get("description") or "") for t in spec["tests"] for a in t.get("annotations", [])) if left_out else ""
+        if left_out:
+            run.add("Browser", title, "not_applicable", why)
+            continue
         run.add("Browser", title, "passed" if ok else "failed", "" if ok else re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(errors)))
     shutil.copytree(work / "frontend/test-results", keep, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.zip"))
 
