@@ -422,7 +422,7 @@ def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dic
            "users": [{"role": "administrator", "username": "admin", "password": password}]}
     rules = [{"id": f"{a['method']} {a['entity']}.{a['operation']}", "method": a["method"], "path": a["path"], "roles": a["roles"]} for a in blueprint.derived(bp)["api"]]
     return {
-        ".gitignore": "storage/\nnode_modules/\n*.sqlite*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug),
+        ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug),
         "docs/ACCESS.md": access(app, bp), "docs/DATA.md": data(bp), "docs/WORKFLOWS.md": flows(app, bp), "docs/REQUIREMENTS.md": traces(app, bp, stack), "docs/USER_GUIDE.md": guide(app, bp),
         "docs/aai/run.json": json.dumps({k: v for k, v in run.items() if v}, indent=1) + "\n", "docs/aai/access_matrix.json": json.dumps(rules, indent=1) + "\n",
         "scripts/backup.sh": BACKUP_SH.replace("SLUG", slug).replace("STORAGE}", storage + "}"), "scripts/backup.ps1": BACKUP_PS1.replace("SLUG", slug).replace("'STORAGE'", f"'{storage}'"),

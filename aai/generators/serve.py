@@ -9,14 +9,15 @@ import socket
 import sqlite3
 import subprocess
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from .. import proc
 from .conformance import ADMIN
 from .stacks import STACKS
 
@@ -29,14 +30,19 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+Resolve = Callable[[dict[str, str], list[str]], tuple[dict[str, str], list[str]]]
+
+
 class Running:
-    def __init__(self, root: Path, stack: str, env: dict[str, str], port: int, log: Path) -> None:
+    def __init__(self, root: Path, stack: str, env: dict[str, str], port: int, log: Path, resolve: Resolve | None = None) -> None:
         self.root, self.stack, self.env, self.port, self.log = root, STACKS[stack], env, port, log
+        self.resolve = resolve or (lambda env, words: (env, words))
         self.base = f"http://127.0.0.1:{port}"
         self.process: subprocess.Popen | None = None
 
     def command(self, *words: str) -> str:
-        done = subprocess.run(words, cwd=self.root, env=self.env, capture_output=True, encoding="utf-8", errors="replace", timeout=900)
+        env, argv = self.resolve(self.env, list(words))
+        done = proc.run(argv, cwd=self.root, env=env, timeout=900)
         if done.returncode:
             raise RuntimeError(f"{' '.join(words)}: {(done.stdout + done.stderr)[-3000:]}")
         return done.stdout
@@ -45,8 +51,9 @@ class Running:
         for words in self.stack.prepare:
             self.command(*words)
         words = [w.replace("{port}", str(self.port)) for w in self.stack.start]
-        self.process = subprocess.Popen(words, cwd=self.root, env=self.env, stdout=self.log.open("wb"), stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
-        end = time.monotonic() + 90
+        env, words = self.resolve(self.env, words)
+        self.process = subprocess.Popen(words, cwd=self.root, env=env, stdout=self.log.open("wb"), stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+        end = time.monotonic() + 180
         while time.monotonic() < end:
             if self.process.poll() is not None:
                 break
@@ -59,11 +66,11 @@ class Running:
 
     def stop(self) -> None:
         if self.process and self.process.poll() is None:
-            if os.name == "nt":
-                self.process.terminate()
-            else:
+            if os.name != "nt":
                 os.killpg(self.process.pid, signal.SIGTERM)
-            self.process.wait(20)
+                with suppress(subprocess.TimeoutExpired):
+                    self.process.wait(20)
+            proc.kill_tree(self.process)
 
     def tick(self) -> None:
         self.command(*self.stack.tick)
@@ -94,12 +101,12 @@ class Running:
 
 
 @contextmanager
-def running(root: Path, stack: str, database: dict[str, str], log: Path) -> Iterator[Running]:
-    """``database``: the settings DB_CONNECTION, DB_DATABASE and so on. It must be empty."""
+def running(root: Path, stack: str, database: dict[str, str], log: Path, *, environment: dict[str, str] | None = None, resolve: Resolve | None = None) -> Iterator[Running]:
+    """``database``: the settings DB_CONNECTION, DB_DATABASE and so on. It must be empty. ``resolve`` finds the programs."""
     port = free_port()
-    env = {**os.environ, "APP_ENV": "production", "APP_ADMIN_PASSWORD": ADMIN[1], "PORT": str(port), "PHP_CLI_SERVER_WORKERS": "6", "LOG_CHANNEL": "stderr",
+    env = {**(os.environ if environment is None else environment), "APP_ENV": "production", "APP_ADMIN_PASSWORD": ADMIN[1], "PORT": str(port), "PHP_CLI_SERVER_WORKERS": "6", "LOG_CHANNEL": "stderr",
            "CACHE_STORE": "array", **database}
-    app = Running(root, stack, env, port, log)
+    app = Running(root, stack, env, port, log, resolve)
     try:
         app.start()
         yield app

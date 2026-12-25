@@ -809,6 +809,9 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
     """Collect the evidence and decide. Writes docs/aai/evidence/EVIDENCE.json and VERIFICATION_REPORT.md. With
     base_url, the deployed application there is checked instead of a copy AAI starts, and the files go to
     docs/aai/evidence/test_server/. ``commands`` are the project's build and test commands (PHP, Node.js, .NET)."""
+    from . import generated
+    if generated.applies(ws):
+        return generated.run_gate(ws, previous=previous, browser_checks=browser, base_url=base_url)
     t0 = time.time()
     ws = ws.resolve()
     if language in ("java", "dotnet"):
@@ -1121,6 +1124,12 @@ def report_markdown(ev: dict[str, Any]) -> str:
     lines += [f"## Findings ({len(blockers)} blocking, {len(ev['findings']) - len(blockers)} other)", ""]
     for f in ev["findings"][:200]:
         lines.append(f"- **{f['severity']}** [{f['check']}] {f['message']}")
+    if ev.get("results"):
+        words = {"passed": "Passed", "failed": "FAILED", "blocked": "BLOCKED", "not_executed": "Not executed", "not_applicable": "Not applicable"}
+        lines += ["", "## Checks", "", ", ".join(f"{words[k]}: {n}" for k, n in ev["summary"].items()) + ".", "", "| Area | Check | Result | Detail |", "|---|---|---|---|"]
+        for r in ev["results"]:
+            detail = " ".join(r["detail"].split())[:300].replace("|", "\\|")
+            lines.append(f"| {r['area']} | {r['check']} | {words[r['result']]} | {detail} |")
     comp = ev.get("comparison", {})
     if comp.get("resolved") or comp.get("remaining") or comp.get("new"):
         lines += ["", "## Compared with the previous run", "",

@@ -55,7 +55,7 @@ def files(bp: dict[str, Any], app: dict[str, Any], steps: list[dict[str, str]]) 
     for i, step in enumerate(steps, 1):
         out[f"src/main/resources/database/{i:04d}.pgsql.sql"], out[f"src/main/resources/database/{i:04d}.sqlite.sql"] = step["postgresql"], step["sqlite"]
     out["src/main/resources/definition.json"] = json.dumps(app, ensure_ascii=False, indent=1) + "\n"
-    out[".gitignore"] = "target/\nstorage/\n*.sqlite*\nsrc/main/resources/static/\n"
+    out[".gitignore"] = "target/\nstorage/\n*.sqlite\n*.sqlite-*\nsrc/main/resources/static/\n"
     return out
 
 
