@@ -66,6 +66,11 @@ categories in the latest completed run; when scores are equal the faster one win
 An agent gets no recommendation if less than 60 % of its categories were measured. Applying a recommendation only
 changes the route table.
 
+## One model in memory (2.0.0)
+
+On a computer with 20 GB of memory or less AAI asks Ollama to unload the model it used before, when an agent needs another one. The setting `one_model_at_a_time` of an endpoint (true or false) decides otherwise.
+It never unloads a model that AAI did not use, and it cannot do this for LM Studio and llama.cpp: load one model there. Tested with a stand-in for Ollama, not with a real one.
+
 ## Honest limits
 
 - The suite is small (20 tasks). It ranks models for these tasks; it is not a general quality score.

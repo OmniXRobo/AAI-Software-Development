@@ -1,0 +1,43 @@
+# User manual
+
+Every page is there in English and Arabic; the language switch is at the top. Ctrl+K finds a page.
+
+## 1. From an idea to an application
+
+1. **Projects**, New project. Name it and choose who works on it.
+2. **Delivery**, start one and write what the application should do: who uses it, what they do, what must never happen. A few honest sentences are better than a long list.
+3. AAI writes requirements, stories and acceptance criteria. Read them. What AAI assumed is marked as a suggestion until you approve it.
+4. **Technology.** AAI recommends and gives reasons; you choose. Laravel, Spring Boot and ASP.NET Core with React are made by generators. Other choices are written by the model.
+5. AAI goes on by itself through design, development, tests, security, load test and the test server. In semi-automatic mode it asks at the steps your administrator chose.
+6. Try the application on the test server and accept it, or write what should change.
+7. The production release waits for a person who did not start the delivery.
+
+**Pause, Resume, Cancel** are on the delivery page, with the progress and everything that was repaired.
+
+## 2. Application Designer
+
+Here you see and change the whole application before it is written: tables and fields, relationships, dependent lists, forms, menu, dashboard and reports, workflows, rules, roles and permissions, messages.
+
+* Drag fields and sections with the mouse, or move them with the keyboard. Ctrl+Z takes a step back.
+* Mistakes are listed with a link to the place.
+* **Preview** shows form and table. **Compare** shows what changed since another version. **Impact** shows what a change touches.
+* **Save** makes a draft. After approval, **Generate** writes only what changed. Files that you changed yourself stay as they are.
+
+Three examples to learn from: HRMS, procurement, visa CRM.
+
+## 3. Quality
+
+* **Testing**: what ran, with evidence. *Blocked* means something is missing on this computer. *Not executed* is never counted as passed.
+* **Performance**: load, stress, spike and endurance test on the test server, with graphs and files to download.
+* **Security** and **Defects**: findings and their state.
+
+## 4. Support
+
+Ask about a finished application. The answer names its sources. With **Engineering** switched on (for people of the project) AAI also looks in code, logs, defects and decisions and names file and line; you can
+paste an error message. AAI says what it found and proposes a correction. A correction only happens when a task or change request is started and tested.
+
+## 5. Workspace
+
+Files, editor, chat with agents, run and debug, checkpoints, comparison and Git: [DEVELOPMENT_WORKSPACE.md](DEVELOPMENT_WORKSPACE.md).
+
+More: [troubleshooting](TROUBLESHOOTING.md) · [delivery in detail](DELIVERY_FLOW.md)

@@ -120,7 +120,7 @@ jobs:
           AAI_REAL_APPS: "1"
         run: python -m pytest -q -p no:cacheprovider -ra tests/test_generators.py -k "running and ${{ matrix.stack }}"
 
-  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26, 1.1.0, 1.2.0, 1.3.0 and 1.3.1 and undoes the upgrade.
+  # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26, 1.1.0, 1.2.0, 1.3.0, 1.3.1 and 1.5.0 and undoes the upgrade.
   installers:
     name: installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -150,7 +150,7 @@ jobs:
           fi
           python installer/build_installer.py $HOW --out dist/new
           python installer/upgrade/build_upgrade.py --out dist/upgrade
-          for commit in ce72234 12b2ce0 88fb28c e663576 5a647f9; do  # versions 1.0.26, 1.1.0, 1.2.0, 1.3.0 and 1.3.1
+          for commit in ce72234 12b2ce0 88fb28c e663576 5a647f9 b5049e5; do  # versions 1.0.26, 1.1.0, 1.2.0, 1.3.0, 1.3.1 and 1.5.0
             git worktree add old-$commit $commit
             cp installer/build_installer.py old-$commit/installer/
             (cd old-$commit && python installer/build_installer.py $HOW --out ../dist/old)

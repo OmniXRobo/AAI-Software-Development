@@ -31,6 +31,10 @@ scanning, not an independent penetration test.
 | Production support assistant | Answers only from approved documentation (public vs staff sets), never source code or configuration; docs redacted and quoted as data with an instruction to ignore embedded instructions; secret-looking text redacted from answers. Widget: hashed channel token, origin allow-list (CORS), per-IP rate limit, no AAI session or cookies, text-only rendering in a shadow root | `test_support.py` |
 | Database connections | Read queries: single SELECT/WITH statement, data-changing and file/command/sleep functions refused; read-only sessions where the engine supports it (PostgreSQL, MySQL, Oracle, SQLite); statement timeout and row limit; secret-looking and configured columns masked; production = schema only by default and never writable; writes only with `allow_write` on dev/test and audited (denials too) | `test_database.py` (incl. real PostgreSQL) |
 | Exposure on network | Binds 127.0.0.1 by default; server mode documented behind TLS reverse proxy | config |
+| A command takes the whole computer | Memory and processor limits, lower priority, time limit; Windows job object, watched group on Linux (2.0.0) | `test_limits.py` |
+| Nobody knows what an agent did | Record of every change and command with agent, project, files, result, time and approval, refused ones too (2.0.0) | `test_mcp_gateway.py` |
+| A connected program (MCP) does more than wanted | One project, level, end date, hashed token, same policy as agents, no tool for approval, deployment or settings; keys and password files refused (2.0.0) | `test_mcp_gateway.py` |
+| A changed offline package | SHA-256 for each file, Ed25519 signature, unsigned packages refused once a key is trusted; malware findings never installed (2.0.0) | `test_app_packages.py` |
 | Supply chain | Pinned versions, binary-only wheels, SHA-256 manifest of every packaged file, SBOM | build output |
 
 ## 2. Scan results

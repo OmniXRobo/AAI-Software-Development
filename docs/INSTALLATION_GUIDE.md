@@ -1,10 +1,10 @@
-# Installation Guide — AAI Software Factory V1.0
+# Installation Guide — AAI Software Factory
 
-Package: `AAI_Software_Factory_V1.0_Master_Installer.zip` (+ `.zip.sha256`). No internet and no administrator
-rights are needed.
+Package: `AAI_Software_Factory_V1.0_Master_Installer.zip` (+ `.zip.sha256`; the file name has stayed the same since 1.0). No internet and no administrator
+rights are needed. You have AAI already? Use the upgrade: [UPGRADE_AND_RECOVERY.md](UPGRADE_AND_RECOVERY.md).
 
-> Status: the Linux install was verified offline. The Windows install was built but has **not yet been run on
-> Windows**; report any problem with the log file named below.
+> Status: installation, start, backup, restore, upgrade and undo run automatically on Windows Server and Linux for every
+> release. Windows 10 and 11 themselves are not part of that check.
 
 ## Windows 10/11
 

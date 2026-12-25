@@ -27,6 +27,10 @@ orchestrator, and within `harness.delegation`; a task receives the results of th
 `read_engineering_model`. Only analysts propose them (`propose_data_model`, `propose_workflow`), and always as drafts. No
 agent has a tool to approve one.
 
+**Limits for commands and record** (since 2.0.0). Each command has a memory and processor limit (`aai/limits.py`). Every tool call that changes or runs something is in the record of actions
+(`agent_actions`), also refused ones. For the standard technologies the development agent does not write the application: the generator does, and the agent adds what the blueprint cannot express.
+All agents with their instructions: [AGENT_SPECIFICATIONS.md](AGENT_SPECIFICATIONS.md).
+
 **Availability.** 38 agents need no adapter. Legacy Discovery and Playwright Automation (`browser_automation`)
 and TFS Management (`tfs`) become available when an enabled connection of that kind is configured; they get the
 adapter's tools and extra instructions automatically. 9 agents still need unbuilt adapters:

@@ -1,11 +1,11 @@
-"""Double-click installer for the upgrade to AAI 1.5.0.
+"""Double-click installer for the upgrade to AAI 2.0.0.
 
 Run by APPLY_PATCH.cmd / ROLLBACK_PATCH.cmd (Windows) or apply.sh / rollback.sh (Linux) with AAI's own Python:
     python -I patch_tool.py apply|rollback AAI_FOLDER
 
 apply:    stop AAI, check the bundled files against their checksums, check the database, pick the patch number that
           follows this PC's history (the files are the same), let AAI take a data backup and install, start AAI, check
-          that it answers with version 1.5.0 and that the database is sound.
+          that it answers with version 2.0.0 and that the database is sound.
 rollback: stop AAI, put back the files as they were before the upgrade, start AAI and check that it answers. Work done
           since the upgrade is kept: 1.4 only adds tables, which the earlier version ignores.
 
@@ -25,10 +25,10 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TARGET = "1.5.0"
+TARGET = "2.0.0"
 # Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
 # PC's own patch history.
-CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 43)}
+CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 44)}
 LOG: list[str] = []
 
 
@@ -175,7 +175,7 @@ def apply(root: Path) -> int:
     last = max((int(r["version"]) for r in applied), default=0)
     nxt = last + 1
     if nxt not in CHOICES:
-        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to 042 only. Send this"
+        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to 043 only. Send this"
                    " message and a matching patch will be built.")
     z = CHOICES[nxt]
     say(f"3. Last patch on this PC: {f'{last:03d}' if last else 'none'} -> installing {z.name}")

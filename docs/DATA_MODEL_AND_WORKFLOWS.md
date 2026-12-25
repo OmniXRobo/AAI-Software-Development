@@ -55,4 +55,19 @@ The stage "Use the approved business rules, data model and workflows" comes afte
 - Nothing there: the development works from the requirements, stories and design as before.
 - The generated code comes for Java, Python and Node.js. For .NET and PHP the development gets the documents and scripts only.
 
-AAI does not check yet that the finished application follows the model. That is Phase 5 of the roadmap.
+## In generated applications (2.0.0)
+
+Laravel, Spring Boot and ASP.NET Core applications contain the whole model and run it on the server ([CODE_GENERATORS.md](CODE_GENERATORS.md)). For them AAI checks from outside that the finished application follows the model.
+For applications that an agent writes, AAI runs their tests but does not compare them with every transition.
+
+These words mean different things, and the applications keep them apart:
+
+| Word | What happens |
+|---|---|
+| Return for correction | The record goes back to an earlier state and can be submitted again |
+| Reject | An approver refuses; the record goes to the state that `reject_to` names |
+| Cancel | Somebody who may do it ends the process with a reason. The record stays |
+| Reverse | A posted record is never changed or deleted. A second record with opposite amounts is made and linked |
+| Rollback | A database step failed: nothing of this one request is saved |
+
+Every action names the version of the record it saw; an older one is refused (409). The same request sent twice acts once. Reminders and time limits run in the regular job of the application.

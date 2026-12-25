@@ -3,7 +3,8 @@
 Offline, multi-agent enterprise software factory. Python agents do the work; locally hosted LLMs
 (Ollama, vLLM, llama.cpp or any OpenAI-compatible local server) provide the intelligence.
 
-**Version 1.5.0.** What is new, and what was tested, is in the [release notes](docs/RELEASE_NOTES_V1.5.0.md). What is implemented and verified, and what is not yet, is tracked honestly in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
+**Version 2.0.0.** What is new, and what was tested, is in the [release notes](docs/RELEASE_NOTES_V2.0.0.md) and the [test report](docs/TEST_EXECUTION_REPORT.md).
+[User manual](docs/USER_MANUAL.md), [administrator manual](docs/ADMIN_MANUAL.md), [developer guide](docs/DEVELOPER_GUIDE.md), [architecture](docs/ENTERPRISE_ARCHITECTURE.md), [requirement by requirement](docs/IMPLEMENTATION_TRACEABILITY.md). What is implemented and verified, and what is not yet, is tracked honestly in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
 and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md); requirement by requirement in the
 [traceability matrix](docs/TRACEABILITY_MATRIX.md).
 
@@ -19,7 +20,9 @@ and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md); requirement by requi
 - **Master Orchestrator** — persistent task DAG, priorities, worker threads in the server (work continues when
   browsers close), approval-gated stages that release the worker and resume automatically, one writer per
   workspace, crash recovery, global kill switch.
-- **50 logical agents** as declarative definitions (instructions, tools, model route, limits, version) with
+- **Application generators** — a complete application (Laravel, Spring Boot or ASP.NET Core with React) from an approved
+  blueprint, without a language model, checked from outside with one set of tests.
+- **53 logical agents** as declarative definitions (instructions, tools, model route, limits, version) with
   admin overrides; agents that need an enterprise adapter not yet built are reported unavailable instead of faked.
 - **Knowledge engine** — incremental code indexing (Python/Java/C#/PHP/JS/TS/SQL symbols), FTS5 search
   including Arabic, camelCase-aware, reverse references, impact analysis, versioned business rules,

@@ -1212,7 +1212,7 @@
     const steps = ["help_1", "help_2", "help_3", "help_4", "help_5"];
     page.append(h("div", { class: "split" }, h("div", { class: "card" }, h("h3", {}, t("help_start")), h("ol", { class: "steps" }, steps.map((k) => h("li", {}, t(k))))),
       h("div", {}, h("div", { class: "card" }, h("h3", {}, t("help_keys")), h("p", {}, h("kbd", {}, "Ctrl"), " + ", h("kbd", {}, "K"), ` ${t("go_hint")}`)),
-        h("div", { class: "card" }, h("h3", {}, t("help_docs")), h("p", { class: "muted" }, t("help_docs_note")), h("ul", {}, ["INSTALLATION_GUIDE.md", "ARCHITECTURE.md", "IMPLEMENTATION_STATUS.md", "KNOWN_LIMITATIONS.md"].map((x) => h("li", {}, h("code", {}, `docs/${x}`))))))),
+        h("div", { class: "card" }, h("h3", {}, t("help_docs")), h("p", { class: "muted" }, t("help_docs_note")), h("ul", {}, ["USER_MANUAL.md", "ADMIN_MANUAL.md", "INSTALLATION_GUIDE.md", "OFFLINE_DEPLOYMENT.md", "TROUBLESHOOTING.md", "SECURITY_GUIDE.md", "ENTERPRISE_ARCHITECTURE.md", "KNOWN_LIMITATIONS.md"].map((x) => h("li", {}, h("code", {}, `docs/${x}`))))))),
       h("div", { class: "card" }, h("h3", {}, t("all_pages")), h("div", { class: "grid" }, MENU.map(([g, sign, items]) => { const seen = items.filter(([, perm]) => can(perm));
         return seen.length ? h("div", {}, h("h4", {}, icon(sign), " ", t(g)), h("ul", { class: "plain" }, seen.map(([k]) => h("li", {}, h("a", { href: `#/${k}` }, t(k)))))) : null; }))));
   };

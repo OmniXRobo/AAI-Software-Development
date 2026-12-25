@@ -1,15 +1,29 @@
 # Performance and load testing
 
-Status: implemented and tested on the Linux build host (2026-12-03). The built-in engine was run against a real
-local HTTP server; JMeter and k6 were exercised with stand-in executables that write the same result files
-(JTL CSV and k6 summary JSON). Not yet run with real JMeter or k6, or on Windows 11.
+Status (2.0.0): real Apache JMeter 5.6.3 ran on the Linux build host against generated applications: load, stress and spike complete, endurance only
+shortened to 30 seconds. The built-in engine ran against a real local HTTP server. k6 was only tried with a stand-in program.
 
 ## Where load tests run
 
-1. **Delivery pipeline**: the performance stage load-tests the application deployed on the test server with the
-   built-in engine and fails the stage (back to development) if p95 latency or the error rate is above the limit.
-2. **Performance and Load Testing Agent**: available once at least one **non-production** target exists, that is
+1. **Page Performance** and the pipeline for generated applications: JMeter with the plans of the application (below).
+2. **Delivery pipeline** for other applications: the performance stage uses the built-in engine and fails the stage (back to development) if p95 latency or the error rate is above the limit.
+3. **Performance and Load Testing Agent**: available once at least one **non-production** target exists, that is
    a `deploy_target` or `web_app` connection with environment development, test or uat.
+
+## JMeter plans of generated applications
+
+Every generated application has four real plans in `tests/load`. They sign in, read lists, search and open records.
+
+| Plan | Load | Question |
+|---|---|---|
+| `load.jmx` | 10 people, 60 seconds (`-Jthreads`, `-Jseconds`) | Is it quick on a usual day? |
+| `stress.jmx` | Ten more people every 30 seconds, up to 50 | Where does it become slow? |
+| `spike.jmx` | 5 people, after 40 seconds 45 more for half a minute | Does it recover from a crowd? |
+| `endurance.jmx` | 10 people for about half an hour | Does something grow? |
+
+AAI makes the account `load-test` with roles that may read, runs the plan against the **test server**, and shows requests, 50 % and 95 % times, throughput and errors as graphs over time, by
+address and as a table. The JTL file with every single request can be downloaded. With JMeter missing the result is *blocked*. The quality gate runs a short `load.jmx`
+as well. Measured on the build host: visa CRM with Laravel, 290 requests, 95 % within 16 ms, no error.
 
 ## The agent's tools
 

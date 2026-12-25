@@ -41,4 +41,4 @@ mistake in words; `POST /api/rules/check` does the same for a program.
 ## Limits
 
 - AAI looks for contradictions by trying values around the limits. When it could not try every combination, it says so.
-- The code is generated for the three languages above, not for C# and PHP.
+- Code to copy is generated for the three languages above. Generated applications in PHP, Java and C# run the approved rules themselves, on the server, and test every limit (2.0.0).
