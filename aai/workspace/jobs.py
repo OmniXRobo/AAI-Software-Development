@@ -256,13 +256,13 @@ class Job:
         if not cfg:
             raise JobError("AAI does not know yet how to start this application: docs/aai/run.json has no 'start'"
                            " command. The development stage writes it.")
-        if cfg.get("build"):
-            self.phase = "building"
-            if self._command([str(c) for c in cfg["build"]]):
-                raise JobError(diagnose.first_error(self._out, self.ws) or "The build failed; see the output.")
         port = evidence._free_port()
+        env = {"PORT": str(port), **evidence.run_environment(cfg, port, self.tmp / "data")}
+        for build in evidence.build_commands(cfg):
+            self.phase = "building"
+            if self._command(build, env):
+                raise JobError(diagnose.first_error(self._out, self.ws) or "The build failed; see the output.")
         self.url = f"http://127.0.0.1:{port}"
-        env = {"PORT": str(port), **{k: str(v).replace("{port}", str(port)) for k, v in (cfg.get("env") or {}).items()}}
         return [str(c).replace("{port}", str(port)) for c in cfg["start"]], env, cfg
 
     def _start(self) -> int:

@@ -7,7 +7,7 @@ from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
 from ..engineering import blueprint, datamodel, workflow
-from .stacks import STACKS, commands
+from .stacks import FRONT_BUILD, STACKS, commands
 
 FIELD_CODES = ["required", "invalid", "too_long", "too_short", "too_small", "too_large", "not_allowed", "not_found", "dependent", "duplicate", "unknown", "not_permitted"]
 
@@ -279,7 +279,8 @@ The application makes its tables itself at the start and brings them to the pres
 
 {_table(['Variable', 'Meaning'], [['DB_CONNECTION', 'pgsql, or sqlite for a trial'], ['DB_HOST, DB_PORT, DB_DATABASE', 'Where the database is'], ['DB_USERNAME, DB_PASSWORD', 'The role of the application'],
                                   ['DB_SSLMODE', 'require when the database is on another computer'], ['APP_ADMIN_PASSWORD', 'Password of the first account, used once; remove it afterwards'],
-                                  *([['APP_STORAGE', 'Folder of the attached files, outside the program'], ['PORT', 'Port, 8000 when not given']] if stack != 'laravel' else [['APP_URL', 'The address people use']])])}
+                                  ['APP_STORAGE', 'Folder of the attached files, outside the program'],
+                                  *([['HOST, PORT', 'Where it listens: 127.0.0.1 and 8000 when not given']] if stack != 'laravel' else [['APP_URL', 'The address people use']])])}
 ## 4. HTTPS
 
 People must reach the application only through HTTPS. Put a web server with a certificate of your organisation in front of it and let it send `X-Forwarded-Proto: https`. Then the session cookie
@@ -416,7 +417,8 @@ def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dic
     s = STACKS[stack]
     storage = "backend/storage/app" if stack == "laravel" else "storage"
     password = "Trial-only-Password-1"  # nosec B105 - for the trial that AAI starts with an empty database
-    run = {"build": list(s.prepare[0]) if s.prepare else None, "start": s.start, "env": {"DB_CONNECTION": "sqlite", "PORT": "{port}", "APP_ADMIN_PASSWORD": password, "APP_ENV": "production"},
+    run = {"build": [*s.install, *FRONT_BUILD, *s.build, *s.prepare], "start": s.start,
+           "env": {"DB_CONNECTION": "sqlite", "DB_DATABASE": "{data}/application.sqlite", "APP_STORAGE": "{data}", "PORT": "{port}", "APP_ADMIN_PASSWORD": password, "APP_ENV": "production"},
            "health": "/api/health", "pages": ["/", *(f"/e/{n}" for n, e in app["entities"].items() if not e["screen"]["hidden"])],
            "login": {"path": "/api/login", "form": False, "username_field": "username", "password_field": "password", "token_field": "token"},
            "users": [{"role": "administrator", "username": "admin", "password": password}]}
@@ -424,6 +426,6 @@ def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dic
     return {
         ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug),
         "docs/ACCESS.md": access(app, bp), "docs/DATA.md": data(bp), "docs/WORKFLOWS.md": flows(app, bp), "docs/REQUIREMENTS.md": traces(app, bp, stack), "docs/USER_GUIDE.md": guide(app, bp),
-        "docs/aai/run.json": json.dumps({k: v for k, v in run.items() if v}, indent=1) + "\n", "docs/aai/access_matrix.json": json.dumps(rules, indent=1) + "\n",
+        "docs/aai/run.json": json.dumps(run, indent=1) + "\n", "docs/aai/access_matrix.json": json.dumps(rules, indent=1) + "\n",
         "scripts/backup.sh": BACKUP_SH.replace("SLUG", slug).replace("STORAGE}", storage + "}"), "scripts/backup.ps1": BACKUP_PS1.replace("SLUG", slug).replace("'STORAGE'", f"'{storage}'"),
         **{f"tests/load/{k}.jmx": jmx(app, k) for k in LOADS}}

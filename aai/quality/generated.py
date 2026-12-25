@@ -217,7 +217,13 @@ def run_gate(ws: Path, *, previous: dict[str, Any] | None = None, browser_checks
     cases = ev_mod._load_json(ws / ev_mod.TEST_CASES, [])
     files = {p.relative_to(ws).as_posix(): {"passed": int(tests_ok), "failed": int(not tests_ok), "skipped": 0} for p in ev_mod._test_files(ws)}
     if base_url:
-        ev["traceability"], trace = [], []
+        # The stories were traced where the code was built and tested. It counts here when the server runs the same blueprint.
+        local = ev_mod._load_json(ws / ev_mod.EVIDENCE_JSON, {})
+        same = (local.get("generator") or {}).get("blueprint") == record["blueprint"]
+        ev["traceability"], trace = local.get("traceability", []) if same else [], []
+        if not same:
+            run.add("Server", "This version was built and tested before", "not_executed", "Run the platform verification of this version first.")
+            trace.append(ev_mod._finding("Server", "untested", "This version of the application was not verified before it was deployed."))
     else:
         trace, ev["traceability"] = ev_mod.traceability(ws, stories if isinstance(stories, list) else [], cases if isinstance(cases, list) else [], plan if isinstance(plan, list) else [],
                                                         ev["claims"], {"ran": any(r["area"] == "Own tests" and r["result"] != "not_executed" for r in run.rows), "files": files}, [])

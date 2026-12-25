@@ -436,6 +436,22 @@ def start_cause(log: Path) -> str:
     return (". " + " ".join(found) + f" (full log: {EVIDENCE_DIR}/server.log)") if found else ""
 
 
+def build_commands(cfg: dict[str, Any]) -> list[list[str]]:
+    """"build" of run.json: one command, or a list of commands that run one after the other."""
+    build = cfg.get("build") or []
+    return [[str(w) for w in c] for c in build] if build and isinstance(build[0], list) else [[str(w) for w in build]] if build else []
+
+
+def run_environment(cfg: dict[str, Any], port: int, data: Path) -> dict[str, str]:
+    """"env" of run.json. {port} is the port and {data} a folder that outlives a new copy of the application."""
+    out = {k: str(v).replace("{port}", str(port)).replace("{data}", data.as_posix()) for k, v in (cfg.get("env") or {}).items()}
+    if any("{data}" in str(v) for v in (cfg.get("env") or {}).values()):
+        data.mkdir(parents=True, exist_ok=True)
+        if out.get("DB_CONNECTION") == "sqlite" and out.get("DB_DATABASE"):
+            Path(out["DB_DATABASE"]).touch()
+    return out
+
+
 class RunningApp:
     def __init__(self, ws: Path, cfg: dict[str, Any], log: Path) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="aai-verify-"))
@@ -454,21 +470,19 @@ class RunningApp:
         if cmd[0] in ("python", "python3"):
             cmd[0] = _python()
         env = _env()
-        env.update({"PORT": str(self.port),
-                    **{k: str(v).replace("{port}", str(self.port)) for k, v in (self.cfg.get("env") or {}).items()}})
+        env.update({"PORT": str(self.port), **run_environment(self.cfg, self.port, self.tmp / "data")})
         env, cmd = _portable(env, cmd)
         self.log.parent.mkdir(parents=True, exist_ok=True)
-        build = [str(c) for c in self.cfg.get("build") or []]
-        if build:
+        for build in build_commands(self.cfg):
             # Java (fix v14): build the jar first, then start it with java, which stop() can end (on Windows,
             # ending mvn.cmd spring-boot:run would leave the server running).
-            env_b, build = _portable(env, build)
+            env_b, argv = _portable(env, build)
             try:
-                b = proc.run(build, cwd=self.work, env=env_b, timeout=1200)
+                b = proc.run(argv, cwd=self.work, env=env_b, timeout=1200)
             except (OSError, subprocess.TimeoutExpired) as e:
                 return f"The build ({' '.join(build[:3])}) could not run: {e}"
             if b.returncode != 0:
-                return f"The build ({' '.join(self.cfg['build'])}) failed: " + (b.stdout + b.stderr)[-600:]
+                return f"The build ({' '.join(build)}) failed: " + (b.stdout + b.stderr)[-600:]
         out = self.log.open("wb")
         try:
             self.proc = subprocess.Popen(cmd, cwd=self.work, stdout=out, stderr=subprocess.STDOUT, env=env,

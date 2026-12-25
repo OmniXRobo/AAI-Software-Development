@@ -23,7 +23,7 @@ final class Files
 
     private static function folder(): string
     {
-        $folder = storage_path('app/files');
+        $folder = (env('APP_STORAGE') ?: storage_path('app')) . '/files';
         if (!is_dir($folder)) {
             mkdir($folder, 0700, true);
         }
