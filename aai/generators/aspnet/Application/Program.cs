@@ -1,6 +1,10 @@
 using Application.Core;
 using Application.Web;
 
+// The same behaviour on every computer, whatever its language is; and an unknown time zone stops the start, not the first record.
+System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+Definition.Today();
+
 // Starts the application. With the word "tick" it only runs the regular job once and ends.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args.Where(a => a != "tick").ToArray(), ContentRootPath = AppContext.BaseDirectory });
 builder.Services.AddSingleton(new Settings(builder.Configuration));

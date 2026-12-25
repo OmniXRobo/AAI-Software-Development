@@ -1,6 +1,6 @@
 # Installation Guide — AAI Software Factory
 
-Package: `AAI_Software_Factory_V1.0_Master_Installer.zip` (+ `.zip.sha256`; the file name has stayed the same since 1.0). No internet and no administrator
+Package: `AAI_Software_Development_V2.0.0_Installer.zip` (+ `.zip.sha256`). No internet and no administrator
 rights are needed. You have AAI already? Use the upgrade: [UPGRADE_AND_RECOVERY.md](UPGRADE_AND_RECOVERY.md).
 
 > Status: installation, start, backup, restore, upgrade and undo run automatically on Windows Server and Linux for every
@@ -8,7 +8,7 @@ rights are needed. You have AAI already? Use the upgrade: [UPGRADE_AND_RECOVERY.
 
 ## Windows 10/11
 
-1. Check the package: `certutil -hashfile AAI_Software_Factory_V1.0_Master_Installer.zip SHA256` and compare with
+1. Check the package: `certutil -hashfile AAI_Software_Development_V2.0.0_Installer.zip SHA256` and compare with
    the `.sha256` file.
 2. Extract the zip anywhere (e.g. Downloads).
 3. Open the extracted `AAI_Software_Factory` folder and double-click **`INSTALL_AAI.cmd`**.
@@ -50,7 +50,7 @@ Closing the browser does not stop agents.
 ## Linux
 
 ```
-unzip AAI_Software_Factory_V1.0_Master_Installer.zip
+unzip AAI_Software_Development_V2.0.0_Installer.zip
 cd AAI_Software_Factory
 ./install.sh            # interactive; for unattended installs set AAI_ADMIN_USER and AAI_ADMIN_PASSWORD
 ```

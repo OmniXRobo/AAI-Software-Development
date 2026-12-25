@@ -9,7 +9,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Application</AssemblyName>
     <RootNamespace>Application</RootNamespace>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Windows needs its language data to know time zones such as Asia/Dubai. Linux has them in files. Build for the system it will run on. -->
+    <InvariantGlobalization Condition="'$(OS)' != 'Windows_NT'">true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>

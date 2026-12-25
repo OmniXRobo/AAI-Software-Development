@@ -166,5 +166,6 @@ def test_the_running_application_behaves_as_described(tmp_path, ref, stack):
         assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
     with serve.running(tmp_path, stack, _database(f"{ref}-{stack}", tmp_path), tmp_path / "server.log") as app:
         got = conformance.run(app.base, ref, definition.define(bp), app.set_back)
-    assert [x for x in got if x["result"] not in ("passed", "not_applicable")] == []
+    bad = [x for x in got if x["result"] not in ("passed", "not_applicable")]
+    assert not bad, f"{bad}\n{(tmp_path / 'server.log').read_text(encoding='utf-8', errors='replace')[-4000:]}"
     assert len(got) >= 19

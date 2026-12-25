@@ -127,7 +127,7 @@ public sealed partial class Records(Database db, Person person)
             object? One(JsonElement? x) => f is null ? Definition.Plain(x)?.ToString() : Stored(f, Given(f, x));
             try
             {
-                var bound = op == "in" ? value?.ValueKind == JsonValueKind.Array ? value.Value.EnumerateArray().Select(x => One(x)).ToList() : [] : op.StartsWith("is_") ? null : One(value);
+                var bound = op == "in" ? value?.ValueKind == JsonValueKind.Array ? value.Value.EnumerateArray().Select(x => One(x)).ToList() : [] : op.StartsWith("is_", StringComparison.Ordinal) ? null : One(value);
                 all.Add(" AND ").Add(Access.Where(name, op, bound));
             }
             catch (FormatException)

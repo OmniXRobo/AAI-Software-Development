@@ -44,5 +44,8 @@ include = ["aai*"]
 "aai.engineering" = ["*.json"]
 "aai.generators" = ["**/*", "laravel/public/.htaccess"]
 
+[tool.setuptools.exclude-package-data]
+"*" = ["*.pyc"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

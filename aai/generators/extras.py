@@ -235,7 +235,7 @@ def _own(stack: str) -> list[str]:
 
 
 SERVER = {
-    "laravel": """The server needs PHP with the extensions bcmath, mbstring, pdo_pgsql and openssl, and a web server that sends every address that is no file to `backend/public/index.php`.
+    "laravel": """The server needs PHP with the extensions bcmath, fileinfo, mbstring, pdo_pgsql and openssl, and a web server that sends every address that is no file to `backend/public/index.php`.
 
 - Copy `backend/.env.example` to `backend/.env` and fill it in. Only the service account may read it.
 - Install without the tools for development: `composer --working-dir=backend install --no-dev --optimize-autoloader`
@@ -247,7 +247,7 @@ SERVER = {
 - Set the variables below in the environment of the service.
 - Linux: a systemd service with `ExecStart=java -jar application.jar` and its own user. Windows: a service made with a service wrapper that your organisation has approved.
 - The regular job runs inside the program every 15 minutes.""",
-    "aspnet": """The server needs the ASP.NET Core Runtime (8 or 10, the one that built it) and the folder `backend/out`. It brings its own web server.
+    "aspnet": """The server needs the ASP.NET Core Runtime (8 or 10, the one that built it) and the folder `backend/out`. Build it on the kind of system it will run on: a Windows server needs a build made on Windows, because of the time zones. It brings its own web server.
 
 - Set the variables below in the environment of the service.
 - Windows: `sc.exe create` with `dotnet Application.dll`, or IIS with the ASP.NET Core Module and the folder `backend/out`. Linux: a systemd service with its own user.

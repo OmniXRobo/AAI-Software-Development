@@ -103,7 +103,7 @@ jobs:
         if: matrix.stack == 'laravel'
         with:
           php-version: "8.3"
-          extensions: pdo_sqlite, sqlite3, pdo_pgsql, bcmath, mbstring
+          extensions: pdo_sqlite, sqlite3, pdo_pgsql, bcmath, fileinfo, mbstring, openssl
           tools: composer
       - uses: actions/setup-java@v4
         if: matrix.stack == 'spring'
