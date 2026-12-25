@@ -1,0 +1,49 @@
+using Application.Core;
+using Application.Web;
+
+// Starts the application. With the word "tick" it only runs the regular job once and ends.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args.Where(a => a != "tick").ToArray(), ContentRootPath = AppContext.BaseDirectory });
+builder.Services.AddSingleton(new Settings(builder.Configuration));
+builder.Services.AddScoped<Database>();
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 20 * 1024 * 1024);
+if (!args.Contains("tick"))
+{
+    builder.WebHost.UseUrls($"http://{builder.Configuration["HOST"] ?? "127.0.0.1"}:{builder.Configuration["PORT"] ?? "8000"}");
+    builder.Services.AddHostedService<Regular>();
+}
+var app = builder.Build();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<Database>();
+    db.Migrate();
+    if (args.Contains("tick"))
+    {
+        Console.WriteLine($"{Records.Tick(db)} records moved.");
+        return;
+    }
+    if (Auth.First(db, app.Services.GetRequiredService<Settings>()) is { } said) Console.WriteLine(said);
+}
+app.UseForwardedHeaders(new() { ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto });
+Api.Map(app);
+app.Run();
+
+/// <summary>Escalations and time limits of the workflows, every 15 minutes.</summary>
+sealed class Regular(IServiceScopeFactory scopes, ILogger<Regular> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15));
+        while (await timer.WaitForNextTickAsync(stop))
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                Records.Tick(scope.ServiceProvider.GetRequiredService<Database>());
+            }
+            catch (System.Data.Common.DbException e)
+            {
+                log.LogError(e, "The regular job did not run; it is tried again in 15 minutes.");
+            }
+        }
+    }
+}
