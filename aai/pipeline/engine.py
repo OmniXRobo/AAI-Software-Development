@@ -403,14 +403,15 @@ class PipelineEngine(FullAuto, Generation):
             context["loaded"] = loads(marker.read_text(encoding="utf-8"), {})
             marker.unlink()
         now = now_iso()
-        cur = self.db.execute("INSERT INTO pipelines (project_id, template, title, request, status, context, created_by,"
-                              " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                              (project_id, template, title or request.strip().split("\n")[0][:120], request.strip(),
-                               "running", dumps(context), created_by, now, now))
-        pid = int(cur.lastrowid)
-        for i, st in enumerate(TEMPLATES[template]):
-            self.db.execute("INSERT INTO pipeline_stages (pipeline_id, seq, key, type, title) VALUES (?,?,?,?,?)",
-                            (pid, i, st["key"], st["type"], st["title"]))
+        with self.db.transaction() as tx:  # the runner must never see a delivery with only some of its stages
+            cur = tx.execute("INSERT INTO pipelines (project_id, template, title, request, status, context, created_by,"
+                             " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                             (project_id, template, title or request.strip().split("\n")[0][:120], request.strip(),
+                              "running", dumps(context), created_by, now, now))
+            pid = int(cur.lastrowid)
+            for i, st in enumerate(TEMPLATES[template]):
+                tx.execute("INSERT INTO pipeline_stages (pipeline_id, seq, key, type, title) VALUES (?,?,?,?,?)",
+                           (pid, i, st["key"], st["type"], st["title"]))
         self.audit.record(actor=created_by, action="pipeline.start", project_id=project_id,
                           target=f"pipeline:{pid}", details={"template": template})
         self.advance(pid)
@@ -663,20 +664,23 @@ class PipelineEngine(FullAuto, Generation):
         p = self.db.one("SELECT template, status FROM pipelines WHERE id=?", (pid,))
         if not p or p["status"] in ("completed", "cancelled") or p["template"] not in TEMPLATES:
             return
-        rows = self.db.query("SELECT id, key FROM pipeline_stages WHERE pipeline_id=?", (pid,))
-        have = {r["key"]: r["id"] for r in rows}
         order = [st["key"] for st in TEMPLATES[p["template"]]]
-        missing = [st for st in TEMPLATES[p["template"]] if st["key"] not in have]
-        if not missing:
+        count = self.db.one("SELECT COUNT(*) AS n FROM pipeline_stages WHERE pipeline_id=? AND key IN (" + ",".join("?" * len(order)) + ")", (pid, *order))  # nosec B608 - only ? marks
+        if count["n"] == len(order):
             return
-        for st in missing:
-            cur = self.db.execute("INSERT INTO pipeline_stages (pipeline_id, seq, key, type, title) VALUES (?,?,?,?,?)",
-                                  (pid, 10_000, st["key"], st["type"], st["title"]))
-            have[st["key"]] = int(cur.lastrowid)
-        extra = [k for k in have if k not in order]
-        for i, key in enumerate(order + extra):
-            if key in have:
-                self.db.execute("UPDATE pipeline_stages SET seq=? WHERE id=?", (i, have[key]))
+        with self.db.transaction() as tx:  # looked at again inside: another thread may have added them meanwhile
+            have = {r["key"]: r["id"] for r in tx.query("SELECT id, key FROM pipeline_stages WHERE pipeline_id=?", (pid,))}
+            missing = [st for st in TEMPLATES[p["template"]] if st["key"] not in have]
+            if not missing:
+                return
+            for st in missing:
+                cur = tx.execute("INSERT INTO pipeline_stages (pipeline_id, seq, key, type, title) VALUES (?,?,?,?,?)",
+                                 (pid, 10_000, st["key"], st["type"], st["title"]))
+                have[st["key"]] = int(cur.lastrowid)
+            extra = [k for k in have if k not in order]
+            for i, key in enumerate(order + extra):
+                if key in have:
+                    tx.execute("UPDATE pipeline_stages SET seq=? WHERE id=?", (i, have[key]))
         self.audit.record(actor="pipeline", actor_type="system", action="pipeline.stages_added",
                           target=f"pipeline:{pid}", details={"stages": [st["key"] for st in missing]})
 

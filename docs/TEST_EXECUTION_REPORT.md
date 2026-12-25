@@ -7,15 +7,16 @@ Windows: automatic checks of GitHub on Windows Server (latest). **Passed** means
 
 | Check | Result |
 |---|---|
-| All tests on SQLite, with the browser tests in Chromium | 918 passed, 0 failed, 25 not executed (9 are the real applications below, the others need servers or systems that are not here) |
-| Tests on PostgreSQL 16, without browser and voice tests | 824 passed, 0 failed, 15 not executed. 10 of them failed in the first run because the test command had a password in the wrong place; they passed when repeated correctly |
+| All tests on SQLite, with the browser tests in Chromium | 920 passed, 0 failed, 25 not executed (9 are the real applications below, the others need servers or systems that are not here) |
+| Tests on PostgreSQL 16, without browser and voice tests | 826 passed, 0 failed, 15 not executed. 10 of them failed in the first run because the test command had a password in the wrong place; they passed when repeated correctly |
 | Hostile requests to every address | 573 requests, no problem |
 | Every page in English and Arabic, light and dark, computer and telephone width, with accessibility rules (WCAG 2 A and AA) | 528 page views, no problem |
 | Known weaknesses of the Python packages (pip-audit) | None |
 | Static security analysis (bandit) | No high finding. 31 medium ones in constructed SQL with fixed names and bound values, reading of own test results, and the debugger; none is in a file that is new in 2.0.0 |
-| Windows, Linux, Firefox, WebKit, Edge, MySQL in GitHub's checks | All passed on 25 December: Linux with SQLite and Chromium 919 tests, Linux with PostgreSQL and MySQL 926, Windows Server 907; every page also in Firefox, WebKit and Edge |
+| Windows, Linux, Firefox, WebKit, Edge, MySQL in GitHub's checks | All passed on 25 December: Linux with SQLite and Chromium 921 tests, Linux with PostgreSQL and MySQL 928, Windows Server 909; every page also in Firefox, WebKit and Edge |
 
-During the work the suite found three failures: a delivery without data was not handled, an import in the wrong place, and a test that used the real JMeter by mistake. GitHub's computers found two more: time zones in ASP.NET Core applications on Windows, and a decimal number in C# rules that newer .NET versions write differently. All are corrected.
+During the work the suite found three failures: a delivery without data was not handled, an import in the wrong place, and a test that used the real JMeter by mistake. GitHub's computers found two more: time zones in ASP.NET Core applications on Windows, and a decimal number in C# rules that newer .NET versions write differently. A later Windows run of the installer check found a mistake that is older than 2.0.0: when the background runner looked at the
+moment a delivery was started, the start could fail or a step could be added twice. It explains the open point of the 1.5.0 notes. The new test `test_pipeline_start.py` fails with the old program and passes now. All are corrected.
 
 ## Generated applications
 

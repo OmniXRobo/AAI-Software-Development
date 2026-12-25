@@ -57,7 +57,8 @@ class Installed:
                    "-InstallDir", str(self.root), "-NoLaunch", "-AdminUser", "admin"]
         else:
             cmd = ["bash", str(source / "install.sh"), str(self.root)]
-        done = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+        # In the unpacked folder, like a person. In the source folder Python would start the source instead of the installed program.
+        done = subprocess.run(cmd, env=env, cwd=source, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
         if done.returncode:
             raise SystemExit(f"Installation failed:\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
         self.python = self.root / ("runtime/venv/Scripts/python.exe" if WINDOWS else "runtime/venv/bin/python")
@@ -167,7 +168,7 @@ def main() -> int:
             before = old.content()
             tool = [str(old.python), "-I", str(a.upgrade.resolve() / "patch_tool.py")]
             for step, version in (("apply", new), ("apply", new), ("rollback", earlier), ("apply", new)):
-                done = subprocess.run([*tool, step, str(old.root)], capture_output=True, text=True, errors="replace", timeout=1200)
+                done = subprocess.run([*tool, step, str(old.root)], cwd=a.upgrade.resolve(), capture_output=True, text=True, errors="replace", timeout=1200)
                 print("\n".join("        " + ln for ln in done.stdout.splitlines()), flush=True)
                 expect(f"{step}: exit code", done.returncode, 0)
                 expect(f"{step}: sign-in, version, project", old.sign_in(), {"version": version, "projects": ["Kept project"], "page": True})

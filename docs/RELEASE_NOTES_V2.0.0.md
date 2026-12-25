@@ -16,6 +16,7 @@ AAI now writes complete business applications itself, from a blueprint that you 
 * **Other programs may use AAI's tools (MCP)**, restricted to one project, a level and an end date.
 * **Offline packages** for generated applications: collected, looked up for known weaknesses, licences listed, signed, and proved by a build without the network.
 * **Easier on a 16 GB computer**: with Ollama one model in memory at a time; commands of agents have memory and processor limits.
+* **Corrected**: starting a delivery at the moment the background runner looks could fail or put a step in the wrong place.
 * **Manuals** for users, administrators and developers, and guides for security, offline installation and recovery.
 
 **A person still approves the production release.** Nothing connects to the internet by itself.
