@@ -21,6 +21,7 @@ from .. import browsers, proc
 from ..generators import FRONT_OWN, conformance, definition, output, serve
 from ..generators.stacks import FRONT_BUILD, FRONT_TEST, STACKS
 from ..integrations.loadtest import parse_jtl, summarize, tool_path
+from ..limits import Limits
 from . import evidence as ev_mod
 
 Finding = dict[str, Any]
@@ -75,7 +76,7 @@ def _command(run: _Run, area: str, check: str, words: list[str], work: Path, tim
     """The output, or None when the command failed."""
     try:
         env, argv = ev_mod._portable(environment(), words)
-        done = proc.run(argv, cwd=work, env=env, timeout=timeout)
+        done = proc.run(argv, cwd=work, env=env, timeout=timeout, limits=Limits.of({}))
     except subprocess.TimeoutExpired:
         run.add(area, check, "failed", f"{' '.join(words)} did not end in {timeout} s")
         return None
@@ -100,7 +101,7 @@ def _browser_tests(run: _Run, work: Path, base: str, chromium: str, keep: Path) 
     env = environment() | {"APP_URL": base, "APP_ADMIN_PASSWORD": conformance.ADMIN[1], "CHROMIUM": chromium, "CI": "1"}
     env, argv = ev_mod._portable(env, ["npm", "exec", "--", "playwright", "test"])
     try:
-        done = proc.run(argv, cwd=work / "frontend", env=env, timeout=900)
+        done = proc.run(argv, cwd=work / "frontend", env=env, timeout=900, limits=Limits.of({}))
     except (OSError, subprocess.TimeoutExpired) as e:
         run.add("Browser", "Playwright tests", "failed", str(e))
         return

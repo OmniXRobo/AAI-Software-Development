@@ -129,6 +129,15 @@ class Gateway:
             return 1
         return cap
 
+    def _one_model_at_a_time(self, ep: dict[str, Any]) -> bool:
+        """A setting of the endpoint; without it, true for a model server on this computer with 20 GB of memory or less."""
+        if isinstance(ep.get("one_model_at_a_time"), bool):
+            return ep["one_model_at_a_time"]
+        if urlparse(ep["base_url"]).hostname not in ("localhost", "127.0.0.1", "::1"):
+            return False
+        from .procinfo import memory
+        return 0 < (memory().get("total_mb") or 0) <= 20480
+
     def blocked_endpoints(self) -> list[str]:
         return [eid for eid in self.endpoints if eid not in self._adapters]
 
@@ -203,6 +212,8 @@ class Gateway:
                 errors.append(f"{mid}: endpoint queue timeout")
                 continue
             try:
+                if hasattr(adapter, "make_room") and self._one_model_at_a_time(self.endpoints[model["endpoint"]]):
+                    adapter.make_room(model["model"])
                 for attempt in range(max_retries + 1):
                     started = time.monotonic()
                     try:

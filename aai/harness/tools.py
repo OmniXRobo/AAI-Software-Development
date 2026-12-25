@@ -705,7 +705,7 @@ def _run_argv(policy: Policy, argv: list[str], timeout: int | None, cwd: str) ->
         reused = policy.results.find(argv, workdir, resolved) if policy.results else None
         if reused is not None:
             return reused
-        done = proc.run(resolved, cwd=workdir, env=env, cancel=policy.interrupted,
+        done = proc.run(resolved, cwd=workdir, env=env, cancel=policy.interrupted, limits=policy.limits,
                         timeout=min(int(timeout or policy.command_timeout), policy.command_timeout))
     except proc.Cancelled as e:
         return ToolResult(False, "Command stopped: the task was cancelled or all agents were paused.\n"

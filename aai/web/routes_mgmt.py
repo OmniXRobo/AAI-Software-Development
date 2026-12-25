@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..generators.extras import LOADS
@@ -87,7 +88,6 @@ class ReportScheduleIn(BaseModel):
 
 def register_reports(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project: Callable[..., None],
                      scope: Callable[[Any], list[int] | None]) -> None:
-    from fastapi.responses import FileResponse
 
     from ..reports.engine import FORMATS, FREQUENCIES, LANGS, ReportError
 

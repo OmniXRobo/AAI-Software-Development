@@ -25,6 +25,7 @@ from .. import __version__
 from ..harness.action_log import ActionLog
 from ..harness.policy import Policy
 from ..harness.tools import ToolContext
+from ..limits import Limits
 from ..security.redaction import redact_text
 from ..storage.db import now_iso
 
@@ -182,7 +183,7 @@ class ToolGateway:
         if self.orch.kill_switch():
             return False, "BLOCKED: all agents are paused in AAI."
         policy = Policy(self.orch.workspace(pid), set(allowed), set(cfg.get("allowed_executables", [])), int(cfg.get("command_timeout_seconds", 600)),
-                        int(cfg.get("max_output_chars", 20000)), read_only=access["level"] == "read")
+                        int(cfg.get("max_output_chars", 20000)), read_only=access["level"] == "read", limits=Limits.of(cfg))
         policy.interrupted, policy.record = self.orch.kill_switch, log
         ctx = ToolContext(policy, project_id=pid, services={"knowledge": self.knowledge})
         if not changes:

@@ -37,6 +37,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from .. import proc
+from ..limits import Limits
 
 RUN_CONFIG = "docs/aai/run.json"
 ACCESS_MATRIX = "docs/aai/access_matrix.json"
@@ -227,7 +228,7 @@ def run_python_tests(work: Path, timeout: int = 600) -> dict[str, Any]:
     junit = work / ".aai_junit.xml"
     try:
         r = proc.run([_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
-                     cwd=work, timeout=timeout, env=_env())
+                     cwd=work, timeout=timeout, env=_env(), limits=Limits.of({}))
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"pytest did not finish in {timeout} s", "files": {}}
     files: dict[str, dict[str, int]] = {}
@@ -264,7 +265,7 @@ def run_java_tests(work: Path, timeout: int = 1200) -> dict[str, Any]:
     """Run the Maven tests once (offline) and read the Surefire reports; the outcome per test file."""
     env, argv = _portable(_env(), ["mvn", "-q", "test"])
     try:
-        r = proc.run(argv, cwd=work, timeout=timeout, env=env)
+        r = proc.run(argv, cwd=work, timeout=timeout, env=env, limits=Limits.of({}))
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"mvn test did not finish in {timeout} s", "files": {}}
     except OSError as e:
@@ -311,7 +312,7 @@ def run_other_tests(work: Path, commands: list[list[str]], timeout: int = 1200) 
             continue  # the packages came with the workspace; AAI downloads nothing here
         env, argv = _portable(_env(), command)
         try:
-            r = proc.run(argv, cwd=work, timeout=timeout, env=env)
+            r = proc.run(argv, cwd=work, timeout=timeout, env=env, limits=Limits.of({}))
         except subprocess.TimeoutExpired:
             return {"ran": False, "error": f"{' '.join(command)} did not finish in {timeout} s", "files": {}}
         except OSError as e:
@@ -478,7 +479,7 @@ class RunningApp:
             # ending mvn.cmd spring-boot:run would leave the server running).
             env_b, argv = _portable(env, build)
             try:
-                b = proc.run(argv, cwd=self.work, env=env_b, timeout=1200)
+                b = proc.run(argv, cwd=self.work, env=env_b, timeout=1200, limits=Limits.of({}))
             except (OSError, subprocess.TimeoutExpired) as e:
                 return f"The build ({' '.join(build[:3])}) could not run: {e}"
             if b.returncode != 0:

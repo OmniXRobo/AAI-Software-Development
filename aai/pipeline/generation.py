@@ -68,7 +68,7 @@ class Generation:
 
     def _generator(self, p: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
         """The back end and the approved blueprint of this delivery, or None when the agent writes the application."""
-        stack = blueprints.technology(p["context"])
+        stack = blueprints.technology(p.get("context") or {})
         if stack is None:
             return None
         found = next((m for m in self.orch.knowledge.models.in_effect(p["project_id"], "blueprint") if m["item_key"] == blueprints.KEY), None)

@@ -81,6 +81,45 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tools/attack_check.py
 
+  # The applications that AAI makes: nine combinations are built, started and checked from outside.
+  applications:
+    name: applications (${{ matrix.stack }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        stack: [laravel, spring, aspnet]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: shivammathur/setup-php@v2
+        if: matrix.stack == 'laravel'
+        with:
+          php-version: "8.3"
+          extensions: pdo_sqlite, sqlite3, pdo_pgsql, bcmath, mbstring
+          tools: composer
+      - uses: actions/setup-java@v4
+        if: matrix.stack == 'spring'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@v4
+        if: matrix.stack == 'aspnet'
+        with:
+          dotnet-version: "10.0.x"
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Build, start and check
+        env:
+          AAI_REAL_APPS: "1"
+        run: python -m pytest -q -p no:cacheprovider -ra tests/test_generators.py -k "running and ${{ matrix.stack }}"
+
   # Builds the real packages, then installs, starts, backs up, restores, upgrades from 1.0.26, 1.1.0, 1.2.0, 1.3.0 and 1.3.1 and undoes the upgrade.
   installers:
     name: installers (${{ matrix.os }})

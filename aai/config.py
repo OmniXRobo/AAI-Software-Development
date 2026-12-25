@@ -78,6 +78,8 @@ DEFAULTS: dict[str, Any] = {
         "max_repeat_actions": 3,
         "max_consecutive_errors": 4,
         "command_timeout_seconds": 600,
+        # For each command of an agent: megabytes for it and all it starts, and processors. 0: AAI chooses (three quarters; all but one).
+        "command_memory_mb": 0, "command_processors": 0,
         "max_output_chars": 20000,
         # Reuse a build or test that passed while the source, the command and the tools are unchanged.
         "reuse_results": True, "reuse_results_hours": 12,
