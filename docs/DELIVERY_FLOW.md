@@ -34,6 +34,13 @@ Delivery page, `aai/pipeline/requirements_package.py`): rows 1 to 3 and the test
 the approvals stay. A request (or a requirements document) that names four or more epics is worked through epic by epic
 (`aai/harness/requirements_batches.py`).
 
+## Full Auto Mode
+
+Chosen in the project ("Approvals", "Fully automated"). AAI approves the stages itself and records each approval. A step that fails is
+tried again, then started anew with the reason, then given to another model; after that it is set aside and independent steps go on
+(`aai/pipeline/full_auto.py`). Agents propose the data model, workflows and rules of row 7b. The production release always waits for a
+person. Pause, Resume, Cancel, progress and the completion report are on the Delivery Pipeline page, for every mode.
+
 ## What development starts from
 
 When the technology is chosen, AAI puts a small working application into an empty project before the agent starts, so

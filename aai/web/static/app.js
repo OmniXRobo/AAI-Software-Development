@@ -141,62 +141,6 @@
     page.append(h("div", { class: "card", testid: "unknown-page" }, empty(t("no_such_page"), h("a", { class: "btn", href: "#/dashboard" }, t("dashboard")))));
   }
 
-  // ---------------- dashboard ----------------
-  PAGES.dashboard = (page) => projectScope(page, dashboard, { first: ALL });
-  async function dashboard(pid, page) {
-    const only = (path) => (pid ? `${path}${path.includes("?") ? "&" : "?"}project_id=${pid}` : path);
-    const live = can("project.read") ? window.AAI.liveBox(pid) : null;
-    let dp = null, dpId = null, last = "";
-    const render = async () => {
-      const [d, approvals, pipelines] = await Promise.all([api("GET", only("/api/dashboard")),
-        can("project.read") ? api("GET", only("/api/approvals?status=pending&limit=20")) : [], can("project.read") ? api("GET", only("/api/pipelines")) : []]);
-      $("kill-indicator").classList.toggle("hidden", !d.kill_switch);
-      navCount("approvals", d.approvals_pending_all ?? d.approvals_pending);
-      const candidate = can("project.read") && (d.recent_tasks || []).filter((x) => x.agent_id === "autonomous_coding")
-        .sort((a, b) => Number(["running", "paused", "queued"].includes(b.status)) - Number(["running", "paused", "queued"].includes(a.status)) || b.id - a.id)[0];
-      if (candidate && candidate.id !== dpId) {
-        dpId = candidate.id; dp = window.AAI.developmentProgress.panel(`/api/tasks/${dpId}/development-progress`);
-      } else if (!candidate) { dp = null; dpId = null; }
-      const signature = JSON.stringify([d, approvals, pipelines]);
-      if (signature === last) { if (dp) await dp.update(); return; }
-      last = signature;
-      const st = d.tasks_by_status || {};
-      const tile = (key, value, href, tone) => h(href ? "a" : "div", { class: `card stat ${tone || ""}`, href, testid: `stat-${key}` }, h("div", { class: "label" }, t(key)), h("div", { class: "value", dir: "ltr" }, typeof value === "number" ? num(value) : value));
-      const stats = h("div", { class: "grid stats", testid: "dashboard-stats" },
-        tile("pending_approvals", d.approvals_pending, "#/approvals", d.approvals_pending ? "warn" : ""), tile("failed", st.failed || 0, "#/workflow", st.failed ? "bad" : ""),
-        tile("blocked", st.blocked || 0, "#/workflow", st.blocked ? "bad" : ""), tile("running_agents", d.agents_running, "#/workflow", d.agents_running ? "info" : ""),
-        tile("queued", st.queued || 0, "#/workflow"), tile("succeeded", st.succeeded || 0, "#/workflow"),
-        tile("active_projects", `${num(d.projects_active)} / ${num(d.projects_total)}`, "#/projects"), tile("total_projects", d.projects_total, "#/projects"),
-        tile("agents_available", `${num(d.agents_available)} / ${num(d.agents_total)}`, "#/agents"),
-        tile("audit_ok", d.audit_chain.ok ? `✔ ${num(d.audit_chain.checked)}` : `✖ #${d.audit_chain.broken_at}`, can("audit.read") ? "#/audit" : null, d.audit_chain.ok ? "" : "bad"));
-      // What waits for a person comes first: approvals, then pipelines that stopped, then failed work.
-      const attention = [
-        ...approvals.map((a) => ({ href: `#/approvals/${a.id}`, title: a.title, note: `${t("approval_wanted")} · ${ago(a.requested_at)}`, status: "pending" })),
-        ...pipelines.filter((p) => ["needs_attention", "waiting", "blocked", "failed"].includes(p.status)).map((p) => ({ href: `#/pipeline/${p.id}`, title: p.title, note: `${t("pipeline")} #${p.id}`, status: p.status })),
-        ...(d.recent_tasks || []).filter((x) => ["failed", "blocked"].includes(x.status)).slice(0, 5).map((x) => ({ href: `#/workflow/${x.id}`, title: `#${x.id} ${x.title}`, note: (x.error || label(x.stage)).slice(0, 140), status: x.status })),
-      ];
-      const seen = new Set(), todo = attention.filter((x) => !seen.has(x.href) && seen.add(x.href)).slice(0, 8);
-      const needs = h("div", { class: "card", testid: "needs-you" }, h("h3", {}, t("needs_you")), todo.length
-        ? h("ul", { class: "todo" }, todo.map((x) => h("li", {}, h("a", { href: x.href }, h("span", { class: "todo-text" }, h("b", { dir: "auto" }, x.title), h("span", { class: "muted small", dir: "auto" }, x.note)), pill(x.status)))))
-        : h("p", { class: "all-good" }, icon("check"), t("nothing_waits")));
-      const recent = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("recent_tasks")), h("a", { href: "#/workflow" }, t("open_board"))), taskTable(d.recent_tasks));
-      const usage = h("div", { class: "card" }, h("h3", {}, t("llm_usage")), table(["model_id", "purpose", "calls", "avg_latency_ms"], d.llm_usage));
-      const perf = d.llm_performance, cols = ["model_id", "purpose", "calls", "ok_calls", "failed_calls", "prompt_tokens", "completion_tokens", "avg_latency_ms"];
-      const wasOpen = !!page.querySelector("[data-testid=performance-v102][open]");
-      const performance = perf ? h("details", { class: "card", testid: "performance-v102", open: wasOpen }, h("summary", {}, t("model_details")),
-        h("p", { class: "muted small" }, `${t("measured_since")}: ${perf.started_at ? fmt(perf.started_at) : "—"}. ${t("latency_note")}`), table(cols, perf.current),
-        h("h4", {}, t("older_usage")), table(cols, perf.historical), h("h4", {}, t("model_queues")),
-        table(["endpoint", "in_flight", "waiting", "max_concurrency", "configured_max_concurrency"], Object.entries(perf.queues || {}).map(([endpoint, q]) => ({ endpoint, ...q })))) : null;
-      page.replaceChildren(stats, h("div", { class: "split" }, h("div", {}, live ? live.el : null, needs, dp ? dp.el : null, recent), h("div", {}, shortcuts(), usage)), ...(performance ? [performance] : []));
-      if (dp) await dp.update();
-    };
-    await Promise.all([render(), live ? live.update() : null]);
-    every(5000, render);
-  }
-  const shortcuts = () => h("div", { class: "card", testid: "shortcuts" }, h("h3", {}, t("shortcuts")), h("div", { class: "row" },
-    can("project.create") ? h("a", { class: "btn primary", href: "#/projects/new" }, t("new_project")) : null, can("project.read") ? h("a", { class: "btn", href: "#/pipeline" }, t("pipeline")) : null,
-    can("project.read") ? h("a", { class: "btn", href: "#/workspace" }, t("workspace")) : null, h("button", { class: "btn", onclick: goTo }, t("go_to"))));
-
   function taskTable(rows) {
     return table(["id", "title", "agent_id", "stage", "status", "error"], rows, (r) => { location.hash = `#/workflow/${r.id}`; }, "tasks-table");
   }
@@ -694,7 +638,7 @@
         // Someone who is typing an answer or reading a part they opened must not lose it to a refresh.
         if (!old || (old.contains(document.activeElement) && document.activeElement.matches("input,select,textarea")) || [...old.querySelectorAll("textarea,input[type=text],input:not([type])")].some((x) => x.value)) return;
         const now = JSON.stringify(await api("GET", `/api/pipelines/${chosen.id}`));
-        if (now === last) return;
+        if (now === last) return old.updateHead();
         const first = !last; last = now;
         if (first) return;
         const open = new Set([...old.querySelectorAll("details[open]")].map((x) => x.dataset.testid || x.querySelector("summary").textContent));
@@ -804,16 +748,9 @@
         facts.length ? h("span", { class: "muted small" }, ...facts.flatMap((x, i) => (i ? [" · ", x] : [x]))) : null];
       return h("li", { class: s === firstOpen ? "current" : done ? "done" : "", id: `stage-${id}-${s.key}`, testid: `stage-${s.key}`, "aria-current": s === firstOpen ? "step" : null }, h("div", { class: "head" }, ...head), ...more);
     };
-    // The whole path on one line: how far it is, where it stopped, and one press to any stage.
-    const finished = p.stages.filter((s) => ["succeeded", "skipped"].includes(s.status)).length;
     const jump = (s) => { const el = document.getElementById(`stage-${id}-${s.key}`); if (el) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
-    const needsPerson = firstOpen && ["waiting", "failed", "blocked"].includes(firstOpen.status);
-    const overview = h("div", { class: "card", testid: "pipeline-overview" },
-      h("div", { class: "card-head" }, h("h3", {}, `${num(finished)} / ${num(p.stages.length)} ${t("stages_done")}`), h("span", { class: "spacer" }), h("b", { dir: "ltr" }, `${Math.round((finished / Math.max(1, p.stages.length)) * 100)}%`)),
-      h("div", { class: "track", role: "group", "aria-label": t("all_stages") }, p.stages.map((s) => h("button", { class: `step s-step-${s.status}${s === firstOpen ? " now" : ""}`, type: "button", title: `${s.seq + 1}. ${s.title}: ${label(s.status)}`,
-        "aria-label": `${s.seq + 1}. ${s.title}: ${label(s.status)}`, onclick: () => jump(s) }))),
-      firstOpen ? h("div", { class: `next-step ${needsPerson ? "needs" : ""}`, testid: "next-step" }, h("div", {}, h("b", {}, needsPerson ? t("your_turn") : t("working_now")), h("div", { dir: "auto" }, `${firstOpen.seq + 1}. ${firstOpen.title}`),
-        firstOpen.message ? h("div", { class: "muted small", dir: "auto" }, firstOpen.message.slice(0, 240)) : null), h("button", { class: `btn ${needsPerson ? "primary" : ""}`, onclick: () => jump(firstOpen) }, t("show_stage"))) : h("p", { class: "all-good" }, icon("check"), t("pipeline_finished")));
+    const head = window.AAI.deliveryHead(p, { firstOpen, jump, post });
+    const [report] = await Promise.all([window.AAI.completionReport(p), head.update()]);
     const [acTree, screens, ver] = await Promise.all(["criteria", "screens", "verification"].map((x) => api("GET", `/api/pipelines/${id}/${x}`)));
     const preview = h("iframe", { class: "mock-frame", sandbox: "", title: t("screen_preview"), testid: "mockup-frame" });
     const showMock = (n) => { preview.src = `/api/pipelines/${id}/mockups/${encodeURIComponent(n)}`; };
@@ -851,10 +788,8 @@
         h("img", { src: `/api/pipelines/${id}/evidence-shots/${x.file}`, alt: x.page, class: "shot" })))) : null) : null;
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
-    return h("div", { testid: "pipeline-view" }, overview,
-      h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, `#${p.id} ${p.title}`), pill(p.status), h("span", { class: "muted" }, `${t("cycle")} ${p.cycle}`), h("span", { class: "spacer" }),
-        !["completed", "cancelled"].includes(p.status) ? h("button", { class: "btn small", testid: "pipeline-cancel", onclick: () => guarded(async () => { if (await confirmed(t("cancel_pipeline_question"), t("cancel_pipeline_yes"))) await post("cancel", {}); }) }, t("cancel_pipeline")) : null),
-        h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
+    const view = h("div", { testid: "pipeline-view" }, head.el, report,
+      h("div", { class: "card" }, h("h3", {}, t("all_stages")), h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
       verCard,
@@ -864,6 +799,8 @@
         table(["id", "title", "status", "message", "created_by"], p.change_requests, null, "cr-table"),
         h("div", { class: "act" }, crTitle, voiceInput(crPrompt), crPrompt, h("div", { class: "row" },
           h("button", { class: "btn", testid: "cr-create", onclick: () => post("change-requests", { title: crTitle.value, prompt: crPrompt.value }) }, t("new_cr"))))));
+    view.updateHead = head.update;
+    return view;
   }
 
   // ---------------- integrations (connections to TFS, legacy web apps) ----------------
@@ -1233,9 +1170,11 @@
   };
 
   // ---------------- session ----------------
-  S.onSignedOut = showLogin;
+  /* The session ended while the person was working: ask for the password on top of the page, so nothing on it is lost. */
+  S.onSignedOut = () => { if (S.user) window.AAI.session.ask(); else showLogin(); };
   function showLogin() {
-    S.user = null;
+    S.user = null; S.ended = false;
+    window.AAI.session.stop();
     S.timers.forEach(clearInterval); S.timers = [];
     document.querySelectorAll("dialog").forEach((x) => x.close());
     $("app-view").classList.add("hidden");
@@ -1243,6 +1182,9 @@
     api("GET", "/api/health").then((d) => {
       $("setup-hint").classList.toggle("hidden", !d.setup_required);
       const sso = $("login-sso");
+      const days = d.sign_in ? d.sign_in.remember_days : 0;
+      $("login-remember-row").classList.toggle("hidden", !days);
+      $("login-remember-row").lastElementChild.textContent = t("ss_remember").replace("{n}", days);
       if (sso && d.sign_in) { sso.classList.toggle("hidden", !d.sign_in.sso); sso.textContent = d.sign_in.sso_label || t("sso"); }
     }).catch(() => {});
   }
@@ -1250,6 +1192,7 @@
     S.user = me.user; S.csrf = me.csrf; S.perms = new Set(me.permissions);
     $("user-name").textContent = me.user.display_name;
     api("GET", "/api/health").then(d => { $("user-name").textContent = me.user.display_name + " · AAI V" + d.version; }).catch(() => {});
+    window.AAI.session.start(me);
     $("login-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     if (me.user.must_change_password) return changePassword();
@@ -1266,7 +1209,7 @@
   }
 
   // Shared helpers for feature modules loaded after this file (standup.js).
-  Object.assign(window.AAI, { projectPicker, projectScope, byActivity, useProject, ALL_PROJECTS: ALL, voiceInput, every, route, PAGES, taskForm, taskTable });
+  Object.assign(window.AAI, { projectPicker, projectScope, byActivity, useProject, ALL_PROJECTS: ALL, voiceInput, every, route, PAGES, taskForm, taskTable, navCount, goTo });
 
   document.addEventListener("DOMContentLoaded", () => {
     applyTheme(localGet("aai.theme", window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
@@ -1283,11 +1226,11 @@
       if (window.innerWidth <= 900) shell.classList.toggle("open"); else shell.classList.toggle("collapsed");
     });
     $("user-name").addEventListener("click", () => guarded(window.AAI.account.open));
-    $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); showLogin(); }));
+    $("logout").addEventListener("click", () => guarded(async () => { await api("POST", "/api/auth/logout"); $("login-form").reset(); $("page").replaceChildren(); showLogin(); }));
     $("login-form").addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
       $("login-error").textContent = "";
       try {
-        const me = await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value, code: $("login-code").value });
+        const me = await api("POST", "/api/auth/login", { username: $("login-username").value, password: $("login-password").value, code: $("login-code").value, remember: $("login-remember").checked });
         $("login-code-row").classList.add("hidden");
         await enter(me);
       } catch (err) {
@@ -1297,7 +1240,11 @@
     }); });
     $("skip-link").addEventListener("click", (e) => { e.preventDefault(); $("page").focus(); });
     window.addEventListener("hashchange", () => { if (S.user) route(); });
-    setInterval(() => { if (S.user) api("GET", "/api/heartbeat").catch(() => {}); }, 60000);
-    api("GET", "/api/auth/me").then(enter).catch(showLogin);
+    $("login-sso").addEventListener("click", (e) => { e.currentTarget.href = `/api/auth/sso/start${$("login-remember").checked ? "?remember=1" : ""}`; });
+    const restore = () => api("GET", "/api/auth/me").then(enter).catch((e) => {
+      showLogin();
+      if (e.offline) { $("login-error").textContent = e.message; setTimeout(() => { if (!S.user) { $("login-error").textContent = ""; restore(); } }, 5000); } // AAI is starting: the session is still there
+    });
+    restore();
   });
 })();

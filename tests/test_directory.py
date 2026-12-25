@@ -121,5 +121,5 @@ def test_health_lists_sign_in_methods(factory):
     from aai.web.server import create_app
     with TestClient(create_app(factory, start_workers=False)) as c:
         assert c.get("/api/health").json()["sign_in"] == {"local": True, "ldap": False, "sso": False,
-                                                          "sso_label": "Single sign-on"}
+                                                          "sso_label": "Single sign-on", "remember_days": 30}
         assert c.get("/api/auth/sso/start", follow_redirects=False).status_code == 404

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 from urllib.parse import urlparse
 
@@ -27,6 +28,20 @@ _sleep: Callable[[float], None] = time.sleep  # tests replace it
 
 
 _ADDED = ("calls", "ok_calls", "prompt_tokens", "completion_tokens", "ok_ms", "timed")
+
+
+_local = threading.local()
+
+
+@contextmanager
+def preferring(model: str | None) -> Iterator[None]:
+    """Everything this thread asks a language model goes to ``model`` first (Full Auto, after the usual one failed)."""
+    before = getattr(_local, "model", None)
+    _local.model = model
+    try:
+        yield
+    finally:
+        _local.model = before
 
 
 class Gateway:
@@ -118,14 +133,33 @@ class Gateway:
         return [eid for eid in self.endpoints if eid not in self._adapters]
 
     def chain(self, purpose: str) -> list[str]:
-        return self.routes.get(purpose) or self.routes.get("default", [])
+        return self._preferred(self.routes.get(purpose) or self.routes.get("default", []))
+
+    def _preferred(self, chain: list[str]) -> list[str]:
+        first = getattr(_local, "model", None)
+        if first not in self.models or not any("embeddings" not in self.models.get(m, {}).get("capabilities", []) for m in chain):
+            return chain
+        return [first, *(m for m in chain if m != first)]
+
+    def alternative(self, purpose: str, required: list[str]) -> str | None:
+        """Another model than the first one of this route that can do the work and that its server offers now."""
+        chain = self.chain(purpose)
+        strong = (self.config.get("tiers") or {}).get("strong") or []
+        rest = sorted(self.models, key=lambda m: -int(self.models[m].get("context_window") or 0))
+        able = [m for m in dict.fromkeys([*chain[1:], *strong, *rest]) if m in self.models and m not in chain[:1]
+                and set(required) <= set(self.models[m].get("capabilities", []))]
+        if not able:
+            return None
+        offered = {m for e in self.health() if e.get("ok") for m in e["registered_models"]
+                   if self.models[m]["model"] not in e.get("missing_models", [])}
+        return next((m for m in able if m in offered), None)
 
     def tier_chain(self, purpose: str, tier: str) -> list[str] | None:
         """The models for a task of this size (see ``tiers``), with the normal route behind them; None: use the route."""
         named = [m for m in (self.config.get("tiers") or {}).get(tier) or [] if m in self.models]
         if not named or (purpose != "default" and self.routes.get(purpose)):
             return None
-        return list(dict.fromkeys([*named, *self.chain(purpose)]))
+        return self._preferred(list(dict.fromkeys([*named, *self.chain(purpose)])))
 
     def model_for(self, purpose: str) -> dict[str, Any] | None:
         chain = self.chain(purpose)

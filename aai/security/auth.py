@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..storage.db import Database, dumps, loads, now_iso
+from .sessions import Sessions, token_hash
 
 PBKDF2_ITERATIONS = 600_000
 MAX_FAILED = 5
@@ -83,10 +84,6 @@ def password_problems(password: str, username: str = "") -> list[str]:
     return problems
 
 
-def _token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
 class LoginThrottle:
     """Failed sign-ins per client address. The account lock stops guessing one account; this stops trying one
     password on many accounts, and keeps the slow password hash from being used to load the server."""
@@ -119,10 +116,11 @@ class LoginThrottle:
 
 
 class UserStore:
-    def __init__(self, db: Database, *, iterations: int = PBKDF2_ITERATIONS, session_hours: int = 8) -> None:
+    def __init__(self, db: Database, *, iterations: int = PBKDF2_ITERATIONS, session_hours: int = 8,
+                 sessions: Sessions | None = None) -> None:
         self.db = db
         self.iterations = iterations
-        self.session_hours = session_hours
+        self.sessions = sessions or Sessions(db, lambda: session_hours)
 
     # --- accounts -------------------------------------------------------
     def count(self) -> int:
@@ -228,39 +226,25 @@ class UserStore:
                         (now_iso(), row["id"]))
         return self._user(row)
 
-    def create_session(self, user: User) -> tuple[str, str]:
-        token = secrets.token_urlsafe(32)
-        csrf = secrets.token_urlsafe(24)
-        now = datetime.now(timezone.utc)
-        self.db.execute("DELETE FROM sessions WHERE expires_at<?", (now.isoformat(),))
-        self.db.execute("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at, csrf_token)"
-                        " VALUES (?,?,?,?,?,?)",
-                        (_token_hash(token), user.id, now.isoformat(),
-                         (now + timedelta(hours=self.session_hours)).isoformat(), now.isoformat(), csrf))
-        return token, csrf
+    def create_session(self, user: User, **kw: Any) -> tuple[str, str]:
+        return self.sessions.create(user.id, **kw)
 
     def session_user(self, token: str | None) -> tuple[User, str] | None:
-        if not token:
+        found = self.session(token)
+        return (found[0], found[1]["csrf_token"]) if found else None
+
+    def session(self, token: str | None) -> tuple[User, dict[str, Any]] | None:
+        row = self.sessions.find(token)
+        if row is None or not self.db.one("SELECT 1 AS x FROM users WHERE id=? AND active=1", (row["user_id"],)):
             return None
-        row = self.db.one("SELECT s.*, u.active FROM sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=?",
-                          (_token_hash(token),))
-        if not row or not row["active"]:
-            return None
-        now = datetime.now(timezone.utc)
-        if datetime.fromisoformat(row["expires_at"]) <= now:
-            self.db.execute("DELETE FROM sessions WHERE token_hash=?", (row["token_hash"],))
-            return None
-        if now - datetime.fromisoformat(row["last_seen_at"]) >= timedelta(seconds=30):
-            # Not on every request: an open page asks every few seconds, and each write makes the agents' writes wait.
-            self.db.execute("UPDATE sessions SET last_seen_at=? WHERE token_hash=?", (now.isoformat(), row["token_hash"]))
-        return self.get(row["user_id"]), row["csrf_token"]
+        return self.get(row["user_id"]), row
 
     def end_other_sessions(self, user_id: int, csrf: str) -> None:
         """All sessions of the person except the one with this CSRF token."""
         self.db.execute("DELETE FROM sessions WHERE user_id=? AND csrf_token<>?", (user_id, csrf))
 
     def end_session(self, token: str) -> None:
-        self.db.execute("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
+        self.db.execute("DELETE FROM sessions WHERE token_hash=? OR previous_hash=?", (token_hash(token),) * 2)
 
     def active_session_count(self, within_minutes: int = 5) -> int:
         since = (datetime.now(timezone.utc) - timedelta(minutes=within_minutes)).isoformat()

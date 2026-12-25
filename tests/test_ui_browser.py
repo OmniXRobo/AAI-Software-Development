@@ -168,7 +168,7 @@ def test_a_slow_page_does_not_write_into_the_next_one(page):
     assert page.locator(BY("audit-table")).count() == 0
 
 
-def test_the_editor_warns_before_losing_changes(page):
+def test_files_stay_open_in_tabs_and_text_is_not_lost(page):
     go(page, "projects/1")  # the project opened last is the one the next screens use
     page.locator(BY("project-summary")).get_by_role("link", name="Development Workspace").click()
     page.click(BY("ws-file-src/trip.py"))
@@ -177,12 +177,77 @@ def test_the_editor_warns_before_losing_changes(page):
     box.press("End")
     box.type("# seats")
     page.click(BY("ws-file-README.md"))
+    page.locator(BY("ws-path"), has_text="README.md").wait_for()
+    assert "seats" not in box.input_value() and page.locator(".ed-tab.dirty").count() == 1
+    # another page and back: the open files and the text that was not saved are still there
+    go(page, "help")
+    page.wait_for_selector(BY("ws-open-files"), state="detached")
+    go(page, "workspace")
+    page.click(BY("ws-open-src/trip.py"))
+    page.locator(BY("ws-path"), has_text="src/trip.py").wait_for()
+    assert "seats" in box.input_value()
+    page.click(BY("ws-close-src/trip.py"))  # closing it would lose the text: AAI asks
     page.click(BY("confirm-no"))
-    assert "seats" in box.input_value() and page.inner_text(BY("ws-path")) == "src/trip.py"
+    assert "seats" in box.input_value()
     box.press("Control+s")
     page.wait_for_selector(BY("toast"))
-    page.click(BY("ws-file-README.md"))
-    page.locator(BY("ws-path"), has_text="README.md").wait_for()
+    page.locator(".ed-tab.dirty").wait_for(state="detached")
+    page.click(BY("ws-close-src/trip.py"))
+    page.wait_for_selector(BY("ws-open-src/trip.py"), state="detached")
+    assert page.inner_text(BY("ws-path")) == "README.md"
+
+
+def test_workspace_folders_problems_git_and_trace(app, page):
+    f = app[0]
+    ws = f.orchestrator.workspace(1)
+    f.git.init(1, "admin")
+    (ws / "src/broken.py").write_text("def seats(:\n    pass\n", encoding="utf-8")
+    go(page, "projects/1")
+    page.locator(BY("project-summary")).get_by_role("link", name="Development Workspace").click()
+    page.click(BY("ws-dir-src"))
+    assert page.locator(BY("ws-file-src/trip.py")).is_hidden()
+    page.click(BY("ws-dir-src"))
+    page.click(BY("ws-tab-problems"))
+    page.locator(BY("ws-problems")).get_by_role("button", name="src/broken.py:1").click()
+    page.locator(BY("ws-path"), has_text="src/broken.py").wait_for()
+    page.click(BY("ws-tab-git"))
+    page.fill(BY("ws-git-message"), "Add the seat module")
+    page.click(BY("ws-git-commit"))
+    page.locator(BY("ws-git-log"), has_text="Add the seat module").wait_for()
+    page.click(BY("ws-tab-trace"))
+    page.wait_for_selector(BY("ws-trace"))
+    assert "no result was measured" in page.inner_text(BY("ws-trace-note"))
+    page.click(BY("ws-side-agents"))
+    assert page.locator(BY("ws-chat")).is_hidden() and page.locator(BY("live-now")).is_visible()
+
+
+def test_dashboard_is_the_command_centre(page):
+    rows = page.locator(BY("deliveries-table") + " tbody tr")
+    assert rows.count() >= 3 and "%" in page.inner_text(BY("live-project-1"))
+    for part in ("quality", "system-health", "trend", "live-now"):
+        page.wait_for_selector(BY(part))
+    page.locator(BY("system-health"), has_text="not reachable").wait_for(timeout=15000)  # no model server in this test
+    page.locator(".chart-col").last.hover()
+    assert "Succeeded" in page.inner_text(".chart-tip")
+
+
+def test_a_delivery_is_paused_resumed_and_reported(app, page):
+    f = app[0]
+    pid = f.db.one("SELECT id FROM pipelines WHERE project_id=1 ORDER BY id DESC LIMIT 1")["id"]
+    go(page, f"pipeline/{pid}")
+    before = f.pipelines.get(pid)["status"]
+    page.click(BY("pipeline-pause"))
+    page.wait_for_selector(BY("pipeline-resume"))
+    assert f.pipelines.get(pid)["status"] == "paused" and "Paused by" in page.inner_text(BY("next-step"))
+    page.click(BY("pipeline-resume"))
+    page.wait_for_selector(BY("pipeline-pause"))
+    assert f.pipelines.get(pid)["status"] == before
+    page.click(BY("completion-report") + " summary")
+    assert page.inner_text(BY("completion-verdict")) == "Partly completed"
+    assert "Done" not in page.inner_text(BY("check-tests"))
+    with page.expect_download() as got:
+        page.click(BY("report-download"))
+    assert got.value.suggested_filename == f"completion-report-{pid}.md"
 
 
 def test_settings_save_only_what_changed(app, page):

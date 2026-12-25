@@ -281,7 +281,7 @@
       const [d, { agents }] = await Promise.all([api("GET", `/api/projects/${pid}/stage/${key}`), api("GET", "/api/agents")]);
       const docs = d.documents.length ? d.documents.map((doc) => h("details", { class: "card" }, h("summary", { dir: "ltr" }, `${doc.path} (${doc.size} B)`),
         doc.content === null ? h("p", { class: "muted" }, "…") : h("pre", { class: "log" }, doc.content))) : [h("p", { class: "empty" }, t("st_none"))];
-      const kids = [h("h3", {}, t("st_docs")), ...docs, h("div", { class: "card" }, h("h3", {}, t("st_tasks")),
+      const kids = [h("div", { class: "card" }, h("h3", {}, t("st_docs")), ...docs), h("div", { class: "card" }, h("h3", {}, t("st_tasks")),
         table(["id", "title", "agent_id", "status", "created_at"], d.tasks, (r) => { location.hash = `#/workflow/${r.id}`; }))];
       if (can("task.create")) {
         const ag = h("select", {}, agents.filter((a) => d.agents.includes(a.id)).map((a) => h("option", { value: a.id, disabled: !a.available }, agentName(a))));

@@ -13,13 +13,17 @@ import copy
 import json
 import os
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .storage.files import write_whole
+
 DEFAULT_PORT = 8765  # SkyGuard QA also defaults to 8765; AAI uses 8790 to avoid conflicts.
 AAI_PORT = 8790
 
+_CHANGING = threading.RLock()  # two people who save settings at the same moment: both changes are kept
 _SECRET_KEY = re.compile(r"(^|[_-])(pat|token|password|passwd|secret|api[_-]?key|apikey)$", re.I)
 
 DEFAULTS: dict[str, Any] = {
@@ -29,6 +33,8 @@ DEFAULTS: dict[str, Any] = {
                "max_request_mb": 100, "login_failures_per_address": 30},
     "workers": {"count": 2, "poll_seconds": 1.0, "scheduler_poll_seconds": 30},
     "pipeline": {"max_fix_cycles": 3, "poll_seconds": 3,
+                 # Full Auto may use this PC (127.0.0.1 only) as the test server when a project has none
+                 "local_test_server": True,
                  # narrated user-manual videos (English and Arabic). A missing video is a warning on the row;
                  # fail_without_video: true makes the release wait for both. ("required" is no longer read.)
                  "manual_video": {"required": True, "fail_without_video": False, "rate": 1.0}},
@@ -94,7 +100,11 @@ DEFAULTS: dict[str, Any] = {
                   # In these stages, whoever started the work or changed it by hand cannot approve it.
                   "separation_of_duties": ["production_release", "business_rules"]},
     # Whoever has one of these roles must set up an authenticator app before AAI lets them work.
-    "security": {"second_factor_roles": []},
+    "security": {"second_factor_roles": [],
+                 # A session is renewed while AAI is open. "remember" allows staying signed in on a trusted device for
+                 # remember_days after the last use; max_days ends every session (0: no limit); idle_minutes ends one
+                 # without a person at the screen (0: never); the cookie's token is replaced every rotate_hours.
+                 "sessions": {"remember": True, "remember_days": 30, "max_days": 90, "idle_minutes": 0, "rotate_hours": 24}},
     "ui": {"default_language": "en", "theme": "light"},
     # Production support assistant: model route (falls back to "default") and public widget rate limit.
     "support": {"model_route": "support", "public_requests_per_minute": 10},
@@ -223,23 +233,21 @@ class Settings:
 
     def update(self, patch: dict[str, Any], *, replace: tuple[str, ...] = ()) -> None:
         """Merge ``patch`` into the settings; top-level keys listed in ``replace`` are replaced whole."""
-        merged = deep_merge(self.data, {k: v for k, v in patch.items() if k not in replace})
-        for k in replace:
-            if k in patch:
-                merged[k] = copy.deepcopy(patch[k])
-        candidate = Settings(self.home, merged)
-        errors = type_errors({k: merged[k] for k in patch if k in merged})
-        errors = errors or candidate.validate()
-        if errors:
-            raise ValueError("; ".join(errors))
-        self.data = candidate.data
-        self.save()
+        with _CHANGING:
+            merged = deep_merge(self.data, {k: v for k, v in patch.items() if k not in replace})
+            for k in replace:
+                if k in patch:
+                    merged[k] = copy.deepcopy(patch[k])
+            candidate = Settings(self.home, merged)
+            errors = type_errors({k: merged[k] for k in patch if k in merged})
+            errors = errors or candidate.validate()
+            if errors:
+                raise ValueError("; ".join(errors))
+            candidate.save()  # first the file: what could not be saved does not count
+            self.data = candidate.data
 
     def save(self) -> None:
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.config_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
-        tmp.replace(self.config_path)
+        write_whole(self.config_path, json.dumps(self.data, indent=2))
 
 
 def default_home() -> Path:

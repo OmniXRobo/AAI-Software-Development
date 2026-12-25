@@ -10,8 +10,9 @@ weaker than the credential store and is reported as such by ``backend()``.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
+
+from ..storage.files import write_whole
 
 SERVICE = "AAI_Software_Factory"
 
@@ -36,12 +37,7 @@ class SecretStore:
         return json.loads(self.file.read_text(encoding="utf-8"))
 
     def _save(self, data: dict[str, str]) -> None:
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        if os.name == "posix":
-            os.chmod(tmp, 0o600)
-        tmp.replace(self.file)
+        write_whole(self.file, json.dumps(data))  # readable by this user only
 
     def get(self, name: str) -> str | None:
         if self._keyring:

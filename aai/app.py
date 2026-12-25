@@ -33,11 +33,13 @@ from .llm.benchmark import BenchmarkEngine
 from .llm.gateway import Gateway
 from .llm.manager import LLMManager
 from .management.command_center import CommandCenter
+from .management.overview import Overview
 from .management.scorecard import Scorecard
 from .notify import Notifier
 from .orchestrator.engine import Orchestrator
 from .orchestrator.scheduler import Scheduler
 from .pipeline import artifacts as artifacts_mod
+from .integrations.local_deploy import define_target
 from .maps.engine import MapStore
 from .patches.manager import PatchManager
 from .pipeline.engine import PipelineEngine
@@ -47,6 +49,7 @@ from .quality.security import SecurityScanner
 from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
+from .security.sessions import Sessions
 from .security.directory import EnterpriseAuth
 from .security.rbac import OwnRoles
 from .security.second_factor import SecondFactor
@@ -62,6 +65,7 @@ from .voice.orchestrator import VoiceOrchestrator
 from .voice.transcriber import VoiceService
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
+from .workspace.diagnostics import Diagnostics
 from .workspace.files import WorkspaceFiles
 from .workspace.jobs import Jobs
 
@@ -72,7 +76,11 @@ class Factory:
         self.db = open_database(settings)
         self.audit = AuditLog(self.db)
         kwargs = {"iterations": password_iterations} if password_iterations else {}
-        self.users = UserStore(self.db, session_hours=int(settings.get("server.session_hours", 8)), **kwargs)
+        sessions = Sessions(self.db, lambda: settings.get("server.session_hours", 8), lambda: settings.get("security.sessions", {}))
+        sessions.on_reuse = lambda uid, row: self.audit.record(
+            actor=self.users.get(uid).username, action="auth.session_copied", result="denied",
+            details={"address": row["address"], "note": "A replaced session token was used again. The session was ended."})
+        self.users = UserStore(self.db, sessions=sessions, **kwargs)
         from .security.access import RecordAccess
         self.access = RecordAccess(self.db, self.audit)
         self.secrets = SecretStore(settings.home)
@@ -122,6 +130,7 @@ class Factory:
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
                                         max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
+        self.pipelines.offline_target = self._this_pc_as_test_server
         self.requirements = RequirementsPackages(orchestrator=self.orchestrator, pipelines=self.pipelines,
                                                  knowledge=self.knowledge, audit=self.audit)
         self.support = SupportEngine(self.db, gateway=self.gateway, orchestrator=self.orchestrator,
@@ -170,6 +179,7 @@ class Factory:
                                        audit=self.audit)
         self.jobs = Jobs(policy_of=self.ws_files._policy, workspace_of=self.orchestrator.workspace, audit=self.audit,
                          verify_of=self.pipelines.verify_commands)
+        self.diagnostics = Diagnostics(self.db, workspace_of=self.orchestrator.workspace, jobs=self.jobs)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
@@ -178,6 +188,7 @@ class Factory:
         self.scorecard = Scorecard(self.db, self.catalog)
         self.command = CommandCenter(self.db, gateway=self.gateway, scorecard=self.scorecard, monitor=self.llm.monitor,
                                      connections=self.connections)
+        self.overview = Overview(self.db, gateway=self.gateway, orchestrator=self.orchestrator, pipelines=self.pipelines, home=settings.home)
         self.voice_orch.command, self.voice_orch.chat = self.command, self.chat
         self.reports = ReportEngine(self.db, settings=settings, command=self.command, scorecard=self.scorecard,
                                     mailer=self.mailer, audit=self.audit, users=self.users)
@@ -214,6 +225,16 @@ class Factory:
             fn(*args)
             return
         threading.Thread(target=fn, args=args, daemon=True, name="aai-email").start()
+
+    def _this_pc_as_test_server(self, project_id: int, by: str) -> bool:
+        """Full Auto without a test server: the application runs on this PC, when the administrator's setting allows it."""
+        if not self.settings.get("pipeline.local_test_server", True):
+            return False
+        try:
+            define_target(self.connections, self.audit, project_id, self.orchestrator.workspace(project_id), by=by)
+        except ValueError:
+            return False
+        return True
 
     def _email_approval(self, aid: int) -> None:
         if not self.mailer.configured():

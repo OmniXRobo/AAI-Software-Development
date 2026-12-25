@@ -156,6 +156,7 @@ def test_pause_the_agents_and_resume_them(app, page):  # noqa: F811
     f = app[0]
     choose(page, 2)
     go(page, "workspace")
+    page.click(BY("ws-side-agents"))
     page.click(BY("ws-pause"))
     page.wait_for_selector(BY("live-hold-2"))
     assert f.orchestrator.holds()[2]["by"] == "admin"

@@ -197,6 +197,17 @@ class Model:
                                       act("finish", summary="manual")],
             "Production support runbook": [act("save_artifact", kind="support_runbook", content="# Support\nMonitor"
                                                " /health; FAQ: how to reset a trip."), act("finish", summary="runbook")],
+            "Propose the data model": [act("propose_data_model", name="Fleet", model={"entities": {
+                                           "bus": {"description": "A vehicle", "fields": {"plate": {"type": "text", "length": 12, "required": True, "unique": True}},
+                                                   "access": {"create": ["operations"], "read": ["*"]}}}}), act("finish", summary="model")],
+            "Propose the workflows": [act("propose_workflow", name="Trip", model={
+                                          "entity": "trip", "initial": "draft", "states": {"draft": {}, "approved": {"final": True}},
+                                          "transitions": {"submit": {"from": ["draft"], "to": "approved", "roles": ["employee"],
+                                                                     "approvals": {"steps": [{"role": "manager"}], "reject_to": "draft"}}}}),
+                                      act("finish", summary="workflows")],
+            "Propose the business rules": [act("propose_business_rule", rule_key="BR-CLEARANCE", name="Medical clearance",
+                                               description="A driver whose medical clearance has expired cannot be assigned to a trip."),
+                                           act("finish", summary="rules")],
             "Impact analysis": [act("save_artifact", kind="impact_analysis", content="# Impact\nAffects trip.py, US-001,"
                                     " TC-001. Add cancel(reason)."), act("finish", summary="impact")],
         }

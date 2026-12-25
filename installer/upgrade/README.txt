@@ -1,4 +1,4 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.4.1 (code patch-041)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 1.5.0 (code patch-042)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
@@ -28,6 +28,6 @@ person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V1.4.1.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V1.5.0.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

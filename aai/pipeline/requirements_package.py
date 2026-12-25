@@ -21,8 +21,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..security.rbac import PIPELINE_DECIDERS
+from ..storage.files import write_whole
 from . import criteria, template_text
-from .artifacts import ARTIFACTS, HISTORY, VERSIONED, atomic_text, cross_check, keep_version, validate
+from .artifacts import ARTIFACTS, HISTORY, VERSIONED, cross_check, keep_version, validate
 from .engine import PipelineError
 
 MAX_BYTES, MAX_UNPACKED, MAX_FILES = 50 * 1024 * 1024, 200 * 1024 * 1024, 5000
@@ -242,7 +243,7 @@ class RequirementsPackages:
             if pipe:
                 self.pipelines.use_loaded(pipe["id"], mark)
             else:  # the next delivery of this project starts from these documents, once
-                atomic_text(plan["ws"] / FOLDER / "loaded.json", json.dumps(mark, indent=2))
+                write_whole(plan["ws"] / FOLDER / "loaded.json", json.dumps(mark, indent=2))
         self.audit.record(actor=user.username, action="requirements.loaded", project_id=project_id,
                           target=f"pipeline:{pipe['id']}" if pipe else f"project:{project_id}",
                           details={"file": name, "sha256": plan["sha"], **out["counts"], "removed": out["removed"][:200]})
@@ -270,7 +271,7 @@ class RequirementsPackages:
         before = {rel: (ws / rel).read_bytes() if (ws / rel).is_file() else None for rel in targets}
         try:
             for rel, text in targets.items():
-                atomic_text(ws / rel, text)
+                write_whole(ws / rel, text)
             if not plan["cases"]:  # they checked stories that are gone; the history has them
                 (ws / ARTIFACTS["test_cases"]).unlink(missing_ok=True)
         except OSError:
@@ -290,8 +291,8 @@ class RequirementsPackages:
         rest = [i for i in items if i.get("status") == "done" or not i.get("stories") or not {str(x) for x in i["stories"]} <= gone]
         if len(rest) == len(items):
             return
-        atomic_text(ws / HISTORY / f"dev_plan.{label}.json", path.read_text(encoding="utf-8"))
+        write_whole(ws / HISTORY / f"dev_plan.{label}.json", path.read_text(encoding="utf-8"))
         if rest:
-            atomic_text(path, json.dumps(rest, indent=2, ensure_ascii=False))
+            write_whole(path, json.dumps(rest, indent=2, ensure_ascii=False))
         else:
             path.unlink()

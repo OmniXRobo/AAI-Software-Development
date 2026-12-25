@@ -100,19 +100,19 @@
     body.replaceChildren(h("div", { class: "grid" }, h("div", { class: "card stat" }, h("div", { class: "value" }, d.passed), h("div", { class: "label" }, t("q_passed"))),
       h("div", { class: "card stat" }, h("div", { class: "value" }, d.failed), h("div", { class: "label" }, t("q_failed")))),
     h("div", { class: "card" }, h("h3", {}, t("q_stages")), table(["ptitle", "title", "status", "finished_at"], d.stages, (s) => { location.hash = `#/pipeline/${s.pipeline_id}`; })),
-    h("h3", {}, t("q_runs")), d.runs.length ? d.runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data")));
+    h("div", { class: "card" }, h("h3", {}, t("q_runs")), d.runs.length ? d.runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data"))));
   });
 
   PAGES.performance = (page) => projectPicker(page, async (pid, body) => {
     const d = await api("GET", `/api/projects/${pid}/performance`);
     body.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("q_stages")), table(["title", "status", "finished_at", "evidence"], d.stages)),
-      h("h3", {}, t("q_perf_runs")), d.runs.length ? d.runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data")));
+      h("div", { class: "card" }, h("h3", {}, t("q_perf_runs")), d.runs.length ? d.runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data"))));
   });
 
   PAGES.deployments = (page) => projectPicker(page, async (pid, body) => {
     const d = await api("GET", `/api/projects/${pid}/deployments`);
     body.replaceChildren(h("div", { class: "card" }, h("h3", {}, t("q_deploys")), table(["ptitle", "title", "status", "finished_at", "message", "evidence"], d.pipeline,
       (s) => { location.hash = `#/pipeline/${s.pipeline_id}`; }, "deploy-table")),
-    h("h3", {}, t("q_agent_runs")), d.agent_runs.length ? d.agent_runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data")));
+    h("div", { class: "card" }, h("h3", {}, t("q_agent_runs")), d.agent_runs.length ? d.agent_runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data"))));
   });
 })();

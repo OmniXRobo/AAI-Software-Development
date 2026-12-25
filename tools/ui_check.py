@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PW = "Str0ng!Passw0rd#1"
@@ -56,9 +57,9 @@ def seed(f) -> dict[str, int]:
                                          requires_approval=status == "waiting_approval")
         res = dumps({"summary": f"{title}: done.", "steps": 6, "verified": True,
                      "verification": [{"argv": ["pytest", "-q"], "ok": True, "exit_code": 0, "output": "14 passed"}]})
-        f.db.execute("UPDATE tasks SET status=?, error=?, result=?, started_at=?, attempts=1 WHERE id=?",
+        f.db.execute("UPDATE tasks SET status=?, error=?, result=?, started_at=?, finished_at=?, attempts=1 WHERE id=?",
                      ("queued" if status == "running" and n > 6 else status, error, res if status == "succeeded" else None,
-                      now_iso(), tid))
+                      now_iso(), (datetime.now(timezone.utc) - timedelta(days=n % 9)).isoformat() if status in ("succeeded", "failed") else None, tid))
         f.orchestrator.add_event(tid, "action", {"step": 1, "tool": "read_file", "args": {"path": "src/trip.py"}})
         f.orchestrator.add_event(tid, "observation", {"step": 1, "tool": "read_file", "ok": True, "output": "class Trip"})
     pipe = f.pipelines.start(project_id=ids[0], request="Build a bus trip booking application with roles and reports.",
