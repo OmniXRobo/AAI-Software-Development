@@ -41,6 +41,8 @@ include = ["aai*"]
 "aai.web" = ["static/*", "static/**/*"]
 "aai.kits" = ["python/aai_security/*", "php/*.php", "php/AaiSecurity/*"]
 "aai.starters" = ["**/*", "shared/.gitignore"]
+"aai.engineering" = ["*.json"]
+"aai.generators" = ["**/*", "laravel/public/.htaccess"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
