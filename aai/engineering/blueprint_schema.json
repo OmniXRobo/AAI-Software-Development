@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AAI Enterprise Application Blueprint",
+  "type": "object",
+  "required": ["format", "project", "roles", "data_model"],
+  "additionalProperties": false,
+  "$defs": {
+    "key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,29}$"},
+    "text": {"type": "string", "maxLength": 4000},
+    "names": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+    "origin": {"enum": ["user", "ai", "document"]},
+    "status": {"enum": ["proposed", "approved", "rejected"]},
+    "scope": {"enum": ["own", "department", "branch", "company", "all"]},
+    "statement": {
+      "type": "object", "required": ["id", "text"], "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/key"}, "text": {"$ref": "#/$defs/text"}, "origin": {"$ref": "#/$defs/origin"},
+        "status": {"$ref": "#/$defs/status"}, "priority": {"enum": ["must", "should", "could", "wont"]},
+        "source": {"$ref": "#/$defs/text"}, "module": {"$ref": "#/$defs/name"}, "answer": {"$ref": "#/$defs/text"},
+        "impact": {"enum": ["low", "medium", "high"]}, "covers": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "statements": {"type": "array", "maxItems": 5000, "items": {"$ref": "#/$defs/statement"}},
+    "condition": {
+      "type": "object", "required": ["field", "op"], "additionalProperties": false,
+      "properties": {
+        "field": {"$ref": "#/$defs/name"}, "op": {"enum": ["=", "!=", "<", "<=", ">", ">=", "in", "is_empty", "is_not_empty"]},
+        "value": {}, "user": {"enum": ["id", "username", "org"]}
+      }
+    }
+  },
+  "properties": {
+    "format": {"const": 1},
+    "project": {
+      "type": "object", "required": ["name"], "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 120}, "name_ar": {"type": "string", "maxLength": 120},
+        "domain": {"$ref": "#/$defs/text"}, "summary": {"$ref": "#/$defs/text"}, "objectives": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "terminology": {
+      "type": "array",
+      "items": {"type": "object", "required": ["term", "meaning"], "additionalProperties": false,
+                "properties": {"term": {"$ref": "#/$defs/text"}, "term_ar": {"$ref": "#/$defs/text"}, "meaning": {"$ref": "#/$defs/text"}}}
+    },
+    "requirements": {"$ref": "#/$defs/statements"},
+    "assumptions": {"$ref": "#/$defs/statements"},
+    "risks": {"$ref": "#/$defs/statements"},
+    "security_requirements": {"$ref": "#/$defs/statements"},
+    "test_scenarios": {"$ref": "#/$defs/statements"},
+    "acceptance_criteria": {"$ref": "#/$defs/statements"},
+    "deployment_requirements": {"$ref": "#/$defs/statements"},
+    "documentation_requirements": {"$ref": "#/$defs/statements"},
+    "modules": {
+      "type": "array", "maxItems": 100,
+      "items": {"type": "object", "required": ["key", "label", "entities"], "additionalProperties": false,
+                "properties": {"key": {"$ref": "#/$defs/name"}, "label": {"type": "string", "minLength": 1}, "label_ar": {"type": "string"},
+                               "entities": {"$ref": "#/$defs/names"}}}
+    },
+    "personas": {
+      "type": "array",
+      "items": {"type": "object", "required": ["name", "role"], "additionalProperties": false,
+                "properties": {"name": {"$ref": "#/$defs/text"}, "role": {"$ref": "#/$defs/name"}, "goals": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+                               "journey": {"type": "array", "items": {"$ref": "#/$defs/text"}}}}
+    },
+    "roles": {
+      "type": "array", "minItems": 1, "maxItems": 100,
+      "items": {"type": "object", "required": ["key", "label"], "additionalProperties": false,
+                "properties": {"key": {"$ref": "#/$defs/name"}, "label": {"type": "string", "minLength": 1}, "label_ar": {"type": "string"},
+                               "inherits": {"$ref": "#/$defs/names"}, "description": {"$ref": "#/$defs/text"}}}
+    },
+    "data_model": {"type": "object", "required": ["entities"], "properties": {"entities": {"type": "object"}}},
+    "entities": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "label": {"type": "string"}, "label_ar": {"type": "string"}, "plural": {"type": "string"}, "plural_ar": {"type": "string"},
+          "title": {"$ref": "#/$defs/names"}, "number": {"type": "string", "pattern": "^[A-Z]{1,8}$"},
+          "scopes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/scope"}},
+          "filters": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/condition"}}},
+          "workflow": {"$ref": "#/$defs/key"}, "locked_states": {"$ref": "#/$defs/names"}, "attachments": {"type": "boolean"},
+          "reversal": {"type": "object", "required": ["states", "roles", "negate"], "additionalProperties": false,
+                       "properties": {"states": {"$ref": "#/$defs/names"}, "roles": {"$ref": "#/$defs/names"}, "negate": {"$ref": "#/$defs/names"}}}
+        }
+      }
+    },
+    "fields": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "label": {"type": "string"}, "label_ar": {"type": "string"}, "help": {"type": "string"}, "help_ar": {"type": "string"},
+            "read_roles": {"$ref": "#/$defs/names"}, "write_roles": {"$ref": "#/$defs/names"},
+            "filter_by": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}},
+            "values": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": false,
+                       "properties": {"label": {"type": "string"}, "label_ar": {"type": "string"}}}},
+            "compute": {"type": "object", "required": ["op", "fields"], "additionalProperties": false,
+                        "properties": {"op": {"enum": ["multiply", "add", "subtract"]}, "fields": {"$ref": "#/$defs/names"}}},
+            "rollup": {"type": "object", "required": ["entity", "link", "fn"], "additionalProperties": false,
+                       "properties": {"entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "field": {"$ref": "#/$defs/name"},
+                                      "fn": {"enum": ["sum", "count"]}}},
+            "format": {"enum": ["currency", "percent", "email", "phone", "url", "multiline"]}
+          }
+        }
+      }
+    },
+    "workflows": {"type": "object", "additionalProperties": {"type": "object"}},
+    "business_rules": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "required": ["entity", "logic"], "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string"}, "entity": {"$ref": "#/$defs/name"}, "version": {"type": "integer"}, "logic": {"type": "object"},
+          "sources": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"}}
+        }
+      }
+    },
+    "screens": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "columns": {"$ref": "#/$defs/names"}, "sort": {"$ref": "#/$defs/name"}, "descending": {"type": "boolean"},
+          "sections": {"type": "array", "items": {"type": "object", "required": ["title", "fields"], "additionalProperties": false,
+                       "properties": {"title": {"type": "string"}, "title_ar": {"type": "string"}, "fields": {"$ref": "#/$defs/names"},
+                                      "columns": {"type": "integer", "minimum": 1, "maximum": 3}}}},
+          "hidden": {"type": "boolean"}
+        }
+      }
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["key", "label", "entity", "measure"], "additionalProperties": false,
+        "properties": {
+          "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "entity": {"$ref": "#/$defs/name"},
+          "group_by": {"$ref": "#/$defs/name"}, "measure": {"enum": ["count", "sum", "average", "minimum", "maximum"]}, "field": {"$ref": "#/$defs/name"},
+          "where": {"type": "array", "items": {"$ref": "#/$defs/condition"}}, "roles": {"$ref": "#/$defs/names"},
+          "chart": {"enum": ["bar", "table", "figure"]}, "dashboard": {"type": "boolean"}
+        }
+      }
+    },
+    "notifications": {
+      "type": "array",
+      "items": {"type": "object", "required": ["event", "roles", "text"], "additionalProperties": false,
+                "properties": {"event": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][A-Za-z0-9_]*$"}, "roles": {"$ref": "#/$defs/names"},
+                               "text": {"$ref": "#/$defs/text"}, "text_ar": {"$ref": "#/$defs/text"}}}
+    },
+    "integrations": {
+      "type": "array",
+      "items": {"type": "object", "required": ["name", "kind"], "additionalProperties": false,
+                "properties": {"name": {"$ref": "#/$defs/text"}, "kind": {"$ref": "#/$defs/text"}, "description": {"$ref": "#/$defs/text"},
+                               "status": {"$ref": "#/$defs/status"}}}
+    },
+    "localization": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"languages": {"type": "array", "minItems": 1, "items": {"enum": ["en", "ar"]}}, "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                     "timezone": {"type": "string", "maxLength": 60}}
+    },
+    "stack": {"type": "object"}
+  }
+}
