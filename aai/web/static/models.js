@@ -122,12 +122,22 @@
     return { el: h("div", {}, cards, button(t("m_add_entity"), "add-entity", () => addEntity("", { fields: {} }), "small")), read };
   }
 
-  function flowRows(f) {
+  /* ``renamed(kind, old, now)`` is told about a new name of a state or transition; inside the workflow it is followed here. */
+  function flowRows(f, renamed = () => {}) {
     const states = h("tbody"), moves = h("tbody"), first = input(f.initial || "", "state", { testid: "flow-initial" });
-    const addState = (n, s) => states.append(row({ name: n, spec: s }, input(n, "name"), check(s.final, "final"), input(s.description, "description", { class: "" })));
+    const follow = (tr, kind) => { tr.now = tr.kept.name; get(tr, "name").addEventListener("change", (e) => {
+      const old = tr.now, now = e.target.value.trim(), swap = (x) => { x.value = list(x.value).map((v) => (v === old ? now : v)).join(", "); };
+      if (!now || now === old) return;
+      tr.now = now; if (!old) return;
+      if (kind === "state") { swap(first); [...moves.children].forEach((m) => ["from", "to", "rejected_to"].forEach((k) => swap(get(m, k)))); }
+      else { [...moves.children].forEach((m) => { if (m.kept.spec.not_by) m.kept.spec = { ...m.kept.spec, not_by: m.kept.spec.not_by.map((v) => (v === old ? now : v)) }; });
+        [...states.children].forEach((x) => { const timeout = x.kept.spec.timeout; if (timeout && timeout.transition === old) x.kept.spec = { ...x.kept.spec, timeout: { ...timeout, transition: now } }; }); }
+      renamed(kind, old, now);
+    }); return tr; };
+    const addState = (n, s) => states.append(follow(row({ name: n, spec: s }, input(n, "name"), check(s.final, "final"), input(s.description, "description", { class: "" })), "state"));
     const stepText = (a) => (a ? a.steps.map((s) => (s.count > 1 ? `${s.count} ${s.role}` : s.role)).join(", ") : "");
-    const addMove = (n, x) => moves.append(row({ name: n, spec: x }, input(n, "name"), input((x.from || []).join(", "), "from"), input(x.to, "to"), input((x.roles || []).join(", "), "roles"), input(stepText(x.approvals), "approvals"),
-      input((x.approvals || {}).reject_to, "rejected_to"), check(x.comment, "comment")));
+    const addMove = (n, x) => moves.append(follow(row({ name: n, spec: x }, input(n, "name"), input((x.from || []).join(", "), "from"), input(x.to, "to"), input((x.roles || []).join(", "), "roles"), input(stepText(x.approvals), "approvals"),
+      input((x.approvals || {}).reject_to, "rejected_to"), check(x.comment, "comment")), "transition"));
     Object.entries(f.states || {}).forEach(([n, s]) => addState(n, s)); Object.entries(f.transitions || {}).forEach(([n, x]) => addMove(n, x));
     if (!states.children.length) addState("", {}); if (!moves.children.length) addMove("", {});
     const read = () => {
@@ -234,6 +244,7 @@
     body.replaceChildren(h("div", { class: "card" }, field(t("m_versions"), pick), h("div", { class: "row" }, pill(m.status), m.decided_by ? h("span", { class: "muted small" }, `${m.decided_by} · ${fmt(m.decided_at)}${m.decision_comment ? ` · ${m.decision_comment}` : ""}`) : null, actions, create)),
       ...[output, ...documents(kind, m.body, d), good && !isData ? trial(m, d) : null].filter(Boolean));
   });
+  window.AAI.models = { modelDrawing, flowDrawing, flowRows, section, plainTable };
   PAGES.datamodel = page("data_model");
   PAGES.flows = page("workflow");
 })();

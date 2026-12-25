@@ -8,13 +8,13 @@ import logging
 import shutil
 import threading
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 from .. import generators
-from ..engineering import blueprint
+from ..engineering import blueprint, blueprint_edit, schema_check
 from ..engineering.store import APPROVAL_STAGE
 from ..generators import output, references, stacks
 from ..harness import portable_runtime
@@ -28,6 +28,14 @@ KIND, KEY = "blueprint", blueprint.KEY
 
 class ExampleIn(BaseModel):
     name: str
+
+
+class EditIn(BaseModel):
+    body: dict[str, Any]
+    kind: Literal["entity", "field", "role"]
+    name: str
+    entity: str = ""
+    to: str | None = None  # the new name; without it the item is removed
 
 
 class GenerateIn(BaseModel):
@@ -126,6 +134,23 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
         if wrong:
             return {"problems": wrong, "changes": blueprint.differences(old["body"], new["body"])}
         return {"problems": [], **blueprint.impact(old["body"], new["body"])}
+
+    @app.post("/api/projects/{pid}/blueprint/edit")
+    def edit(pid: int, body: EditIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        """A table, field or role with another name, or without it, everywhere in a draft. Nothing is saved."""
+        check_project(ctx, pid)
+        if wrong := schema_check.problems(body.body, blueprint.SCHEMA):
+            raise HTTPException(409, "Correct this first: " + " ".join(wrong[:3]))
+        try:
+            if body.to is None:
+                new, also = blueprint_edit.removed(body.body, body.kind, body.name, entity=body.entity)
+                return {"body": new, "also": also}
+            base = newest(pid, approved=True)
+            return {"body": blueprint_edit.renamed(body.body, body.kind, body.name, body.to, entity=body.entity, base=base["body"] if base else None), "also": []}
+        except blueprint_edit.EditError as e:
+            raise HTTPException(409, str(e)) from None
+        except (KeyError, TypeError, AttributeError) as e:  # a part that the schema leaves open, written as something else
+            raise HTTPException(409, f"This part of the blueprint is not complete: {e}. Correct it first.") from None
 
     @app.post("/api/projects/{pid}/blueprint/{model_id}/restore")
     def restore(pid: int, model_id: int, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:

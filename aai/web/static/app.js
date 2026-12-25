@@ -22,7 +22,7 @@
   const MENU = [
     ["g_overview", "overview", [["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
     ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"]]],
-    ["g_design", "design", [["requirements", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["datamodel", "project.read"], ["flows", "project.read"], ["matrix", "project.read"],
+    ["g_design", "design", [["requirements", "project.read"], ["blueprint", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["datamodel", "project.read"], ["flows", "project.read"], ["matrix", "project.read"],
       ["masterdata", "project.read"], ["applications", "project.read"], ["reverse", "project.read"], ["modernization", "project.read"], ["graph", "project.read"], ["maps", "project.read"]]],
     ["g_quality", "quality", [["testing", "project.read"], ["defects", "project.read"], ["security", "project.read"], ["performance", "project.read"], ["cicd", "project.read"],
       ["deployments", "project.read"], ["support", "project.read"]]],
