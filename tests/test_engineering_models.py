@@ -90,7 +90,7 @@ def test_a_workflow_from_draft_to_code(people):
     rid = save(p.writer, p.pid, "CAPACITY", CAPACITY)
     assert p.owner.post(f"/api/rules/{rid}/status", json={"status": "approved"}).status_code == 200
     code = files(p.owner.get(f"/api/models/{mid}/code?language=java"))
-    assert set(code) == {"BusinessRules.java", "BusinessRulesTest.java", "Workflow.java", "WorkflowTest.java"} and "CAPACITY" in code["BusinessRules.java"]
+    assert set(code) == {"BusinessRules.java", "BusinessRulesTest.java", "Workflow.java", "WorkflowEngine.java", "WorkflowTest.java"} and "CAPACITY" in code["BusinessRules.java"]
 
     def step(record, action, actor, *roles, **more):
         return p.owner.post(f"/api/models/{mid}/step", json={"record": record, "action": action, "actor": actor, "roles": roles,

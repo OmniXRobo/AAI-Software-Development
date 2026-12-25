@@ -77,15 +77,17 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     return {"files": files, "own": (*BACKENDS[stack].OWN, *FRONT_OWN, *PROJECT_OWN), "steps": database, "loses": loses, "definition": app}
 
 
-def into(root: Path, bp: dict[str, Any], stack: str, *, preview: bool = False, accept_loss: bool = False) -> dict[str, Any]:
-    """Generate the application in a project folder, or say what would change."""
+def into(root: Path, bp: dict[str, Any], stack: str, *, preview: bool = False, accept_loss: bool = False, change_stack: bool = False) -> dict[str, Any]:
+    """Generate the application in a project folder, or say what would change. With another technology than before, the generated files of the
+    first one are removed, its changed files stay, and the steps of the database go on: they are the same for every back end."""
     was, old = output.record(root), output.last_blueprint(root)
-    if was and was.get("stack") != stack:
-        raise GeneratorError(f"This folder holds an application for {was.get('stack')}. Another technology needs a new folder.")
+    other = bool(was) and was.get("stack") != stack
+    if other and not (preview or change_stack):
+        raise GeneratorError(f"This project holds an application for {was.get('stack')}. Changing the technology replaces its server part: confirm it first.")
     made = generate(bp, stack, old=old if was else None, before=(was or {}).get("steps"))
     if preview:
-        return {"files": output.plan(root, made["files"], made["own"]), "loses": made["loses"]}
+        return {"files": output.plan(root, made["files"], made["own"]), "loses": made["loses"], "stack_changed": other, "from_stack": (was or {}).get("stack")}
     if made["loses"] and not accept_loss:
         raise GeneratorError("This change deletes data: " + "; ".join(made["loses"]) + ". Confirm it first.")
     facts = {"generator": VERSION, "stack": stack, "blueprint": blueprint.digest(bp), "steps": made["steps"]}
-    return {"files": output.write(root, made["files"], made["own"], facts, bp), "loses": made["loses"]}
+    return {"files": output.write(root, made["files"], made["own"], facts, bp), "loses": made["loses"], "stack_changed": other}

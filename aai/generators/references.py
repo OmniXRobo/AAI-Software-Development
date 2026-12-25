@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .stacks import STANDARD
+
 
 def ref(to: str, required: bool = True, **more: Any) -> dict:
     return {"type": "reference", "to": to, "required": required, **more}
@@ -53,7 +55,7 @@ def hrms() -> dict[str, Any]:
     places, fields, labels = _places("hr_officer")
     staff = ["employee", "manager", "hr_officer"]
     return {
-        "format": 1, "project": {"name": "HR Management", "name_ar": "إدارة الموارد البشرية", "domain": "Human resources",
+        "format": 1, "stack": dict(STANDARD), "project": {"name": "HR Management", "name_ar": "إدارة الموارد البشرية", "domain": "Human resources",
                                  "summary": "Employee files, leave requests with approvals, and reports.", "objectives": ["No leave request on paper"]},
         "localization": LOCAL,
         "requirements": [_story("HR-1", "HR keeps one file for each employee; only HR sees the salary.", "employee"),
@@ -127,7 +129,7 @@ def procurement() -> dict[str, Any]:
     everyone = ["requester", "buyer", "finance", "auditor"]
     number = {"type": "number"}
     return {
-        "format": 1, "project": {"name": "Procurement", "name_ar": "المشتريات", "domain": "Purchasing",
+        "format": 1, "stack": dict(STANDARD), "project": {"name": "Procurement", "name_ar": "المشتريات", "domain": "Purchasing",
                                  "summary": "Purchase requests with lines, approvals by amount, suppliers and posted payments."},
         "localization": LOCAL,
         "requirements": [_story("PR-1", "Whoever needs something writes a purchase request with lines; the total is worked out.", "purchase_request", "request_line"),
@@ -208,7 +210,7 @@ def visa() -> dict[str, Any]:
     team = ["agent", "team_lead", "compliance", "finance", "operations"]
     scopes = {"agent": "own", "team_lead": "branch", "compliance": "company", "finance": "company", "operations": "company"}
     return {
-        "format": 1, "project": {"name": "Visa Processing CRM", "name_ar": "نظام معالجة التأشيرات", "domain": "Travel and visa services",
+        "format": 1, "stack": dict(STANDARD), "project": {"name": "Visa Processing CRM", "name_ar": "نظام معالجة التأشيرات", "domain": "Travel and visa services",
                                  "summary": "Applicants, visa applications with documents, checks by compliance and finance at the same time, and time limits."},
         "localization": LOCAL,
         "requirements": [_story("VC-1", "An agent sees only the own applicants; a team lead those of the branch.", "applicant"),

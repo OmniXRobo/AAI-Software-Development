@@ -18,6 +18,7 @@ from ..knowledge.engine import logic_of
 from ..pipeline import requirements_check
 from ..quality.evidence import EVIDENCE_JSON
 from ..security.rbac import STAGE_APPROVERS, has_permission
+from . import routes_blueprint
 
 
 class TryIn(BaseModel):
@@ -63,6 +64,8 @@ def described(kind: str, body: dict[str, Any]) -> dict[str, Any]:
     wrong = KINDS[kind](body)
     if wrong:
         return {"problems": wrong}
+    if kind == "blueprint":
+        return {"problems": [], **routes_blueprint.documents(body)}
     if kind == "data_model":
         return {"problems": [], "advice": datamodel.advice(body), "dictionary": datamodel.dictionary(body), "access": datamodel.access_matrix(body),
                 "validation": datamodel.validation_matrix(body), "diagram": datamodel.diagram(body), "proof": datamodel.prove(body),
@@ -183,6 +186,8 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
     def propose(pid: int, kind: str, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
         """An analysis agent writes the first draft from the requirements and stories. A person still approves it."""
         check_project(ctx, pid)
+        if kind == "blueprint":
+            raise HTTPException(400, "Compose the blueprint from the approved parts instead.")
         tool = {"data_model": "propose_data_model", "workflow": "propose_workflow"}[kind_of(kind)]
         what = {"data_model": "the data model of the application: every table with its fields, links, limits, unique combinations and access by"
                               " role", "workflow": "the workflow of each main record of the application: states, transitions, roles, conditions"
