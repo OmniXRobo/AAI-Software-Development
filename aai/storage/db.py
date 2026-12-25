@@ -983,6 +983,35 @@ MIGRATIONS: list[str] = [
     CREATE INDEX idx_sessions_previous ON sessions(previous_hash);
     ALTER TABLE tasks ADD COLUMN prefer_model TEXT
     """,
+    # 24: what agents and connected programs did, and the programs that may use the gateway
+    """
+    CREATE TABLE agent_actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        task_id INTEGER,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        command TEXT,
+        files TEXT NOT NULL DEFAULT '[]',
+        result TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        approval_id INTEGER,
+        ts TEXT NOT NULL
+    );
+    CREATE INDEX idx_agent_actions_project ON agent_actions(project_id, id);
+    CREATE TABLE gateway_access (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        level TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        expires_at TEXT NOT NULL,
+        last_used_at TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
 ]
 
 

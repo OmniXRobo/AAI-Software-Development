@@ -538,17 +538,18 @@
     let conv = null;
     const log = h("div", { class: "chat-log", testid: "support-log" });
     const q = h("textarea", { rows: 2, placeholder: t("support_question"), testid: "support-question" });
+    const deep = h("input", { type: "checkbox", testid: "support-engineering" });
     const ask = () => guarded(async () => {
       const question = q.value.trim(); if (!question) return;
       log.append(h("div", { class: "chat-msg user" }, question)); q.value = "";
-      const r = await api("POST", `/api/projects/${pid}/support/ask`, { question, conversation_id: conv });
+      const r = await api("POST", `/api/projects/${pid}/support/ask`, { question, conversation_id: conv, engineering: deep.checked });
       conv = r.conversation_id;
       log.append(h("div", { class: `chat-msg bot${r.answered ? "" : " unanswered"}`, testid: "support-answer" }, r.answer,
-        r.sources.length ? h("div", { class: "muted small" }, r.sources.map((x) => `[${x.n}] ${x.source} - ${x.heading}`).join(" · ")) : null));
+        r.sources.length ? h("div", { class: "muted small" }, r.sources.map((x) => h("div", { testid: "support-source" }, `[${x.n}] `, h("code", { dir: "ltr" }, x.line ? `${x.source}:${x.line}–${x.end}` : x.source), ` ${x.heading}`))) : null));
       log.scrollTop = log.scrollHeight;
     });
     parts.push(h("div", { class: "card", testid: "support-chat" }, h("h3", {}, t("support_chat")), h("p", { class: "muted" }, t("support_intro")),
-      log, voiceInput(q, { bind_type: "assistant" }), q, h("div", { class: "row" }, h("button", { class: "btn primary", testid: "support-ask", onclick: ask }, t("support_ask")),
+      log, voiceInput(q, { bind_type: "assistant" }), q, h("label", { class: "check" }, deep, " ", t("support_engineering")), h("div", { class: "row" }, h("button", { class: "btn primary", testid: "support-ask", onclick: ask }, t("support_ask")),
         h("button", { class: "btn", testid: "support-ticket", onclick: () => guarded(async () => {
           const summary = q.value.trim() || (log.lastChild ? log.lastChild.textContent : "");
           if (!summary) throw new Error(t("support_question"));
@@ -939,9 +940,36 @@
           await api("POST", `/api/projects/${sel.value}/functions`, JSON.parse(editor.value)); toast(t("saved")); render(); }) }, t("save")))));
     render();
   }
+  // Programs that use AAI's tools through the gateway (integrations/gateway.py)
+  async function gatewayPanel(page, pid, projects) {
+    const mine = projects.filter((p) => !pid || p.id === pid);
+    if (!mine.length) return;
+    const project = h("select", { testid: "gw-project" }, mine.map((p) => h("option", { value: p.id }, p.name)));
+    const name = h("input", { testid: "gw-name", maxlength: 80 }), days = h("input", { type: "number", min: 1, max: 90, value: 30, testid: "gw-days" });
+    const level = h("select", { testid: "gw-level" }, ["read", "write", "run"].map((x) => h("option", { value: x }, t(`gw_${x}`))));
+    const list = h("div"), once = h("div", { testid: "gw-token", role: "status" });
+    const render = async () => {
+      const rows = await api("GET", `/api/projects/${project.value}/gateway`);
+      list.replaceChildren(rows.length ? h("div", { class: "table-wrap" }, h("table", { testid: "gw-table" },
+        h("thead", {}, h("tr", {}, ["name", "level", "status", "expires_at", "last_used_at", "created_by", ""].map((c) => h("th", {}, label(c))))),
+        h("tbody", {}, rows.map((a) => h("tr", {}, h("td", {}, a.name), h("td", {}, t(`gw_${a.level}`)), h("td", {}, pill(a.status)), h("td", {}, fmt(a.expires_at)), h("td", {}, a.last_used_at ? fmt(a.last_used_at) : "–"), h("td", {}, a.created_by),
+          h("td", {}, a.status === "active" ? h("button", { class: "btn small", testid: `gw-end-${a.id}`, onclick: () => guarded(async () => {
+            if (!await confirmed(`${t("gw_end")}: ${a.name}?`, t("gw_end"))) return; await api("POST", `/api/projects/${a.project_id}/gateway/${a.id}/end`); await render(); }) }, t("gw_end")) : "")))))) : empty(t("gw_none")));
+    };
+    project.addEventListener("change", () => guarded(render));
+    const field = (text, el) => h("label", {}, h("span", {}, text), el);
+    page.append(h("div", { class: "card", testid: "gateway-panel" }, h("h3", {}, t("gw_title")), h("p", { class: "muted" }, t("gw_note")),
+      h("div", { class: "fields" }, field(t("project"), project), field(t("name"), name), field(t("gw_level"), level), field(t("gw_days"), days)),
+      h("div", { class: "row" }, h("button", { class: "btn", testid: "gw-create", onclick: () => guarded(async () => {
+        if (!name.value.trim()) { name.focus(); return; }
+        const r = await api("POST", `/api/projects/${project.value}/gateway`, { name: name.value, level: level.value, days: Number(days.value) });
+        once.replaceChildren(h("div", { class: "notice" }, t("gw_once")), h("pre", { dir: "ltr" }, JSON.stringify({ mcpServers: { aai: { url: `${location.origin}/mcp`, headers: { Authorization: `Bearer ${r.token}` } } } }, null, 2)));
+        name.value = ""; await render(); }) }, t("gw_create"))), once, list));
+    await render();
+  }
   PAGES.integration = (page) => projectScope(page, async (pid, body, projects) => {
     await integrationPage(body, null, pid, projects);
-    if (can("integrations.manage")) { await emailPanel(body); await functionsPanel(body, pid, projects); }
+    if (can("integrations.manage")) { await emailPanel(body); await functionsPanel(body, pid, projects); await gatewayPanel(body, pid, projects); }
   }, { first: ALL });
   PAGES.tfs = (page) => projectScope(page, (pid, body, projects) => integrationPage(body, "tfs", pid, projects), { first: ALL });
   PAGES.database = (page) => projectScope(page, (pid, body, projects) => integrationPage(body, "database", pid, projects), { first: ALL });
@@ -998,11 +1026,27 @@
     };
     await render(); every(5000, render);
   };
+  // Bundles that RUNTIME_MANAGER.cmd installed on this computer (runtime_bundle.py); this page only shows them.
+  function offlinePackages(bundles) {
+    const serious = (b) => (b.scan ? b.scan.findings.length : 0), row = (k, v) => ({ setting: t(k), value: v });
+    return h("div", { class: "card", testid: "offline-packages" }, h("h3", {}, t("packages_title")),
+      bundles.length ? [h("p", { class: "muted" }, t("packages_note")), bundles.map((b) => h("details", { testid: "offline-bundle", open: bundles.length === 1 },
+        h("summary", {}, `${fmt(b.installed)} · `, h("bdi", {}, b.tools.join(", ") || b.stacks.join(", "))),
+        table(["setting", "value"], [row("packages_made", fmt(b.created)), row("packages_signed", `${b.signature.state}${b.signature.by ? ` (${b.signature.by})` : ""}`),
+          ...(b.scan ? [row("packages_count", num(b.packages.length)),
+            row("packages_scan", `${num(serious(b))}${b.scan.not_checked.length ? ` · ${t("packages_not_looked_up")}: ${b.scan.not_checked.map((x) => x.ecosystem).join(", ")}` : ""}`),
+            row("packages_built", Object.entries(b.offline_check).map(([k, v]) => `${k}: ${label(v.result)}`).join(" · ")),
+            row("packages_review", b.licences.review.length ? b.licences.review.map((x) => `${x.name} ${x.version} (${x.licence})`).join(" · ") : "0")] : []),
+          ...(b.accepted ? [row("packages_accepted", `${b.accepted.reason} – ${b.accepted.points.join("; ")}`)] : [])]),
+        b.scan && b.scan.findings.length ? table(["package", "version", "severity", "id", "summary"], b.scan.findings, null, "bundle-findings") : null,
+        b.packages && b.packages.length ? h("details", {}, h("summary", {}, t("packages_list")), table(["ecosystem", "name", "version", "licence"], b.packages, null, "bundle-packages")) : null))] : empty(t("packages_none")));
+  }
   PAGES.technology = async (page) => {
-    const d = await api("GET", "/api/system/prerequisites");
+    const [d, bundles] = await Promise.all([api("GET", "/api/system/prerequisites"), api("GET", "/api/system/offline-packages")]);
     page.append(h("div", { class: "card" }, h("h3", {}, t("computer")), table(["setting", "value"], flat(d.system))),
       h("div", { class: "card" }, h("h3", {}, t("prereqs")), table(["name", "category", "status", "version", "path", "reason", "resolution"], d.items, null, "prereq-table"),
         h("button", { class: "btn", testid: "prereq-recheck", onclick: () => route() }, t("refresh"))),
+      offlinePackages(bundles),
       h("div", { class: "card" }, h("h3", {}, t("model_servers")), table(["id", "url", "reachable", "error"], d.llm_endpoints)),
       h("div", { class: "card", testid: "prereq-voice" }, h("h3", {}, t("voice_parts")),
         table(["name", "kind", "status", "required_version", "installed_version", "license", "install"], d.voice || [], null, "prereq-voice-table"),
@@ -1125,9 +1169,12 @@
   }
   PAGES.audit = (page) => projectScope(page, async (pid, body) => audit(body, pid), { first: ALL });
   async function audit(page, pid) {
-    const d = await api("GET", `/api/audit${pid ? `?project_id=${pid}` : ""}`);
+    const only = pid ? `?project_id=${pid}` : "";
+    const [d, done] = await Promise.all([api("GET", `/api/audit${only}`), api("GET", `/api/actions${only}`)]);
     page.append(h("div", { class: d.chain.ok ? "card" : "card notice" }, d.chain.ok ? h("p", { class: "all-good" }, icon("check"), `${t("audit_ok")} (${num(d.chain.checked)})`) : `${t("audit_broken")} ${d.chain.broken_at}`),
-      h("div", { class: "card" }, table(["id", "ts", "actor", "actor_type", "action", "target", "result", "details"], d.records, null, "audit-table")));
+      h("div", { class: "card" }, table(["id", "ts", "actor", "actor_type", "action", "target", "result", "details"], d.records, null, "audit-table")),
+      h("div", { class: "card", testid: "executed-actions" }, h("h3", {}, t("actions_title")), h("p", { class: "muted" }, t("actions_note")),
+        done.length ? table(["ts", "actor", "project", "action", "command", "files", "result", "detail", "approval_id"], done.map((a) => ({ ...a, files: a.files.join(", ") })), null, "actions-table") : empty(t("no_data"))));
   }
   PAGES.settings = async (page) => {
     const d = await api("GET", "/api/settings");

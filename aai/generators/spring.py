@@ -76,8 +76,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import application.rules.RuleBook;
 import application.rules.WorkflowEngine;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
@@ -93,7 +93,7 @@ class RulesTest {{
 
     private static Map<String, Object> data(JsonNode n) {{
         Map<String, Object> out = new HashMap<>();
-        n.properties().forEach(p -> out.put(p.getKey(), p.getValue().isNull() ? null : p.getValue().asText()));
+        n.properties().forEach(p -> out.put(p.getKey(), p.getValue().isNull() ? null : p.getValue().asString()));
         return out;
     }}
 
@@ -104,14 +104,14 @@ class RulesTest {{
     @Test
     void rules() {{
         for (JsonNode c : cases.get("rules")) {{
-            assertEquals(c.get(6).asText(), RuleBook.decide(c.get(0).asText(), data(c.get(2)), c.get(3).asText(), roles(c.get(4)), c.get(5).asText()).summary(), c.get(1).asText());
+            assertEquals(c.get(6).asString(), RuleBook.decide(c.get(0).asString(), data(c.get(2)), c.get(3).asString(), roles(c.get(4)), c.get(5).asString()).summary(), c.get(1).asString());
         }}
         assertTrue(cases.get("rules").size() >= {sum(e["rules"] for e in app["entities"].values())});
     }}
 
     @Test
     void workflows() {{
-        for (JsonNode c : cases.get("workflows")) assertEquals(c.get(3).asText(), play(RuleBook.workflow(c.get(0).asText()), c.get(2)), c.get(1).asText());
+        for (JsonNode c : cases.get("workflows")) assertEquals(c.get(3).asString(), play(RuleBook.workflow(c.get(0).asString()), c.get(2)), c.get(1).asString());
         assertTrue(cases.get("workflows").size() >= {sum(bool(e["workflow"]) for e in app["entities"].values())});
     }}
 
@@ -120,7 +120,7 @@ class RulesTest {{
         for (int i = 0; i < steps.size(); i++) {{
             JsonNode s = steps.get(i);
             try {{
-                r = workflow.act(r, s.get(0).asText(), s.get(1).asText(), roles(s.get(2)), data(s.get(3)), s.get(4).asText(), s.get(5).asText(), s.get(6).asText());
+                r = workflow.act(r, s.get(0).asString(), s.get(1).asString(), roles(s.get(2)), data(s.get(3)), s.get(4).asString(), s.get(5).asString(), s.get(6).asString());
             }} catch (WorkflowEngine.Refused e) {{
                 return i + 1 == steps.size() ? e.code : "step " + (i + 1) + ": " + e.code;
             }}

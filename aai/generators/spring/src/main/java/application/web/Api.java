@@ -9,7 +9,7 @@ import application.core.Meta;
 import application.core.People;
 import application.core.Person;
 import application.core.Records;
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URLEncoder;
@@ -117,7 +117,7 @@ class Api {
             List<?> filter = Definition.JSON.readValue(q.getOrDefault("filter", "[]"), List.class);
             if (filter.size() > 30) throw new ApiError(400, "filter", "This filter is not known.");
             return new Records.Ask(filter, q.getOrDefault("q", ""), q.getOrDefault("sort", ""), q.getOrDefault("dir", ""), number(q.get("page"), 1), number(q.get("size"), 25));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new ApiError(400, "filter", "This filter is not known.");
         }
     }
@@ -153,7 +153,7 @@ class Api {
     private static String json(Object v) {
         try {
             return Definition.JSON.writeValueAsString(v);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -287,7 +287,7 @@ class Api {
                                       @RequestParam(defaultValue = "") String q) {
         try {
             return records(r).options(entity, field, Definition.JSON.readValue(parents, Map.class), q);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new ApiError(400, "filter", "This filter is not known.");
         }
     }
@@ -342,7 +342,7 @@ class Api {
         for (Map<String, Object> v : db.rows("SELECT * FROM sys_views WHERE member = ? AND entity = ? ORDER BY name", p.id(), entity)) {
             try {
                 out.add(Map.of("id", v.get("id"), "name", v.get("name"), "settings", Definition.JSON.readTree((String) v.get("settings"))));
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 throw new IllegalStateException(e);
             }
         }

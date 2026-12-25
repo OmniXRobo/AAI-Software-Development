@@ -7,7 +7,7 @@ import application.custom.Hooks;
 import application.rules.BusinessRules;
 import application.rules.RuleBook;
 import application.rules.WorkflowEngine;
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -96,7 +96,7 @@ public final class Records {
     static String json(Object v) {
         try {
             return Definition.JSON.writeValueAsString(v);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -294,7 +294,7 @@ public final class Records {
         if (r.get("sys_flow") == null) return null;
         try {
             return Definition.JSON.readValue((String) r.get("sys_flow"), WorkflowEngine.Rec.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -425,7 +425,7 @@ public final class Records {
             Map<String, Object> changes;
             try {
                 changes = Definition.JSON.readerForMapOf(Object.class).readValue((String) a.get("changes"));
-            } catch (JsonProcessingException x) {
+            } catch (JacksonException x) {
                 throw new IllegalStateException(x);
             }
             changes.keySet().removeIf(n -> e.fields().containsKey(n) && !access.readable(e.fields().get(n)));

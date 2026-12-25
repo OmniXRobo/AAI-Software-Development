@@ -28,9 +28,10 @@ LAYOUT = {
     "composer": {"composer": ("composer",)},
     "gradle": {"gradle": ("bin/gradle",)},
     "git": {"git": ("cmd/git", "bin/git")},
+    "jmeter": {"jmeter": ("bin/jmeter",)},
 }
 # Offline dependency caches that a transfer bundle can bring (see runtime_bundle.py): folder under caches/.
-CACHES = {"maven": "maven-repository", "npm": "npm-cache", "nuget": "nuget-packages", "gradle": "gradle-home"}
+CACHES = {"maven": "maven-repository", "npm": "npm-cache", "nuget": "nuget-packages", "gradle": "gradle-home", "composer": "composer-cache"}
 GROUP = {exe: group for group, commands in LAYOUT.items() for exe in commands}
 PROBE = {"java": ["-version"], "javac": ["-version"], "mvn": ["-version"],
          "node": ["--version"], "npm": ["--version"], "dotnet": ["--version"],
@@ -119,6 +120,8 @@ def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[
         env["NUGET_PACKAGES"] = str(caches / CACHES["nuget"])
     if (caches / CACHES["gradle"]).is_dir():
         env["GRADLE_USER_HOME"] = str(caches / CACHES["gradle"])
+    if (caches / CACHES["composer"]).is_dir():
+        env["COMPOSER_CACHE_DIR"] = str(caches / CACHES["composer"])
     return env, paths
 
 def resolve_command(argv: list[str], env: dict[str, str], paths: dict[str, Path]) -> list[str]:
@@ -291,6 +294,17 @@ def _extract_tar(archive: Path, stage: Path) -> None:
         os.symlink(linkname, p)
 
 
+PHP_EXTENSIONS = ("curl", "fileinfo", "intl", "mbstring", "openssl", "pdo_pgsql", "pdo_sqlite", "pgsql", "sqlite3", "zip")
+
+
+def _php_settings(folder: Path) -> None:
+    """The official PHP archive for Windows comes without php.ini, so nothing of what Laravel needs would be switched on."""
+    for exe in folder.rglob("php.exe"):
+        have = [e for e in PHP_EXTENSIONS if (exe.parent / "ext" / f"php_{e}.dll").is_file()]
+        if have and not (exe.parent / "php.ini").exists():
+            (exe.parent / "php.ini").write_text('; Written by AAI.\nextension_dir = "ext"\nmemory_limit = 512M\n' + "".join(f"extension={e}\n" for e in have), encoding="utf-8")
+
+
 def import_archive(group: str, archive: Path, expected: str, folder: Path | None = None) -> Path:
     """Unpack an IT-approved tool archive (.zip, .tar.gz, .tgz, .tar.xz) into development_tools/<group> after its
     SHA-256 matches. A plain file copy into a user folder: no installer, no administrator, no registry, no download."""
@@ -304,6 +318,9 @@ def import_archive(group: str, archive: Path, expected: str, folder: Path | None
         extract = _extract_zip
     elif name.endswith((".tar.gz", ".tgz", ".tar.xz", ".txz")):
         extract = _extract_tar
+    elif group == "composer" and name == "composer.phar":
+        def extract(phar: Path, stage: Path) -> None:
+            shutil.copyfile(phar, stage / "composer.phar")
     else:
         raise ValueError("Unsupported archive type; use the official .zip (Windows) or .tar.gz/.tar.xz (Linux)")
     folder = (folder or root()).resolve()
@@ -317,6 +334,8 @@ def import_archive(group: str, archive: Path, expected: str, folder: Path | None
         extract(archive, stage)
         if not any(k in portable_paths(Path(tmp)) for k in LAYOUT[group]):
             raise ValueError("Expected tool executable not found in the archive; check platform and layout.")
+        if group == "php":
+            _php_settings(stage)
         stage.rename(target)
     return target
 

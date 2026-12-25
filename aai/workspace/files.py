@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..harness.action_log import ActionLog
 from ..harness.policy import Policy, PolicyError
 from ..harness.tools import run_argv
 from ..storage.db import now_iso
@@ -185,7 +186,9 @@ class WorkspaceFiles:
             raise CheckpointError(f"Task #{running} is running in this project; wait or pause it before running"
                                   " commands in the same workspace.")
         try:
-            res = run_argv(self._policy(pid), argv, cwd=cwd)
+            policy = self._policy(pid)
+            policy.record = ActionLog(self.audit.db, project_id=pid, actor=actor)
+            res = run_argv(policy, argv, cwd=cwd)
         except PolicyError as e:
             raise CheckpointError(str(e)) from None
         self.audit.record(actor=actor, action="workspace.run", project_id=pid, target=" ".join(argv)[:300],

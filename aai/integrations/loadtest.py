@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree as ET  # nosec B405 - parses the project's own plan; no entity expansion used
 
 from .. import proc
+from ..harness import portable_runtime
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
 from ..security.redaction import redact
 from . import deploy as deploy_mod
@@ -42,9 +43,9 @@ class LoadTestError(ValueError):
 
 
 def tool_path(name: str) -> str | None:
-    exe = shutil.which(name)
+    exe = portable_runtime.portable_paths().get(name) or shutil.which(name)
     if exe:
-        return exe
+        return str(exe)
     if os.name == "nt":
         for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), r"C:\tools", r"C:\apache"):
             for p in Path(base).glob(f"*{name}*/bin/{name}.bat") if Path(base).exists() else []:

@@ -36,7 +36,7 @@ STACKS: dict[str, Stack] = {
         (["php", "backend/artisan", "app:prepare"],), ["php", "-S", "127.0.0.1:{port}", "-t", "backend/public", "backend/server.php"], ["php", "backend/artisan", "app:tick"],
         "backend/app/Rules", "backend/tests", "backend/app/Models"),
     "spring": Stack(
-        "spring", "Java 17", "Spring Boot 3.5", "Spring JDBC", "JUnit", "Maven", {"java": "17", "mvn": "3.8", "node": "22.12", "npm": "10"},
+        "spring", "Java 17", "Spring Boot 4.2", "Spring JDBC", "JUnit", "Maven", {"java": "17", "mvn": "3.8", "node": "22.12", "npm": "10"},
         (), (["mvn", "-B", "-q", "-f", "backend/pom.xml", "test"],), (["mvn", "-B", "-q", "-f", "backend/pom.xml", "package", "-DskipTests"],),
         (), ["java", "-jar", "backend/target/application.jar"], ["java", "-jar", "backend/target/application.jar", "tick"],
         "backend/src/main/java/application/rules", "backend/src/test/java/application", "backend/src/main/resources/definition.json"),
