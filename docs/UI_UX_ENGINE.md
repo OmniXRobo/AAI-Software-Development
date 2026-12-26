@@ -35,6 +35,29 @@
 * Tables with search, filter, saved views, sorting, pages, import and export. On a telephone each row becomes a card. Records with a workflow are also there as a board.
 * Records with their way through the states, only the actions this person may take now, and the history.
 
+## Designing a form by hand
+
+Page **Application Designer**, tab **Screens** (`designer_form.js`). It designs the applications that AAI makes, not AAI itself.
+
+| View | What it does |
+|---|---|
+| Form | Library of components to drag or click, sections, width by the grip or Shift+arrow, several fields with Ctrl, duplicate, copy and paste (also into another table), group, undo. Properties: texts, control, hint, value at the start, read only, shown only when, what a list offers and in which order. Below: the structure with the column, the source and the mistakes of every field |
+| List | Columns by drag and drop, order |
+| Try it | The real user interface with sample data (`aai/generators/preview`): computer, tablet, telephone, English, Arabic, three themes, as one role |
+| Improve with AI | Checks (`form_review.py`) and, when wanted, the local model (`form_advice.py`) propose changes, with the application before and after side by side |
+
+A field keeps its name `table.field` for its whole life; it is also its column. Forms can be one page, tabs or steps (`screen_layout.py`).
+
+**What a proposal may do.** Changes of the appearance are chosen beforehand; changes of what may be chosen or stored never are, and need another yes. Renaming or
+removing a field, rules, rights and workflows are not possible as a proposal. Each accepted change is checked again on the server, and nothing is saved by itself.
+The local model can propose only names, explanations and examples; other answers are dropped. When a delivery puts the blueprint together, only
+tables that nobody arranged get the appearance changes, and this is written down as the assumption `AS-FORMS`.
+
+**The preview** is closed: a sandboxed frame without any connection. It does not run business rules, chains of approvals and files. After a change in
+`aai/generators/react/src` or `aai/generators/preview` run `python tools/ui_preview.py <node_modules>`; `tests/test_ui_preview.py` fails when it was forgotten.
+
+**Not there:** rich text, map, signature, several choices in one field, calendar view, tree, file manager, free placement by pixels.
+
 ## For agents that write a user interface themselves
 
 `ui_pattern` gives the HTML of one part (for example `data-table`, `form`, `workflow`, `chart-card`) and, without a name, the list and the advice for the kind of business.
@@ -47,6 +70,7 @@
 | Contrast of every look, and of difficult brand colours, in three themes | `tests/test_ui_kit.py` |
 | The examples use only the kit and are up to date | `tests/test_ui_kit.py` |
 | Every page of a running application in English and Arabic, each light, dark and premium: accessibility (axe, WCAG 2.2 AA) and no page wider than the window; a telephone; typed text stays | `frontend/e2e/app.spec.ts` in each application |
+| The designer, the preview and the proposals | `tests/test_ui_designer.py`, `tests/test_ui_preview.py`, `tests/test_form_review.py` |
 
 ## A new kind of business
 

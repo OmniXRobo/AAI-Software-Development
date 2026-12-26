@@ -108,6 +108,25 @@ test('editing sends only what changed, and a refusal stands at its field', async
   expect(sent.find(s => s.address === 'PUT records/shop/7')!.body).toEqual({ version: 3, values: { rent: '99' } })
 })
 
+test('choices of the former country are not offered while the new ones are on their way', async () => {
+  go('/e/shop/7')
+  answers['GET options/shop/country'] = [200, [{ id: 9, label: 'Oman' }]]
+  answers['GET options/shop/city'] = [200, [{ id: 2, label: 'Dubai' }]]
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  const country = screen.getByLabelText('Country'), city = screen.getByLabelText('City')
+  fireEvent.click(city)
+  await screen.findByRole('option', { name: 'Dubai' })
+  fireEvent.keyDown(city, { key: 'Escape' })
+  fireEvent.click(country)
+  await screen.findByRole('option', { name: 'Oman' })
+  fireEvent.keyDown(country, { key: 'Enter' })
+  answers['GET options/shop/city'] = [200, [{ id: 5, label: 'Muscat' }]]
+  fireEvent.click(city)
+  expect(screen.queryByRole('option', { name: 'Dubai', hidden: true })).toBeNull()
+  await screen.findByRole('option', { name: 'Muscat' })
+})
+
 test('another country empties city and area and says it', async () => {
   go('/e/shop/7')
   answers['GET options/shop/country'] = [200, [{ id: 9, label: 'Oman' }]]

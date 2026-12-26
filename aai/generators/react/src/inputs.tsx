@@ -94,6 +94,8 @@ function Choose({ tie, value, label, path, parents, closed, hint, onChange }: Re
   const box = useRef<HTMLUListElement>(null)
   const address = path + query({ parents: Object.keys(parents).length ? JSON.stringify(parents) : '', q: typed ?? '' })
   const open = typed !== null
+  const from = path + JSON.stringify(parents)
+  useEffect(() => setFound([]), [from]) // what belonged to the former choice above is never offered again
   useEffect(() => {
     if (!open) return
     let wanted = true // an answer that comes after the next question is not shown

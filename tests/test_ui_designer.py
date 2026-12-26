@@ -242,3 +242,104 @@ def test_the_menu_is_arranged(app, page):  # noqa: F811
     page.keyboard.press("Alt+ArrowLeft")
     body = saved(f, page)
     assert [m["key"] for m in body["modules"]] == ["setup", "people"] and body["modules"][1]["entities"][0] == "country"
+
+
+# ---------------- the library, the toolbar and the review of a form ----------------
+def compose(pg, name, **more):
+    pg.wait_for_selector(BY("ds-new-label"))
+    pg.fill(BY("ds-new-label"), name)
+    for k, v in more.items():
+        pg.fill(BY(f"ds-new-{k}"), v)
+    pg.click(BY("ds-new-ok"))
+    pg.wait_for_selector(BY("ds-new-label"), state="detached")
+
+
+def test_a_component_is_dragged_from_the_library_and_becomes_a_column(app, page):  # noqa: F811
+    f = app[0]
+    start(f)
+    show(page, "screens", "leave_type")
+    drag(page, "ds-lib-switch", "ds-zone-0", 0.02, 0.02)
+    compose(page, "Needs a certificate")
+    page.click(BY("ds-lib-radio"))
+    compose(page, "Paid by", values="company, insurance")
+    body = saved(f, page)
+    fields, facts = body["data_model"]["entities"]["leave_type"]["fields"], body["fields"]["leave_type"]
+    assert fields["needs_a_certificate"]["type"] == "boolean" and facts["needs_a_certificate"]["widget"] == "switch"
+    assert fields["paid_by"]["values"] == ["company", "insurance"] and facts["paid_by"]["widget"] == "radio"
+    placed = body["screens"]["leave_type"]["sections"][0]["fields"]
+    assert placed[0] == "needs_a_certificate" and placed[-1] == "paid_by" and len(placed) == len(set(placed)) and blueprint.problems(body) == []
+
+
+def test_fields_are_copied_grouped_and_made_wider(app, page):  # noqa: F811
+    f = app[0]
+    start(f)
+    show(page, "screens", "employee")
+    page.locator(BY("ds-cell-country")).click(position={"x": 10, "y": 10})
+    page.locator(BY("ds-cell-emirate")).click(position={"x": 10, "y": 10}, modifiers=["Control"])
+    assert page.inner_text(BY("ds-chosen")).startswith("2")
+    page.click(BY("ds-do-double"))
+    body = saved(f, page)
+    new = [x for x in body["data_model"]["entities"]["employee"]["fields"] if x.startswith(("country_", "emirate_"))]
+    assert len(new) == 2, new
+    copied, first = next(x for x in new if x.startswith("emirate")), next(x for x in new if x.startswith("country"))
+    assert body["fields"]["employee"][copied]["filter_by"] == {first: "country"}, "copies depend on each other, not on the originals"
+    page.click(BY("ds-do-group"))
+    body = saved(f, page)
+    assert any(set(s["fields"]) == set(new) for s in body["screens"]["employee"]["sections"])
+    # The width, with the keyboard and with the grip.
+    page.focus(BY("ds-cell-email"))
+    page.keyboard.press("Shift+ArrowRight")
+    assert "w2" in page.get_attribute(BY("ds-cell-email"), "class")
+    grip, cell = page.locator(BY("ds-grip-email")), page.locator(BY("ds-cell-email")).bounding_box()
+    grip.scroll_into_view_if_needed()
+    cell, at = page.locator(BY("ds-cell-email")).bounding_box(), grip.bounding_box()
+    page.mouse.move(at["x"] + 4, at["y"] + at["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(cell["x"] + cell["width"] * 0.4, at["y"] + at["height"] / 2, steps=5)
+    page.mouse.up()
+    body = saved(f, page)
+    assert "width" not in body["fields"]["employee"]["email"] and blueprint.problems(body) == []
+
+
+def test_proposals_are_compared_chosen_and_taken_back(app, page):  # noqa: F811
+    f = app[0]
+    start(f, "visa")
+    show(page, "screens", "applicant")
+    before = f.models.get(f.models.versions(2, "blueprint")[0]["id"])["body"]
+    page.click(BY("ds-view-improve"))
+    page.wait_for_selector(f"{BY('im-frame-before')}[data-ready]")
+    page.wait_for_selector(f"{BY('im-frame-after')}[data-ready]")
+    heads = [page.frame_locator(BY(x)).locator("fieldset, section, details").count() for x in ("im-frame-before", "im-frame-after")]
+    assert heads[1] > heads[0], "the picture on the right shows the new sections"
+    assert page.inner_text(BY("bp-dirty")) == "", "looking at proposals changes nothing"
+    page.click(BY("im-none"))
+    assert page.is_disabled(BY("im-accept"))
+    page.check(BY("im-pick-screens.applicant.sections"))
+    page.click(BY("im-accept"))
+    page.wait_for_function("() => document.querySelector(\"[data-testid='bp-dirty']\").textContent !== ''")
+    page.click(BY("bp-undo"))
+    assert saved(f, page) == before, "one step back and everything is as it was"
+    page.click(BY("ds-view-form"))
+    page.click(BY("ds-view-improve"))
+    page.click(BY("im-accept"))
+    page.wait_for_function("() => document.querySelector(\"[data-testid='bp-dirty']\").textContent !== ''")
+    body = saved(f, page)
+    assert len(body["screens"]["applicant"]["sections"]) > 1 and body["data_model"] == before["data_model"]
+
+
+def test_a_change_of_the_data_needs_its_own_yes(app, page):  # noqa: F811
+    f = app[0]
+    start(f, "procurement")
+    show(page, "screens", "purchase_request")
+    page.click(BY("ds-view-improve"))
+    pick = "im-pick-fields.purchase_request.supplier.choices"
+    page.wait_for_selector(BY(pick))
+    assert not page.is_checked(BY(pick)), "never chosen by itself"
+    page.click(BY("im-none"))
+    page.check(BY(pick))
+    page.click(BY("im-accept"))
+    page.wait_for_selector("dialog[open]")
+    page.keyboard.press("Escape")
+    assert page.inner_text(BY("bp-dirty")) == ""
+    page.click(BY("im-reject-fields.purchase_request.supplier.choices"))
+    assert page.locator(BY(pick)).count() == 0

@@ -38,7 +38,7 @@ approves or rejects it, and the generated `docs/REQUIREMENTS.md` keeps the diffe
 
 ## API
 
-`GET /api/projects/{id}/blueprint` · `POST …/compose`, `…/example`, `…/edit`, `…/generate`, `…/verify` · `GET …/{version}/compare`, `…/technology`, `…/preview`
+`GET /api/projects/{id}/blueprint` · `POST …/compose`, `…/example`, `…/edit`, `…/draft`, `…/review`, `…/accept`, `…/generate`, `…/verify` · `GET …/{version}/compare`, `…/technology`, `…/preview`
 · `POST …/{version}/restore`.
 
-Tests: `test_blueprint.py`, `test_blueprint_api.py`, `test_blueprint_edit.py`, `test_ui_designer.py`.
+Tests: `test_blueprint.py`, `test_blueprint_api.py`, `test_blueprint_edit.py`, `test_ui_designer.py`, `test_ui_preview.py`, `test_form_review.py`.

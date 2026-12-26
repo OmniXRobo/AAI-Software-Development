@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..engineering import blueprint, workflow
+from ..engineering import blueprint, form_review, workflow
 from ..generators import BACKENDS, FRONT_OWN, definition
 from ..generators.stacks import STACKS, STANDARD, problems as stack_problems
 from ..ui_kit import design
@@ -187,6 +187,9 @@ def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]
         bp["design"] = look
     _complete(bp)
     left_out = fit(bp)
+    refused = any(a["id"] == "AS-FORMS" and a.get("status") == "rejected" for a in bp.get("assumptions", []))
+    if not refused and not blueprint.problems(bp) and (arranged := form_review.sensible(bp)):
+        _assume(bp, "AS-FORMS", f"AAI arranged the forms of {', '.join(blueprint.words(n) for n in arranged)} itself: sections, controls and examples. Only what people see, not the data.", arranged, "low")
     return {"body": bp, "taken": {k: m["version"] for k, m in now.items()} | {f"rule {k}": r["version"] for k, r in facts.items()}, "left_out": left_out,
             "problems": blueprint.problems(bp)}
 
