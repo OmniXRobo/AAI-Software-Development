@@ -2,6 +2,36 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Refusal } from './api'
 import { go } from './route'
 import { useApp } from './text'
+import { tone } from './look'
+
+/** A drawing of the kit in the colour of the text around it. It never stands for words that are not there as well. */
+export function Icon({ name, turn }: { name: string; turn?: boolean }) {
+  return <i className={`i i-${name}${turn ? ' turn' : ''}`} aria-hidden="true" />
+}
+
+/** The shape of what is still being loaded. */
+export function Bones() {
+  return <>{['40%', '100%', '85%', '92%'].map(w => <span key={w} className="bone" style={{ inlineSize: w }} />)}</>
+}
+
+/** The top of every page: where the person is, its name and what can be done here. */
+export function Head({ title, crumbs = [], beside, note, children }: { title: ReactNode; crumbs?: [string, string][]; beside?: ReactNode; note?: ReactNode; children?: ReactNode }) {
+  const { text } = useApp()
+  return (
+    <header className="head">
+      <div>
+        {crumbs.length > 0 && <nav aria-label={text.say('path')}><ol className="crumbs">{crumbs.map(([to, name]) => <li key={to + name}>{to ? <Link to={to}>{name}</Link> : name}</li>)}</ol></nav>}
+        <div className="row"><h1 dir="auto">{title}</h1>{beside}</div>
+        {note && <p>{note}</p>}
+      </div>
+      {children && <div className="row">{children}</div>}
+    </header>
+  )
+}
+
+export function Empty({ icon, children, action }: { icon: string; children: ReactNode; action?: ReactNode }) {
+  return <div className="empty"><Icon name={icon} /><p>{children}</p>{action}</div>
+}
 
 /** Loads something and shows the wait and the failure in one way everywhere. */
 export function useLoaded<T>(load: () => Promise<T>, key: string): { data: T | null; error: Refusal | null; again: () => Promise<void>; set: (data: T) => void } {
@@ -26,9 +56,9 @@ export function useLoaded<T>(load: () => Promise<T>, key: string): { data: T | n
 export function Loaded<T>({ of, children }: { of: { data: T | null; error: Refusal | null; again: () => void }; children: (data: T) => ReactNode }) {
   const { text } = useApp()
   if (of.error) {
-    return <div role="alert" className="box bad"><p>{text.refusal(of.error)}</p><button onClick={of.again}>{text.say('again')}</button></div>
+    return <div role="alert" className="banner bad"><Icon name="error" /><div>{text.refusal(of.error)}</div><button className="btn small" onClick={of.again}>{text.say('again')}</button></div>
   }
-  return of.data === null ? <p className="quiet" role="status">{text.say('loading')}</p> : <>{children(of.data)}</>
+  return of.data === null ? <div className="card stack" role="status"><span className="sr">{text.say('loading')}</span><Bones /></div> : <>{children(of.data)}</>
 }
 
 export function Link({ to, children, ...more }: { to: string; children: ReactNode; className?: string; 'aria-current'?: 'page'; 'aria-label'?: string }) {
@@ -54,14 +84,14 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       e.preventDefault()
       onClose()
     }}>
-      <header><h2 id={id}>{title}</h2><button className="plain" onClick={onClose} aria-label={text.say('close')}>✕</button></header>
+      <header><h2 id={id}>{title}</h2><button className="btn plain icon small" onClick={onClose} aria-label={text.say('close')}><Icon name="close" /></button></header>
       {children}
     </dialog>
   )
 }
 
 /** A button that opens a small panel below itself. */
-export function Menu({ label, children }: { label: ReactNode; children: ReactNode }) {
+export function Menu({ label, name, look = 'btn', wide = true, children }: { label: ReactNode; name?: string; look?: string; wide?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const outside = (e: Event) => {
@@ -77,7 +107,10 @@ export function Menu({ label, children }: { label: ReactNode; children: ReactNod
       box.current.open = false
       box.current.querySelector('summary')?.focus()
     }}>
-      <summary className="button">{label}</summary><div className="panel">{children}</div>
+      <summary className={look} aria-label={name}>{label}</summary><div className={`panel${wide ? ' wide' : ''}`} onClick={e => {
+        // A choice closes the menu; a form in it stays open.
+        if (!wide && box.current && e.target instanceof Element && e.target.closest('.item')) box.current.open = false
+      }}>{children}</div>
     </details>
   )
 }
@@ -89,11 +122,11 @@ export function Labelled({ label, help, error, required, wide, children }: {
   const id = useId()
   const about = [help && `${id}h`, error && `${id}e`].filter(Boolean).join(' ')
   return (
-    <div className={`field${wide ? ' wide' : ''}`}>
-      <label htmlFor={id} className={required ? 'must' : undefined}>{label}</label>
+    <div className={`field${wide ? ' wide' : ''}${required ? ' must' : ''}`}>
+      <label htmlFor={id}>{label}</label>
       {children({ id, 'aria-describedby': about || undefined, 'aria-invalid': error ? true : undefined, required })}
       {help && <small id={`${id}h`}>{help}</small>}
-      {error && <small id={`${id}e`} className="wrong">{error}</small>}
+      {error && <small id={`${id}e`} className="wrong"><Icon name="warn" />{error}</small>}
     </div>
   )
 }
@@ -125,11 +158,11 @@ export function Failure({ error }: { error: Refusal | null }) {
   const { text } = useApp()
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => box.current?.focus(), [error])
-  return error && <div role="alert" tabIndex={-1} ref={box} className="box bad">{text.refusal(error)}</div>
+  return error && <div role="alert" tabIndex={-1} ref={box} className="banner bad"><Icon name="error" /><div>{text.refusal(error)}</div></div>
 }
 
 export function State({ entity, state }: { entity: string; state: string }) {
   const { meta, text } = useApp()
   const s = meta.entities[entity]?.workflow?.states[state]
-  return state ? <span className={`state${s?.final ? ' final' : ''}`}>{s ? text.label(s) : state}</span> : null
+  return state ? <span className={`chip ${tone(state, s?.final)}`}>{s ? text.label(s) : state}</span> : null
 }

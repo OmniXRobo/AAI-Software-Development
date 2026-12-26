@@ -8,6 +8,7 @@
     "key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$"},
     "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,29}$"},
     "text": {"type": "string", "maxLength": 4000},
+    "colour": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
     "names": {"type": "array", "items": {"$ref": "#/$defs/name"}},
     "origin": {"enum": ["user", "ai", "document"]},
     "status": {"enum": ["proposed", "approved", "rejected"]},
@@ -161,6 +162,10 @@
       "properties": {"languages": {"type": "array", "minItems": 1, "items": {"enum": ["en", "ar"]}}, "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
                      "timezone": {"type": "string", "maxLength": 60}}
     },
+    "design": {"type": "object", "additionalProperties": false, "properties": {
+      "domain": {"$ref": "#/$defs/name"}, "look": {"type": "integer", "minimum": 0, "maximum": 2}, "navigation": {"enum": ["side", "top"]}, "density": {"enum": ["comfortable", "compact"]},
+      "corners": {"enum": ["soft", "round", "square"]}, "theme": {"enum": ["light", "dark", "premium"]}, "font": {"type": "string", "maxLength": 60}, "reason": {"type": "string", "maxLength": 300},
+      "primary_color": {"$ref": "#/$defs/colour"}, "secondary_color": {"$ref": "#/$defs/colour"}, "accent_color": {"$ref": "#/$defs/colour"}}},
     "stack": {"type": "object"}
   }
 }

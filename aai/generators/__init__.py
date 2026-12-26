@@ -5,12 +5,15 @@ Each back end has the same addresses, data and answers, so one user interface an
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from .. import ui_kit
 from ..engineering import blueprint, datamodel
+from ..ui_kit import design
 from . import aspnet, definition, extras, laravel, output, spring
 
 VERSION = 1
@@ -60,6 +63,12 @@ def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str,
     return [*before, {d: _script(p["statements"]) for d, p in plans.items()}], plans["postgresql"]["loses"]
 
 
+def look(bp: dict[str, Any]) -> dict[str, Any]:
+    """The design system of the application: what the blueprint asks for, otherwise what fits its kind of business."""
+    wish = bp.get("design", {})
+    return design.system(bp["project"]["name"], wish.get("domain") or design.choose(design.describe(bp)), wish)
+
+
 def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = None, before: list[dict[str, str]] | None = None) -> dict[str, Any]:
     """All files of the application: ``files`` (path -> bytes), ``own`` (written once), ``steps`` and ``loses``."""
     if stack not in BACKENDS:
@@ -70,8 +79,13 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     database, loses = steps(bp, old, before or [])
     slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
     values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
+    s = look(bp)
+    values |= {"LOOK": json.dumps({"navigation": s["navigation"], "theme": s["theme"], "icon": s["icon"], "name_ar": app["name_ar"]}, ensure_ascii=False),
+               "TONES": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.TONES),
+               "ICONS": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.ICONS)}
     files = {f"backend/{n}": d for n, d in _template(stack, values).items()}
     files |= {f"frontend/{n}": d for n, d in _template("react", values | {"PUBLIC": f"../backend/{BACKENDS[stack].PUBLIC}", "EMPTY": str(stack != "laravel").lower()}).items()}
+    files |= {f"frontend/src/{n}": d for n, d in ui_kit.files(s, script=False).items()} | {"docs/DESIGN_SYSTEM.md": design.document(s).encode()}
     files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}
     files |= {n: t.encode() for n, t in extras.files(bp, app, stack, values["DATABASE"]).items()}
     return {"files": files, "own": (*BACKENDS[stack].OWN, *FRONT_OWN, *PROJECT_OWN), "steps": database, "loses": loses, "definition": app}

@@ -1,0 +1,860 @@
+{
+ "banking": {
+  "label": "Banking and finance",
+  "icon": "money",
+  "words": [
+   "bank\\w*",
+   "loan\\w*",
+   "finance",
+   "financial",
+   "treasury",
+   "accounts\\b",
+   "accounting",
+   "ledger",
+   "wealth",
+   "credit",
+   "deposit\\w*",
+   "teller",
+   "insurance",
+   "invoic\\w*",
+   "مصرف",
+   "بنك",
+   "مالي"
+  ],
+  "direction": "Secure, exact and calm. Amounts are the first thing people read; every change shows who made it.",
+  "principles": [
+   "Align amounts at the end of the column, with the currency and always the same number of decimals.",
+   "Show the state and the last change of every transaction beside its amount.",
+   "Ask for a confirmation that repeats amount and receiver before money moves.",
+   "Use colour only for states; amounts below zero also carry a minus sign."
+  ],
+  "dashboard": [
+   "Balance or volume of the period",
+   "Transactions that wait for approval",
+   "Exceptions and refused transactions",
+   "Volume by product or branch",
+   "Limits close to being reached"
+  ],
+  "screens": [
+   "Account overview with the last transactions",
+   "Payment form with limit check and confirmation",
+   "Approval by two people",
+   "Statement and reconciliation"
+  ],
+  "looks": [
+   {
+    "name": "Navy and silver",
+    "primary": "#1f4e9c",
+    "deep": "#12294d",
+    "accent": "#a9b4c4"
+   },
+   {
+    "name": "Deep blue and steel",
+    "primary": "#245c8f",
+    "deep": "#0f3049",
+    "accent": "#9fc0d6"
+   },
+   {
+    "name": "Ink and brass",
+    "primary": "#2d4a7a",
+    "deep": "#1a2540",
+    "accent": "#c9a965"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "square"
+ },
+ "healthcare": {
+  "label": "Hospital and healthcare",
+  "icon": "user",
+  "words": [
+   "hospital\\w*",
+   "patient\\w*",
+   "clinic\\w*",
+   "medical",
+   "health\\w*",
+   "doctor\\w*",
+   "nurs\\w*",
+   "pharma\\w*",
+   "laborator\\w*",
+   "admission\\w*",
+   "ward\\w*",
+   "مستشفى",
+   "مريض",
+   "مرضى",
+   "عيادة",
+   "طبي"
+  ],
+  "direction": "Clear and quiet. The patient and what must happen next stand first; nothing competes with a warning.",
+  "principles": [
+   "Keep name, birth date and file number of the patient visible on every page of the patient.",
+   "Show allergies and warnings as text with an icon, never by colour alone.",
+   "Large targets: people work standing, with gloves or on a tablet.",
+   "Order lists by urgency and time, not by number."
+  ],
+  "dashboard": [
+   "Appointments of today and who has arrived",
+   "Admissions and discharges",
+   "Free beds by ward",
+   "Results and orders that wait",
+   "Waiting time"
+  ],
+  "screens": [
+   "Patient file with warnings on top",
+   "Appointment calendar",
+   "Registration in steps",
+   "Bed overview by ward"
+  ],
+  "looks": [
+   {
+    "name": "Teal and white",
+    "primary": "#0c7c86",
+    "deep": "#0b4a52",
+    "accent": "#5fc3c0"
+   },
+   {
+    "name": "Clinical blue",
+    "primary": "#1b6fb3",
+    "deep": "#103f63",
+    "accent": "#66c2c9"
+   },
+   {
+    "name": "Green cross",
+    "primary": "#177a5b",
+    "deep": "#0d463a",
+    "accent": "#8ccfae"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "round"
+ },
+ "crm": {
+  "label": "Customer relationship management",
+  "icon": "users",
+  "words": [
+   "crm",
+   "customer\\w*",
+   "lead\\w*",
+   "opportunit\\w*",
+   "sales pipeline",
+   "prospect\\w*",
+   "campaign\\w*",
+   "account manager",
+   "follow[- ]?ups?",
+   "عملاء",
+   "عميل"
+  ],
+  "direction": "Warm and quick. The customer and the next conversation stand first; the pipeline shows where work is stuck.",
+  "principles": [
+   "Put the next step and its date on every customer and opportunity.",
+   "Show the pipeline as columns of cards, with the sum of each stage.",
+   "Keep all contacts with a customer in one timeline.",
+   "One click from a list to a call, a mail or a note."
+  ],
+  "dashboard": [
+   "New leads",
+   "Open opportunities and their value",
+   "Pipeline by stage",
+   "Conversion rate",
+   "Follow-ups due today"
+  ],
+  "screens": [
+   "Pipeline board",
+   "Customer page with timeline",
+   "Lead list with quick actions",
+   "Activity planner"
+  ],
+  "looks": [
+   {
+    "name": "Violet and coral",
+    "primary": "#5b45c9",
+    "deep": "#2b2159",
+    "accent": "#f08a6b"
+   },
+   {
+    "name": "Plum and rose",
+    "primary": "#8a3b7d",
+    "deep": "#431c40",
+    "accent": "#e6a0b4"
+   },
+   {
+    "name": "Indigo and mint",
+    "primary": "#3f51c4",
+    "deep": "#1f2759",
+    "accent": "#7fd1b9"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "round"
+ },
+ "erp": {
+  "label": "Enterprise resource planning",
+  "icon": "box",
+  "words": [
+   "erp",
+   "procurement",
+   "purchas\\w*",
+   "requisition\\w*",
+   "vendor\\w*",
+   "supplier\\w*",
+   "manufactur\\w*",
+   "production order",
+   "goods receipt",
+   "general ledger",
+   "مشتريات",
+   "مورد",
+   "موردين"
+  ],
+  "direction": "Structured and dense. Many modules, long tables and documents with lines; people work here all day.",
+  "principles": [
+   "Group the menu by department and let people fold the groups.",
+   "Tables first: many rows, fixed headings, filters that can be saved.",
+   "A document shows its lines, its total and its approval path on one page.",
+   "Everything can be reached by keyboard."
+  ],
+  "dashboard": [
+   "Revenue and expenses",
+   "Purchase orders by state",
+   "Stock below its minimum",
+   "Documents that wait for approval",
+   "Spend by supplier"
+  ],
+  "screens": [
+   "Document with lines and approval path",
+   "Work list of approvals",
+   "Master data table",
+   "Stock overview"
+  ],
+  "looks": [
+   {
+    "name": "Royal blue and gold",
+    "primary": "#2450a8",
+    "deep": "#14264f",
+    "accent": "#c9a24b"
+   },
+   {
+    "name": "Slate and copper",
+    "primary": "#3d5a80",
+    "deep": "#1f2e42",
+    "accent": "#d08a5b"
+   },
+   {
+    "name": "Petrol and sand",
+    "primary": "#17697a",
+    "deep": "#0e3b45",
+    "accent": "#d9bd8a"
+   }
+  ],
+  "navigation": "side",
+  "density": "compact",
+  "corners": "soft"
+ },
+ "hr": {
+  "label": "Human resources and payroll",
+  "icon": "users",
+  "words": [
+   "hrms",
+   "human resource\\w*",
+   "employee\\w*",
+   "payroll",
+   "salar\\w*",
+   "leave request\\w*",
+   "recruit\\w*",
+   "attendance",
+   "candidate\\w*",
+   "موظف",
+   "موظفين",
+   "رواتب",
+   "الموارد البشرية"
+  ],
+  "direction": "Friendly and discreet. Employees find their own matters in seconds; personal data shows only to those who need it.",
+  "principles": [
+   "Start with what an employee can do: ask for leave, see the payslip, change an address.",
+   "Hide salaries and personal data until the role permits them.",
+   "Show people with name, job and unit, not with a number alone.",
+   "Say what happens next after each request, and who decides."
+  ],
+  "dashboard": [
+   "Employees and changes this month",
+   "Leave requests that wait",
+   "Who is away this week",
+   "Open positions",
+   "Documents that expire"
+  ],
+  "screens": [
+   "Employee file",
+   "Leave request with balance",
+   "Approval work list",
+   "Team calendar"
+  ],
+  "looks": [
+   {
+    "name": "Forest and apricot",
+    "primary": "#2c7a57",
+    "deep": "#173f31",
+    "accent": "#eba96b"
+   },
+   {
+    "name": "Teal and coral",
+    "primary": "#1d7485",
+    "deep": "#113d48",
+    "accent": "#ee9179"
+   },
+   {
+    "name": "Aubergine and honey",
+    "primary": "#6b4c8a",
+    "deep": "#33244a",
+    "accent": "#e5b567"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "round"
+ },
+ "transport": {
+  "label": "Transport and logistics",
+  "icon": "bus",
+  "words": [
+   "transport\\w*",
+   "trips?\\b",
+   "bus(?:es)?\\b",
+   "fleet\\w*",
+   "vehicle\\w*",
+   "driver\\w*",
+   "depot\\w*",
+   "logistic\\w*",
+   "shipment\\w*",
+   "deliver\\w*",
+   "route\\w*",
+   "freight",
+   "dispatch\\w*",
+   "رحلة",
+   "رحلات",
+   "حافلة",
+   "نقل",
+   "سائق"
+  ],
+  "direction": "Operational and fast to read. What is late or missing stands first; times and vehicles are easy to scan.",
+  "principles": [
+   "Show delays and missing vehicles before everything that runs well.",
+   "Times in 24 hours, always in the same place, with equal digits.",
+   "A trip reads as a line: from, by way of, to.",
+   "Controllers keep the page open all day: offer the dark theme for control rooms."
+  ],
+  "dashboard": [
+   "Active and completed trips",
+   "Vehicles ready, on the road and in the workshop",
+   "Delayed trips",
+   "Drivers on duty",
+   "Trips that wait for approval"
+  ],
+  "screens": [
+   "Operations dashboard",
+   "Trip list with delay and state",
+   "Trip plan with approval",
+   "Vehicle file with maintenance"
+  ],
+  "looks": [
+   {
+    "name": "Deep blue and orange",
+    "primary": "#1c5cab",
+    "deep": "#0f2f57",
+    "accent": "#f08c3a"
+   },
+   {
+    "name": "Emerald and brass",
+    "primary": "#0f6b58",
+    "deep": "#0b3a32",
+    "accent": "#d5b26b"
+   },
+   {
+    "name": "Graphite and signal yellow",
+    "primary": "#3d5566",
+    "deep": "#1f2a33",
+    "accent": "#f0bf3c"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "soft"
+ },
+ "inventory": {
+  "label": "Inventory and warehouse",
+  "icon": "box",
+  "words": [
+   "inventor\\w*",
+   "warehouse\\w*",
+   "stock\\w*",
+   "material\\w*",
+   "spare part\\w*",
+   "asset\\w*",
+   "barcode\\w*",
+   "مخزون",
+   "مستودع",
+   "مخازن"
+  ],
+  "direction": "Plain and robust. Quantities, places and movements; made for quick entry with a scanner or on a tablet.",
+  "principles": [
+   "Show quantity, unit and place together.",
+   "Mark stock below its minimum with a word and an icon.",
+   "Entry by keyboard or scanner: the cursor stands in the right field.",
+   "Every movement can be traced to a document and a person."
+  ],
+  "dashboard": [
+   "Items below their minimum",
+   "Value of the stock",
+   "Movements of today",
+   "Stock by warehouse",
+   "Counts that differ"
+  ],
+  "screens": [
+   "Stock table with minimum",
+   "Goods receipt",
+   "Movement history",
+   "Stock count"
+  ],
+  "looks": [
+   {
+    "name": "Steel blue and amber",
+    "primary": "#2f6690",
+    "deep": "#1b3a52",
+    "accent": "#eeb04d"
+   },
+   {
+    "name": "Brick and stone",
+    "primary": "#a5492f",
+    "deep": "#4d2419",
+    "accent": "#d8bf9f"
+   },
+   {
+    "name": "Olive and sand",
+    "primary": "#5c6f2c",
+    "deep": "#333d1b",
+    "accent": "#dcc38f"
+   }
+  ],
+  "navigation": "side",
+  "density": "compact",
+  "corners": "square"
+ },
+ "ecommerce": {
+  "label": "E-commerce and retail",
+  "icon": "cart",
+  "words": [
+   "e-?commerce",
+   "shop\\w*",
+   "store\\b",
+   "retail\\w*",
+   "product catalog\\w*",
+   "cart\\b",
+   "checkout",
+   "online order\\w*",
+   "متجر",
+   "تسوق"
+  ],
+  "direction": "Inviting and direct. Pictures and prices lead to an order; the office behind it stays quick.",
+  "principles": [
+   "The product, its price and the way to buy it are visible without scrolling.",
+   "Filters show how many products each choice leaves.",
+   "Never hide costs until the last step.",
+   "The office shows orders by what must be done next."
+  ],
+  "dashboard": [
+   "Orders of today and their value",
+   "Orders to pack and to send",
+   "Best selling products",
+   "Conversion of carts",
+   "Returns"
+  ],
+  "screens": [
+   "Product list with filters",
+   "Product page",
+   "Order work list",
+   "Checkout in steps"
+  ],
+  "looks": [
+   {
+    "name": "Berry and peach",
+    "primary": "#b03060",
+    "deep": "#4f1a30",
+    "accent": "#f3a884"
+   },
+   {
+    "name": "Forest and lime",
+    "primary": "#2a7a4b",
+    "deep": "#143c28",
+    "accent": "#b9d26a"
+   },
+   {
+    "name": "Ink and tangerine",
+    "primary": "#33508a",
+    "deep": "#1c2842",
+    "accent": "#f59347"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "round"
+ },
+ "booking": {
+  "label": "Booking, travel and hospitality",
+  "icon": "calendar",
+  "words": [
+   "booking\\w*",
+   "reservation\\w*",
+   "hotel\\w*",
+   "guest\\w*",
+   "travel\\w*",
+   "touris\\w*",
+   "visa\\w*",
+   "appointment\\w*",
+   "rental\\w*",
+   "restaurant\\w*",
+   "حجز",
+   "حجوزات",
+   "سياحة",
+   "تأشيرة",
+   "فندق"
+  ],
+  "direction": "Generous and reassuring. Dates and availability stand first; every step says what is booked and what it costs.",
+  "principles": [
+   "Dates, people and price stay visible during the whole booking.",
+   "Show what is free before asking for personal data.",
+   "Confirm with a number, a summary and the next step.",
+   "The office sees arrivals and open papers of today first."
+  ],
+  "dashboard": [
+   "Bookings of today",
+   "Arrivals and departures",
+   "Occupancy",
+   "Papers that are missing",
+   "Income by service"
+  ],
+  "screens": [
+   "Availability calendar",
+   "Booking in steps",
+   "Case file with papers",
+   "Arrivals of today"
+  ],
+  "looks": [
+   {
+    "name": "Lagoon and sunset",
+    "primary": "#0f7490",
+    "deep": "#0d3c4d",
+    "accent": "#f2a05c"
+   },
+   {
+    "name": "Charcoal and gold",
+    "primary": "#7a5c1e",
+    "deep": "#26231d",
+    "accent": "#d8b45f"
+   },
+   {
+    "name": "Bordeaux and rose",
+    "primary": "#8c2f45",
+    "deep": "#451723",
+    "accent": "#e8b4a0"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "round"
+ },
+ "government": {
+  "label": "Government and public services",
+  "icon": "building",
+  "words": [
+   "government\\w*",
+   "municipal\\w*",
+   "ministry",
+   "citizen\\w*",
+   "public service\\w*",
+   "permit\\w*",
+   "licens\\w*",
+   "authority",
+   "حكومة",
+   "حكومي",
+   "بلدية",
+   "مواطن",
+   "وزارة"
+  ],
+  "direction": "Formal, plain and open to everyone. Clear words, large text and a visible way through each service.",
+  "principles": [
+   "Plain words; every term that people may not know is explained where it stands.",
+   "Each service says what is needed, how long it takes and what it costs.",
+   "Arabic and English have the same rank.",
+   "Works with keyboard, screen reader and 200 percent zoom."
+  ],
+  "dashboard": [
+   "Applications received and decided",
+   "Applications that wait, by age",
+   "Time until the decision",
+   "Services used most",
+   "Complaints"
+  ],
+  "screens": [
+   "Service catalogue",
+   "Application in steps",
+   "Decision with reasons",
+   "Register with search"
+  ],
+  "looks": [
+   {
+    "name": "State green and gold",
+    "primary": "#1e6b45",
+    "deep": "#143f2c",
+    "accent": "#c6a24e"
+   },
+   {
+    "name": "Maroon and sand",
+    "primary": "#7d2b3a",
+    "deep": "#42151e",
+    "accent": "#d6b88a"
+   },
+   {
+    "name": "Civic blue",
+    "primary": "#1f5a91",
+    "deep": "#123354",
+    "accent": "#b9c7d6"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "square"
+ },
+ "education": {
+  "label": "Education",
+  "icon": "star",
+  "words": [
+   "school\\w*",
+   "universit\\w*",
+   "student\\w*",
+   "course\\w*",
+   "teacher\\w*",
+   "exam\\w*",
+   "curriculum",
+   "education\\w*",
+   "طالب",
+   "طلاب",
+   "مدرسة",
+   "جامعة",
+   "تعليم"
+  ],
+  "direction": "Bright and orderly. The day, the class and the next task; for students, teachers and parents.",
+  "principles": [
+   "Start with today: lessons, tasks and messages.",
+   "Marks always stand with what they mean.",
+   "Forms for parents are short and work on a phone.",
+   "Teachers enter attendance and marks for a whole class on one page."
+  ],
+  "dashboard": [
+   "Attendance of today",
+   "Tasks to mark",
+   "Results by class",
+   "New registrations",
+   "Fees that are open"
+  ],
+  "screens": [
+   "Class page",
+   "Student file",
+   "Marks for a class",
+   "Registration in steps"
+  ],
+  "looks": [
+   {
+    "name": "Blue and sunflower",
+    "primary": "#2563b8",
+    "deep": "#173a6b",
+    "accent": "#f4c145"
+   },
+   {
+    "name": "Teal and tangerine",
+    "primary": "#0f7d7a",
+    "deep": "#0c4644",
+    "accent": "#f5a25a"
+   },
+   {
+    "name": "Plum and lemon",
+    "primary": "#74418f",
+    "deep": "#39204a",
+    "accent": "#ead26a"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "round"
+ },
+ "projects": {
+  "label": "Project and work management",
+  "icon": "flag",
+  "words": [
+   "project management",
+   "projects?\\b",
+   "sprint\\w*",
+   "milestone\\w*",
+   "task management",
+   "backlog",
+   "timesheet\\w*",
+   "مشروع",
+   "مشاريع",
+   "مهام"
+  ],
+  "direction": "Light and focused. What is due, who has it and what blocks it.",
+  "principles": [
+   "Show the owner and the date on every task.",
+   "Boards for the flow, tables for the plan; both show the same tasks.",
+   "What is late or blocked is said in words.",
+   "Changes happen where the task stands, without a new page."
+  ],
+  "dashboard": [
+   "Tasks due this week",
+   "Late and blocked tasks",
+   "Progress by project",
+   "Hours by team",
+   "Milestones ahead"
+  ],
+  "screens": [
+   "Board by state",
+   "Project page with milestones",
+   "My tasks",
+   "Time entry for a week"
+  ],
+  "looks": [
+   {
+    "name": "Cobalt and coral",
+    "primary": "#3158c9",
+    "deep": "#1c2c63",
+    "accent": "#f28b72"
+   },
+   {
+    "name": "Moss and butter",
+    "primary": "#4a7040",
+    "deep": "#263a22",
+    "accent": "#eccf73"
+   },
+   {
+    "name": "Graphite and aqua",
+    "primary": "#46586b",
+    "deep": "#222c36",
+    "accent": "#5cc6c4"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "soft"
+ },
+ "technology": {
+  "label": "Technology and business intelligence",
+  "icon": "trend",
+  "words": [
+   "business intelligence",
+   "analytic\\w*",
+   "telemetry",
+   "monitoring",
+   "devops",
+   "saas",
+   "platform",
+   "it service",
+   "incident\\w*",
+   "ticket\\w*",
+   "help ?desk",
+   "تحليلات",
+   "دعم فني"
+  ],
+  "direction": "Precise and data-led. Trends and exceptions first, details one click away.",
+  "principles": [
+   "Every figure names its period and what it is compared with.",
+   "A chart answers one question, and its title gives the answer.",
+   "Filters stand in one row above everything they change.",
+   "The same measure has the same colour on every page."
+  ],
+  "dashboard": [
+   "Key measures against the period before",
+   "Trend of the main measure",
+   "Exceptions",
+   "Breakdown by dimension",
+   "Age of the data"
+  ],
+  "screens": [
+   "Overview with trends",
+   "Exceptions with cause",
+   "Explorer with filters",
+   "Scheduled report"
+  ],
+  "looks": [
+   {
+    "name": "Midnight and cyan",
+    "primary": "#1a6fa8",
+    "deep": "#101c3a",
+    "accent": "#4cc9e6"
+   },
+   {
+    "name": "Violet and ice",
+    "primary": "#5a4fcf",
+    "deep": "#1f1b4a",
+    "accent": "#8fd3f0"
+   },
+   {
+    "name": "Carbon and lime",
+    "primary": "#4d6b1f",
+    "deep": "#1e2419",
+    "accent": "#b5dc5a"
+   }
+  ],
+  "navigation": "side",
+  "density": "compact",
+  "corners": "soft"
+ },
+ "general": {
+  "label": "Business application",
+  "icon": "folder",
+  "words": [
+   "zzzz"
+  ],
+  "direction": "Clear and dependable. The work that waits stands first, records are quick to find and to change.",
+  "principles": [
+   "The first page shows what waits for the person who signed in.",
+   "One main button on each page.",
+   "States are words with a colour, never a colour alone.",
+   "The same thing has the same name and place everywhere."
+  ],
+  "dashboard": [
+   "Work that waits for the person",
+   "Records by state",
+   "New records of the period",
+   "Totals that matter to the business"
+  ],
+  "screens": [
+   "Overview",
+   "List",
+   "Record",
+   "Report"
+  ],
+  "looks": [
+   {
+    "name": "Cobalt",
+    "primary": "#1d4ed8",
+    "deep": "#152a5e",
+    "accent": "#c3a867"
+   },
+   {
+    "name": "Pine and clay",
+    "primary": "#256d5a",
+    "deep": "#143b32",
+    "accent": "#d99a6c"
+   },
+   {
+    "name": "Burgundy and sand",
+    "primary": "#87324a",
+    "deep": "#431a27",
+    "accent": "#dcbf94"
+   }
+  ],
+  "navigation": "side",
+  "density": "comfortable",
+  "corners": "soft"
+ }
+}

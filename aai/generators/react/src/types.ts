@@ -29,6 +29,7 @@ export interface Meta {
   entities: Record<string, Entity>; reports: Record<string, Report>
 }
 export type Language = 'en' | 'ar'
+export type Theme = 'light' | 'dark' | 'premium'
 
 export interface Row {
   id: number; version: number; number: string; state: string; updated_at: string; updated_by: string; reverses: number | null

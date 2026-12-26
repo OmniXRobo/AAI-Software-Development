@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hospital today</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-healthcare.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-shield" aria-hidden="true"></i></span><span><span data-ar="مستشفى الرحمة">Rahma Hospital</span><small data-ar="خدمات المرضى">Patient services</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="hospital-dashboard.html" aria-current="page"><i class="i i-dashboard" aria-hidden="true"></i><span data-ar="اليوم">Today</span></a></li>
+<li><a href="#appointments"><i class="i i-calendar" aria-hidden="true"></i><span data-ar="المواعيد">Appointments</span><span class="count">64</span></a></li>
+<li><a href="hospital-registration.html"><i class="i i-user" aria-hidden="true"></i><span data-ar="تسجيل مريض">Register patient</span></a></li>
+</ul><h2 data-ar="الرعاية">Care</h2><ul>
+<li><a href="#admissions"><i class="i i-building" aria-hidden="true"></i><span data-ar="الدخول">Admissions</span></a></li>
+<li><a href="#beds"><i class="i i-box" aria-hidden="true"></i><span data-ar="الأسرّة">Beds</span></a></li>
+<li><a href="#orders"><i class="i i-file" aria-hidden="true"></i><span data-ar="الطلبات والنتائج">Orders and results</span><span class="count">9</span></a></li>
+</ul><h2 data-ar="المكتب">Office</h2><ul>
+<li><a href="#reports"><i class="i i-report" aria-hidden="true"></i><span data-ar="التقارير">Reports</span></a></li>
+<li><a href="#staff"><i class="i i-users" aria-hidden="true"></i><span data-ar="الموظفون">Staff</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search patients by name or file number" placeholder="Search patients by name or file number" data-ar-label="ابحث عن مريض بالاسم أو رقم الملف" data-ar-placeholder="ابحث عن مريض بالاسم أو رقم الملف"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-warn" aria-hidden="true"></i><div><span data-ar="الجناح 3 فيه سرير شاغر واحد">Ward 3 has one free bed</span><small style=display:block data-ar="قبل 5 دقائق">5 minutes ago</small></div></li><li><i class="i i-file" aria-hidden="true"></i><div><span data-ar="نتيجة مختبر للملف F-30418">Laboratory result for F-30418</span><small style=display:block data-ar="قبل 20 دقيقة">20 minutes ago</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">SN</span><span><span data-ar="د. سالم ناصر">Dr. Salem Nasser</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><h1 data-ar="اليوم في المستشفى">Today in the hospital</h1><p data-ar="الأحد 20 ديسمبر 2026، 13:30">Sunday, 20 December 2026, 13:30</p></div><div class="row"><a class="btn primary" href="hospital-registration.html"><i class="i i-plus" aria-hidden="true"></i><span data-ar="تسجيل مريض">Register patient</span></a></div></div>
+<!-- pattern: banner | A message that concerns the whole page: class info (none), good, warn or bad -->
+<div class="banner warn" role="status"><i class="i i-warn" aria-hidden="true"></i><div><b data-ar="الولادة: سرير شاغر واحد">Maternity has one free bed</b> <span data-ar="هناك حالتا دخول مخططتان قبل الساعة 18:00.">Two admissions are planned before 18:00.</span></div><a class="btn small" href="#beds" data-ar="عرض الأسرّة">See beds</a></div>
+<!-- /pattern -->
+<section class="kpis" aria-label="Key figures" data-ar-label="المؤشرات الرئيسية">  <article class="card kpi"><span class="name"><i class="i i-calendar" aria-hidden="true"></i><span data-ar="المواعيد">Appointments</span></span><strong class="num">64</strong><span class="delta"><span data-ar="وصل 48">48 have arrived</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-building" aria-hidden="true"></i><span data-ar="حالات الدخول">Admissions</span></span><strong class="num">12</strong><span class="delta"><span data-ar="9 حالات خروج">9 discharges</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-box" aria-hidden="true"></i><span data-ar="أسرّة شاغرة">Free beds</span></span><strong class="num">19 <small>/ 112</small></strong><span class="delta"><span data-ar="93 مشغولة">93 in use</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-file" aria-hidden="true"></i><span data-ar="نتائج للمراجعة">Results to read</span></span><strong class="num">9</strong><span class="delta"><b class="down">3</b> <span data-ar="عاجلة">urgent</span></span></article>
+</section>
+<div class="cols wide-start even">
+<section class="card"><header><div><h2 data-ar="المواعيد القادمة">Next appointments</h2></div><a href="#appointments" data-ar="كل المواعيد">All appointments</a></header>
+<ul class="list"><li><b class="num">09:00</b><div class="who"><span class="avatar" aria-hidden="true">MA</span><span><span data-ar="مريم عادل">Mariam Adel</span><small>F-30418 · <span data-ar="د. سالم ناصر">Dr. Salem Nasser</span></small></span></div><span class="chip good" data-ar="وصل">Arrived</span></li><li><b class="num">09:20</b><div class="who"><span class="avatar" aria-hidden="true">HO</span><span><span data-ar="حسن عمر">Hassan Omar</span><small>F-28871 · <span data-ar="د. ريم طارق">Dr. Reem Tariq</span></small></span></div><span class="chip info" data-ar="عند الطبيب">With the doctor</span></li><li><b class="num">09:40</b><div class="who"><span class="avatar" aria-hidden="true">AK</span><span><span data-ar="عائشة كريم">Aisha Karim</span><small>F-31005 · <span data-ar="د. سالم ناصر">Dr. Salem Nasser</span></small></span></div><span class="chip warn" data-ar="حساسية: بنسلين">Allergy: penicillin</span></li><li><b class="num">10:00</b><div class="who"><span class="avatar" aria-hidden="true">YF</span><span><span data-ar="ياسين فارس">Yasin Fares</span><small>F-29530 · <span data-ar="د. ريم طارق">Dr. Reem Tariq</span></small></span></div><span class="chip" data-ar="متوقع">Expected</span></li></ul>
+</section>
+<!-- pattern: meters | How full or how far something is, for a few things of the same kind -->
+<section class="card"><header><div><h2 data-ar="الأسرّة حسب الجناح">Beds by ward</h2></div></header>
+<div class="stack"><div><div class="row apart"><span data-ar="الباطنية">Internal medicine</span><b class="num">6 <span data-ar="شاغر">free</span></b></div><span class="meter" role="img" aria-label="Internal medicine: 34 of 40 beds in use" data-ar-label="الباطنية: 34 من 40 سريراً مشغولة"><i style="inline-size:85%"></i></span></div><div><div class="row apart"><span data-ar="الجراحة">Surgery</span><b class="num">3 <span data-ar="شاغر">free</span></b></div><span class="meter" role="img" aria-label="Surgery: 27 of 30 beds in use" data-ar-label="الجراحة: 27 من 30 سريراً مشغولة"><i style="inline-size:90%"></i></span></div><div><div class="row apart"><span data-ar="الأطفال">Children</span><b class="num">9 <span data-ar="شاغر">free</span></b></div><span class="meter" role="img" aria-label="Children: 15 of 24 beds in use" data-ar-label="الأطفال: 15 من 24 سريراً مشغولة"><i style="inline-size:62%"></i></span></div><div><div class="row apart"><span data-ar="الولادة">Maternity</span><b class="num">1 <span data-ar="شاغر">free</span></b></div><span class="meter" role="img" aria-label="Maternity: 17 of 18 beds in use" data-ar-label="الولادة: 17 من 18 سريراً مشغولة"><i style="inline-size:94%"></i></span></div></div>
+</section>
+<!-- /pattern -->
+</div>
+<section class="card"><header><div><h2 data-ar="المواعيد حسب الساعة">Appointments by hour</h2><p data-ar="أكثر المرضى يصلون الساعة 10">Most patients come at 10</p></div></header>
+<figure class="chart" data-chart="column" aria-label="Planned appointments and arrivals by hour" data-ar-label="المواعيد المخططة والوصول حسب الساعة">
+<table>
+ <thead><tr><th scope="col" data-ar="الساعة">Hour</th><th scope="col" class="end" data-ar="مخططة">Planned</th><th scope="col" class="end" data-ar="وصلوا">Arrived</th></tr></thead>
+ <tbody>
+  <tr><td>08</td><td class="end">6</td><td class="end">5</td></tr>
+  <tr><td>09</td><td class="end">11</td><td class="end">10</td></tr>
+  <tr><td>10</td><td class="end">14</td><td class="end">12</td></tr>
+  <tr><td>11</td><td class="end">12</td><td class="end">11</td></tr>
+  <tr><td>12</td><td class="end">7</td><td class="end">6</td></tr>
+  <tr><td>13</td><td class="end">5</td><td class="end">4</td></tr>
+  <tr><td>14</td><td class="end">9</td><td class="end">0</td></tr>
+ </tbody>
+</table>
+</figure>
+</section>
+</main></div></div>
+</body>
+</html>

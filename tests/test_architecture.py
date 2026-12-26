@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "aai"
 LAYERS = [
     {"config", "storage", "security", "limits", "proc", "winproc", "llm", "browsers", "native_probe", "prereq", "tech", "starters",
-     "kits"},
+     "kits", "ui_kit"},
     {"approvals", "engineering", "generators"},
     {"harness", "quality", "knowledge", "integrations", "operations", "enterprise", "agents"},
     {"pipeline", "orchestrator", "workspace", "standup", "support", "management", "reports", "voice", "demo", "maps",

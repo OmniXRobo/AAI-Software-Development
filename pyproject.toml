@@ -42,6 +42,7 @@ include = ["aai*"]
 "aai.kits" = ["python/aai_security/*", "php/*.php", "php/AaiSecurity/*"]
 "aai.starters" = ["**/*", "shared/.gitignore"]
 "aai.engineering" = ["*.json"]
+"aai.ui_kit" = ["**/*"]
 "aai.generators" = ["**/*", "laravel/public/.htaccess"]
 
 [tool.setuptools.exclude-package-data]

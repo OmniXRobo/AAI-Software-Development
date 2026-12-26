@@ -991,4 +991,6 @@ def builtin_registry() -> ToolRegistry:
                       _obj({"kind": {"type": "string", "enum": list(MODEL_KINDS)}, "key": s}, ["kind"]), "read", _read_model))
     reg.register(Tool("finish", "Declare the task complete. The harness then runs the verification commands; the"
                       " task succeeds only if they pass.", _obj({"summary": s}, ["summary"]), "control", _finish))
+    from . import ui_tools
+    ui_tools.register(reg)
     return reg

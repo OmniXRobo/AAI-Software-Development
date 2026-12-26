@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cash flow</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-banking.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-building" aria-hidden="true"></i></span><span><span data-ar="مصرف الأمانة">Amana Bank</span><small data-ar="الخدمات المصرفية للشركات">Corporate banking</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="#accounts"><i class="i i-money" aria-hidden="true"></i><span data-ar="الحسابات">Accounts</span></a></li>
+<li><a href="#payments"><i class="i i-send" aria-hidden="true"></i><span data-ar="المدفوعات">Payments</span><span class="count">2</span></a></li>
+<li><a href="#limits"><i class="i i-shield" aria-hidden="true"></i><span data-ar="الحدود">Limits</span></a></li>
+</ul><h2 data-ar="التحليل">Analysis</h2><ul>
+<li><a href="bank-report.html" aria-current="page"><i class="i i-report" aria-hidden="true"></i><span data-ar="التدفق النقدي">Cash flow</span></a></li>
+<li><a href="#statements"><i class="i i-file" aria-hidden="true"></i><span data-ar="كشوف الحساب">Statements</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search accounts and payments" placeholder="Search accounts and payments" data-ar-label="ابحث عن حساب أو دفعة" data-ar-placeholder="ابحث عن حساب أو دفعة"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-shield" aria-hidden="true"></i><div><span data-ar="دفعتان بانتظار موافقة ثانية">Two payments wait for a second approval</span><small style=display:block data-ar="قبل 15 دقيقة">15 minutes ago</small></div></li><li><i class="i i-info" aria-hidden="true"></i><div><span data-ar="كشف نوفمبر جاهز">Statement for November is ready</span><small style=display:block data-ar="أمس">Yesterday</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">YR</span><span><span data-ar="يوسف راشد">Yousef Rashid</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><nav aria-label="Path" data-ar-label="المسار"><ol class="crumbs"><li><span data-ar="التحليل">Analysis</span></li><li><span data-ar="التدفق النقدي">Cash flow</span></li></ol></nav><h1 data-ar="التدفق النقدي">Cash flow</h1><p data-ar="من يوليو إلى ديسمبر 2026، جميع الحسابات بالدرهم">July to December 2026, all accounts in AED</p></div><div class="row"><button type="button" class="btn" data-toast="The report was exported." data-toast-ar="تم تصدير التقرير."><i class="i i-download" aria-hidden="true"></i><span data-ar="تصدير">Export</span></button><button type="button" class="btn" data-toast="The report comes every Monday." data-toast-ar="سيصل التقرير كل يوم اثنين."><i class="i i-calendar" aria-hidden="true"></i><span data-ar="جدولة">Schedule</span></button></div></div>
+<!-- pattern: filter-row | Filters in one row above everything they change -->
+<section class="card"><div class="fields three"><div class="field"><label for=period data-ar="الفترة">Period</label><select id="period"><option data-ar="آخر ستة أشهر">Last six months</option><option data-ar="هذا العام">This year</option></select></div><div class="field"><label for=account data-ar="الحساب">Account</label><select id="account"><option data-ar="جميع الحسابات">All accounts</option><option data-ar="العمليات">Operations</option><option data-ar="الرواتب">Payroll</option></select></div><div class="field"><label for=compare data-ar="المقارنة مع">Compare with</label><select id="compare"><option data-ar="بدون">Nothing</option><option data-ar="العام السابق">The year before</option></select></div></div></section>
+<!-- /pattern -->
+<section class="kpis" aria-label="Key figures" data-ar-label="المؤشرات الرئيسية">  <article class="card kpi"><span class="name"><i class="i i-download" aria-hidden="true"></i><span data-ar="المقبوضات">Received</span></span><strong class="num">28.0 <small>M</small></strong><span class="delta"><span data-ar="ستة أشهر">six months</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-upload" aria-hidden="true"></i><span data-ar="المدفوعات">Paid</span></span><strong class="num">24.1 <small>M</small></strong><span class="delta"><span data-ar="ستة أشهر">six months</span></span></article>
+  <article class="card kpi lead"><span class="name"><i class="i i-money" aria-hidden="true"></i><span data-ar="الفائض">Left over</span></span><strong class="num">3.9 <small>M</small></strong><span class="delta"><span data-ar="الأعلى في ديسمبر: 1.2 مليون">highest in December: 1.2 M</span></span></article>
+</section>
+<section class="card"><header><div><h2 data-ar="المقبوضات أعلى من المدفوعات في كل شهر">More came in than went out in every month</h2><p data-ar="مليون درهم">Million AED</p></div></header>
+<figure class="chart" data-chart="line" aria-label="Money received and paid by month, in million AED" data-ar-label="المقبوضات والمدفوعات حسب الشهر بملايين الدراهم" data-digits="1">
+<table>
+ <thead><tr><th scope="col" data-ar="الشهر">Month</th><th scope="col" class="end" data-ar="المقبوضات">Received</th><th scope="col" class="end" data-ar="المدفوعات">Paid</th></tr></thead>
+ <tbody>
+  <tr><td><span data-ar="يوليو">Jul</span></td><td class="end">4.2</td><td class="end">3.6</td></tr>
+  <tr><td><span data-ar="أغسطس">Aug</span></td><td class="end">4.0</td><td class="end">3.9</td></tr>
+  <tr><td><span data-ar="سبتمبر">Sep</span></td><td class="end">4.6</td><td class="end">3.8</td></tr>
+  <tr><td><span data-ar="أكتوبر">Oct</span></td><td class="end">5.1</td><td class="end">4.2</td></tr>
+  <tr><td><span data-ar="نوفمبر">Nov</span></td><td class="end">4.8</td><td class="end">4.5</td></tr>
+  <tr><td><span data-ar="ديسمبر">Dec</span></td><td class="end">5.3</td><td class="end">4.1</td></tr>
+ </tbody>
+</table>
+</figure>
+</section>
+<section class="card flush"><header><h2 data-ar="آخر الحركات">Latest movements</h2></header><div class="scroll"><table class="cards" id="moves" data-table>
+ <thead><tr><th scope="col" data-ar="التاريخ">Date</th><th scope="col" data-ar="الطرف">Partner</th><th scope="col" data-ar="المرجع">Reference</th><th scope="col" data-ar="الحالة">State</th><th scope="col" class="end" data-ar="المبلغ، درهم">Amount, AED</th></tr></thead>
+ <tbody>
+  <tr><td><span class="ltr">18 Dec 2026</span></td><td><b data-ar="الميناء للمقاولات">Harbour Contracting</b></td><td><span data-ar="الفاتورة 2291">Invoice 2291</span></td><td><span class="chip good" data-ar="مقيّدة">Booked</span></td><td class="end"><span class="ltr">+640,000.00</span></td></tr>
+  <tr><td><span class="ltr">18 Dec 2026</span></td><td><b data-ar="رواتب ديسمبر">Payroll December</b></td><td><span data-ar="214 دفعة">214 payments</span></td><td><span class="chip warn" data-ar="موافقة ثانية">Second approval</span></td><td class="end"><span class="ltr">−1,120,000.00</span></td></tr>
+  <tr><td><span class="ltr">17 Dec 2026</span></td><td><b data-ar="الصحراء للطاقة الشمسية">Desert Solar</b></td><td><span data-ar="الفاتورة 2288">Invoice 2288</span></td><td><span class="chip good" data-ar="مقيّدة">Booked</span></td><td class="end"><span class="ltr">+385,500.00</span></td></tr>
+  <tr><td><span class="ltr">16 Dec 2026</span></td><td><b data-ar="مرافق المدينة">City Utilities</b></td><td><span data-ar="نوفمبر">November</span></td><td><span class="chip good" data-ar="مقيّدة">Booked</span></td><td class="end"><span class="ltr">−72,340.00</span></td></tr>
+  <tr><td><span class="ltr">15 Dec 2026</span></td><td><b data-ar="مستفيد غير معروف">Unknown receiver</b></td><td><span data-ar="أوقفها الحد">Stopped by the limit</span></td><td><span class="chip bad" data-ar="مرفوضة">Refused</span></td><td class="end"><span class="ltr">−250,000.00</span></td></tr>
+ </tbody>
+</table></div></section>
+</main></div></div>
+</body>
+</html>

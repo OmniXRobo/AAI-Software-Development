@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, query } from './api'
-import { Labelled } from './parts'
+import { Icon, Labelled } from './parts'
 import { localTime, useApp, utcTime } from './text'
 import type { Entity, Field, Option, Value, Values } from './types'
 
@@ -112,7 +112,7 @@ function Choose({ tie, value, label, path, parents, closed, onChange }: Referenc
           }
         }} />
       {value !== null && value !== undefined && !closed && !open &&
-        <button type="button" className="plain" aria-label={text.say('clear')} onClick={() => take(null)}>✕</button>}
+        <button type="button" className="btn plain icon small" aria-label={text.say('clear')} onClick={() => take(null)}><Icon name="close" /></button>}
       <ul id={list} role="listbox" hidden={!open} ref={box} aria-label={text.say('choose')}>
         {found.map((o, i) => (
           <li key={o.id} id={`${list}-${i}`} role="option" aria-selected={i === at} dir="auto" onPointerDown={e => {
