@@ -106,7 +106,7 @@ def approved_context(root,focus,limit):
     fragments=[]
     each=max(200,limit//max(1,len(sources)))
     for rel in sources[:16]:
-        text=bounded_read(root,rel,80000)
+        text=re.sub(r"<style>.*?</style>\s*","",bounded_read(root,rel,80000),flags=re.S)  # colours and rules say nothing about the screen
         if not text: continue
         if len(text)>each:
             lines=text.splitlines()

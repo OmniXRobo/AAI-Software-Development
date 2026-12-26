@@ -10,15 +10,15 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel
 
 from .. import generators
-from ..engineering import blueprint, blueprint_edit, schema_check
+from ..engineering import blueprint, blueprint_edit, form_review, schema_check
 from ..engineering.store import APPROVAL_STAGE
-from ..generators import output, references, stacks
+from ..generators import output, preview as live, references, stacks
 from ..harness import portable_runtime
-from ..pipeline import blueprints
+from ..pipeline import blueprints, form_advice
 from ..quality import evidence
 from ..security.rbac import STAGE_APPROVERS
 
@@ -36,6 +36,21 @@ class EditIn(BaseModel):
     name: str
     entity: str = ""
     to: str | None = None  # the new name; without it the item is removed
+
+
+class DraftIn(BaseModel):
+    body: dict[str, Any]
+
+
+class ReviewIn(BaseModel):
+    body: dict[str, Any]
+    entity: str
+    model: bool = False  # ask the local model for better texts too
+
+
+class AcceptIn(BaseModel):
+    body: dict[str, Any]
+    changes: list[dict[str, Any]]
 
 
 class GenerateIn(BaseModel):
@@ -151,6 +166,45 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
             raise HTTPException(409, str(e)) from None
         except (KeyError, TypeError, AttributeError) as e:  # a part that the schema leaves open, written as something else
             raise HTTPException(409, f"This part of the blueprint is not complete: {e}. Correct it first.") from None
+
+    @app.post("/api/projects/{pid}/blueprint/draft")
+    def draft(pid: int, body: DraftIn, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        """The present draft for the live preview. Nothing is saved and nothing is generated."""
+        check_project(ctx, pid)
+        if wrong := blueprint.problems(body.body):
+            return {"problems": wrong[:20]}
+        return {"problems": [], **live.draft(body.body, generators.look(body.body))}
+
+    @app.post("/api/projects/{pid}/blueprint/review")
+    def review(pid: int, body: ReviewIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        """What is good about one form and what would make it better. Nothing is changed and nothing is saved."""
+        check_project(ctx, pid)
+        if wrong := blueprint.problems(body.body):
+            raise HTTPException(409, "Correct this first: " + " ".join(wrong[:3]))
+        if body.entity not in body.body["data_model"]["entities"]:
+            raise HTTPException(404, "There is no such table.")
+        got = form_review.review(body.body, body.entity)
+        asked = form_advice.ask(f.gateway, body.body, body.entity) if body.model else {"state": "off", "note": "", "changes": []}
+        have = {c["id"] for c in got["changes"]}
+        return {"checks": got["checks"], "changes": got["changes"] + [c for c in asked["changes"] if c["id"] not in have], "model": {"state": asked["state"], "note": asked["note"]}}
+
+    @app.post("/api/projects/{pid}/blueprint/accept")
+    def accept(pid: int, body: AcceptIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
+        """The draft with the proposals that a person chose, each one checked again. Nothing is saved."""
+        check_project(ctx, pid)
+        if wrong := blueprint.problems(body.body):
+            raise HTTPException(409, "Correct this first: " + " ".join(wrong[:3]))
+        new, refused = form_review.apply(body.body, body.changes[:200])
+        return {"body": new, "refused": refused}
+
+    @app.get("/designer-preview/{name:path}")
+    def preview_file(name: str) -> Response:
+        """The page of the live preview: always the same files, without any data, so they need no sign-in."""
+        data = live.file(name)
+        if data is None:
+            raise HTTPException(404, "There is no such file.")
+        # The page runs in a closed frame, which counts as another origin: it gets no cookie, and its fonts need this.
+        return Response(data, media_type=live.TYPES[Path(name).suffix], headers={"Content-Security-Policy": live.CSP, "X-AAI-Preview": "1", "Access-Control-Allow-Origin": "*"})
 
     @app.post("/api/projects/{pid}/blueprint/{model_id}/restore")
     def restore(pid: int, model_id: int, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:

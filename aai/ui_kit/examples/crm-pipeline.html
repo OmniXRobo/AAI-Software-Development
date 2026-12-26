@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-crm.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app top" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-users" aria-hidden="true"></i></span><span><span data-ar="وصل للعملاء">Wasl CRM</span><small data-ar="المبيعات">Sales</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="#today"><i class="i i-home" aria-hidden="true"></i><span data-ar="اليوم">Today</span></a></li>
+<li><a href="crm-pipeline.html" aria-current="page"><i class="i i-flag" aria-hidden="true"></i><span data-ar="مسار المبيعات">Pipeline</span></a></li>
+<li><a href="#customers"><i class="i i-users" aria-hidden="true"></i><span data-ar="العملاء">Customers</span></a></li>
+<li><a href="#activities"><i class="i i-calendar" aria-hidden="true"></i><span data-ar="الأنشطة">Activities</span><span class="count">4</span></a></li>
+<li><a href="#reports"><i class="i i-report" aria-hidden="true"></i><span data-ar="التقارير">Reports</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search customers and opportunities" placeholder="Search customers and opportunities" data-ar-label="ابحث عن عميل أو فرصة" data-ar-placeholder="ابحث عن عميل أو فرصة"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-phone" aria-hidden="true"></i><div><span data-ar="اتصل بشركة نخيل للأغذية اليوم">Call Palm Foods today</span><small style=display:block data-ar="الموعد 14:00">Due at 14:00</small></div></li><li><i class="i i-star" aria-hidden="true"></i><div><span data-ar="عميل محتمل جديد من الموقع">New lead from the web site</span><small style=display:block data-ar="قبل ساعة">1 hour ago</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">OA</span><span><span data-ar="عمر عزيز">Omar Aziz</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><h1 data-ar="مسار المبيعات">Pipeline</h1><p data-ar="ست فرص، إحداها بلا خطوة تالية">Six opportunities, one without a next step</p></div><div class="row"><div class="group"><button type="button" class="btn" aria-pressed="true"><span data-ar="لوحة">Board</span></button><button type="button" class="btn" aria-pressed="false"><span data-ar="جدول">Table</span></button></div><button type="button" class="btn primary" data-toast="The form for a new opportunity opens here." data-toast-ar="هنا يفتح نموذج فرصة جديدة."><i class="i i-plus" aria-hidden="true"></i><span data-ar="فرصة جديدة">New opportunity</span></button></div></div>
+<section class="kpis" aria-label="Key figures" data-ar-label="المؤشرات الرئيسية">  <article class="card kpi lead"><span class="name"><i class="i i-flag" aria-hidden="true"></i><span data-ar="الفرص المفتوحة">Open pipeline</span></span><strong class="num">261,500 <small>AED</small></strong><span class="delta"><span data-ar="5 فرص">5 opportunities</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-star" aria-hidden="true"></i><span data-ar="عملاء محتملون جدد">New leads</span></span><strong class="num">18</strong><span class="delta"><b class="up">+5</b> <span data-ar="مقارنة بنوفمبر">against November</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-trend" aria-hidden="true"></i><span data-ar="نسبة الفوز">Won of decided</span></span><strong class="num">32%</strong><span class="delta"><span data-ar="آخر 90 يوماً">last 90 days</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-phone" aria-hidden="true"></i><span data-ar="متابعات اليوم">Follow-ups today</span></span><strong class="num">4</strong><span class="delta"><span data-ar="واحدة متأخرة">1 is late</span></span></article>
+</section>
+<!-- pattern: board | Records as cards in columns, one column for each state (kanban) -->
+<div class="board"><section class="lane"><header><h2 data-ar="جديد">New</h2><b class="num">46,000</b></header><a class="card" href="#palm"><b data-ar="نخيل للأغذية">Palm Foods</b><small data-ar="مخزن تبريد">Cold store</small><span class="row apart"><b class="num">AED 28,000</b><span class="chip warn" data-ar="اتصال اليوم">Call today</span></span></a><a class="card" href="#blue"><b data-ar="فنادق الكثبان الزرقاء">Blue Dune Hotels</b><small data-ar="خدمة البياضات">Linen service</small><span class="row apart"><b class="num">AED 18,000</b><span class="chip" data-ar="رسالة يوم الاثنين">Mail on Monday</span></span></a></section><section class="lane"><header><h2 data-ar="مؤهل">Qualified</h2><b class="num">95,500</b></header><a class="card" href="#majlis"><b data-ar="مجلس للديكور">Majlis Interiors</b><small data-ar="صالة عرض">Show room</small><span class="row apart"><b class="num">AED 61,500</b><span class="chip info" data-ar="زيارة 22 ديسمبر">Visit on 22 Dec</span></span></a><a class="card" href="#sahra"><b data-ar="عيادات صحراء">Sahra Clinics</b><small data-ar="منطقة الانتظار">Waiting area</small><span class="row apart"><b class="num">AED 34,000</b><span class="chip bad" data-ar="لا توجد خطوة تالية">No next step</span></span></a></section><section class="lane"><header><h2 data-ar="تم إرسال العرض">Offer sent</h2><b class="num">120,000</b></header><a class="card" href="#qamar"><b data-ar="مدارس القمر">Qamar Schools</b><small data-ar="قاعات دراسية">Class rooms</small><span class="row apart"><b class="num">AED 120,000</b><span class="chip info" data-ar="الرد متوقع 23 ديسمبر">Answer due 23 Dec</span></span></a></section><section class="lane"><header><h2 data-ar="تم الفوز في ديسمبر">Won in December</h2><b class="num">74,000</b></header><a class="card" href="#reef"><b data-ar="ريف للخدمات اللوجستية">Reef Logistics</b><small data-ar="مكتب">Office</small><span class="row apart"><b class="num">AED 74,000</b><span class="chip good" data-ar="تم توقيع العقد">Contract signed</span></span></a></section></div>
+<!-- /pattern -->
+<div class="cols even">
+<section class="card"><header><div><h2 data-ar="من العميل المحتمل إلى العقد">From lead to contract</h2><p data-ar="آخر 90 يوماً">Last 90 days</p></div></header>
+<figure class="chart" data-chart="bar" aria-label="Opportunities that reached each stage in 90 days" data-ar-label="الفرص التي وصلت إلى كل مرحلة خلال 90 يوماً">
+<table>
+ <thead><tr><th scope="col" data-ar="المرحلة">Stage</th><th scope="col" class="end" data-ar="الفرص">Opportunities</th></tr></thead>
+ <tbody>
+  <tr><td><span data-ar="جديد">New</span></td><td class="end">56</td></tr>
+  <tr><td><span data-ar="مؤهل">Qualified</span></td><td class="end">38</td></tr>
+  <tr><td><span data-ar="عرض مرسل">Offer sent</span></td><td class="end">25</td></tr>
+  <tr><td><span data-ar="فوز">Won</span></td><td class="end">8</td></tr>
+ </tbody>
+</table>
+</figure>
+</section>
+<section class="card"><header><div><h2 data-ar="آخر جهات التواصل">Latest contacts</h2></div></header>
+<ul class="list"><li><i class="i i-phone" aria-hidden="true"></i><div><b data-ar="مدارس القمر">Qamar Schools</b><small style=display:block data-ar="طلبوا عرضاً ثانياً">Asked for a second offer</small></div><small><span data-ar="11:40">11:40</span></small></li><li><i class="i i-mail" aria-hidden="true"></i><div><b data-ar="مجلس للديكور">Majlis Interiors</b><small style=display:block data-ar="أرسلوا مخطط الطابق">Sent the floor plan</small></div><small><span data-ar="09:15">09:15</span></small></li><li><i class="i i-users" aria-hidden="true"></i><div><b data-ar="ريف للخدمات اللوجستية">Reef Logistics</b><small style=display:block data-ar="اجتماع بشأن العقد">Meeting about the contract</small></div><small><span data-ar="أمس">Yesterday</span></small></li></ul>
+</section>
+</div>
+</main></div></div>
+</body>
+</html>

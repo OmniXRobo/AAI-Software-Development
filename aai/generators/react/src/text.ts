@@ -13,7 +13,7 @@ const TEXTS = {
   views: ['Saved views', 'العروض المحفوظة'], view_name: ['Name of the view', 'اسم العرض'], save_view: ['Save this view', 'حفظ هذا العرض'], print: ['Print', 'طباعة'],
   nothing: ['Nothing here yet.', 'لا يوجد شيء بعد.'], nothing_found: ['Nothing fits these conditions.', 'لا يوجد ما يطابق هذه الشروط.'], total: ['{n} in total', 'المجموع {n}'],
   page: ['Page {n} of {m}', 'الصفحة {n} من {m}'], previous: ['Previous', 'السابق'], next: ['Next', 'التالي'], page_size: ['Rows on a page', 'الصفوف في الصفحة'],
-  number: ['Number', 'الرقم'], state: ['State', 'الحالة'], changed: ['Changed', 'آخر تعديل'], yes: ['Yes', 'نعم'], no: ['No', 'لا'], choose: ['Choose…', 'اختر…'], field: ['Field', 'الحقل'],
+  number: ['Number', 'الرقم'], state: ['State', 'الحالة'], changed: ['Changed', 'آخر تعديل'], yes: ['Yes', 'نعم'], no: ['No', 'لا'], choose: ['Choose…', 'اختر…'], none: ['None', 'بدون'], step: ['Step {n} of {m}', 'الخطوة {n} من {m}'], field: ['Field', 'الحقل'],
   condition: ['Condition', 'الشرط'], value: ['Value', 'القيمة'], first_choose: ['First choose: {n}', 'اختر أولاً: {n}'], type_search: ['Type to search', 'اكتب للبحث'], emptied: ['Emptied because it depends on the value you changed: {n}', 'تم المسح لأنه يعتمد على القيمة التي غيّرتها: {n}'],
   worked_out: ['Worked out by the application', 'يُحسب تلقائياً'], history: ['History', 'السجل'], changes: ['Changes', 'التغييرات'], files: ['Files', 'الملفات'], add_file: ['Add a file', 'إضافة ملف'], version: ['Version {n}', 'الإصدار {n}'],
   file_help: ['PDF, pictures, Word, Excel, CSV or text, at most 10 MB. The same name makes a new version.', 'ملف PDF أو صورة أو Word أو Excel أو CSV أو نص، 10 ميغابايت كحد أقصى. الاسم نفسه ينشئ إصداراً جديداً.'],
@@ -29,7 +29,11 @@ const TEXTS = {
   users: ['People', 'المستخدمون'], units: ['Units', 'الوحدات'], name: ['Name', 'الاسم'], name_ar: ['Arabic name', 'الاسم بالعربية'], unit: ['Unit', 'الوحدة'], roles: ['Roles', 'الأدوار'], active: ['Active', 'نشط'], admin: ['Administrator', 'مسؤول النظام'],
   kind: ['Kind', 'النوع'], company: ['Company', 'شركة'], branch: ['Branch', 'فرع'], department: ['Department', 'قسم'], parent: ['Belongs to', 'يتبع'], code: ['Code', 'الرمز'], own_account: ['Another administrator must change your account.', 'يجب أن يغيّر حسابك مسؤول آخر.'],
   time: ['Time', 'الوقت'], action: ['Action', 'الإجراء'], record: ['Record', 'السجل'], errors: ['Please correct:', 'يرجى التصحيح:'], hints: ['Please note:', 'يرجى الانتباه:'], missing: ['This page does not exist, or you may not see it.', 'هذه الصفحة غير موجودة أو لا يحق لك رؤيتها.'],
-  leave_sure: ['There are changes that are not saved. Leave the page?', 'توجد تغييرات غير محفوظة. هل تريد مغادرة الصفحة؟'], theme: ['Light or dark', 'فاتح أو داكن'], password_optional: ['Empty: the password stays', 'فارغ: تبقى كلمة المرور'],
+  leave_sure: ['There are changes that are not saved. Leave the page?', 'توجد تغييرات غير محفوظة. هل تريد مغادرة الصفحة؟'], theme: ['Appearance', 'المظهر'], light: ['Light', 'فاتح'], dark: ['Dark', 'داكن'], premium: ['Premium', 'مميز'], password_optional: ['Empty: the password stays', 'فارغ: تبقى كلمة المرور'],
+  path: ['Where you are', 'مكانك الآن'], find: ['Find a page or a record', 'ابحث عن صفحة أو سجل'], find_in: ['Search “{n}” in {m}', 'بحث عن «{n}» في {m}'], hello: ['Welcome, {n}', 'مرحباً، {n}'],
+  quick: ['Quick actions', 'إجراءات سريعة'], more: ['More actions', 'إجراءات أخرى'], board: ['Board', 'لوحة'], as_table: ['Table', 'جدول'], view: ['View', 'طريقة العرض'], flow: ['Progress of the record', 'مراحل السجل'],
+  last_change: ['Last change by {n}, {m}', 'آخر تعديل بواسطة {n}، {m}'], more_records: ['{n} more in the table', '{n} أخرى في الجدول'], sign_in_note: ['Sign in to continue to your work.', 'سجّل الدخول لمتابعة عملك.'], details: ['Details', 'التفاصيل'],
+  show_typed: ['Show what I type', 'إظهار ما أكتبه'],
   // why the server refused a value
   required: ['A value is needed.', 'القيمة مطلوبة.'], invalid: ['This is not valid.', 'القيمة غير صحيحة.'], too_long: ['At most {n} characters.', '{n} حرفاً كحد أقصى.'], too_short: ['At least {n} characters.', '{n} أحرف على الأقل.'],
   too_small: ['At least {n}.', '{n} على الأقل.'], too_large: ['At most {n}.', '{n} كحد أقصى.'], not_allowed: ['Choose one of the given values.', 'اختر إحدى القيم المتاحة.'], not_found: ['This does not exist, or you may not see it.', 'غير موجود أو لا يحق لك رؤيته.'],
@@ -51,7 +55,9 @@ export class Text {
   }
 
   say(word: Word, values: { n?: string | number; m?: string | number } = {}): string {
-    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', String(values.n ?? '')).replace('{m}', String(values.m ?? ''))
+    // In an Arabic sentence a Latin name keeps its own direction, otherwise it mixes with the date beside it.
+    const own = (x: string | number = '') => (this.language === 'ar' && typeof x === 'string' && x ? `\u2068${x}\u2069` : String(x))
+    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', own(values.n)).replace('{m}', own(values.m))
   }
 
   /** The word when there is one, otherwise the text itself. */

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="premium">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booking calendar</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-booking.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-calendar" aria-hidden="true"></i></span><span><span data-ar="منتجعات شمس">Shams Resorts</span><small data-ar="الحجوزات">Reservations</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="booking-calendar.html" aria-current="page"><i class="i i-calendar" aria-hidden="true"></i><span data-ar="التقويم">Calendar</span></a></li>
+<li><a href="#bookings"><i class="i i-file" aria-hidden="true"></i><span data-ar="الحجوزات">Bookings</span></a></li>
+<li><a href="#guests"><i class="i i-users" aria-hidden="true"></i><span data-ar="الضيوف">Guests</span></a></li>
+</ul><h2 data-ar="المنشأة">House</h2><ul>
+<li><a href="#rooms"><i class="i i-building" aria-hidden="true"></i><span data-ar="الغرف">Rooms</span></a></li>
+<li><a href="#services"><i class="i i-star" aria-hidden="true"></i><span data-ar="الخدمات">Services</span></a></li>
+<li><a href="#prices"><i class="i i-money" aria-hidden="true"></i><span data-ar="الأسعار">Prices</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search guests or booking numbers" placeholder="Search guests or booking numbers" data-ar-label="ابحث عن ضيف أو رقم حجز" data-ar-placeholder="ابحث عن ضيف أو رقم حجز"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-calendar" aria-hidden="true"></i><div><span data-ar="حجز جديد B-7712">New booking B-7712</span><small style=display:block data-ar="قبل 3 دقائق">3 minutes ago</small></div></li><li><i class="i i-file" aria-hidden="true"></i><div><span data-ar="نسخة الجواز ناقصة للحجز B-7698">Passport copy is missing for B-7698</span><small style=display:block data-ar="قبل ساعة">1 hour ago</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">LH</span><span><span data-ar="ليلى حسن">Layla Hassan</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><h1 data-ar="ديسمبر 2026">December 2026</h1><p data-ar="حجوزات وفعاليات المنشأة">Bookings and events of the house</p></div><div class="row"><button type="button" class="btn icon" aria-label="Month before" data-ar-label="الشهر السابق"><i class="i i-back turn" aria-hidden="true"></i></button><button type="button" class="btn icon" aria-label="Next month" data-ar-label="الشهر التالي"><i class="i i-next turn" aria-hidden="true"></i></button><button type="button" class="btn primary" data-open="new-booking"><i class="i i-plus" aria-hidden="true"></i><span data-ar="حجز جديد">New booking</span></button></div></div>
+<div class="cols wide-start">
+<!-- pattern: calendar | A month with events; the second kind of event has the class 'two' -->
+<section class="card flush"><div class="scroll"><table class="month" style="min-inline-size:44rem"><thead><tr><th scope=col data-ar="الأحد">Sun</th><th scope=col data-ar="الاثنين">Mon</th><th scope=col data-ar="الثلاثاء">Tue</th><th scope=col data-ar="الأربعاء">Wed</th><th scope=col data-ar="الخميس">Thu</th><th scope=col data-ar="الجمعة">Fri</th><th scope=col data-ar="السبت">Sat</th></tr></thead><tbody>
+<tr><td></td><td></td><td><b>1</b></td><td><b>2</b></td><td><b>3</b></td><td><b>4</b></td><td><b>5</b></td></tr>
+<tr><td><b>6</b></td><td><b>7</b></td><td><b>8</b></td><td><b>9</b></td><td><b>10</b></td><td><b>11</b></td><td><b>12</b></td></tr>
+<tr><td><b>13</b><a class="event" href="#d13" data-ar="مجموعة، 12 غرفة">Group, 12 rooms</a></td><td><b>14</b></td><td><b>15</b><a class="event two" href="#d15" data-ar="قاعة أفراح">Wedding hall</a></td><td><b>16</b></td><td><b>17</b><a class="event" href="#d17" data-ar="مؤتمر">Conference</a></td><td><b>18</b><a class="event" href="#d18" data-ar="مؤتمر">Conference</a></td><td><b>19</b></td></tr>
+<tr><td class=today><b>20</b><a class="event" href="#d20" data-ar="عائلة حداد">Haddad family</a><a class="event two" href="#d20" data-ar="يوم السبا">Spa day</a></td><td><b>21</b></td><td><b>22</b><a class="event" href="#d22" data-ar="وصول حافلة سياحية">Tour bus arrives</a></td><td><b>23</b></td><td><b>24</b><a class="event two" href="#d24" data-ar="عشاء، 80 ضيفاً">Dinner, 80 guests</a></td><td><b>25</b></td><td><b>26</b><a class="event" href="#d26" data-ar="مجموعة، 20 غرفة">Group, 20 rooms</a></td></tr>
+<tr><td><b>27</b></td><td><b>28</b></td><td><b>29</b></td><td><b>30</b></td><td><b>31</b></td><td></td><td></td></tr>
+</tbody></table></div></section>
+<!-- /pattern -->
+<div class="stack" style="gap:1.2rem"><section class="card"><header><div><h2 data-ar="الوصول اليوم">Arrivals today</h2></div><span class="count">3</span></header>
+<ul class="list"><li><span class="avatar" aria-hidden="true">HF</span><div><b data-ar="عائلة حداد">Haddad family</b><small style=display:block data-ar="إطلالة بحرية، 3 ليالٍ">Sea view, 3 nights</small></div><span class="chip good" data-ar="الغرفة جاهزة">Room ready</span></li><li><span class="avatar" aria-hidden="true">LF</span><div><b data-ar="لينا فرح">Lina Farah</b><small style=display:block data-ar="غرفة حديقة، ليلة واحدة">Garden room, 1 night</small></div><span class="chip warn" data-ar="الجواز ناقص">Passport missing</span></li><li><span class="avatar" aria-hidden="true">TA</span><div><b data-ar="طارق عزيز">Tariq Aziz</b><small style=display:block data-ar="جناح، 5 ليالٍ">Suite, 5 nights</small></div><span class="chip info" data-ar="الوصول 18:00">Arrives 18:00</span></li></ul>
+</section>
+<section class="card"><header><div><h2 data-ar="الغرف الليلة">Rooms tonight</h2></div></header>
+<figure class="chart" data-chart="share" aria-label="State of 96 rooms" data-ar-label="حالة 96 غرفة">
+<table>
+ <thead><tr><th scope="col" data-ar="الحالة">State</th><th scope="col" class="end" data-ar="الغرف">Rooms</th></tr></thead>
+ <tbody>
+  <tr><td><span data-ar="مشغولة">Occupied</span></td><td class="end">71</td></tr>
+  <tr><td><span data-ar="محجوزة">Reserved</span></td><td class="end">14</td></tr>
+  <tr><td><span data-ar="شاغرة">Free</span></td><td class="end">11</td></tr>
+ </tbody>
+</table>
+</figure>
+</section></div></div>
+<dialog id="new-booking" aria-labelledby="nb"><form data-check data-toast="The booking was saved." data-toast-ar="تم حفظ الحجز."><header><h2 id=nb data-ar="حجز جديد">New booking</h2><button type="button" class="btn icon plain" data-close aria-label="Close" data-ar-label="إغلاق"><i class="i i-close" aria-hidden="true"></i></button></header><div class="fields">  <div class="field must"><label for="arrive" data-ar="الوصول">Arrival</label><input id="arrive" required type="date"></div>
+  <div class="field must"><label for="nights" data-ar="الليالي">Nights</label><input id="nights" required type="number" min="1" max="60" value="2"></div>
+  <div class="field must wide"><label for="guest" data-ar="الضيف">Guest</label><input id="guest" required type="text"></div>
+</div><footer><button type="button" class="btn" data-close><span data-ar="إلغاء">Cancel</span></button><button class="btn primary"><span data-ar="حفظ الحجز">Save booking</span></button></footer></form></dialog>
+</main></div></div>
+</body>
+</html>

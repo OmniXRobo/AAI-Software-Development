@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="premium">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-transport.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<!-- pattern: sign-in | The sign-in page with a picture of the business on one side -->
+<main class="door"><section class="scene"><svg viewBox="0 0 800 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b3a32"/><stop offset="1" stop-color="#1d6a58"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h800v900H0z"/><circle cx="600" cy="395" r="92" fill="#d5b26b"/><path fill="#15574a" d="M0 640v-90h50v-70h64v44h42V400h22v-60h10v60h22v150h58v-96h74v66h40V360l34-34 34 34v220h62v-90h82v52h46v-80h70v96h50v140z"/>
+<path fill="#0f473c" d="M0 720v-96h86v-52h70v78h80v-110h62v80h96v-54h88v70h74v-104h60v92h84v-46h100v142z"/><path fill="#082c26" d="M0 716h800v184H0z"/><path stroke="#d5b26b" stroke-width="6" stroke-dasharray="54 38" d="M0 838h800"/>
+<path fill="#04201b" d="M250 806h396v14H250z"/><path fill="#f3f5f2" d="M262 652q0-24 24-24h318q22 0 28 22l14 62v80H262z"/><path fill="#cfd9d3" d="M262 742h384v50H262z"/><path fill="#d5b26b" d="M262 730h384v12H262z"/><path fill="#14443a" d="M280 646h62v56h-62zm72 0h62v56h-62zm72 0h62v56h-62zm72 0h54v56h-54z"/><path fill="#1f5d50" d="M562 646h48q6 0 8 8l12 58h-68z"/><path fill="#fff" opacity=".16" d="M296 646h20l-20 56h-16v-16zm72 0h20l-20 56h-16v-16zm72 0h20l-20 56h-16v-16z"/>
+<g fill="#04201b"><circle cx="342" cy="794" r="29"/><circle cx="566" cy="794" r="29"/></g><g fill="#9dbab0"><circle cx="342" cy="794" r="12"/><circle cx="566" cy="794" r="12"/></g><path fill="#ffe9b8" d="M634 752h12v16h-12z"/></svg><div class="brand"><span class="mark"><i class="i i-bus" aria-hidden="true"></i></span><span><span data-ar="مسار للأسطول">Masar Fleet</span></span></div>
+<h1 data-ar="كل حافلة في مكانها وفي موعدها.">Every bus where it should be, on time.</h1></section>
+<section class="entry"><form data-check data-toast="Signed in." data-toast-ar="تم تسجيل الدخول."><div><h2 style="font-size:1.6rem" data-ar="تسجيل الدخول">Sign in</h2><p class="quiet" data-ar="بحساب الموظف الخاص بك">With your staff account</p></div>
+  <div class="field must"><label for="user" data-ar="اسم المستخدم">User name</label><span class="with"><i class="i i-user" aria-hidden="true"></i><input id="user" required type="text" autocomplete="username"></span></div>
+  <div class="field must"><label for="password" data-ar="كلمة المرور">Password</label><span class="with"><i class="i i-lock" aria-hidden="true"></i><input id="password" required type="password" autocomplete="current-password"></span></div>
+<label class="check"><input type="checkbox" id="stay"><span data-ar="إبقاء تسجيل الدخول على هذا الجهاز">Keep me signed in on this computer</span></label>
+<button class="btn primary"><span data-ar="تسجيل الدخول">Sign in</span></button><div class="row apart"><a href="#forgot" data-ar="نسيت كلمة المرور؟">Forgot your password?</a><div class="row">
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+</div></div></form></section></main>
+<!-- /pattern -->
+</body>
+</html>

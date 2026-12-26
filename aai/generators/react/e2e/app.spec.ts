@@ -16,7 +16,7 @@ async function signIn(page: Page, name: string, password: string) {
 
 async function clean(page: Page, where: string) {
   await expect(page.getByText(/^(Loading…|جارٍ التحميل…)$/)).toHaveCount(0)
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(found.violations.map(v => `${where}: ${v.id} ${v.nodes.map(n => n.target).join(' ')}`)).toEqual([])
 }
 
@@ -46,6 +46,7 @@ test('the administrator adds a unit and a person who has every role', async ({ p
   await clean(page, 'person form')
   await box.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('button', { name: KEEPER.name })).toBeVisible()
+  await page.locator('.topbar .who').click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   // The person must choose an own password first.
   await page.getByLabel('User name').fill(KEEPER.name)
@@ -57,16 +58,22 @@ test('the administrator adds a unit and a person who has every role', async ({ p
   await expect(page.getByRole('navigation', { name: 'Menu' })).toBeVisible()
 })
 
-for (const language of ['English', 'Arabic', 'English, dark']) {
-  test(`every page of the menu is accessible: ${language}`, async ({ page }) => {
+async function appearance(page: Page, theme: string) {
+  await page.getByLabel('Appearance').click()
+  await page.getByRole('button', { name: theme, exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase())
+}
+
+for (const language of ['English', 'Arabic']) for (const theme of ['Light', 'Dark', 'Premium']) {
+  test(`every page of the menu is accessible: ${language}, ${theme}`, async ({ page }) => {
     await signIn(page, 'admin', ADMIN)
+    await appearance(page, theme)
     if (language === 'Arabic') {
       const meta = await (await page.request.get('/api/meta')).json() as Meta
       test.skip(!meta.languages.includes('ar'), 'The blueprint names no Arabic.')
       await page.getByRole('button', { name: 'العربية' }).click()
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
     }
-    if (language === 'English, dark') await page.getByRole('button', { name: 'Light or dark' }).click()
     const all = async () => page.locator('#menu a').evaluateAll(links => links.map(a => a.getAttribute('href')!))
     for (const path of [...await all(), '/account', '/notes']) {
       await page.goto(path)
@@ -79,30 +86,69 @@ for (const language of ['English', 'Arabic', 'English, dark']) {
 
 const simple = (e: Entity) => e.can.create && !e.screen.hidden && Object.values(e.fields).every(f => !(f.required && f.writable && f.type === 'reference')) && e.fields[e.title[0]!]?.type === 'text'
 
+test('language and appearance change nothing that is typed, and both stay after a reload', async ({ page }) => {
+  await signIn(page, KEEPER.name, KEEPER.password)
+  const meta = await (await page.request.get('/api/meta')).json() as Meta
+  test.skip(!meta.languages.includes('ar'), 'The blueprint names no Arabic.')
+  const [name, e] = Object.entries(meta.entities).find(([, x]) => simple(x))!
+  await page.goto(`/e/${name}/new`)
+  const field = e.fields[e.title[0]!]!
+  await page.getByLabel(field.label, { exact: true }).first().fill(`k${mark}`)
+  await appearance(page, 'Premium')
+  await page.getByRole('button', { name: 'العربية' }).click()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await expect(page.getByLabel(field.label_ar, { exact: true }).first()).toHaveValue(`k${mark}`)
+  page.on('dialog', d => void d.accept())
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'premium')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+})
+
+test('records with states are also there as a board, and the search opens a page', async ({ page }) => {
+  await signIn(page, KEEPER.name, KEEPER.password)
+  const meta = await (await page.request.get('/api/meta')).json() as Meta
+  const flow = Object.entries(meta.entities).find(([, x]) => x.workflow && x.can.read && !x.screen.hidden)
+  test.skip(!flow, 'No table has a workflow.')
+  const [name, e] = flow!
+  await page.goto(`/e/${name}`)
+  await page.getByRole('button', { name: 'Board' }).click()
+  await expect(page.locator('.lane')).toHaveCount(Object.keys(e.workflow!.states).length)
+  await clean(page, `${name}: board`)
+  await page.getByRole('combobox', { name: 'Find a page or a record' }).fill(e.plural)
+  await page.getByRole('option', { name: e.plural, exact: true }).click()
+  await expect(page.locator('table')).toBeVisible()
+})
+
 test('a record is created, found, changed and stays after a reload', async ({ page }) => {
   await signIn(page, KEEPER.name, KEEPER.password)
   const meta = await (await page.request.get('/api/meta')).json() as Meta
   const [name, e] = Object.entries(meta.entities).find(([, x]) => simple(x))!
   await page.goto(`/e/${name}`)
   await page.getByRole('link', { name: 'New', exact: true }).click()
-  await page.getByRole('button', { name: 'Save' }).click() // empty: every needed field says so
-  await expect(page.getByRole('alert')).toContainText('A value is needed.')
+  const save = page.getByRole('button', { name: 'Save' }), next = page.getByRole('button', { name: 'Next', exact: true })
+  await save.or(next).click() // empty: every needed field says so
+  await expect(page.locator('.wrong').first()).toContainText('A value is needed.')
   await clean(page, `${name}: empty form`)
   const title = e.title[0]!
-  const fill = async (word: string) => {
+  const fill = async (word: string) => { // a form can have several steps or tabs
     for (const [n, f] of Object.entries(e.fields)) {
       if (!f.writable || (!f.required && n !== title)) continue
-      const input = page.getByLabel(f.label, { exact: true }).first()
-      if (f.values.length) await input.selectOption(String(f.values[0]!.value))
+      const input = page.getByLabel(f.label, { exact: true }).first(), group = page.getByRole('radiogroup', { name: f.label, exact: true })
+      while (await next.isVisible() && !(await input.isVisible())) await next.click()
+      for (const tab of await page.locator('form [role=tab]').all()) if (!(await input.isVisible())) await tab.click()
+      if (await group.count()) await group.getByText(f.type === 'boolean' ? 'Yes' : f.values[0]!.label, { exact: true }).click()
+      else if (await input.getAttribute('type') === 'checkbox') await input.check()
+      else if (f.values.length) await input.selectOption(String(f.values[0]!.value))
       else if (f.type === 'boolean') await input.selectOption('true')
       else if (f.type === 'date') await input.fill('2030-06-15')
       else if (f.type === 'datetime') await input.fill('2030-06-15T09:30')
       else if (f.type === 'text') await input.fill(`${word}${n}`.slice(0, f.length || 40))
       else await input.fill(String(Math.max(1, Number(f.min ?? 1))))
     }
+    while (await next.isVisible()) await next.click()
   }
   await fill(`a${mark}`)
-  await page.getByRole('button', { name: 'Save' }).click()
+  await save.click()
   await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible()
   await clean(page, `${name}: record`)
   await page.goto(`/e/${name}`)

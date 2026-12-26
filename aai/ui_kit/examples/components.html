@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-general.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-copy" aria-hidden="true"></i></span><span><span data-ar="عناصر الواجهة">UI kit</span><small data-ar="المكونات">Components</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="components.html" aria-current="page"><i class="i i-copy" aria-hidden="true"></i><span data-ar="المكونات">Components</span></a></li>
+<li><a href="sign-in.html"><i class="i i-lock" aria-hidden="true"></i><span data-ar="تسجيل الدخول">Sign-in</span></a></li>
+</ul><h2 data-ar="شاشات مرجعية">Reference screens</h2><ul>
+<li><a href="transport-dashboard.html"><i class="i i-bus" aria-hidden="true"></i><span data-ar="النقل">Transport</span></a></li>
+<li><a href="hospital-dashboard.html"><i class="i i-shield" aria-hidden="true"></i><span data-ar="المستشفى">Hospital</span></a></li>
+<li><a href="erp-purchase-order.html"><i class="i i-box" aria-hidden="true"></i><span data-ar="تخطيط الموارد">ERP</span></a></li>
+<li><a href="crm-pipeline.html"><i class="i i-users" aria-hidden="true"></i><span data-ar="العملاء">CRM</span></a></li>
+<li><a href="booking-calendar.html"><i class="i i-calendar" aria-hidden="true"></i><span data-ar="الحجوزات">Booking</span></a></li>
+<li><a href="bank-report.html"><i class="i i-money" aria-hidden="true"></i><span data-ar="المصارف">Banking</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search" placeholder="Search" data-ar-label="بحث" data-ar-placeholder="بحث"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-info" aria-hidden="true"></i><div><span data-ar="رسالة">A message</span><small style=display:block data-ar="الآن">Now</small></div></li><li><i class="i i-done" aria-hidden="true"></i><div><span data-ar="رسالة أخرى">Another message</span><small style=display:block data-ar="الآن">Now</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">SP</span><span><span data-ar="مستخدم تجريبي">Sample Person</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><h1 data-ar="المكونات">Components</h1><p data-ar="جميع عناصر الواجهة بثلاثة مظاهر ولغتين">Every part of the kit, in three themes and two languages</p></div></div>
+<section class="card"><header><div><h2 data-ar="الألوان">Colours</h2></div></header>
+<div class="facts"><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--main);flex:none"></i><span><code>--main</code><small data-ar="الإجراءات الرئيسية">Main actions</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--accent);flex:none"></i><span><code>--accent</code><small data-ar="لون التمييز">Accent</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--page);flex:none"></i><span><code>--page</code><small data-ar="الصفحة">Page</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--card);flex:none"></i><span><code>--card</code><small data-ar="البطاقة">Card</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--ink);flex:none"></i><span><code>--ink</code><small data-ar="النص">Text</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--quiet);flex:none"></i><span><code>--quiet</code><small data-ar="نص ثانوي">Quiet text</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--line);flex:none"></i><span><code>--line</code><small data-ar="الخطوط">Lines</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--soft);flex:none"></i><span><code>--soft</code><small data-ar="المحدد">Chosen</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--rail);flex:none"></i><span><code>--rail</code><small data-ar="القائمة">Menu</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--c1);flex:none"></i><span><code>--c1</code><small data-ar="رسم 1">Chart 1</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--c2);flex:none"></i><span><code>--c2</code><small data-ar="رسم 2">Chart 2</small></span></div><div class="who"><i style="inline-size:2.4rem;block-size:2.4rem;border-radius:var(--corner);border:1px solid var(--line);background:var(--c3);flex:none"></i><span><code>--c3</code><small data-ar="رسم 3">Chart 3</small></span></div></div>
+</section>
+<section class="card"><header><div><h2 data-ar="الأزرار">Buttons</h2></div></header>
+<!-- pattern: buttons | One primary button on a page; danger for what destroys; plain for minor actions -->
+<div class="row"><button type="button" class="btn primary" data-toast="Saved." data-toast-ar="تم الحفظ."><i class="i i-save" aria-hidden="true"></i><span data-ar="حفظ">Save</span></button><button type="button" class="btn"><span data-ar="ثانوي">Secondary</span></button><button type="button" class="btn plain"><span data-ar="هادئ">Quiet</span></button><button type="button" class="btn danger" data-open="sure"><i class="i i-trash" aria-hidden="true"></i><span data-ar="حذف">Delete</span></button><button type="button" class="btn" disabled><span data-ar="غير متاح">Not possible</span></button><button type="button" class="btn primary" aria-busy="true" data-ar="جارٍ الحفظ…">Saving…</button><button type="button" class="btn small"><span data-ar="صغير">Small</span></button><button type="button" class="btn icon hint" aria-label="Copy" data-ar-label="نسخ"><i class="i i-copy" aria-hidden="true"></i><span role="tooltip" data-ar="نسخ الرابط">Copy the link</span></button></div>
+<!-- /pattern -->
+</section>
+<section class="card"><header><div><h2 data-ar="الحقول">Fields</h2></div></header>
+<!-- pattern: fields | Every kind of field, and how a field looks when it is wrong, closed or only for reading -->
+<form class="fields three" data-check data-toast="All fields are fine." data-toast-ar="جميع الحقول صحيحة.">
+  <div class="field must"><label for="f-text" data-ar="نص">Text</label><input id="f-text" aria-describedby="f-text-help" required type="text" placeholder="e.g. Al Noor" data-ar-placeholder="مثال: النور"><small id="f-text-help" data-ar="نص المساعدة أسفل الحقل.">Help stands below the field.</small></div>
+  <div class="field"><label for="f-number" data-ar="رقم">Number</label><span class="with"><input id="f-number" type="number" min="1" max="60" value="12"><span class="unit">kg</span></span></div>
+  <div class="field"><label for="f-pass" data-ar="كلمة المرور">Password</label><input id="f-pass" type="password" autocomplete="new-password"></div>
+  <div class="field"><label for="f-date" data-ar="التاريخ">Date</label><input id="f-date" type="date" value="2026-12-20"></div>
+  <div class="field"><label for="f-time" data-ar="الوقت">Time</label><input id="f-time" type="time" value="14:30"></div>
+  <div class="field must"><label for="f-select" data-ar="اختيار">Choice</label><select id="f-select" required><option value="" data-ar="اختر…">Choose…</option><option value="First" data-ar="الأول">First</option><option value="Second" data-ar="الثاني">Second</option></select></div>
+  <div class="field"><label for="f-search" data-ar="اقتراحات">Suggestions</label><input id="f-search" type="text" list="places"><datalist id="places"><option value="Al Noor"><option value="Airport"></datalist></div>
+<div class="field"><label for="f-wrong" data-ar="خطأ">Wrong value</label><input id="f-wrong" type="email" value="noura@" aria-invalid="true" aria-describedby="f-wrong-wrong"><small class="wrong" id="f-wrong-wrong"><i class="i i-error" aria-hidden="true"></i><span data-ar="أدخل بريداً مثل name@example.com">Enter an address like name@example.com</span></small></div>
+  <div class="field"><label for="f-read" data-ar="للقراءة فقط">Only for reading</label><input id="f-read" type="text" value="PO-1187" readonly></div>
+  <div class="field wide"><label for="f-long" data-ar="نص طويل">Long text</label><textarea id="f-long" rows="2"></textarea></div>
+<fieldset class="field"><legend class="label" data-ar="عدة خيارات">Several choices</legend><div class="checks"><label class="check"><input type="checkbox" checked><span data-ar="صباحاً">Morning</span></label><label class="check"><input type="checkbox"><span data-ar="مساءً">Evening</span></label></div></fieldset>
+<fieldset class="field"><legend class="label" data-ar="خيار واحد">One choice</legend><div class="checks"><label class="check"><input type="radio" name="one" checked><span data-ar="نعم">Yes</span></label><label class="check"><input type="radio" name="one"><span data-ar="لا">No</span></label></div></fieldset>
+<label class="switch"><input type="checkbox" role="switch" checked><span data-ar="تشغيل أو إيقاف">On or off</span></label><div class="wide"><button class="btn primary"><span data-ar="فحص النموذج">Check the form</span></button></div></form>
+<!-- /pattern -->
+</section>
+<div class="cols">
+<section class="card"><header><div><h2 data-ar="الحالات">States</h2></div></header>
+<!-- pattern: states | Status words with a colour: good, warn, bad, info or none -->
+<div class="row"><span class="chip good" data-ar="مكتمل">Completed</span><span class="chip warn" data-ar="بانتظار">Waiting</span><span class="chip bad" data-ar="مرفوض">Refused</span><span class="chip info" data-ar="في الطريق">On the way</span><span class="chip" data-ar="مسودة">Draft</span><span class="chip tag" data-ar="وسم">Tag</span><span class="count">12</span></div>
+<!-- /pattern -->
+</section>
+<section class="card"><header><div><h2 data-ar="الرسائل">Messages</h2></div></header>
+<div class="stack"><div class="banner "><i class="i i-info" aria-hidden="true"></i><div><span data-ar="يتغير جدول المواعيد في 1 يناير.">The timetable changes on 1 January.</span></div></div><div class="banner good"><i class="i i-done" aria-hidden="true"></i><div><span data-ar="تم حفظ جميع التغييرات.">All changes were saved.</span></div></div><div class="banner warn"><i class="i i-warn" aria-hidden="true"></i><div><span data-ar="تنتهي الرخصة خلال 12 يوماً.">The licence ends in 12 days.</span></div></div><div class="banner bad"><i class="i i-error" aria-hidden="true"></i><div><span data-ar="لم يستجب الخادم. النص الذي كتبته ما زال هنا.">The server did not answer. Your text is still here.</span></div></div></div>
+</section>
+</div>
+<div class="cols">
+<section class="card"><header><div><h2 data-ar="علامات التبويب">Tabs</h2></div></header>
+<!-- pattern: tabs | Two to six views of the same thing -->
+<div class="stack"><div class="tabs" role="tablist" aria-label="Record" data-ar-label="السجل"><button type="button" role="tab" id="t1" aria-controls="p1" aria-selected="true" data-ar="تفاصيل">Details</button><button type="button" role="tab" id="t2" aria-controls="p2" aria-selected="false" data-ar="ملفات">Files</button><button type="button" role="tab" id="t3" aria-controls="p3" aria-selected="false" data-ar="السجل">History</button></div>
+<div role="tabpanel" id="p1" aria-labelledby="t1"><p data-ar="تعرض علامة التبويب الأولى ما يحتاجه الناس أكثر.">The first tab shows what people need most.</p></div><div role="tabpanel" id="p2" aria-labelledby="t2" hidden><p data-ar="ملفان.">Two files.</p></div><div role="tabpanel" id="p3" aria-labelledby="t3" hidden><p data-ar="أُنشئ في 19 ديسمبر.">Created on 19 December.</p></div></div>
+<!-- /pattern -->
+</section>
+<section class="card"><header><div><h2 data-ar="نص مطوي">Folded text</h2></div></header>
+<!-- pattern: folded-text | Text that few people need (accordion) -->
+<details class="fold" open><summary><span data-ar="من يمكنه الموافقة على رحلة؟">Who can approve a trip?</span><i class="i i-down" aria-hidden="true"></i></summary><div><span data-ar="رئيس المستودع أو من ينوب عنه.">The head of the depot, or the substitute.</span></div></details><details class="fold"><summary><span data-ar="هل يمكن تأجيل رحلة؟">Can a trip be moved?</span><i class="i i-down" aria-hidden="true"></i></summary><div><span data-ar="نعم، حتى ساعة واحدة قبل انطلاقها.">Yes, until one hour before it starts.</span></div></details>
+<!-- /pattern -->
+</section>
+</div>
+<div class="cols">
+<section class="card"><header><div><h2 data-ar="لا توجد بيانات">Nothing there</h2></div></header>
+<!-- pattern: empty-state | A place without data: say why and offer the next step -->
+<div class="empty"><i class="i i-inbox" aria-hidden="true"></i><h2 data-ar="لا توجد رسائل بعد">No messages yet</h2><p data-ar="تظهر هنا الرسائل المتعلقة برحلاتك.">Messages about your trips appear here.</p><button type="button" class="btn primary" data-toast="Here the form opens." data-toast-ar="هنا يفتح النموذج."><i class="i i-plus" aria-hidden="true"></i><span data-ar="تخطيط رحلة">Plan a trip</span></button></div>
+<!-- /pattern -->
+</section>
+<section class="card"><header><div><h2 data-ar="جارٍ التحميل">Loading</h2></div></header>
+<!-- pattern: loading | While data is on its way: the shape of what comes -->
+<div class="stack" role="status" aria-label="Loading" data-ar-label="جارٍ التحميل"><i class="bone" style="inline-size:40%"></i><i class="bone"></i><i class="bone" style="inline-size:85%"></i><i class="bone" style="inline-size:60%"></i></div>
+<!-- /pattern -->
+</section>
+</div>
+<!-- pattern: confirm | Before something is deleted: name it, say what happens, no default on the dangerous button -->
+<dialog id="sure" aria-labelledby="sure-title"><header><h2 id=sure-title data-ar="حذف الرحلة T-2042؟">Delete trip T-2042?</h2></header><p data-ar="ستُحذف الرحلة وقائمة ركابها. لا يمكن التراجع عن ذلك.">The trip and its passenger list are removed. This cannot be undone.</p><footer><button type="button" class="btn" data-close autofocus><span data-ar="الإبقاء عليها">Keep it</span></button><button type="button" class="btn danger" data-close data-toast="The trip was deleted." data-toast-ar="تم حذف الرحلة."><i class="i i-trash" aria-hidden="true"></i><span data-ar="حذف الرحلة">Delete trip</span></button></footer></dialog>
+<!-- /pattern -->
+</main></div></div>
+</body>
+</html>

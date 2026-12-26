@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, query } from './api'
-import { Labelled } from './parts'
+import { layoutOf } from './layout'
+import { Group, Icon, Labelled } from './parts'
 import { localTime, useApp, utcTime } from './text'
 import type { Entity, Field, Option, Value, Values } from './types'
 
@@ -21,20 +22,42 @@ export function Input({ entity, name, value, label = '', values, error, onChange
   const f = e.fields[name]!
   const empty = Object.keys(f.filter_by).filter(p => values[p] === null || values[p] === undefined).map(p => (e.fields[p] ? text.label(e.fields[p]) : p))
   const help = [text.language === 'ar' ? f.help_ar : f.help, empty.length ? text.say('first_choose', { n: empty.join(', ') }) : ''].filter(Boolean).join(' ')
+  const look = layoutOf(entity).fields[name]
+  const about = { label: text.label(f), help, error: error && text.wrong(error, f), required: f.required, wide: f.format === 'multiline', width: look?.width }
+  if (look && ['radio', 'buttons'].includes(look.widget)) return <Group {...about}><OneOf field={f} value={value} look={look.widget} onChange={onChange} /></Group>
+  if (look && ['switch', 'checkbox'].includes(look.widget)) {
+    // A tick has no third state: what was never answered shows as not ticked and is saved only when somebody touches it.
+    return <Labelled {...about}>{tie => <span className={look.widget === 'switch' ? 'switch' : 'check'}><input {...tie} type="checkbox" role={look.widget === 'switch' ? 'switch' : undefined} checked={value === true} onChange={e => onChange(e.target.checked)} />
+      <span aria-hidden="true">{text.say(value === true ? 'yes' : 'no')}</span></span>}</Labelled>
+  }
   return (
-    <Labelled label={text.label(f)} help={help} error={error && text.wrong(error, f)} required={f.required} wide={f.format === 'multiline'}>
-      {tie => <Control field={f} tie={tie} value={value} onChange={onChange}
+    <Labelled {...about}>
+      {tie => <Control field={f} tie={tie} value={value} onChange={onChange} time={look?.widget === 'time'} hint={look && (text.language === 'ar' ? look.hint_ar : look.hint)}
         reference={{ path: `options/${entity}/${name}`, parents: Object.fromEntries(Object.keys(f.filter_by).map(p => [p, values[p] ?? null])), closed: empty.length > 0, label }} />}
     </Labelled>
   )
 }
 
+function OneOf({ field: f, value, look, onChange }: { field: Field; value: Value; look: string; onChange: (value: Value) => void }) {
+  const { text } = useApp()
+  const name = useId()
+  const all: [string, Value][] = f.type === 'boolean' ? [[text.say('yes'), true], [text.say('no'), false]] : f.values.map(v => [text.label(v), v.value])
+  if (!f.required) all.unshift([text.say('none'), null])
+  return (
+    <div className={look === 'buttons' ? 'group one-of' : 'checks'}>{all.map(([label, v]) => (
+      <label key={String(v)} className={look === 'buttons' ? 'btn' : 'check'}><input type="radio" name={name} className={look === 'buttons' ? 'sr' : undefined} checked={(value ?? null) === v} onChange={() => onChange(v)} />{label}</label>
+    ))}</div>
+  )
+}
+
 interface Reference { path: string; parents: Values; closed: boolean; label: string }
 
-export function Control({ field: f, tie, value, onChange, reference }: { field: Field; tie: Tie; value: Value; onChange: (value: Value, label?: string) => void; reference?: Reference }) {
+export function Control({ field: f, tie, value, onChange, reference, hint, time }: {
+  field: Field; tie: Tie; value: Value; onChange: (value: Value, label?: string) => void; reference?: Reference; hint?: string; time?: boolean
+}) {
   const { text } = useApp()
   const shown = value === null || value === undefined ? '' : String(value)
-  if (f.type === 'reference' && reference) return <Choose tie={tie} value={value as number | null} onChange={onChange} {...reference} />
+  if (f.type === 'reference' && reference) return <Choose tie={tie} value={value as number | null} onChange={onChange} hint={hint} {...reference} />
   if (f.values.length) {
     return (
       <select {...tie} value={shown} onChange={e => onChange(f.values.find(v => String(v.value) === e.target.value)?.value ?? null)}>
@@ -53,31 +76,40 @@ export function Control({ field: f, tie, value, onChange, reference }: { field: 
   if (f.type === 'datetime') {
     return <input {...tie} type="datetime-local" value={shown && localTime(shown, text.timezone)} onChange={e => onChange(e.target.value ? utcTime(e.target.value, text.timezone) : null)} />
   }
-  if (f.format === 'multiline') return <textarea {...tie} rows={4} dir="auto" maxLength={f.length || undefined} value={shown} onChange={e => onChange(e.target.value)} />
-  const type = f.type === 'date' ? 'date' : { email: 'email', phone: 'tel', url: 'url' }[f.format] ?? 'text'
+  if (f.format === 'multiline') return <textarea {...tie} rows={4} dir="auto" maxLength={f.length || undefined} placeholder={hint || undefined} value={shown} onChange={e => onChange(e.target.value)} />
+  const type = time ? 'time' : f.type === 'date' ? 'date' : { email: 'email', phone: 'tel', url: 'url' }[f.format] ?? 'text'
   const amount = f.type === 'integer' || f.type === 'decimal'
   return <input {...tie} type={type} inputMode={amount ? (f.type === 'integer' ? 'numeric' : 'decimal') : undefined} dir={f.type === 'text' ? 'auto' : undefined}
-    maxLength={(f.type === 'text' && f.length) || undefined} autoComplete="off" value={shown} onChange={e => onChange(e.target.value)} />
+    maxLength={(f.type === 'text' && f.length) || undefined} autoComplete="off" placeholder={hint || undefined} value={shown} onChange={e => onChange(e.target.value)} />
 }
 
 /** Finds a record by typing. The list comes from the server and holds only what fits the fields it depends on. */
-function Choose({ tie, value, label, path, parents, closed, onChange }: Reference & { tie: Tie; value: number | null; onChange: (value: Value, label?: string) => void }) {
+function Choose({ tie, value, label, path, parents, closed, hint, onChange }: Reference & { tie: Tie; hint?: string; value: number | null; onChange: (value: Value, label?: string) => void }) {
   const { text } = useApp()
   const list = useId()
   const [typed, setTyped] = useState<string | null>(null) // null: the person is not searching
   const [found, setFound] = useState<Option[]>([])
+  const [answer, setAnswer] = useState<'wait' | 'here' | 'failed'>('wait')
   const [at, setAt] = useState(0)
   const box = useRef<HTMLUListElement>(null)
   const address = path + query({ parents: Object.keys(parents).length ? JSON.stringify(parents) : '', q: typed ?? '' })
   const open = typed !== null
+  const from = path + JSON.stringify(parents)
+  useEffect(() => setFound([]), [from]) // what belonged to the former choice above is never offered again
   useEffect(() => {
     if (!open) return
-    let wanted = true
+    let wanted = true // an answer that comes after the next question is not shown
+    setAnswer('wait')
     const wait = setTimeout(() => api<Option[]>('GET', address).then(got => {
       if (!wanted) return
       setFound(got)
       setAt(0)
-    }, () => wanted && setFound([])), 150)
+      setAnswer('here')
+    }, () => {
+      if (!wanted) return
+      setFound([])
+      setAnswer('failed')
+    }), 150)
     return () => {
       wanted = false
       clearTimeout(wait)
@@ -91,10 +123,10 @@ function Choose({ tie, value, label, path, parents, closed, onChange }: Referenc
   return (
     <div className="choose">
       <input {...tie} role="combobox" aria-expanded={open} aria-controls={list} aria-autocomplete="list" aria-activedescendant={open && found[at] ? `${list}-${at}` : undefined}
-        autoComplete="off" dir="auto" disabled={closed} placeholder={text.say('type_search')} value={typed ?? (value === null || value === undefined ? '' : label || `#${value}`)}
+        autoComplete="off" dir="auto" disabled={closed} placeholder={hint || text.say('type_search')} value={typed ?? (value === null || value === undefined ? '' : label || `#${value}`)}
         onChange={e => (e.target.value === '' && !open ? take(null) : setTyped(e.target.value))} onClick={() => setTyped(t => t ?? '')}
         onBlur={() => {
-          if (typed === '' && value !== null && !found.length) take(null)
+          if (typed === '' && value !== null && !found.length && answer === 'here') take(null)
           setTyped(null)
         }}
         onKeyDown={e => {
@@ -112,7 +144,7 @@ function Choose({ tie, value, label, path, parents, closed, onChange }: Referenc
           }
         }} />
       {value !== null && value !== undefined && !closed && !open &&
-        <button type="button" className="plain" aria-label={text.say('clear')} onClick={() => take(null)}>✕</button>}
+        <button type="button" className="btn plain icon small" aria-label={text.say('clear')} onClick={() => take(null)}><Icon name="close" /></button>}
       <ul id={list} role="listbox" hidden={!open} ref={box} aria-label={text.say('choose')}>
         {found.map((o, i) => (
           <li key={o.id} id={`${list}-${i}`} role="option" aria-selected={i === at} dir="auto" onPointerDown={e => {
@@ -120,7 +152,7 @@ function Choose({ tie, value, label, path, parents, closed, onChange }: Referenc
             take(o)
           }}>{o.label}</li>
         ))}
-        {open && !found.length && <li role="option" aria-disabled="true" aria-selected={false} className="quiet">{text.say('nothing')}</li>}
+        {open && !found.length && <li role="option" aria-disabled="true" aria-selected={false} className="quiet">{text.say(({ wait: 'loading', here: 'nothing', failed: 'offline' } as const)[answer])}</li>}
       </ul>
     </div>
   )

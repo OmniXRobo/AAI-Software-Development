@@ -186,6 +186,8 @@ def hrms(w: World, set_back: Callable[[str, int, int], None]) -> list[Check]:
         refused(hr.ask("POST", "records/leave_type", {"values": {"yearly_days": "many", "nothing": 1}}), 422, "validation", yearly_days="invalid", nothing="unknown")
         refused(hr.ask("POST", "records/leave_type", {"values": {"yearly_days": -1}}), 422, "validation", name="required", yearly_days="too_small")
         refused(ali.ask("POST", "records/leave_type", {"values": {"name": "Mine", "yearly_days": 9}}), 403)
+        hr.new("leave_type", name="Study", yearly_days=5)
+        equal([o["label"] for o in ali.ask("GET", "options/leave_request/leave_type")[1]], ["Annual", "Study"], "a list in its own order")
 
     def cascade() -> None:
         ask = lambda f, **p: [o["label"] for o in hr.ask("GET", f"options/employee/{f}", params={"parents": json.dumps(p)})[1]]  # noqa: E731
@@ -428,6 +430,9 @@ def procurement(w: World, set_back: Callable[[str, int, int], None]) -> list[Che
         equal(rita.get("purchase_request", i)["state"], "draft")
 
     def reversal() -> None:
+        equal([o["id"] for o in fay.ask("GET", "options/payment/supplier")[1]], [suppliers["good"]], "a list with only what its condition allows")
+        pay = {"reference": "INV-0", "amount": "10.00", "paid_on": "2027-01-02"}
+        refused(fay.ask("POST", "records/payment", {"values": {**pay, "supplier": suppliers["bad"]}}), 422, "validation", supplier="not_found")
         i = fay.new("payment", supplier=suppliers["good"], reference="INV-1", amount="1500.50", paid_on="2027-01-02")["id"]
         refused(dan.ask("POST", f"records/payment/{i}/reverse", {"comment": "x"}), 409, "not_reversible")
         fay.act("payment", i, "post")

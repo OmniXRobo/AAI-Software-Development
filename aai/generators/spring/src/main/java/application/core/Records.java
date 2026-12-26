@@ -337,6 +337,7 @@ public final class Records {
             if (!parent.matches("[0-9]{1,18}")) return List.of();
             q.add(" AND " + x.getValue() + " = ?", Long.valueOf(parent));
         }
+        for (Definition.Condition c : f.choices()) q.add(" AND ").add(access.condition(c));
         if (!text.isBlank()) {
             q.add(" AND (1 = 0");
             for (String n : to.title()) {
@@ -345,7 +346,7 @@ public final class Records {
             q.add(")");
         }
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> r : db.rows(q.add(" ORDER BY " + to.title().get(0) + ", id LIMIT 100"))) out.add(Map.of("id", r.get("id"), "label", named(f.to(), r)));
+        for (Map<String, Object> r : db.rows(q.add(" ORDER BY " + (f.sort().isEmpty() ? to.title().get(0) : f.sort()) + (f.descending() ? " DESC" : "") + ", id LIMIT 100"))) out.add(Map.of("id", r.get("id"), "label", named(f.to(), r)));
         return out;
     }
 
@@ -605,6 +606,7 @@ public final class Records {
 
     private String choice(Field f, Map<String, Object> row, String name, boolean same) {
         Sql q = same ? new Sql("SELECT * FROM ").name(f.to()).add(" WHERE 1 = 1") : new Sql("SELECT *").add(visible(f.to(), "read"));
+        if (!same) for (Definition.Condition c : f.choices()) q.add(" AND ").add(access.condition(c)); // a choice of earlier stays valid until it is changed
         List<Map<String, Object>> found = db.rows(q.add(" AND id = ?", row.get(name)));
         if (found.isEmpty()) return "not_found";
         for (Map.Entry<String, String> x : f.filterBy().entrySet()) {

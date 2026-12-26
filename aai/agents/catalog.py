@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
+from ..harness import ui_tools
 from ..harness.loop import AgentSpec
 from .contracts import contract, role_text
 
@@ -24,6 +25,7 @@ MODELS = {"read_engineering_model"}
 ANALYST = READ | MODELS | {"propose_business_rule", "propose_data_model", "propose_workflow"}
 DEV = READ | MODELS | {"write_file", "edit_file", "delete_file", "run_command", "git_diff"}
 ORCH = READ | {"delegate"}
+UI_AGENTS = {"ui_ux_design", "frontend_development", "autonomous_coding", "report_generation"}  # they write screens themselves
 QUALITY = {"defect_log", "defect_list", "security_scan"}
 
 PROFILES: dict[str, dict[str, Any]] = {
@@ -192,6 +194,9 @@ def default_catalog() -> dict[str, dict[str, Any]]:
             tools |= NEED_TOOLS.get(n, set())
             if n in NEED_INSTRUCTIONS:
                 instructions += " " + NEED_INSTRUCTIONS[n]
+        if aid in UI_AGENTS:
+            tools |= ui_tools.NAMES
+            instructions += ui_tools.HINT
         out[aid] = {"id": aid, "name": name, "stage": stage, "profile": profile, "needs": needs,
                     "instructions": instructions, "tools": sorted(tools), "read_only": p["read_only"],
                     "model_purpose": aid, "max_steps": 40, "version": "1.0"}

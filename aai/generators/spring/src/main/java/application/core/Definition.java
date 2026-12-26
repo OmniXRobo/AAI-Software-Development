@@ -38,7 +38,8 @@ public record Definition(String name, @JsonProperty("name_ar") String nameAr, St
                         boolean required, int length, Object min, Object max, int precision, int scale, List<Value> values,
                         @JsonProperty("default") Object initial, boolean unique, String to, boolean cascade,
                         @JsonProperty("read_roles") List<String> readRoles, @JsonProperty("write_roles") List<String> writeRoles,
-                        @JsonProperty("filter_by") LinkedHashMap<String, String> filterBy, Compute compute, Rollup rollup, String format, boolean given) { }
+                        @JsonProperty("filter_by") LinkedHashMap<String, String> filterBy, List<Condition> choices, String sort, boolean descending,
+                        Compute compute, Rollup rollup, String format, boolean given) { }
 
     public record Section(String title, @JsonProperty("title_ar") String titleAr, int columns, List<String> fields) { }
 

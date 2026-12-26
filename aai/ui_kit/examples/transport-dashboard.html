@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="premium">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operations overview</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-transport.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-bus" aria-hidden="true"></i></span><span><span data-ar="مسار للأسطول">Masar Fleet</span><small data-ar="عمليات الحافلات">Bus operations</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="transport-dashboard.html" aria-current="page"><i class="i i-dashboard" aria-hidden="true"></i><span data-ar="نظرة عامة">Overview</span></a></li>
+<li><a href="transport-trips.html"><i class="i i-route" aria-hidden="true"></i><span data-ar="الرحلات">Trips</span><span class="count">7</span></a></li>
+<li><a href="#schedule"><i class="i i-calendar" aria-hidden="true"></i><span data-ar="جدول المواعيد">Timetable</span></a></li>
+</ul><h2 data-ar="الموارد">Resources</h2><ul>
+<li><details><summary><i class="i i-bus" aria-hidden="true"></i><span data-ar="الأسطول">Fleet</span><i class="i i-down" aria-hidden="true"></i></summary><ul><li><a href="#buses"><span data-ar="الحافلات">Buses</span></a></li><li><a href="#workshop"><span data-ar="الورشة">Workshop</span></a></li></ul></details></li>
+<li><a href="#drivers"><i class="i i-users" aria-hidden="true"></i><span data-ar="السائقون">Drivers</span></a></li>
+<li><a href="#depots"><i class="i i-map" aria-hidden="true"></i><span data-ar="المستودعات">Depots</span></a></li>
+</ul><h2 data-ar="الإدارة">Administration</h2><ul>
+<li><a href="#reports"><i class="i i-report" aria-hidden="true"></i><span data-ar="التقارير">Reports</span></a></li>
+<li><a href="#settings"><i class="i i-settings" aria-hidden="true"></i><span data-ar="الإعدادات">Settings</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search trips, buses, drivers" placeholder="Search trips, buses, drivers" data-ar-label="ابحث عن رحلة أو حافلة أو سائق" data-ar-placeholder="ابحث عن رحلة أو حافلة أو سائق"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-warn" aria-hidden="true"></i><div><span data-ar="الحافلة 118 تحتاج إلى بديل">Bus 118 needs a replacement</span><small style=display:block data-ar="قبل 12 دقيقة">12 minutes ago</small></div></li><li><i class="i i-done" aria-hidden="true"></i><div><span data-ar="تمت الموافقة على الرحلة T-2041">Trip T-2041 was approved</span><small style=display:block data-ar="قبل ساعة">1 hour ago</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">NS</span><span><span data-ar="نورة سيف">Noura Saif</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><h1 data-ar="صباح الخير يا نورة">Good morning, Noura</h1><p data-ar="الأسبوع من 14 إلى 20 ديسمبر 2026">Week of 14 to 20 December 2026</p></div><div class="row"><button type="button" class="btn" data-toast="The report was exported." data-toast-ar="تم تصدير التقرير."><i class="i i-download" aria-hidden="true"></i><span data-ar="تصدير">Export</span></button><a class="btn primary" href="transport-trips.html"><i class="i i-plus" aria-hidden="true"></i><span data-ar="تخطيط رحلة">Plan a trip</span></a></div></div>
+<!-- pattern: key-figures | Three to five figures at the top of a dashboard; the most important one has the class 'lead' -->
+<section class="kpis" aria-label="Key figures" data-ar-label="المؤشرات الرئيسية">
+  <article class="card kpi lead"><span class="name"><i class="i i-route" aria-hidden="true"></i><span data-ar="رحلات مكتملة">Trips completed</span></span><strong class="num">2,773</strong><span class="delta"><b class="up">+3.1%</b> <span data-ar="مقارنة بالأسبوع الماضي">against last week</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-done" aria-hidden="true"></i><span data-ar="من الرحلات المخططة">Of the planned trips</span></span><strong class="num">97.9%</strong><span class="delta"><span data-ar="كان المخطط 2,833">2,833 were planned</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-bus" aria-hidden="true"></i><span data-ar="حافلات في الخدمة">Buses on the road</span></span><strong class="num">186 <small>/ 204</small></strong><span class="delta"><span data-ar="11 في الورشة">11 in the workshop</span></span></article>
+  <article class="card kpi"><span class="name"><i class="i i-clock" aria-hidden="true"></i><span data-ar="بانتظار الموافقة">Waiting for approval</span></span><strong class="num">7</strong><span class="delta"><b class="down">2</b> <span data-ar="تبدأ اليوم">start today</span></span></article>
+</section>
+<!-- /pattern -->
+<div class="cols wide-start even">
+<!-- pattern: chart-card | A chart: write the table, aai-ui.js draws it. data-chart is line, column, bar or share -->
+<section class="card"><header><div><h2 data-ar="الرحلات المخططة والمكتملة">Planned and completed trips</h2><p data-ar="كان الخميس أكثر الأيام ازدحاماً">Thursday was the busiest day</p></div></header>
+<figure class="chart" data-chart="column" aria-label="Planned and completed trips for each day" data-ar-label="الرحلات المخططة والمكتملة لكل يوم">
+<table>
+ <thead><tr><th scope="col" data-ar="اليوم">Day</th><th scope="col" class="end" data-ar="مخططة">Planned</th><th scope="col" class="end" data-ar="مكتملة">Completed</th></tr></thead>
+ <tbody>
+  <tr><td><span data-ar="الاثنين">Mon</span></td><td class="end">440</td><td class="end">431</td></tr>
+  <tr><td><span data-ar="الثلاثاء">Tue</span></td><td class="end">452</td><td class="end">441</td></tr>
+  <tr><td><span data-ar="الأربعاء">Wed</span></td><td class="end">448</td><td class="end">440</td></tr>
+  <tr><td><span data-ar="الخميس">Thu</span></td><td class="end">455</td><td class="end">446</td></tr>
+  <tr><td><span data-ar="الجمعة">Fri</span></td><td class="end">430</td><td class="end">418</td></tr>
+  <tr><td><span data-ar="السبت">Sat</span></td><td class="end">310</td><td class="end">305</td></tr>
+  <tr><td><span data-ar="الأحد">Sun</span></td><td class="end">298</td><td class="end">292</td></tr>
+ </tbody>
+</table>
+</figure>
+</section>
+<!-- /pattern -->
+<!-- pattern: work-list | What waits for the person who signed in, with one action for each entry -->
+<section class="card"><header><div><h2 data-ar="بانتظارك">Waiting for you</h2></div><span class="count">7</span></header>
+<ul class="list"><li><i class="i i-route" aria-hidden="true"></i><div><b>T-2048</b> <span class="chip bad" data-ar="عاجل">Urgent</span><span style=display:block data-ar="النور إلى المطار">Al Noor to Airport</span><small data-ar="اليوم، 14:30">Today, 14:30</small></div><a class="btn small" href="transport-trips.html" data-ar="مراجعة" aria-label="Review T-2048" data-ar-label="مراجعة T-2048">Review</a></li><li><i class="i i-route" aria-hidden="true"></i><div><b>T-2051</b> <span class="chip warn" data-ar="مستحق اليوم">Due today</span><span style=display:block data-ar="الميناء إلى الجامعة">Harbour to University</span><small data-ar="اليوم، 17:00">Today, 17:00</small></div><a class="btn small" href="transport-trips.html" data-ar="مراجعة" aria-label="Review T-2051" data-ar-label="مراجعة T-2051">Review</a></li><li><i class="i i-route" aria-hidden="true"></i><div><b>T-2057</b> <span class="chip info" data-ar="جديد">New</span><span style=display:block data-ar="طريق الصحراء إلى النور">Desert Road to Al Noor</span><small data-ar="غداً، 06:15">Tomorrow, 06:15</small></div><a class="btn small" href="transport-trips.html" data-ar="مراجعة" aria-label="Review T-2057" data-ar-label="مراجعة T-2057">Review</a></li></ul>
+</section>
+<!-- /pattern -->
+</div>
+<div class="cols even">
+<section class="card"><header><div><h2 data-ar="الرحلات المكتملة حسب المستودع">Completed trips by depot</h2></div></header>
+<figure class="chart" data-chart="bar" aria-label="Completed trips by depot" data-ar-label="الرحلات المكتملة حسب المستودع">
+<table>
+ <thead><tr><th scope="col" data-ar="المستودع">Depot</th><th scope="col" class="end" data-ar="الرحلات">Trips</th></tr></thead>
+ <tbody>
+  <tr><td><span data-ar="النور">Al Noor</span></td><td class="end">812</td></tr>
+  <tr><td><span data-ar="الميناء">Harbour</span></td><td class="end">684</td></tr>
+  <tr><td><span data-ar="المطار">Airport</span></td><td class="end">597</td></tr>
+  <tr><td><span data-ar="طريق الصحراء">Desert Road</span></td><td class="end">421</td></tr>
+  <tr><td><span data-ar="الجامعة">University</span></td><td class="end">259</td></tr>
+ </tbody>
+</table>
+</figure>
+</section>
+<!-- pattern: share-of-a-whole | How a whole divides into three or four parts -->
+<section class="card"><header><div><h2 data-ar="حالة الأسطول الآن">The fleet now</h2><p data-ar="204 حافلات">204 buses</p></div></header>
+<figure class="chart" data-chart="share" aria-label="State of 204 buses" data-ar-label="حالة 204 حافلات">
+<table>
+ <thead><tr><th scope="col" data-ar="الحالة">State</th><th scope="col" class="end" data-ar="الحافلات">Buses</th></tr></thead>
+ <tbody>
+  <tr><td><span data-ar="في الخدمة">On the road</span></td><td class="end">186</td></tr>
+  <tr><td><span data-ar="في الورشة">In the workshop</span></td><td class="end">11</td></tr>
+  <tr><td><span data-ar="جاهزة">Ready</span></td><td class="end">7</td></tr>
+ </tbody>
+</table>
+</figure>
+</section>
+<!-- /pattern -->
+</div>
+</main></div></div>
+</body>
+</html>

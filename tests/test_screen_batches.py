@@ -8,6 +8,7 @@ import pytest
 
 from aai.harness import screen_batches as sb
 from aai.harness import screen_html
+from aai.ui_kit import design
 from aai.harness.app_words import Words
 from aai.pipeline.artifacts import design_problems, quality_checks, validate
 from tests.test_pipeline import Model, approve, drive, env, server, stage, status  # noqa: F401
@@ -137,7 +138,7 @@ def test_a_requested_change_touches_only_the_screens_it_concerns(delivery):
     assert all("'driver-list'" in x or "'driver-dashboard'" in x for x in asked[1:]) and "THE SCREEN NOW" in asked[1]
     assert "<h1>Drivers by depot</h1>" in (docs / "mockups/driver-list.html").read_text(encoding="utf-8")
     after = (docs / "mockups/licence-entry.html").read_text(encoding="utf-8")
-    main = re.compile(r"<main>.*</main>", re.S)
+    main = re.compile(r"<main[^>]*>.*</main>", re.S)
     assert main.search(after)[0] == main.search(before)[0] and 'href="driver-dashboard"' in after
     assert "Put the depot first." in (docs / "UI_UX_DESIGN.md").read_text(encoding="utf-8")
 
@@ -188,7 +189,9 @@ def test_every_layout_gives_a_valid_page_in_both_languages():
         for ar in (False, True):
             html = screen_html.page(s, [s], {"primary_color": "#ffee00", "font": "Dubai</style>", "organization": "A & B"}, {"en": "App", "ar": "تطبيق"}, ar)
             assert validate("mockup", html) + quality_checks(html) == [], (layout, ar)
-            assert "A &amp; B" in html and html.count("</style>") == 1 and "color:#101828" in html  # dark text on a light brand colour
+            assert "A &amp; B" in html and html.count("</style>") == 1
+        look = screen_html.system("App", [s], {"primary_color": "#ffee00"})
+        assert look["primary"] == "#ffee00" and design.problems(look) == [], "a very light brand colour stays readable in every theme"
 
 
 def test_after_the_last_try_a_nearly_complete_answer_is_used_and_named(delivery):

@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from . import datamodel, rules, schema_check, workflow
+from . import datamodel, rules, schema_check, screen_layout, workflow
 
 SCHEMA = json.loads(Path(__file__).with_name("blueprint_schema.json").read_text(encoding="utf-8"))
 KEY = "application"  # a project has one blueprint
@@ -110,6 +110,8 @@ def problems(bp: Any) -> list[str]:
             needs = {f: [*x.get("filter_by", {}), *x.get("compute", {}).get("fields", [])] for f, x in fields.items()}
             if loop := _circle(needs):
                 out.append(f"fields.{n}: {' -> '.join(loop)} depends on itself.")
+    out += screen_layout.problems(bp, _given, _filter_problems)
+    out += [f"screens.{n}: whether {' -> '.join(loop)} is shown depends on itself." for n in entities if (loop := _circle(screen_layout.needs(bp, n)))]
     if loop := _circle({f"{n}.{f}": [f"{x['rollup']['entity']}.{x['rollup'].get('field', '')}"] for n, fs in bp.get("fields", {}).items()
                         for f, x in fs.items() if x.get("rollup")}):
         out.append(f"fields: the totals {' -> '.join(loop)} depend on each other.")
@@ -413,6 +415,8 @@ def merged(base: dict | None, *, project: dict[str, Any], data_model: dict | Non
         if s.get("sections"):
             placed = {f for sec in s["sections"] for f in sec["fields"]}
             s["sections"][-1]["fields"] += [f for f in real if f not in placed]
+    for n in entities:
+        screen_layout.forget(bp, n)
     placed = {n for m in bp.get("modules", []) for n in m["entities"]}
     for m in bp.get("modules", []):
         m["entities"] = [n for n in m["entities"] if n in entities]

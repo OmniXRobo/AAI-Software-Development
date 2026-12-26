@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register patient</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-healthcare.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-shield" aria-hidden="true"></i></span><span><span data-ar="مستشفى الرحمة">Rahma Hospital</span><small data-ar="خدمات المرضى">Patient services</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="hospital-dashboard.html"><i class="i i-dashboard" aria-hidden="true"></i><span data-ar="اليوم">Today</span></a></li>
+<li><a href="#appointments"><i class="i i-calendar" aria-hidden="true"></i><span data-ar="المواعيد">Appointments</span><span class="count">64</span></a></li>
+<li><a href="hospital-registration.html" aria-current="page"><i class="i i-user" aria-hidden="true"></i><span data-ar="تسجيل مريض">Register patient</span></a></li>
+</ul><h2 data-ar="الرعاية">Care</h2><ul>
+<li><a href="#admissions"><i class="i i-building" aria-hidden="true"></i><span data-ar="الدخول">Admissions</span></a></li>
+<li><a href="#beds"><i class="i i-box" aria-hidden="true"></i><span data-ar="الأسرّة">Beds</span></a></li>
+<li><a href="#orders"><i class="i i-file" aria-hidden="true"></i><span data-ar="الطلبات والنتائج">Orders and results</span><span class="count">9</span></a></li>
+</ul><h2 data-ar="المكتب">Office</h2><ul>
+<li><a href="#reports"><i class="i i-report" aria-hidden="true"></i><span data-ar="التقارير">Reports</span></a></li>
+<li><a href="#staff"><i class="i i-users" aria-hidden="true"></i><span data-ar="الموظفون">Staff</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search patients by name or file number" placeholder="Search patients by name or file number" data-ar-label="ابحث عن مريض بالاسم أو رقم الملف" data-ar-placeholder="ابحث عن مريض بالاسم أو رقم الملف"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-warn" aria-hidden="true"></i><div><span data-ar="الجناح 3 فيه سرير شاغر واحد">Ward 3 has one free bed</span><small style=display:block data-ar="قبل 5 دقائق">5 minutes ago</small></div></li><li><i class="i i-file" aria-hidden="true"></i><div><span data-ar="نتيجة مختبر للملف F-30418">Laboratory result for F-30418</span><small style=display:block data-ar="قبل 20 دقيقة">20 minutes ago</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">SN</span><span><span data-ar="د. سالم ناصر">Dr. Salem Nasser</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><nav aria-label="Path" data-ar-label="المسار"><ol class="crumbs"><li><span data-ar="اليوم">Today</span></li><li><span data-ar="تسجيل مريض">Register patient</span></li></ol></nav><h1 data-ar="تسجيل مريض">Register patient</h1><p data-ar="الخطوة 2 من 4">Step 2 of 4</p></div></div>
+<!-- pattern: steps | Where a person is in a form with several steps -->
+<ol class="steps" tabindex="0" aria-label="Steps" data-ar-label="الخطوات"><li class="done"><span data-ar="الهوية">Identity</span></li><li aria-current="step"><span data-ar="التواصل والتأمين">Contact and insurance</span></li><li><span data-ar="ملاحظات طبية">Medical notes</span></li><li><span data-ar="مراجعة وحفظ">Check and save</span></li></ol>
+<!-- /pattern -->
+<div class="cols wide-start">
+<!-- pattern: form | A form in groups: labels, needed fields, help, choices, upload, switch; data-check shows what is wrong at each field -->
+<form class="stack" data-check data-toast="Saved. Next: medical notes." data-toast-ar="تم الحفظ. التالي: الملاحظات الطبية.">
+<section class="card"><header><h2 data-ar="بيانات التواصل">Contact</h2><p><span data-ar="الحقول المميزة بعلامة * مطلوبة">Fields with * are needed</span></p></header><div class="fields">
+  <div class="field must"><label for="phone" data-ar="الهاتف المتحرك">Mobile phone</label><input id="phone" aria-describedby="phone-help" required type="tel" inputmode="tel" dir="ltr"><small id="phone-help" data-ar="مع رمز الدولة، مثال: ‎+971 50 555 0134">With the country code, e.g. +971 50 555 0134</small></div>
+  <div class="field"><label for="mail" data-ar="البريد الإلكتروني">E-mail</label><input id="mail" type="email" dir="ltr" autocomplete="off"></div>
+  <div class="field must"><label for="city" data-ar="المدينة">City</label><select id="city" required><option value="" data-ar="اختر…">Choose…</option><option value="Dubai" data-ar="دبي">Dubai</option><option value="Sharjah" data-ar="الشارقة">Sharjah</option><option value="Abu Dhabi" data-ar="أبوظبي">Abu Dhabi</option></select></div>
+  <div class="field"><label for="language" data-ar="اللغة المفضلة">Preferred language</label><select id="language"><option value="" data-ar="اختر…">Choose…</option><option value="Arabic" data-ar="العربية">Arabic</option><option value="English" data-ar="الإنجليزية">English</option></select></div>
+  <div class="field wide"><label for="address" data-ar="العنوان">Address</label><textarea id="address" rows="2"></textarea></div>
+</div></section>
+<section class="card"><header><h2 data-ar="التأمين">Insurance</h2></header><div class="fields">
+  <fieldset class="field wide"><legend class="label sr" data-ar="طريقة الدفع">How the patient pays</legend><div class="choices"><label class="choice"><input type="radio" name="pays" value="insurance" checked><span><b data-ar="شركة تأمين">Insurance company</b><small data-ar="نرسل الفاتورة إليها">We send the invoice</small></span></label><label class="choice"><input type="radio" name="pays" value="self"><span><b data-ar="المريض">The patient</b><small data-ar="الدفع عند الاستقبال">Payment at the desk</small></span></label><label class="choice"><input type="radio" name="pays" value="employer"><span><b data-ar="جهة العمل">The employer</b><small data-ar="برسالة من جهة العمل">With a letter</small></span></label></div></fieldset>
+  <div class="field must"><label for="policy" data-ar="رقم الوثيقة">Policy number</label><input id="policy" required type="text" autocomplete="off"></div>
+  <div class="field must"><label for="until" data-ar="صالح حتى">Valid until</label><input id="until" required type="date"></div>
+  <div class="field"><label for="share" data-ar="نسبة تحمّل المريض">Share of the patient</label><span class="with"><input id="share" type="number" min="0" max="100" value="20"><span class="unit">%</span></span></div>
+  <div class="field"><span class="label" data-ar="بطاقة التأمين">Insurance card</span><label class="drop"><i class="i i-upload" aria-hidden="true"></i><span data-ar="اختر ملفاً أو أفلته هنا">Choose a file or drop it here</span><small data-ar="PDF أو صورة، 10 ميغابايت كحد أقصى">PDF or picture, at most 10 MB</small><input class="sr" type="file" accept=".pdf,image/*"></label></div>
+  <label class="switch wide"><input type="checkbox" role="switch" checked><span data-ar="إرسال التذكيرات برسالة نصية">Send reminders by text message</span></label></div>
+<footer><a class="btn" href="hospital-dashboard.html" data-ar="رجوع">Back</a><button type="button" class="btn" data-toast="The draft was saved." data-toast-ar="تم حفظ المسودة."><span data-ar="حفظ كمسودة">Save as a draft</span></button><button class="btn primary"><span data-ar="حفظ ومتابعة">Save and continue</span></button></footer></section></form>
+<!-- /pattern -->
+<section class="card"><header><div><h2 data-ar="المريض">Patient</h2></div></header>
+<div class="stack"><div class="who"><span class="avatar" aria-hidden="true">AK</span><span><span data-ar="عائشة كريم">Aisha Karim</span><small>F-31005 · <span class="ltr">4 Mar 1988</span></small></span></div><div class="banner bad"><i class="i i-warn" aria-hidden="true"></i><div><b data-ar="حساسية: بنسلين">Allergy: penicillin</b></div></div><p class=quiet data-ar="يبقى الاسم وتاريخ الميلاد والتحذيرات ظاهرة أثناء التسجيل.">Name, birth date and warnings stay in view during the whole registration.</p></div>
+</section>
+</div>
+</main></div></div>
+</body>
+</html>

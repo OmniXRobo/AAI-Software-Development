@@ -125,6 +125,7 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
                                  "field": r.get("field", ""), "where": r.get("where", []), "roles": r.get("roles", ["*"]),
                                  "chart": r.get("chart", "bar" if r.get("group_by") else "figure"), "dashboard": r.get("dashboard", False)}
                       for r in bp.get("reports", [])}
+    out["reports"] |= _standard_reports(out)
     out["notifications"] = [{"event": x["event"], "roles": x["roles"], "text": x["text"], "text_ar": x.get("text_ar") or x["text"]}
                             for x in bp.get("notifications", [])]
     for name, (_, w) in flows.items():
@@ -132,6 +133,23 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
                                   "text_ar": f"{out['entities'][name]['label_ar']}: {_word(bp, t)['label_ar']}"}
                                  for t, s in w["transitions"].items() if s.get("notify")]
     return out
+
+
+def _standard_reports(app: dict[str, Any]) -> dict[str, Any]:
+    """A first page needs real figures. Where the blueprint names none, it counts the records and shows how many are in each state.
+    The server still asks for the right to read the table and counts only the records that a person may see."""
+    given, out = app["reports"].values(), {}
+    standard = {"field": "", "where": [], "dashboard": True, "measure": "count"}
+    seen = [(n, e) for n, e in app["entities"].items() if not e["screen"]["hidden"]]
+    figures = [r for r in given if r["dashboard"] and r["chart"] == "figure"]
+    if len(figures) < 3:  # what people work with counts more than lists of cities: tables with a workflow, then those with the most fields
+        counted = {r["entity"] for r in figures if r["measure"] == "count"}
+        first = sorted((x for x in seen if x[0] not in counted), key=lambda x: (not x[1]["workflow"], -len(x[1]["fields"])))[:4 - len(figures)]
+        out |= {f"{n}_total": {**standard, "label": e["plural"], "label_ar": e["plural_ar"], "entity": n, "group_by": "", "chart": "figure", "roles": e["access"]["read"]} for n, e in first}
+    for n, e in [x for x in seen if x[1]["workflow"]][:2]:
+        if not any(r["entity"] == n and r["group_by"] == "sys_state" for r in given):
+            out[f"{n}_states"] = {**standard, "label": f"{e['plural']} by state", "label_ar": f"{e['plural_ar']} حسب الحالة", "entity": n, "group_by": "sys_state", "chart": "bar", "roles": e["access"]["read"]}
+    return {k: r for k, r in out.items() if k not in app["reports"]}
 
 
 def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict[str, Any]:
@@ -146,7 +164,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             "precision": s.get("precision", 18 if s["type"] == "decimal" else 0), "scale": s.get("scale", 2 if s["type"] == "decimal" else 0),
             "values": [{"value": v, **_word(bp, str(v)), **{k: w for k, w in t.get("values", {}).get(str(v), {}).items() if w}} for v in s.get("values", [])],
             "default": s.get("default"), "unique": bool(s.get("unique")), "to": s.get("to", ""), "cascade": s.get("on_delete") == "cascade",
-            "read_roles": t.get("read_roles", ["*"]), "write_roles": t.get("write_roles", ["*"]), "filter_by": t.get("filter_by", {}),
+            "read_roles": t.get("read_roles", ["*"]), "write_roles": [] if t.get("read_only") else t.get("write_roles", ["*"]), "filter_by": t.get("filter_by", {}),
+            "choices": t.get("choices", {}).get("where", []), "sort": t.get("choices", {}).get("sort", ""), "descending": t.get("choices", {}).get("descending", False),
             "compute": t.get("compute"), "rollup": t.get("rollup"), "format": t.get("format", ""),
             "given": blueprint._given(bp, name, f)}
     texted = [f for f, s in fields.items() if s["type"] == "text" and not s["values"]]

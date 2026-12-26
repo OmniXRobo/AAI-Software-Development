@@ -31,7 +31,7 @@ one: **no real local model was used for this release**.
 | 9E Tables, saved views, export | none | Basic | Same | `aai/generators/react` | `test_generators.py` | P; very large tables not measured |
 | 9F Companies, notices, reports, import, file versions, languages | none | Partial | Same | `aai/generators` | `test_generators.py` | P |
 | 9F Multi-tenancy (optional) | none | Missing | None | | | **NI** |
-| 10 Visual designer | none | Missing | New | `aai/web/static/designer.js`, `aai/engineering/blueprint_edit.py` | `test_ui_designer.py`, `test_blueprint_edit.py` | P |
+| 10 Visual designer | none | Missing | New | `aai/web/static/designer*.js`, `aai/engineering/blueprint_edit.py`, `screen_layout.py`, `form_review.py`, `aai/generators/preview` | `test_ui_designer.py`, `test_blueprint_edit.py`, `test_ui_preview.py`, `test_form_review.py` | P |
 | 11 Incremental, conflicts, checkpoints | `aai/workspace` | Partial | Checksums | `aai/generators/output.py` | `test_generators.py` | P |
 | 12 Playwright | `aai/quality/system_test.py` | Basic | Tests in each application | `aai/generators/react/e2e/app.spec.ts` | quality gate | P; no video |
 | 12 JMeter: load, stress, spike | `aai/integrations/loadtest.py` | Basic | Plans, graphs, history | `aai/quality/performance.py` | `test_ui_performance.py`, `test_loadtest.py` | P |

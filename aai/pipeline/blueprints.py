@@ -12,13 +12,15 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..engineering import blueprint, workflow
+from ..engineering import blueprint, form_review, workflow
 from ..generators import BACKENDS, FRONT_OWN, definition
 from ..generators.stacks import STACKS, STANDARD, problems as stack_problems
+from ..ui_kit import design
 from . import criteria
 
 KEY = blueprint.KEY
 STORIES = "docs/aai/user_stories.json"
+SCREENS, THEME = "docs/aai/design_screens.json", "docs/aai/design_inputs/THEME.json"
 # What every generated application does with a table, a field, a step or a report of the blueprint.
 ABLE = re.compile(
     r"\b(creat|add|enter|register|record|sav|stor|edit|updat|chang|modif|correct|delet|remov|view|see|display|show|list|open|search|find|filter|sort|export|import|"
@@ -150,6 +152,18 @@ def fit(bp: dict[str, Any]) -> list[str]:
     return left_out
 
 
+def _design(ws: Path) -> dict[str, Any]:
+    """The look that was approved with the screens: what was chosen for the kind of business, then the organisation, then what people asked for."""
+    def load(name: str) -> dict[str, Any]:
+        try:
+            found = json.loads((ws / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+    screens = load(SCREENS)
+    return {**design.valid(screens.get("direction")), **design.valid(load(THEME)), **design.valid(screens.get("look"))}
+
+
 def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]:
     """A new draft: ``body``, ``taken`` (versions of the parts that were taken over), ``left_out`` and ``problems``."""
     pid = project["id"]
@@ -169,8 +183,13 @@ def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]
     bp = blueprint.merged(base, project={"name": project["name"]}, data_model=model, workflows={**(base or {}).get("workflows", {}), **flows}, facts={**keep, **new_facts} if new_facts else {})
     _statements(bp, stories(ws))
     bp.setdefault("stack", dict(STANDARD))
+    if "design" not in bp and (look := _design(ws)):
+        bp["design"] = look
     _complete(bp)
     left_out = fit(bp)
+    refused = any(a["id"] == "AS-FORMS" and a.get("status") == "rejected" for a in bp.get("assumptions", []))
+    if not refused and not blueprint.problems(bp) and (arranged := form_review.sensible(bp)):
+        _assume(bp, "AS-FORMS", f"AAI arranged the forms of {', '.join(blueprint.words(n) for n in arranged)} itself: sections, controls and examples. Only what people see, not the data.", arranged, "low")
     return {"body": bp, "taken": {k: m["version"] for k, m in now.items()} | {f"rule {k}": r["version"] for k, r in facts.items()}, "left_out": left_out,
             "problems": blueprint.problems(bp)}
 

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="premium">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purchase order</title>
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="look-erp.css">
+<link rel="stylesheet" href="../aai-ui.css">
+<script src="../aai-ui.js"></script>
+</head>
+<body>
+<a class="skip" href="#content" data-ar="انتقل إلى المحتوى">Skip to the content</a>
+<div class="app" id="top">
+<!-- pattern: menu | The side menu with groups, icons, a folded submenu, counters and the current page (class 'app top' puts it across the top) -->
+<aside class="rail" id="rail"><a class="brand" href="#top"><span class="mark"><i class="i i-box" aria-hidden="true"></i></span><span><span data-ar="صناعات النور">Noor Industries</span><small data-ar="المشتريات">Purchasing</small></span></a>
+<nav aria-label="Main menu" data-ar-label="القائمة الرئيسية"><ul>
+<li><a href="#overview"><i class="i i-dashboard" aria-hidden="true"></i><span data-ar="نظرة عامة">Overview</span></a></li>
+<li><a href="#work"><i class="i i-inbox" aria-hidden="true"></i><span data-ar="قائمة العمل">Work list</span><span class="count">5</span></a></li>
+</ul><h2 data-ar="المشتريات">Purchasing</h2><ul>
+<li><a href="#requests"><i class="i i-file" aria-hidden="true"></i><span data-ar="الطلبات">Requests</span></a></li>
+<li><a href="erp-purchase-order.html" aria-current="page"><i class="i i-cart" aria-hidden="true"></i><span data-ar="أوامر الشراء">Purchase orders</span></a></li>
+<li><a href="#receipts"><i class="i i-box" aria-hidden="true"></i><span data-ar="استلام البضائع">Goods receipts</span></a></li>
+<li><a href="#suppliers"><i class="i i-building" aria-hidden="true"></i><span data-ar="الموردون">Suppliers</span></a></li>
+</ul><h2 data-ar="المالية">Finance</h2><ul>
+<li><details><summary><i class="i i-money" aria-hidden="true"></i><span data-ar="الفواتير">Invoices</span><i class="i i-down" aria-hidden="true"></i></summary><ul><li><a href="#open"><span data-ar="فواتير مفتوحة">Open invoices</span></a></li><li><a href="#paid"><span data-ar="فواتير مدفوعة">Paid invoices</span></a></li></ul></details></li>
+<li><a href="#budgets"><i class="i i-report" aria-hidden="true"></i><span data-ar="الميزانيات">Budgets</span></a></li>
+</ul></nav>
+<p class="foot" data-ar="بيانات توضيحية">Sample data</p></aside>
+<!-- /pattern -->
+<div>
+<!-- pattern: top-bar | The bar above every page: search, theme, language, notifications, help, person -->
+<header class="topbar"><button type="button" class="btn icon plain burger" aria-label="Menu" data-ar-label="القائمة" aria-expanded="false" aria-controls="rail"><i class="i i-menu" aria-hidden="true"></i></button>
+<form class="search" role="search"><label class="with"><i class="i i-search" aria-hidden="true"></i><input class="input" type="search" aria-label="Search documents, suppliers, items" placeholder="Search documents, suppliers, items" data-ar-label="ابحث عن مستند أو مورد أو صنف" data-ar-placeholder="ابحث عن مستند أو مورد أو صنف"></label></form>
+<!-- pattern: theme-and-language | Theme and language menus for the top bar; aai-ui.js remembers the choice -->
+<details class="menu"><summary class="btn icon plain" aria-label="Theme" data-ar-label="المظهر"><i class="i i-theme" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-theme="light"><i class="swatch light" aria-hidden="true"></i><span data-ar="فاتح">Light</span></button><button type="button" class="item" data-set-theme="dark"><i class="swatch dark" aria-hidden="true"></i><span data-ar="داكن">Dark</span></button><button type="button" class="item" data-set-theme="premium"><i class="swatch premium" aria-hidden="true"></i><span data-ar="مميز">Premium</span></button></div></details>
+<details class="menu"><summary class="btn icon plain" aria-label="Language" data-ar-label="اللغة"><i class="i i-language" aria-hidden="true"></i></summary><div class="panel">
+<button type="button" class="item" data-set-lang="en"><span lang="en">English</span></button><button type="button" class="item" data-set-lang="ar"><span lang="ar">العربية</span></button></div></details>
+<!-- /pattern -->
+<details class="menu"><summary class="btn icon plain" aria-label="Notifications: 2 new" data-ar-label="الإشعارات: 2 جديد"><i class="i i-bell" aria-hidden="true"></i><span class="dot"></span></summary><div class="panel wide"><h2 data-ar="الإشعارات">Notifications</h2>
+<ul class="list"><li><i class="i i-clock" aria-hidden="true"></i><div><span data-ar="أمر الشراء PO-1187 بانتظارك">PO-1187 waits for you</span><small style=display:block data-ar="قبل 30 دقيقة">30 minutes ago</small></div></li><li><i class="i i-box" aria-hidden="true"></i><div><span data-ar="تم استلام بضاعة PO-1179">Goods received for PO-1179</span><small style=display:block data-ar="قبل ساعتين">2 hours ago</small></div></li></ul></div></details>
+<details class="menu"><summary class="btn plain who"><span class="avatar" aria-hidden="true">HK</span><span><span data-ar="هدى كريم">Huda Karim</span></span></summary><div class="panel"><a class="item" href="#account"><i class="i i-user" aria-hidden="true"></i><span data-ar="حسابي">My account</span></a><a class="item" href="#help"><i class="i i-help" aria-hidden="true"></i><span data-ar="المساعدة">Help</span></a><hr><a class="item" href="sign-in.html"><i class="i i-logout" aria-hidden="true"></i><span data-ar="تسجيل الخروج">Sign out</span></a></div></details></header>
+<!-- /pattern -->
+<main class="page" id="content" tabindex="-1">
+<div class="head"><div><nav aria-label="Path" data-ar-label="المسار"><ol class="crumbs"><li><span data-ar="المشتريات">Purchasing</span></li><li><span data-ar="أوامر الشراء">Purchase orders</span></li><li><span data-ar="PO-1187">PO-1187</span></li></ol></nav><h1 data-ar="أمر الشراء PO-1187">Purchase order PO-1187</h1><p data-ar="شركة الخليج لتجارة الأنابيب، لمحطة الضخ">Gulf Pipe Trading, for the pump station</p></div><div class="row"><button type="button" class="btn" data-toast="Use the print window of the browser." data-toast-ar="استخدم نافذة الطباعة في المتصفح."><i class="i i-print" aria-hidden="true"></i><span data-ar="طباعة">Print</span></button><button type="button" class="btn" data-open="back"><span data-ar="إعادة">Send back</span></button><button type="button" class="btn primary" data-toast="PO-1187 was approved and goes to issue." data-toast-ar="تمت الموافقة على PO-1187 وسيتم إصداره."><i class="i i-check" aria-hidden="true"></i><span data-ar="موافقة">Approve</span></button></div></div>
+<!-- pattern: workflow | All states of a process with the current one; show only the actions that this person may take now -->
+<section class="card"><ol class="flow" tabindex="0" aria-label="State of the order" data-ar-label="حالة الأمر"><li class=done><span data-ar="مسودة">Draft</span></li><li class=done><span data-ar="مقدَّم">Submitted</span></li><li class=done><span data-ar="المدير">Manager</span></li><li aria-current=step><span data-ar="المالية">Finance</span></li><li><span data-ar="معتمد">Approved</span></li><li><span data-ar="صادر">Issued</span></li><li><span data-ar="مكتمل">Completed</span></li></ol></section>
+<!-- /pattern -->
+<div class="cols wide-start">
+<div class="stack" style="gap:1.2rem">
+<!-- pattern: record-facts | The fields of one record for reading -->
+<section class="card"><header><div><h2 data-ar="الأمر">Order</h2></div><span class="chip warn" data-ar="بانتظار المالية">Waits for finance</span></header>
+<dl class="facts"><div><dt data-ar="المورد">Supplier</dt><dd data-ar="الخليج لتجارة الأنابيب">Gulf Pipe Trading</dd></div><div><dt data-ar="مركز التكلفة">Cost centre</dt><dd>4100</dd></div><div><dt data-ar="التسليم">Delivery</dt><dd><span class="ltr">12 Jan 2027</span></dd></div><div><dt data-ar="الدفع">Payment</dt><dd data-ar="30 يوماً">30 days</dd></div></dl>
+</section>
+<!-- /pattern -->
+<section class="card flush"><header><h2 data-ar="البنود">Lines</h2></header><div class="scroll"><table class="cards" id="lines" data-table>
+ <thead><tr><th scope="col" data-ar="الصنف">Item</th><th scope="col" class="end" data-ar="الكمية">Quantity</th><th scope="col" class="end" data-ar="السعر، درهم">Price, AED</th><th scope="col" class="end" data-ar="المبلغ، درهم">Amount, AED</th></tr></thead>
+ <tbody>
+  <tr><td><span data-ar="أنبوب فولاذ 40 مم">Steel pipe 40 mm</span></td><td class="end">120</td><td class="end">85.00</td><td class="end">10,200.00</td></tr>
+  <tr><td><span data-ar="صمام DN50">Valve DN50</span></td><td class="end">24</td><td class="end">310.00</td><td class="end">7,440.00</td></tr>
+  <tr><td><span data-ar="طقم موانع تسرب">Seal set</span></td><td class="end">60</td><td class="end">18.50</td><td class="end">1,110.00</td></tr>
+  <tr><td><b data-ar="الإجمالي">Total</b></td><td class="end"></td><td class="end"></td><td class="end"><b>18,750.00</b></td></tr>
+ </tbody>
+</table></div></section>
+</div>
+<div class="stack" style="gap:1.2rem">
+<section class="card"><header><div><h2 data-ar="ميزانية 4100">Budget of 4100</h2></div></header>
+<div class="stack"><strong class="num" style="font-size:1.6rem">AED 61,250</strong><span class="meter" role="img" aria-label="69 percent used" data-ar-label="تم استخدام 69 بالمئة"><i style="inline-size:69%"></i></span><p class=quiet data-ar="المتبقي من 200,000 لهذا العام. هذا الأمر يستهلك 18,750.">Left of 200,000 for the year. This order takes 18,750.</p></div>
+</section>
+<!-- pattern: history | Who did what and when, newest first -->
+<section class="card"><header><div><h2 data-ar="سجل الموافقات">Approval history</h2></div></header>
+<ol class="trail"><li class="now"><b data-ar="بانتظار المالية">Waits for finance</b><small style="display:block"><span data-ar="هدى كريم، منذ 19 ديسمبر 2026">Huda Karim, since 19 Dec 2026</span></small></li><li class="done"><b data-ar="وافق المدير">Approved by the manager</b><small style="display:block"><span data-ar="فيصل عامر">Faisal Amer</span> · <span class="ltr">19 Dec 2026, 16:05</span></small><p data-ar="مطلوب لمحطة الضخ.">Needed for the pump station.</p></li><li class="done"><b data-ar="تم التقديم">Submitted</b><small style="display:block"><span data-ar="رنا سامي">Rana Sami</span> · <span class="ltr">19 Dec 2026, 11:20</span></small></li><li class="done"><b data-ar="تم الإنشاء">Created</b><small style="display:block"><span data-ar="رنا سامي">Rana Sami</span> · <span class="ltr">19 Dec 2026, 10:42</span></small></li></ol>
+</section>
+<!-- /pattern -->
+</div></div>
+<!-- pattern: dialog | A question before something happens that others notice; the safe button stands first -->
+<dialog id="back" aria-labelledby="back-title"><header><h2 id="back-title" data-ar="إعادة الأمر PO-1187؟">Send PO-1187 back?</h2><button type="button" class="btn icon plain" data-close aria-label="Close" data-ar-label="إغلاق"><i class="i i-close" aria-hidden="true"></i></button></header>
+  <div class="field must"><label for="why" data-ar="ما الذي يجب تغييره">What must change</label><textarea id="why" aria-describedby="why-help" required rows="3"></textarea><small id="why-help" data-ar="سيصل هذا النص إلى رنا سامي.">Rana Sami gets this text.</small></div>
+<footer><button type="button" class="btn" data-close><span data-ar="إلغاء">Cancel</span></button><button type="button" class="btn danger" data-close data-toast="PO-1187 was sent back." data-toast-ar="تمت إعادة PO-1187."><span data-ar="إعادة">Send back</span></button></footer></dialog>
+<!-- /pattern -->
+</main></div></div>
+</body>
+</html>
