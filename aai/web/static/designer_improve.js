@@ -69,7 +69,7 @@
       place.replaceChildren(...[
         note ? h("p", { class: "notice", testid: "im-model-note" }, note) : null,
         h("details", { class: "card", open: !open.length }, h("summary", { testid: "im-checks" }, `${t("i_checks")}: ${num(now.checks.filter((c) => c.good).length)} / ${num(now.checks.length)}`), h("ul", { class: "im-checks" }, now.checks.map((c) => h("li", {}, h("span", { class: `pill ${c.good ? "ok" : "s-needs_attention"}` }, t(c.good ? "i_good" : "i_could")), " ", S.lang === "ar" ? c.title_ar : c.title)))),
-        open.length ? h("div", { class: "row" }, accept, button(t("i_all"), "im-all", all(open.filter((c) => c.kind === "look")), "small"), button(t("i_clear"), "im-none", all([]), "small")) : h("p", { class: "notice ok", testid: "im-nothing" }, t("i_nothing")),
+        open.length ? h("div", { class: "row im-do" }, accept, button(t("i_all"), "im-all", all(open.filter((c) => c.kind === "look")), "small"), button(t("i_clear"), "im-none", all([]), "small")) : h("p", { class: "notice ok", testid: "im-nothing" }, t("i_nothing")),
         group("look"), group("data"),
         open.length ? h("div", { class: "im-both" }, h("section", {}, h("h4", {}, t("i_before")), before), h("section", {}, h("h4", {}, t("i_after")), after)) : null].filter(Boolean));
       said();
