@@ -55,7 +55,9 @@ export class Text {
   }
 
   say(word: Word, values: { n?: string | number; m?: string | number } = {}): string {
-    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', String(values.n ?? '')).replace('{m}', String(values.m ?? ''))
+    // In an Arabic sentence a Latin name keeps its own direction, otherwise it mixes with the date beside it.
+    const own = (x: string | number = '') => (this.language === 'ar' && typeof x === 'string' && x ? `\u2068${x}\u2069` : String(x))
+    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', own(values.n)).replace('{m}', own(values.m))
   }
 
   /** The word when there is one, otherwise the text itself. */

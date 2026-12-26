@@ -183,7 +183,6 @@ function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => 
                 <summary><Icon name={p.icon} />{p.label}<Icon name="down" /></summary><ul>{p.entries.map(line)}</ul>
               </details>))}
         </nav>
-        <p className="foot" dir="auto">{meta.person.roles.map(r => (meta.roles[r] ? text.label(meta.roles[r]!) : r).replaceAll('_', ' ')).join(', ') || meta.person.name}</p>
       </div>
       {open && <div className="veil" onClick={() => setOpen(false)} />}
       <div className="body">

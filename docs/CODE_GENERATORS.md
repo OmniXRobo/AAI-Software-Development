@@ -9,13 +9,14 @@
 | `definition.py` | What the application needs to know, worked out from the blueprint; the same for every language |
 | `laravel.py`, `spring.py`, `aspnet.py` + folders | Server part. Same addresses, data and answers in all three |
 | `react/` | The one user interface: English and Arabic (right to left), forms, tables, saved views, dashboard, workflow actions, attachments |
+| `aai/ui_kit` | The look of the user interface, see [UI_UX_ENGINE.md](UI_UX_ENGINE.md) |
 | `extras.py` | OpenAPI description, documents, JMeter plans, backup scripts |
 | `output.py` | Writes into the project and protects changes of people |
 | `conformance.py` | Black-box checks of a running application |
 | `serve.py` | Starts an application for the checks |
 | `references.py` | HRMS, procurement, visa CRM |
 
-An application has about 70 to 95 files: server, front end, migrations, rules and workflows with their tests, `docs/`, `docs/openapi.json`,
+An application has about 80 to 105 files: server, front end, migrations, rules and workflows with their tests, `docs/`, `docs/openapi.json`,
 `scripts/backup.*`, `tests/load/*.jmx`.
 
 ## Generating again

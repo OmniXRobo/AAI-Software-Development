@@ -311,7 +311,7 @@ def test_full_lifecycle_to_production(factory, fake_server, env):
     redo = f.orchestrator.task(stage(f, p, "ui_ux")["task_id"])
     assert "save button on the right" in redo["instructions"] and "upload-1-1.png" in redo["instructions"]
     page, doc = ((ws / "docs/aai" / x).read_text(encoding="utf-8") for x in ("mockups/trip-create.html", "UI_UX_DESIGN.md"))
-    assert ".bar{justify-content:flex-end}" in page and "font-family:Dubai," in page and "#0b3d91" in page
+    assert ".acts{justify-content:flex-end}" in page and "--font: 'Dubai'," in page and "#0b3d91" in page
     assert "cannot show it: use our logo" in doc
     approve(f, p, "approve_design", users["ui_ux_designer"])
     assert status(f, p)["technology"] == "pending"  # still waiting for the test track
