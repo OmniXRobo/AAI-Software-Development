@@ -20,7 +20,8 @@
     d_event: "When", d_who: "Who is told", d_message: "Message (English)", d_message_ar: "Message (Arabic)", d_notices: "Notifications", d_entity: "Table", d_json: "Edit as JSON", d_json_bad: "This is not correct JSON, so it was not taken over.", d_rule_from: "Where the value comes from", d_own_field: "Field of this table",
     d_inherits: "Also has the rights of", d_matrix: "Who may do what", d_matrix_note: "C create, R read, U change, D delete. A dotted letter comes from another role.", d_scope: "Which records", d_no_limit: "All records", d_restricted: "Fields with limits", d_everybody: "Everybody who is signed in",
     d_api_note: "These addresses follow from the tables and workflows. Their full description is written into the application as OpenAPI.", d_links_out: "Connections to other systems", d_links_note: "AAI writes them down as requirements. The development agent builds them; nothing connects to another system by itself.",
-    d_also: "This went or changed too", d_drawing: "Drawing", d_settings: "Settings of this table", d_menu_note: "The order here is the order in the menu.", d_no_group: "In no group (at the end of the menu)", d_calc_tag: "calculated", d_total_tag: "total", d_locked_tag: "limited", d_moves: "Moves", 
+    d_also: "This went or changed too", d_drawing: "Drawing", d_settings: "Settings of this table", d_menu_note: "The order here is the order in the menu.", d_no_group: "In no group (at the end of the menu)", d_calc_tag: "calculated", d_total_tag: "total", d_locked_tag: "limited", d_moves: "Moves",
+    d_shortest: "Shortest text", d_widget: "Control", d_hint: "Example in the empty field (English)", d_hint_ar: "Example in the empty field (Arabic)", d_show_if: "Only shown when", d_offers: "Only offer records where", d_by_name: "By name", d_read_only: "Nobody changes it here",
   });
   Object.assign(window.I18N.ar, {
     d_tables: "الجداول", d_screens: "الشاشات", d_menu: "القائمة", d_dash: "لوحة المعلومات والتقارير", d_flows: "مسارات العمل", d_rules: "قواعد العمل", d_roles: "الأدوار والصلاحيات", d_api: "الواجهة البرمجية والاتصالات",
@@ -36,11 +37,12 @@
     d_inherits: "له أيضاً حقوق", d_matrix: "من يستطيع ماذا", d_matrix_note: "C إنشاء، R قراءة، U تغيير، D حذف. الحرف المنقّط يأتي من دور آخر.", d_scope: "أي سجلات", d_no_limit: "كل السجلات", d_restricted: "حقول محدودة", d_everybody: "كل من سجّل الدخول",
     d_api_note: "تنتج هذه العناوين من الجداول ومسارات العمل، ويُكتب وصفها الكامل في التطبيق بصيغة OpenAPI.", d_links_out: "اتصالات بأنظمة أخرى", d_links_note: "يسجلها AAI كمتطلبات ويبنيها وكيل التطوير، ولا يتصل شيء بنظام آخر من تلقاء نفسه.",
     d_also: "أُزيل أو تغيّر أيضاً", d_drawing: "الرسم", d_settings: "إعدادات هذا الجدول", d_menu_note: "الترتيب هنا هو الترتيب في القائمة.", d_no_group: "دون مجموعة (في آخر القائمة)", d_calc_tag: "محسوب", d_total_tag: "مجموع", d_locked_tag: "محدود", d_moves: "الانتقالات",
+    d_shortest: "أقصر نص", d_widget: "عنصر الإدخال", d_hint: "مثال في الحقل الفارغ (بالإنجليزية)", d_hint_ar: "مثال في الحقل الفارغ (بالعربية)", d_show_if: "يظهر فقط عندما", d_offers: "اعرض فقط السجلات التي", d_by_name: "حسب الاسم", d_read_only: "لا يغيّره أحد هنا",
   });
   Object.assign(window.LABEL_EN, { multiply: "Multiply", add: "Add", subtract: "Subtract", count: "Number of records", sum: "Sum", average: "Average", minimum: "Smallest", maximum: "Largest", bar: "Bars", figure: "One figure", own: "Own records", branch: "Own branch", company: "Own company",
-    currency: "Amount of money", percent: "Percent", phone: "Telephone", multiline: "Long text", reference: "Choice from another table", text: "Text", decimal: "Number with decimals", integer: "Whole number", "department": "Department" });
+    currency: "Amount of money", percent: "Percent", phone: "Telephone", multiline: "Long text", reference: "Choice from another table", text: "Text", decimal: "Number with decimals", integer: "Whole number", dropdown: "List that opens", radio: "One choice, all visible", buttons: "Buttons side by side", switch: "Switch", checkbox: "Tick box", time: "Time of day", "department": "Department" });
   Object.assign(window.LABEL_AR, { multiply: "ضرب", add: "جمع", subtract: "طرح", count: "عدد السجلات", sum: "المجموع", average: "المتوسط", minimum: "الأصغر", maximum: "الأكبر", bar: "أعمدة", figure: "رقم واحد", own: "سجلاته فقط", branch: "فرعه", company: "شركته", department: "القسم", all: "الكل",
-    currency: "مبلغ مالي", percent: "نسبة مئوية", phone: "هاتف", multiline: "نص طويل", email: "بريد إلكتروني", url: "عنوان ويب", reference: "اختيار من جدول آخر", text: "نص", decimal: "رقم عشري", integer: "رقم صحيح", table: "جدول", create: "إنشاء", update: "تغيير", delete: "حذف", read: "قراءة",
+    currency: "مبلغ مالي", percent: "نسبة مئوية", phone: "هاتف", multiline: "نص طويل", email: "بريد إلكتروني", url: "عنوان ويب", reference: "اختيار من جدول آخر", text: "نص", decimal: "رقم عشري", integer: "رقم صحيح", dropdown: "قائمة منسدلة", radio: "اختيار واحد مع عرض الكل", buttons: "أزرار متجاورة", switch: "مفتاح تشغيل", checkbox: "مربع اختيار", time: "وقت", table: "جدول", create: "إنشاء", update: "تغيير", delete: "حذف", read: "قراءة",
     operation: "العملية", method: "الطريقة", path: "العنوان", field: "الحقل" });
 
   const TYPES = ["text", "integer", "decimal", "boolean", "date", "datetime", "reference"], NUMBERS = ["integer", "decimal"];
@@ -69,6 +71,7 @@
   /* A zone shows a list of the draft. ``get`` gives the list, ``set`` stores another one; both run inside a change. */
   let held = null;
   function move(d, from, index, to, at) {
+    if (from.make) { from.make(index, to, at); return; } // something new from the library
     d.change(() => {
       const a = [...from.get()], [x] = a.splice(index, 1);
       if (from === to) { a.splice(at > index ? at - 1 : at, 0, x); from.set(a); return; }
@@ -106,8 +109,8 @@
   }
   const mover = (d, zone, index) => (d.readonly || index < 0 ? null : h("div", { class: "row" }, button(t("d_up"), "ds-up", () => { if (index > 0) move(d, zone, index, zone, index - 1); }, "small"), button(t("d_down"), "ds-down", () => { if (index < zone.get().length - 1) move(d, zone, index, zone, index + 2); }, "small")));
   /* A tile that opens the panel. */
-  const tile = (cls, on, open, testid, ...kids) => h("div", { class: `${cls}${on ? " on" : ""}`, tabindex: "0", role: "button", "aria-pressed": String(on), testid, onclick: (e) => { e.stopPropagation(); open(); },
-    onkeydown: (e) => { if (e.target === e.currentTarget && !e.altKey && ["Enter", " "].includes(e.key)) { e.preventDefault(); open(); } } }, kids);
+  const tile = (cls, on, open, testid, ...kids) => h("div", { class: `${cls}${on ? " on" : ""}`, tabindex: "0", role: "button", "aria-pressed": String(on), testid, onclick: (e) => { e.stopPropagation(); open(e); },
+    onkeydown: (e) => { if (e.target === e.currentTarget && !e.altKey && ["Enter", " "].includes(e.key)) { e.preventDefault(); open(e); } } }, kids);
 
   // ---------------- names ----------------
   function newName(title, taken, more) {
@@ -155,18 +158,39 @@
       line(d, t("d_label"), x.label, set("label"), { testid: "ds-label", dir: "ltr" }), line(d, t("d_label_ar"), x.label_ar, set("label_ar"), { testid: "ds-label-ar", dir: "rtl", lang: "ar" }),
       pick(d, t("d_type"), TYPES.map((v) => [v, label(v)]), spec.type, changeType, { testid: "ds-type" }),
       spec.type === "reference" ? pick(d, t("d_links"), ents.map((e) => [e, entName(d, e)]), spec.to, (v) => { own[f].to = v; delete part(d, "fields", n, f).filter_by; tidy(d, n, f); }, { testid: "ds-to" }) : null,
-      spec.type === "text" ? line(d, t("d_length"), spec.length, raw("length", amount), { type: "number", min: 1, testid: "ds-length" }) : null,
+      spec.type === "text" ? h("div", { class: "two" }, line(d, t("d_length"), spec.length, raw("length", amount), { type: "number", min: 1, testid: "ds-length" }), line(d, t("d_shortest"), spec.min, raw("min", amount), { type: "number", min: 0, testid: "ds-shortest" })) : null,
       NUMBERS.includes(spec.type) ? h("div", { class: "two" }, line(d, t("d_min"), spec.min, raw("min", amount), { type: "number", step: "any" }), line(d, t("d_max"), spec.max, raw("max", amount), { type: "number", step: "any" })) : null,
       tick(d, t("d_required"), spec.required, raw("required"), "ds-required"), tick(d, t("d_unique"), spec.unique, raw("unique")), tick(d, t("d_personal"), spec.personal, raw("personal")),
       ["text", "integer"].includes(spec.type) ? line(d, t("d_values"), (spec.values || []).join(", "), (v) => { put(own[f], "values", list(v).map((i) => (spec.type === "integer" ? amount(i) : i))); const y = facts(d, n, f).values; if (y) Object.keys(y).filter((k) => !list(v).includes(k)).forEach((k) => delete y[k]); }, { testid: "ds-values", dir: "ltr" }) : null,
+      widgetsOf(spec).length ? pick(d, t("d_widget"), widgetsOf(spec).map((v, i) => [i ? v : "", label(v)]), x.widget, set("widget"), { testid: "ds-widget" }) : null,
+      spec.type === "reference" ? null : start(d, n, f, own, raw, amount),
+      line(d, t("d_hint"), x.hint, set("hint"), { testid: "ds-hint", dir: "ltr", maxlength: 120 }), line(d, t("d_hint_ar"), x.hint_ar, set("hint_ar"), { dir: "rtl", lang: "ar", maxlength: 120 }),
       ["text", "integer", "decimal"].includes(spec.type) ? pick(d, t("d_format"), [["", "–"], ...(spec.type === "text" ? ["multiline", "email", "phone", "url"] : ["currency", "percent"]).map((v) => [v, label(v)])], x.format, set("format"), { testid: "ds-format" }) : null,
       parents.length ? pick(d, t("d_depends"), [["", "–"], ...parents.map(([p]) => [p, fieldName(d, n, p)])], Object.keys(x.filter_by || {})[0], (v) => set("filter_by")(v ? { [v]: parents.find(([p]) => p === v)[1] } : ""), { testid: "ds-depends" }) : null,
+      spec.type === "reference" && ent(d, spec.to) ? choicesPanel(d, n, f, spec, x) : null,
       NUMBERS.includes(spec.type) ? pick(d, t("d_calc"), [["", "–"], ...["multiply", "add", "subtract"].map((v) => [v, label(v)]), ...(children.length ? [["total", t("d_total_of")]] : [])], calc, setCalc, { testid: "ds-calc" }) : null,
       x.compute ? h("fieldset", {}, h("legend", {}, t("d_calc_from")), Object.entries(own).filter(([k, s]) => k !== f && NUMBERS.includes(s.type)).map(([k]) => tick(d, fieldName(d, n, k), x.compute.fields.includes(k), (on) => { const y = facts(d, n, f).compute; y.fields = on ? [...y.fields, k] : y.fields.filter((i) => i !== k); }))) : null,
       x.rollup ? pick(d, t("d_total_of"), children.flatMap(([e, l]) => [[`${e}|${l}|`, `${entName(d, e)}: ${label("count")}`], ...Object.entries(ent(d, e).fields).filter(([, s]) => NUMBERS.includes(s.type)).map(([c]) => [`${e}|${l}|${c}`, `${entName(d, e)}: ${fieldName(d, e, c)}`])]),
         `${x.rollup.entity}|${x.rollup.link}|${x.rollup.field || ""}`, (v) => { const [entity, link, c] = v.split("|"); facts(d, n, f).rollup = { entity, link, ...(c ? { field: c, fn: "sum" } : { fn: "count" }) }; }, { testid: "ds-rollup" }) : null,
       line(d, t("d_help"), x.help, set("help"), { dir: "ltr" }), line(d, t("d_help_ar"), x.help_ar, set("help_ar"), { dir: "rtl", lang: "ar" }),
-      roleChoice(d, t("d_read"), x.read_roles || [], set("read_roles"), { note: t("d_all_who"), testid: "ds-read-roles" }), roleChoice(d, t("d_write"), x.write_roles || [], set("write_roles"), { testid: "ds-write-roles" }));
+      conditions(d, n, x.show_if || [], set("show_if"), { title: t("d_show_if"), except: f, state: false, testid: "ds-show-if" }),
+      tick(d, t("d_read_only"), x.read_only, (v) => { const y = part(d, "fields", n, f); put(y, "read_only", v); if (v) delete y.write_roles; tidy(d, n, f); }, "ds-read-only"),
+      roleChoice(d, t("d_read"), x.read_roles || [], set("read_roles"), { note: t("d_all_who"), testid: "ds-read-roles" }), x.read_only ? null : roleChoice(d, t("d_write"), x.write_roles || [], set("write_roles"), { testid: "ds-write-roles" }));
+  }
+  /* The controls that fit a field, the standard one first: the same list as aai/engineering/screen_layout.py. */
+  const widgetsOf = (s) => (s.type === "boolean" ? ["dropdown", "switch", "checkbox", "radio"] : (s.values || []).length ? ["dropdown", "radio", "buttons"] : s.type === "text" ? ["text", "time"] : []);
+  function start(d, n, f, own, raw, amount) {
+    const s = own[f], values = s.type === "boolean" ? ["true", "false"] : s.values, turn = (v) => (s.type === "boolean" ? v === "true" : NUMBERS.includes(s.type) ? amount(v) : v);
+    // false and 0 are values too, so this does not go through put().
+    const store = (v) => { if (v === "") delete own[f].default; else own[f].default = turn(v); };
+    return values && values.length ? pick(d, t("d_default"), [["", "–"], ...values.map((v) => [String(v), s.type === "boolean" ? label(v === "true" ? "yes" : "no") : words(v)])], s.default === undefined ? "" : String(s.default), store, { testid: "ds-default" })
+      : s.type === "datetime" ? null : line(d, t("d_default"), s.default, store, { testid: "ds-default", type: s.type === "date" ? "date" : "text" });
+  }
+  /* What a list offers and in which order. The server applies it too, so nobody can choose something else. */
+  function choicesPanel(d, n, f, spec, x) {
+    const c = x.choices || {}, set = (k) => (v) => { const y = part(d, "fields", n, f, "choices"); put(y, k, v); if (!y.sort) delete y.descending; if (!Object.keys(y).length) { delete d.body.fields[n][f].choices; tidy(d, n, f); } };
+    return h("div", {}, conditions(d, spec.to, c.where || [], set("where"), { title: t("d_offers"), testid: "ds-choices" }),
+      pick(d, t("d_sort"), [["", t("d_by_name")], ...Object.keys(ent(d, spec.to).fields).map((k) => [k, fieldName(d, spec.to, k)])], c.sort, set("sort"), { testid: "ds-choices-sort" }), c.sort ? tick(d, t("d_descending"), c.descending, set("descending")) : null);
   }
 
   async function addField(d, n, after) {
@@ -223,53 +247,8 @@
     box.append(h("div", { class: "ds" }, h("aside", { class: "card ds-side" }, h("h4", {}, t("d_tables")), names, act(d, t("d_add_table"), "ds-add-table", addTable)), canvas, panel));
   }
 
-  // ---------------- screens ----------------
   /* Rights of a role with everything it takes over, to show a screen as that role sees it. */
   const withInherited = (d, role) => { const seen = new Set(), add = (r) => { if (seen.has(r)) return; seen.add(r); ((d.body.roles.find((x) => x.key === r) || {}).inherits || []).forEach(add); }; add(role); return seen; };
-  function screens(d, box) {
-    const n = chosenTable(d);
-    if (!n) { box.append(h("div", { class: "card" }, empty())); return; }
-    const view = d.sel.view || "form", all = Object.keys(ent(d, n).fields), screen = () => (d.body.screens || {})[n] || {};
-    const sections = () => (screen().sections || []).length ? screen().sections : [{ title: "", fields: all, columns: 2, whole: true }];
-    const own = () => { const s = part(d, "screens", n); if (!(s.sections || []).length) s.sections = [{ title: entFacts(d, n).label || words(n), ...(entFacts(d, n).label_ar ? { title_ar: entFacts(d, n).label_ar } : {}), fields: [...all], columns: 2 }]; return s.sections; };
-    const columns = () => screen().columns && screen().columns.length ? screen().columns : all.filter((f) => facts(d, n, f).format !== "multiline").slice(0, 7);
-    const rights = d.sel.role ? withInherited(d, d.sel.role) : null, open = (names) => !rights || !names || !names.length || names.some((r) => rights.has(r));
-    const zones = sections().map((s, i) => ({ group: "place", get: () => sections()[i].fields, set: (a) => { own()[i].fields = a; } }));
-    const placed = () => new Set(sections().flatMap((s) => s.fields));
-    const palette = view === "form" ? { group: "place", get: () => all.filter((f) => !placed().has(f)), set: () => {} } : { group: "place", get: () => all.filter((f) => !columns().includes(f)), set: () => {} };
-    const listZone = { group: "place", get: () => [...columns()], set: (a) => put(part(d, "screens", n), "columns", a) };
-    const choose = (f) => { d.sel.field = f; d.sel.section = null; d.draw(); };
-    const mock = (f) => { const s = ent(d, n).fields[f], x = facts(d, n, f), text = x.compute || x.rollup ? "—" : s.values ? ((x.values || {})[s.values[0]] ? said(x.values[s.values[0]], s.values[0]) : words(s.values[0])) : s.type === "reference" ? `${entName(d, s.to)}…` : "";
-      return h("span", { class: `ds-mock ${s.type}${x.format === "multiline" ? " tall" : ""}${s.values || s.type === "reference" ? " choice" : ""}${x.compute || x.rollup || !open(x.write_roles) ? " off" : ""}` }, s.type === "boolean" ? "" : text); };
-    const canvas = h("div"), panel = h("aside", { class: "card ds-panel" });
-    d.paint = () => {
-      const notes = (f) => { const s = ent(d, n).fields[f], x = facts(d, n, f); return [...Object.keys(x.filter_by || {}).map((p) => `↳ ${fieldName(d, n, p)}`), x.compute ? t("d_calc_tag") : "", x.rollup ? t("d_total_tag") : "", x.read_roles ? t("d_locked_tag") : "", s.personal ? label("personal") : ""].filter(Boolean).join(" · "); };
-      const one = (zone, f, i) => item(d, zone, i, tile(`ds-cell${facts(d, n, f).format === "multiline" ? " wide" : ""}${open(facts(d, n, f).read_roles) ? "" : " unseen"}`, d.sel.field === f, () => choose(f), `ds-cell-${f}`,
-        h("span", { class: "ds-cell-name" }, fieldName(d, n, f), ent(d, n).fields[f].required ? h("b", { class: "error" }, " *") : null), mock(f), h("span", { class: "muted small" }, notes(f))));
-      const form = sections().map((s, i) => h("section", { class: `ds-section${d.sel.section === i ? " on" : ""}`, testid: `ds-section-${i}` },
-        h("div", { class: "ds-section-head" }, h("button", { type: "button", class: "btn ghost small", testid: `ds-section-open-${i}`, onclick: () => { d.sel.section = i; d.sel.field = null; if (s.whole && !d.readonly) d.change(own); else d.draw(); } }, said(s, entName(d, n)) || t("d_section"))),
-        drop(d, zones[i], h("div", { class: `ds-grid c${s.columns || 2}`, testid: `ds-zone-${i}` }, s.fields.map((f, k) => one(zones[i], f, k)), s.fields.length ? null : h("p", { class: "muted small ds-hint" }, t("d_empty_zone"))))));
-      const table = drop(d, listZone, h("div", { class: "ds-columns", testid: "ds-columns" }, columns().map((f, i) => item(d, listZone, i, tile(`ds-column${open(facts(d, n, f).read_roles) ? "" : " unseen"}`, d.sel.field === f, () => choose(f), `ds-column-${f}`, h("b", {}, fieldName(d, n, f)), h("span", { class: "ds-line" }), h("span", { class: "ds-line" }), h("span", { class: "ds-line" }))))));
-      canvas.replaceChildren(h("div", { class: "card ds-canvas", testid: "ds-canvas" }, view === "form" ? [form, act(d, t("d_add_section"), "ds-add-section", () => { d.sel.section = sections().length; d.sel.field = null; d.change(() => own().push({ title: t("d_section"), fields: [], columns: 2 })); })] : table));
-    };
-    d.paint();
-    if (d.sel.field && ent(d, n).fields[d.sel.field]) {
-      const f = d.sel.field, at = sections().findIndex((s) => s.fields.includes(f)), zone = view === "form" ? zones[at] : listZone, i = zone ? zone.get().indexOf(f) : -1;
-      panel.append(view === "form" ? pick(d, t("d_place"), [["", t("d_not_placed")], ...sections().map((s, k) => [String(k), said(s, entName(d, n)) || `${t("d_section")} ${k + 1}`])], at < 0 ? "" : String(at), (v) => { own().forEach((s) => { s.fields = s.fields.filter((y) => y !== f); }); if (v !== "") own()[Number(v)].fields.push(f); }, { testid: "ds-place" })
-        : tick(d, t("d_list"), i >= 0, (on) => listZone.set(on ? [...columns(), f] : columns().filter((y) => y !== f)), "ds-in-list"), i >= 0 ? mover(d, zone, i) : "", fieldPanel(d, n, f));
-    } else if (view === "form" && d.sel.section !== null && d.sel.section !== undefined && sections()[d.sel.section] && !sections()[d.sel.section].whole) {
-      const i = d.sel.section, s = sections()[i], order = { group: "section", get: () => own(), set: (a) => { part(d, "screens", n).sections = a; } };
-      panel.append(h("div", { class: "ds-props", testid: "ds-section-panel" }, h("h4", {}, t("d_section")), line(d, t("d_label"), s.title, (v) => { own()[i].title = v; }, { testid: "ds-section-title", dir: "ltr" }), line(d, t("d_label_ar"), s.title_ar, (v) => put(own()[i], "title_ar", v), { dir: "rtl", lang: "ar" }),
-        pick(d, t("d_columns"), ["1", "2", "3"].map((v) => [v, num(v)]), String(s.columns || 2), (v) => { own()[i].columns = Number(v); }, { testid: "ds-section-columns" }), mover(d, order, i),
-        act(d, t("d_remove"), "ds-section-remove", () => { d.sel.section = null; d.change(() => { own().splice(i, 1); }); }, "small danger")));
-    } else {
-      panel.append(h("p", { class: "muted" }, t("d_nothing")), pick(d, t("d_sort"), [["", "–"], ...all.map((f) => [f, fieldName(d, n, f)])], screen().sort, (v) => put(part(d, "screens", n), "sort", v), { testid: "ds-sort" }), tick(d, t("d_descending"), screen().descending, (v) => put(part(d, "screens", n), "descending", v)), tick(d, t("d_hidden"), screen().hidden, (v) => put(part(d, "screens", n), "hidden", v)));
-    }
-    const rest = palette.get(), side = drop(d, palette, h("div", { class: "ds-rows", testid: "ds-palette" }, rest.map((f, i) => item(d, palette, i, tile("ds-row", d.sel.field === f, () => choose(f), `ds-rest-${f}`, h("b", {}, fieldName(d, n, f)), h("span", { class: "muted small" }, label(ent(d, n).fields[f].type))))), rest.length ? null : h("p", { class: "muted small ds-hint" }, "—")));
-    const views = h("div", { class: "row" }, ["form", "list"].map((v) => h("button", { type: "button", class: `btn small${v === view ? " primary" : ""}`, "aria-pressed": String(v === view), testid: `ds-view-${v}`, onclick: () => { d.sel = { entity: n, role: d.sel.role, view: v }; d.draw(); } }, t(v === "form" ? "d_form" : "d_list"))));
-    const as = field(t("d_view_as"), h("select", { testid: "ds-as", onchange: (e) => { d.sel.role = e.target.value; d.draw(); } }, h("option", { value: "" }, t("d_everyone")), d.body.roles.map((r) => h("option", { value: r.key, selected: r.key === d.sel.role }, said(r, r.key)))));
-    box.append(h("div", { class: "ds" }, h("aside", { class: "card ds-side" }, tablePick(d), views, as, h("h4", {}, t(view === "form" ? "d_not_placed" : "d_not_shown")), side, act(d, t("d_add_field"), "ds-add-field", () => addField(d, n)), h("p", { class: "muted small" }, t("d_drag"))), canvas, panel));
-  }
 
   // ---------------- menu ----------------
   function menu(d, box) {
@@ -292,15 +271,15 @@
 
   // ---------------- conditions, dashboard and reports ----------------
   const OPS = ["=", "!=", "<", "<=", ">", ">=", "in", "is_empty", "is_not_empty"];
-  function conditions(d, n, all, set) {
-    const fields = [...Object.keys(ent(d, n).fields), ...(flowOf(d, n) ? ["sys_state"] : [])], typed = (f, v) => { const s = ent(d, n).fields[f] || {}; return NUMBERS.includes(s.type) && v !== "" && Number.isFinite(Number(v)) ? Number(v) : s.type === "boolean" ? v === "true" : v; };
+  function conditions(d, n, all, set, { title, except, state = true, testid = "ds-where" } = {}) {
+    const fields = [...Object.keys(ent(d, n).fields).filter((f) => f !== except), ...(state && flowOf(d, n) ? ["sys_state"] : [])], typed = (f, v) => { const s = ent(d, n).fields[f] || {}; return NUMBERS.includes(s.type) && v !== "" && Number.isFinite(Number(v)) ? Number(v) : s.type === "boolean" ? v === "true" : v; };
     const store = (i, c) => set(all.map((x, k) => (k === i ? c : x)));
-    return h("fieldset", { testid: "ds-where" }, h("legend", {}, t("d_where")), all.map((c, i) => { const bare = ["is_empty", "is_not_empty"].includes(c.op), text = [c.value ?? ""].flat().join(", ");
+    return h("fieldset", { testid }, h("legend", {}, title || t("d_where")), all.map((c, i) => { const bare = ["is_empty", "is_not_empty"].includes(c.op), text = [c.value ?? ""].flat().join(", ");
       return h("div", { class: "ds-where" }, h("select", { "aria-label": label("field"), disabled: d.readonly, onchange: (e) => { const v = e.target.value; d.change(() => store(i, { ...c, field: v })); } }, fields.map((f) => h("option", { value: f, selected: f === c.field }, fieldName(d, n, f)))),
         h("select", { "aria-label": label("condition"), disabled: d.readonly, onchange: (e) => { const v = e.target.value; d.change(() => { const x = { field: c.field, op: v }; if (!["is_empty", "is_not_empty"].includes(v)) x.value = v === "in" ? list(text).map((y) => typed(c.field, y)) : typed(c.field, text); store(i, x); }); } }, OPS.map((o) => h("option", { value: o, selected: o === c.op }, label(o)))),
         bare ? null : c.user ? h("code", {}, `user.${c.user}`) : h("input", { value: text, "aria-label": label("value"), readonly: d.readonly, onchange: (e) => { const v = e.target.value; d.change(() => store(i, { ...c, value: c.op === "in" ? list(v).map((y) => typed(c.field, y)) : typed(c.field, v.trim()) })); } }),
         d.readonly ? null : h("button", { type: "button", class: "btn ghost small", "aria-label": label("remove"), onclick: () => d.change(() => set(all.filter((_, k) => k !== i))) }, "×")); }),
-    act(d, t("d_add_condition"), "ds-add-where", () => d.change(() => set([...all, { field: fields[0], op: "is_not_empty" }]))));
+    fields.length ? act(d, t("d_add_condition"), testid === "ds-where" ? "ds-add-where" : `${testid}-add`, () => d.change(() => set([...all, { field: fields[0], op: "is_not_empty" }]))) : null);
   }
   function dashboard(d, box) {
     const all = () => d.body.reports || [], canvas = h("div"), panel = h("aside", { class: "card ds-panel" });
@@ -422,5 +401,6 @@
       h("tbody", {}, calls.map((c) => h("tr", {}, h("td", {}, h("code", {}, c.method)), h("td", {}, h("code", { dir: "ltr" }, c.path)), h("td", {}, label(c.operation)), h("td", {}, c.roles.includes("*") ? t("d_everybody") : c.roles.join(", "))))))) : empty()));
   }
 
-  window.AAI.designer = { tabs: { tables: ["d_tables", tables], screens: ["d_screens", screens], menu: ["d_menu", menu], dashboard: ["d_dash", dashboard], flows: ["d_flows", flows], rules: ["d_rules", rules], roles: ["d_roles", roles], connections: ["d_api", connections] }, line, pick, tick, act, put, part, jsonBox, said, words, newName };
+  window.AAI.designer = { tabs: { tables: ["d_tables", tables], screens: ["d_screens", null], menu: ["d_menu", menu], dashboard: ["d_dash", dashboard], flows: ["d_flows", flows], rules: ["d_rules", rules], roles: ["d_roles", roles], connections: ["d_api", connections] }, line, pick, tick, act, put, part, jsonBox, said, words, newName,
+    form: { TYPES, NUMBERS, ent, entFacts, facts, entName, fieldName, flowOf, tidy, item, drop, move, mover, tile, edit, remove, fieldPanel, tablePick, chosenTable, conditions, widgetsOf, withInherited } };
 })();

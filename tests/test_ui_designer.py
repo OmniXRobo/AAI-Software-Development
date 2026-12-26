@@ -58,6 +58,7 @@ def test_looking_changes_nothing(app, page, name):  # noqa: F811
             tiles.nth(i).click(position={"x": 6, "y": 6})
             i += 1
         assert page.inner_text(BY("bp-dirty")) == "", tab
+        assert "not defined" not in page.inner_text(".bp-body"), tab
     assert page.locator(BY("toast-error")).count() == 0
 
 

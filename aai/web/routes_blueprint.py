@@ -10,13 +10,13 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel
 
 from .. import generators
 from ..engineering import blueprint, blueprint_edit, schema_check
 from ..engineering.store import APPROVAL_STAGE
-from ..generators import output, references, stacks
+from ..generators import output, preview as live, references, stacks
 from ..harness import portable_runtime
 from ..pipeline import blueprints
 from ..quality import evidence
@@ -36,6 +36,10 @@ class EditIn(BaseModel):
     name: str
     entity: str = ""
     to: str | None = None  # the new name; without it the item is removed
+
+
+class DraftIn(BaseModel):
+    body: dict[str, Any]
 
 
 class GenerateIn(BaseModel):
@@ -151,6 +155,23 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
             raise HTTPException(409, str(e)) from None
         except (KeyError, TypeError, AttributeError) as e:  # a part that the schema leaves open, written as something else
             raise HTTPException(409, f"This part of the blueprint is not complete: {e}. Correct it first.") from None
+
+    @app.post("/api/projects/{pid}/blueprint/draft")
+    def draft(pid: int, body: DraftIn, ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
+        """The present draft for the live preview. Nothing is saved and nothing is generated."""
+        check_project(ctx, pid)
+        if wrong := blueprint.problems(body.body):
+            return {"problems": wrong[:20]}
+        return {"problems": [], **live.draft(body.body, generators.look(body.body))}
+
+    @app.get("/designer-preview/{name:path}")
+    def preview_file(name: str) -> Response:
+        """The page of the live preview: always the same files, without any data, so they need no sign-in."""
+        data = live.file(name)
+        if data is None:
+            raise HTTPException(404, "There is no such file.")
+        # The page runs in a closed frame, which counts as another origin: it gets no cookie, and its fonts need this.
+        return Response(data, media_type=live.TYPES[Path(name).suffix], headers={"Content-Security-Policy": live.CSP, "X-AAI-Preview": "1", "Access-Control-Allow-Origin": "*"})
 
     @app.post("/api/projects/{pid}/blueprint/{model_id}/restore")
     def restore(pid: int, model_id: int, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:

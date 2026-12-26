@@ -60,7 +60,8 @@
       if (!(key && d.last && d.last.key === key && now - d.last.at < 3000)) { d.undo.push(before); if (d.undo.length > 100) d.undo.shift(); }
       d.last = { key, at: now }; d.redo = [];
       fn();
-      d.dirty = true; d.checked = null;
+      d.dirty = true; d.checked = null; d.folded = true; // the list moves nothing under the pointer while somebody works
+      clearTimeout(d.soon); d.soon = setTimeout(() => { if (d.test && d.dirty) d.test(); }, 900);
       if (quiet) { d.quiet = true; if (d.paint) d.paint(); d.quiet = false; d.bar(); } else d.draw();
     };
     d.back = (from, to) => { if (!from.length) return; to.push(JSON.stringify(d.body)); d.body = JSON.parse(from.pop()); d.dirty = true; d.checked = null; d.last = null; d.draw(); };
@@ -178,21 +179,24 @@
     d.state = got; if (wanted) d.tab = wanted; if (!TABS[d.tab]) d.tab = "overview";
     d.reload = (next) => show(pid, body, next || d.tab);
     d.open = (next) => { d.tab = next; d.draw(); };
-    const check = async () => { const x = await api("POST", "/api/models/check", { kind: "blueprint", key: "application", body: d.body }); d.documents = x; d.checked = x.problems; d.bar(); return x.problems; };
+    const check = async () => { const x = await api("POST", "/api/models/check", { kind: "blueprint", key: "application", body: d.body }); d.documents = x; d.checked = x.problems; d.folded = false; d.bar(); return x.problems; };
+    // While a person designs, mistakes show by themselves. An answer about an older state of the draft is not shown.
+    d.test = async () => { const asked = JSON.stringify(d.body); try { const x = await api("POST", "/api/models/check", { kind: "blueprint", key: "application", body: JSON.parse(asked) }); if (JSON.stringify(d.body) !== asked) return; d.documents = x; d.checked = x.problems; d.bar(); if (d.paint && ["tables", "screens"].includes(d.tab)) { d.quiet = true; d.paint(); d.quiet = false; } } catch { /* the button Check says why */ } };
     const store = () => guarded(async () => {
       await api("POST", `/api/projects/${pid}/models`, { kind: "blueprint", key: "application", name: d.body.project.name, body: d.body, expected: d.seen });
       drafts.delete(pid); const at = { tab: d.tab, sel: d.sel }; await show(pid, body, at.tab); const now = drafts.get(pid); now.sel = at.sel; now.draw(); toast(fill("b_saved", { n: num(now.state.current.version) }));
     });
     const decide = (status) => guarded(async () => { const comment = status === "rejected" ? await ask(t("b_reject_why")) : ""; if (comment === null) return; await api("POST", `/api/models/${got.current.id}/status`, { status, comment }); await d.reload(); });
     const bar = h("div", { class: "card bp-bar", testid: "bp-bar" }), place = h("div", { class: "bp-body", id: `bp-panel-${pid}`, role: "tabpanel" }), list = h("div", { class: "tabs", role: "tablist", "aria-label": t("blueprint") });
-    const undo = button(t("b_undo"), "bp-undo", () => d.back(d.undo, d.redo), "small"), redo = button(t("b_redo"), "bp-redo", () => d.back(d.redo, d.undo), "small"), save = button(t("b_save"), "bp-save", store, "primary small"), state = h("span", { testid: "bp-dirty", role: "status" }), wrong = h("div");
+    const undo = button(t("b_undo"), "bp-undo", () => d.back(d.undo, d.redo), "small"), redo = button(t("b_redo"), "bp-redo", () => d.back(d.redo, d.undo), "small"), save = button(t("b_save"), "bp-save", store, "primary small"), state = h("span", { testid: "bp-dirty", role: "status" }), wrong = h("div"), points = h("button", { type: "button", class: "btn ghost small bp-points-open", testid: "bp-live-problems", hidden: true, onclick: () => { d.folded = false; d.bar(); } });
     const m = got.current, drop = button(t("b_discard"), "bp-discard", () => guarded(async () => { if (await confirmed(t("b_discard_ask"), t("b_discard"))) { drafts.delete(pid); await show(pid, body, d.tab); } }), "small"), decides = h("span", { class: "row" });
-    bar.append(h("div", { class: "row" }, h("b", { dir: "auto" }, d.body.project.name), h("span", { class: "muted" }, `${label("version")} ${num(m.version)}`), pill(m.status), state, h("span", { class: "spacer" }), d.readonly ? null : [undo, redo, drop], button(t("b_check"), "bp-check", () => guarded(async () => { if (!(await check()).length) toast(t("b_ok")); }), "small"), d.readonly ? null : save, decides,
+    bar.append(h("div", { class: "row" }, h("b", { dir: "auto" }, d.body.project.name), h("span", { class: "muted" }, `${label("version")} ${num(m.version)}`), pill(m.status), state, points, h("span", { class: "spacer" }), d.readonly ? null : [undo, redo, drop], button(t("b_check"), "bp-check", () => guarded(async () => { if (!(await check()).length) toast(t("b_ok")); }), "small"), d.readonly ? null : save, decides,
       d.readonly || m.status === "draft" && d.dirty ? null : button(t("b_take_over"), "bp-compose", () => guarded(async () => { if (!(await confirmed(t("b_compose_note"), t("b_take_over")))) return; if (d.dirty) throw new Error(t("b_unsaved")); await api("POST", `/api/projects/${pid}/blueprint/compose`); drafts.delete(pid); await show(pid, body, d.tab); }), "ghost small")), wrong);
     d.bar = () => {
       undo.disabled = !d.undo.length; redo.disabled = !d.redo.length; save.disabled = !d.dirty; drop.hidden = !d.dirty; state.className = d.dirty ? "pill warn" : ""; state.textContent = d.dirty ? t("b_unsaved") : "";
       decides.replaceChildren(...(m.status === "draft" && !d.dirty ? [got.may_decide && d.checked && !d.checked.length ? button(t("b_approve"), "bp-approve", () => decide("approved"), "small") : null, can("project.write") ? button(t("b_reject"), "bp-reject", () => decide("rejected"), "small") : null].filter(Boolean) : []));
-      wrong.replaceChildren(...(d.checked && d.checked.length ? [h("div", { class: "notice", testid: "bp-problems" }, h("b", {}, fill("b_wrong", { n: num(d.checked.length) })), h("ul", {}, d.checked.slice(0, 12).map((p) => h("li", { dir: "ltr" }, p))))] : []));
+      points.hidden = !(d.folded && d.checked && d.checked.length); points.textContent = points.hidden ? "" : `⚠ ${num(d.checked.length)}`; points.title = points.hidden ? "" : fill("b_wrong", { n: num(d.checked.length) }); points.setAttribute("aria-label", points.title);
+      wrong.replaceChildren(...(!d.folded && d.checked && d.checked.length ? [h("div", { class: "notice", testid: "bp-problems" }, h("b", {}, fill("b_wrong", { n: num(d.checked.length) })), h("ul", {}, d.checked.slice(0, 12).map((p) => h("li", { dir: "ltr" }, p))))] : []));
     };
     d.draw = () => {
       clearTimeout(d.later);
