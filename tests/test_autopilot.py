@@ -301,7 +301,15 @@ def test_technology_follows_the_request_then_the_project(factory, env):  # noqa:
     own = factory.pipelines._own_technology
     ask = lambda text: own({"project_id": pid, "request": text})[0]["id"]  # noqa: E731
     assert ask("A web application in C# for trips") == "dotnet" and ask("Use Spring Boot") == "java"
-    assert ask("Trips") == "java"  # nothing named: AAI's default
+    here: set[str] = {"php", "composer", "node", "npm"}
+    missing = lambda p, commands: {"missing": sorted({c[0] for c in commands} - here)}  # noqa: E731
+    factory.pipelines._tools = missing
+    assert ask("Trips") == "php"  # nothing named: AAI's standard
+    here.clear()
+    here.update({"dotnet", "npm"})
+    assert ask("Trips") == "dotnet"  # its tools are here
+    here.clear()
+    assert own({"project_id": pid, "request": "Trips"})[0].get("by_agent") and ask("Trips") == "java"
     for language, option in (("php", "php"), ("typescript", "node"), ("other", "java")):
         factory.db.execute("UPDATE projects SET technology=? WHERE id=?", (json.dumps({"language": language}), pid))
         assert ask("Trips") == option

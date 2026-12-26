@@ -179,7 +179,7 @@
           tests: r.tests.join(", "), result: label(r.result) })), null, "trace-table")]);
   }
 
-  window.AAI.engineering = { requirements, downloadZip, field, select, list, button };
+  window.AAI.engineering = { requirements, downloadZip, field, select, list, button, ruleRows: rows, ruleIsFlat: flat };
 
   PAGES.rules = (page) => projectPicker(page, async function draw(pid, body) {
     const { rules, conflicts, may_decide: decides } = await api("GET", `/api/projects/${pid}/rules`);

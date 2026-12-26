@@ -33,6 +33,7 @@ from ..approvals.engine import ApprovalError
 from ..backup import create_backup, list_backups, verify_backup
 from ..config import find_secret_keys
 from ..llm.types import ChatMessage, ChatRequest, LLMError
+from ..harness import runtime_bundle
 from ..harness.policy import PolicyError
 from ..orchestrator import live
 from ..orchestrator.engine import OrchestratorError
@@ -291,6 +292,7 @@ class BlockerIn(BaseModel):
 class SupportAskIn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     conversation_id: int | None = None
+    engineering: bool = False  # also source code, logs and records; the public address ignores it
 
 
 class PublicAskIn(SupportAskIn):
@@ -1156,7 +1158,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     @app.post("/api/projects/{pid}/support/ask")
     def support_ask(pid: int, body: SupportAskIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         check_project(ctx, pid)
-        return f.support.ask(pid, body.question, visitor=ctx.user.username, audience="staff",
+        return f.support.ask(pid, body.question, visitor=ctx.user.username, audience="engineering" if body.engineering else "staff",
                              conversation_id=body.conversation_id)
 
     @app.get("/api/support/conversations/{cid}")
@@ -1807,7 +1809,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                       for r in (ev.get("browser") or {}).get("pages") or []]},
                 "screenshots": shots, "comparison": ev.get("comparison", {}),
                 "platform": {"false_claims": pc.get("false_claims", 0), "recoveries": pc.get("recoveries", 0),
-                             "fix_cycles": pc.get("fix_cycles", 0)}}
+                             "fix_cycles": pc.get("fix_cycles", 0)}, "repairs": pc.get("repairs") or []}
 
     @app.get("/api/pipelines/{pid}/evidence-shots/{name}")
     def pipeline_evidence_shot(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
@@ -2030,6 +2032,12 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         out["voice"] = components(f.settings.home, f.settings.data.get("voice", {}), f.settings.data.get("tts", {}))
         return out
 
+    @app.get("/api/system/offline-packages")
+    def offline_packages(ctx: Ctx = Depends(need("dashboard.view"))) -> list[dict[str, Any]]:
+        keep = ("installed", "created", "target_os", "signature", "stacks", "packages", "licences", "scan", "offline_check", "accepted")
+        return [{"stacks": [], "packages": [], **{k: m[k] for k in keep if k in m}, "tools": [f"{e['name']} {e['version']}" for e in m["entries"] if e.get("kind") == "tool"]}
+                for m in runtime_bundle.installed()]
+
     @app.get("/api/system/health")
     def system_health(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
         vh = f.voice_orch.health()
@@ -2148,8 +2156,11 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     from . import routes_mgmt
     routes_mgmt.register(app, f, session=session, need=need, check_project=check_project,
                          visible_projects=visible_projects)
-    from . import routes_engineering
+    from . import routes_blueprint, routes_engineering
     routes_engineering.register(app, f, need=need, check_project=check_project)
+    routes_blueprint.register(app, f, need=need, check_project=check_project)
+    from . import routes_gateway
+    routes_gateway.register(app, f, need=need, check_project=check_project)
     from . import routes_voice
     routes_voice.register(app, f, session=session, need=need, check_project=check_project,
                           visible_projects=visible_projects)

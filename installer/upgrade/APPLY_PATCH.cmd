@@ -1,5 +1,5 @@
 @echo off
-rem Double-click to install the upgrade to AAI 1.5.0. No administrator needed.
+rem Double-click to install the upgrade to AAI 2.0.0. No administrator needed.
 rem It finds AAI, stops it, checks the files, installs it (with a data backup), and starts AAI again.
 setlocal
 call :find_aai

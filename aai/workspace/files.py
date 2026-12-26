@@ -13,8 +13,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..harness.action_log import ActionLog
 from ..harness.policy import Policy, PolicyError
 from ..harness.tools import run_argv
+from ..limits import Limits
 from ..storage.db import now_iso
 from . import human
 from .checkpoints import MAX_FILE, CheckpointError, walk
@@ -39,7 +41,8 @@ class WorkspaceFiles:
         ws = self.workspace_of(pid)
         ws.mkdir(parents=True, exist_ok=True)
         return Policy(ws, set(), set(self.cfg.get("allowed_executables", [])),
-                      int(self.cfg.get("command_timeout_seconds", 600)), int(self.cfg.get("max_output_chars", 20000)))
+                      int(self.cfg.get("command_timeout_seconds", 600)), int(self.cfg.get("max_output_chars", 20000)),
+                      limits=Limits.of(self.cfg))
 
     def tree(self, pid: int) -> list[dict[str, Any]]:
         out = []
@@ -185,7 +188,9 @@ class WorkspaceFiles:
             raise CheckpointError(f"Task #{running} is running in this project; wait or pause it before running"
                                   " commands in the same workspace.")
         try:
-            res = run_argv(self._policy(pid), argv, cwd=cwd)
+            policy = self._policy(pid)
+            policy.record = ActionLog(self.audit.db, project_id=pid, actor=actor)
+            res = run_argv(policy, argv, cwd=cwd)
         except PolicyError as e:
             raise CheckpointError(str(e)) from None
         self.audit.record(actor=actor, action="workspace.run", project_id=pid, target=" ".join(argv)[:300],

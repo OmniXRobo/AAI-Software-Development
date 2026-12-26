@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..engineering import datamodel, rule_code, workflow, workflow_code
-from ..engineering.store import KINDS
+from ..engineering.store import PARTS
 from ..knowledge.engine import logic_of
 
 FOLDER = "docs/aai/model"
@@ -18,7 +18,7 @@ PAGES = {"data_model": "Data Model", "workflow": "Workflows"}
 def undecided(knowledge: Any, project_id: int) -> list[str]:
     """Drafts that a person has to approve or reject before they count."""
     out = [f"rule {r['rule_key']} (Business Rules page)" for r in knowledge.rules(project_id) if r["status"] == "draft" and logic_of(r) is not None]
-    for kind in KINDS:
+    for kind in PARTS:
         latest: dict[str, dict[str, Any]] = {}
         for m in knowledge.models.versions(project_id, kind):
             latest.setdefault(m["item_key"], m)
@@ -29,7 +29,7 @@ def undecided(knowledge: Any, project_id: int) -> list[str]:
 def in_effect(knowledge: Any, project_id: int) -> dict[str, int]:
     """Which versions count now, for example {"rule BR-1": 2, "data_model main": 1}."""
     return {f"rule {k}": r["version"] for k, r in knowledge.runnable_rules(project_id).items()} | {
-        f"{kind} {m['item_key']}": m["version"] for kind in KINDS for m in knowledge.models.in_effect(project_id, kind)}
+        f"{kind} {m['item_key']}": m["version"] for kind in (*PARTS, "blueprint") for m in knowledge.models.in_effect(project_id, kind)}
 
 
 def files(knowledge: Any, project_id: int, technology: str) -> dict[str, str]:

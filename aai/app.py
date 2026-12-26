@@ -16,6 +16,7 @@ from .config import Settings, load_settings
 from .enterprise import graph as graph_mod
 from .enterprise.catalog import AppCatalog
 from .harness.tools import builtin_registry
+from .integrations.gateway import ToolGateway
 from .integrations.git import GitService
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
@@ -126,15 +127,16 @@ class Factory:
                                          audit=self.audit, workspaces=settings.path("workspaces"),
                                          harness_cfg=settings.data["harness"], approvals_cfg=settings.data["approvals"])
         self.orchestrator.services.update({"connections": self.connections, "audit": self.audit})
+        self.gateway_mcp = ToolGateway(self.db, registry=self.registry, orchestrator=self.orchestrator, knowledge=self.knowledge, audit=self.audit)
         self.scheduler = Scheduler(self.db, self.orchestrator, self.audit)
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
-                                        max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 3)))
+                                        max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 5)))
         self.pipelines.offline_target = self._this_pc_as_test_server
         self.requirements = RequirementsPackages(orchestrator=self.orchestrator, pipelines=self.pipelines,
                                                  knowledge=self.knowledge, audit=self.audit)
         self.support = SupportEngine(self.db, gateway=self.gateway, orchestrator=self.orchestrator,
-                                     pipelines=self.pipelines, audit=self.audit, cfg=settings.data.get("support", {}))
+                                     pipelines=self.pipelines, audit=self.audit, cfg=settings.data.get("support", {}), knowledge=self.knowledge)
         self.voice = VoiceService(settings.data.get("voice", {}), settings.home)
         self.speech = SpeechService(settings.data.get("tts", {}), settings.home)
         # Universal Voice Orchestrator: one shared engine hub for every agent, session and module.

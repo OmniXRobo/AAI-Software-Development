@@ -198,6 +198,7 @@
   function enhance(tableEl) {
     const wrap = tableEl.closest(".table-wrap"), body = tableEl.tBodies[0], head = tableEl.tHead && tableEl.tHead.rows[0];
     if (!wrap || !body || !head || tableEl.dataset.enhanced) return;
+    if (body.querySelector("[data-k]")) return; // rows that are edited are read from the page, so none may stand on another page
     tableEl.dataset.enhanced = "1";
     const rows = [...body.rows], heads = [...head.cells];
     const nth = [...document.querySelectorAll("#page table")].indexOf(tableEl);

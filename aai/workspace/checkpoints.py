@@ -27,13 +27,19 @@ from ..storage.db import Database, dumps, loads, now_iso
 from . import human
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "bin", "obj", "target", ".idea", ".vs", ".pytest_cache",
-             ".mypy_cache", ".ruff_cache", ".aai_human", ".aai_green", ".aai_deploy"}
+             ".mypy_cache", ".ruff_cache", ".aai_human", ".aai_green", ".aai_deploy", "vendor"}
+# What a build puts beside the source of an application made by AAI (aai/generators).
+BUILT = ("backend/out", "backend/public/assets", "backend/public/index.html", "backend/Application/wwwroot", "backend/src/main/resources/static", "frontend/dist")
 MAX_FILE = 5 * 1024 * 1024
 MAX_FILES = 20000
 
 
 class CheckpointError(ValueError):
     pass
+
+
+def built(rel: str) -> bool:
+    return any(rel == b or rel.startswith(b + "/") for b in BUILT)
 
 
 def walk(ws: Path) -> dict[str, Path]:
@@ -47,6 +53,8 @@ def walk(ws: Path) -> dict[str, Path]:
             if p.is_symlink() or not p.is_file():
                 continue
             rel = p.relative_to(ws).as_posix()
+            if built(rel):
+                continue
             out[rel] = p
             if len(out) >= MAX_FILES:
                 return out
@@ -115,7 +123,7 @@ class CheckpointStore:
         if not row:
             raise CheckpointError("Checkpoint not found")
         # Older checkpoints also hold AAI's own working copies, which are not part of the application.
-        row["manifest"] = {k: v for k, v in loads(row["manifest"], {}).items() if k.split("/", 1)[0] not in SKIP_DIRS}
+        row["manifest"] = {k: v for k, v in loads(row["manifest"], {}).items() if not SKIP_DIRS & set(k.split("/")[:-1]) and not built(k)}
         return row
 
     def for_task(self, task_id: int) -> dict[str, Any] | None:

@@ -41,7 +41,7 @@ def git(*args: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
-    ap.add_argument("--numbers", type=int, default=42, help="highest patch number to bundle (patch_tool.py expects 42)")
+    ap.add_argument("--numbers", type=int, default=43, help="highest patch number to bundle (patch_tool.py expects 43)")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")

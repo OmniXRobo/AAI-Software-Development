@@ -14,7 +14,7 @@ MB = 1024 * 1024
 OWN_LIMITS: dict[str, int | None] = {"/api/voice/packages": None, "/api/patches": 500 * MB + 1,
                                      "/api/maps/layers": 2048 * MB, "/api/requirements-package": 50 * MB}
 # Reachable without signing in, so nothing large is ever read.
-PUBLIC = ("/api/auth/", "/api/public/")
+PUBLIC = ("/api/auth/", "/api/public/", "/mcp")
 PUBLIC_LIMIT = 1 * MB
 # Text that compresses well; pictures, video, audio and zip files are sent as they are.
 COMPRESSIBLE = ("application/json", "text/", "application/javascript", "image/svg+xml")

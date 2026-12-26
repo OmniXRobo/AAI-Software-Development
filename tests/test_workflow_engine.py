@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 import pytest
+from test_rules_engine import ALL_LANGUAGES, PHPUNIT, dotnet
 
 from aai.engineering import workflow as wf
 from aai.engineering import workflow_runtime as wr
@@ -205,13 +206,13 @@ def _java(folder):
                                                               str(s[3]["price"]), s[4], s[5], s[6] + "."]))
     (folder / "walks.txt").write_text("\n".join(flat), "utf-8")
     (folder / "Ask.java").write_text("""package com.example.rules; import java.util.*; import java.nio.file.*;
-public class Ask { public static void main(String[] a) throws Exception { var out=new java.io.PrintStream(System.out,false,"UTF-8"); Workflow.Rec r=null;
+public class Ask { public static void main(String[] a) throws Exception { var out=new java.io.PrintStream(System.out,false,"UTF-8"); WorkflowEngine.Rec r=null;
  for (String line : Files.readAllLines(Path.of("walks.txt"))) { String[] s=line.split("\\t",-1);
-  if (s[0].equals("new")) { r=Workflow.start("ali","2026-06-15T09:00:00"); continue; }
+  if (s[0].equals("new")) { r=Workflow.ENGINE.start("ali","2026-06-15T09:00:00"); continue; }
   if (s[0].equals("end")) { List<String> c=new ArrayList<>(); for (var e : r.history()) c.add("\\""+e.comment()+"\\""); out.print("["+String.join(",",c)+"]\\n"); continue; }
-  try { if (s[0].equals("tick")) r=Workflow.tick(r,s[1]); else { Map<String,Object> d=new HashMap<>(); d.put("seats",s[3]); d.put("price",s[4]);
-    r=Workflow.act(r,s[0],s[1],s[2].isEmpty()?List.of():List.of(s[2].split(",")),d,s[5],s[6],s[7].substring(0,s[7].length()-1)); } out.print(r.summary()+"\\n");
-  } catch (Workflow.Refused e) { out.print(e.code+"\\n"); } } out.flush(); } }""", "utf-8")
+  try { if (s[0].equals("tick")) r=Workflow.ENGINE.tick(r,s[1]); else { Map<String,Object> d=new HashMap<>(); d.put("seats",s[3]); d.put("price",s[4]);
+    r=Workflow.ENGINE.act(r,s[0],s[1],s[2].isEmpty()?List.of():List.of(s[2].split(",")),d,s[5],s[6],s[7].substring(0,s[7].length()-1)); } out.print(r.summary()+"\\n");
+  } catch (WorkflowEngine.Refused e) { out.print(e.code+"\\n"); } } out.flush(); } }""", "utf-8")
     done = subprocess.run(["javac", "-encoding", "UTF-8", "-d", ".", *(str(p.relative_to(folder)) for p in folder.rglob("*.java"))], cwd=folder,
                           capture_output=True, encoding="utf-8")
     assert done.returncode == 0, done.stderr[-3000:]
@@ -221,7 +222,39 @@ public class Ask { public static void main(String[] a) throws Exception { var ou
     return ["java", "-cp", ".", "com.example.rules.Ask"]
 
 
-@pytest.mark.parametrize("language, tool, run", [("python", sys.executable, _python), ("javascript", "node", _javascript), ("java", "javac", _java)])
+def _php(folder):
+    (folder / "phpunit.php").write_text(PHPUNIT, "utf-8")
+    (folder / "ask.php").write_text("""<?php
+foreach (['phpunit', 'RuleRuntime', 'Run', 'BusinessRules', 'Refused', 'Workflow', 'WorkflowDefinition', 'WorkflowTest'] as $f) { require "$f.php"; }
+(new Tests\\Unit\\WorkflowTest())->test_cases();
+$w = App\\Rules\\WorkflowDefinition::create();
+foreach (json_decode(file_get_contents('walks.json'), true) as $steps) {
+  $r = $w->start('ali', '2026-06-15T09:00:00');
+  foreach ($steps as $s) {
+    try { $r = $s[0] === 'tick' ? $w->tick($r, $s[1]) : $w->act($r, ...$s); echo App\\Rules\\Workflow::summary($r), "\\n"; }
+    catch (App\\Rules\\Refused $e) { echo $e->reason, "\\n"; }
+  }
+  echo json_encode(array_column($r['history'], 'comment'), JSON_UNESCAPED_UNICODE), "\\n";
+}""", "utf-8")
+    return ["php", "ask.php"]
+
+
+def _csharp(folder):
+    return dotnet(folder, """using System; using System.IO; using System.Linq; using System.Text.Json; using System.Collections.Generic; using Example.Rules;
+if (Xunit.All.Run(typeof(WorkflowTest)) < 50) throw new Exception("no cases");
+var o = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)); var w = WorkflowDefinition.Create();
+foreach (var steps in JsonDocument.Parse(File.ReadAllText("walks.json")).RootElement.EnumerateArray()) {
+ var r = w.Start("ali", "2026-06-15T09:00:00");
+ foreach (var s in steps.EnumerateArray()) { string T(int i) => s[i].GetString()!;
+  try { r = T(0) == "tick" ? w.Tick(r, T(1)) : w.Act(r, T(0), T(1), s[2].EnumerateArray().Select(x => x.GetString()!).ToList(),
+    s[3].EnumerateObject().ToDictionary(p => p.Name, p => (object?)(p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.ToString())), T(4), T(5), T(6));
+   o.Write(r.Summary() + "\\n"); } catch (Refused e) { o.Write(e.Code + "\\n"); } }
+ o.Write("[" + string.Join(",", r.History.Select(e => "\\"" + e.Comment + "\\"")) + "]\\n"); }
+o.Flush();""")
+
+
+@pytest.mark.parametrize("language, tool, run", [
+    (name, tool, run) for (name, tool), run in zip(ALL_LANGUAGES, (_python, _javascript, _java, _php, _csharp), strict=True)])
 def test_generated_code_answers_like_the_engine(tmp_path, language, tool, run):
     if not shutil.which(tool):
         pytest.skip(f"{tool} is not installed")

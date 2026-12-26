@@ -240,6 +240,10 @@ def markdown(p: dict[str, Any], result: dict[str, Any], prog: dict[str, Any], pr
     if prog["recovery"]:
         out += ["## What AAI tried after failures", "", *(f"- {r['at'][:16].replace('T', ' ')} {r['stage']}: {r['strategy']}"
                 f"{' with ' + r['model'] if r.get('model') else ''}, because: {cell(r['why'])[:250]}" for r in prog["recovery"]), ""]
+    if p["context"].get("repairs"):
+        from .repairs import markdown as repair_section
+        names = {s["key"]: s["title"] for s in p["stages"]}
+        out += ["## Repairs after failed checks", "", repair_section(p["context"]["repairs"], lambda k: names.get(k, k))]
     if result["skipped"]:
         out += ["## Skipped", "", *(f"- {s['title']}: {cell(s['reason'])}" for s in result["skipped"]), ""]
     if result["not_reviewed_by_a_person"]:

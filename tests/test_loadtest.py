@@ -118,9 +118,7 @@ def test_jmeter_and_k6(lt, tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
-    r = f.registry.execute(ctx, "jmeter_run", {"target": "test-server", "plan": "plan.jmx"})
-    if not r.ok and "not installed" in r.output:  # true when no JMeter is on PATH
-        _fake(bin_dir, "jmeter", FAKE_JMETER)
+    _fake(bin_dir, "jmeter", FAKE_JMETER)  # before a real JMeter on this computer: test_generators.py runs that one
     (ws / "plan.jmx").write_text(GOOD_JMX)
     (ws / "evil.jmx").write_text(GOOD_JMX.replace("${__P(target_host)}", "intranet.company.local"))
     r = f.registry.execute(ctx, "jmeter_run", {"target": "test-server", "plan": "evil.jmx"})

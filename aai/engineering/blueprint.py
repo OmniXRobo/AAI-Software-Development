@@ -1,0 +1,429 @@
+"""The Enterprise Application Blueprint: one checked document that describes a whole application. No language model is involved.
+
+It holds the approved data model, workflows and business rules together with everything else a generator needs: roles, labels in
+English and Arabic, screens, who sees which records and fields, dependent lists, reports and notifications, and also requirements,
+assumptions and the chosen technology. ``blueprint_schema.json`` gives the form; ``problems`` also checks what a schema cannot:
+that every name exists and that nothing depends on itself.
+
+Versions, approval and history are those of every engineering model (``store.py``, kind "blueprint")."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from . import datamodel, rules, schema_check, workflow
+
+SCHEMA = json.loads(Path(__file__).with_name("blueprint_schema.json").read_text(encoding="utf-8"))
+KEY = "application"  # a project has one blueprint
+OPERATIONS = datamodel.OPERATIONS
+STATEMENTS = ("requirements", "assumptions", "risks", "security_requirements", "test_scenarios", "acceptance_criteria",
+              "deployment_requirements", "documentation_requirements")
+# A field of an entity that AAI itself adds to each table of a generated application.
+SYSTEM = "sys_"
+
+
+def problems(bp: Any) -> list[str]:
+    """What is wrong, with the place. Empty: an application can be generated from it."""
+    out = schema_check.problems(bp, SCHEMA)
+    if out:
+        return out
+    out = [f"data_model.{p}" for p in datamodel.problems(bp["data_model"])]
+    if out:
+        return out
+    entities = bp["data_model"]["entities"]
+    roles = {r["key"] for r in bp["roles"]}
+    out += [f"data_model.{n}: names that start with {SYSTEM} belong to AAI." for n in entities if n.startswith((SYSTEM, "app_"))]
+    out += [f"data_model.{n}.{f}: names that start with {SYSTEM} belong to AAI." for n, e in entities.items() for f in e["fields"] if f.startswith(SYSTEM)]
+    out += _twice("roles", [r["key"] for r in bp["roles"]]) + _twice("modules", [m["key"] for m in bp.get("modules", [])])
+    out += _twice("reports", [r["key"] for r in bp.get("reports", [])])
+    out += [f"{part}: {i} appears twice." for part in STATEMENTS for i in _doubles([s["id"] for s in bp.get(part, [])])]
+
+    def known_roles(where: str, names: Any) -> None:
+        out.extend(f"{where}: {r!r} is not one of the roles." for r in sorted(set(names) - roles - {"*"}))
+
+    def known_fields(where: str, entity: str, names: Any) -> None:
+        out.extend(f"{where}: {f!r} is not a field of {entity}." for f in sorted(set(names) - set(entities[entity]["fields"])))
+
+    known_roles("roles.inherits", {i for r in bp["roles"] for i in r.get("inherits", [])})
+    if loop := _circle({r["key"]: r.get("inherits", []) for r in bp["roles"]}):
+        out.append(f"roles.inherits: {' -> '.join(loop)} goes in a circle.")
+    for n, e in entities.items():
+        known_roles(f"data_model.{n}.access", {r for rs in (e.get("access") or {}).values() for r in rs})
+    placed = [n for m in bp.get("modules", []) for n in m["entities"]]
+    out += [f"modules: {n!r} is not an entity." for n in sorted(set(placed) - set(entities))] + _twice("modules.entities", placed)
+    out += [f"personas: {p['role']!r} is not one of the roles." for p in bp.get("personas", []) if p["role"] not in roles]
+    for part in ("entities", "fields", "screens"):
+        out += [f"{part}.{n}: is not an entity." for n in bp.get(part, {}) if n not in entities]
+    for key, flow in bp.get("workflows", {}).items():
+        wrong = workflow.problems(flow)
+        out += [f"workflows.{key}.{p}" for p in wrong]
+        if flow.get("entity") not in entities:
+            out.append(f"workflows.{key}.entity: name the entity it belongs to.")
+        elif not wrong:
+            known_roles(f"workflows.{key}", workflow.roles_of(flow) + [r for t in flow["transitions"].values() for r in t.get("notify", [])])
+            known_fields(f"workflows.{key}.inputs", flow["entity"], flow.get("inputs") or {})
+            readers, have = (entities[flow["entity"]].get("access") or {}).get("read", []), inherited(bp) if not out else {}
+            out += [f"workflows.{key}: the role {r} takes part but may not read {flow['entity']}." for r in sorted(set(workflow.roles_of(flow)) & set(have))
+                    if "*" not in readers and not set(have[r]) & set(readers)]
+    out += [f"workflows: {n} has more than one workflow." for n in _doubles([w.get("entity") for w in bp.get("workflows", {}).values()])]
+    if out:
+        return out
+    for key, r in bp.get("business_rules", {}).items():
+        out += [f"business_rules.{key}: {p}" for p in rules.problems(r["logic"])]
+        if r["entity"] not in entities:
+            out.append(f"business_rules.{key}.entity: {r['entity']!r} is not an entity.")
+        elif not out:
+            out += _rule_problems(key, r, entities, bp)
+    if not out and bp.get("business_rules"):
+        try:
+            rules.ordered({k: r["logic"] for k, r in bp["business_rules"].items()})
+        except rules.RuleError as e:
+            out.append(f"business_rules: {e}")
+    flows = {w["entity"]: w for w in bp.get("workflows", {}).values()}
+    for n, x in bp.get("entities", {}).items():
+        if n not in entities:
+            continue
+        known_fields(f"entities.{n}.title", n, x.get("title", []))
+        known_roles(f"entities.{n}.scopes", x.get("scopes", {}))
+        known_roles(f"entities.{n}.filters", x.get("filters", {}))
+        for conditions in x.get("filters", {}).values():
+            out += _filter_problems(f"entities.{n}.filters", n, conditions, entities)
+        states = set(flows.get(n, {}).get("states", {}))
+        out += [f"entities.{n}.locked_states: {s!r} is not a state of its workflow." for s in x.get("locked_states", []) if s not in states]
+        if v := x.get("reversal"):
+            known_roles(f"entities.{n}.reversal", v["roles"])
+            known_fields(f"entities.{n}.reversal", n, v["negate"])
+            out += [f"entities.{n}.reversal: {s!r} is not a state of its workflow." for s in v["states"] if s not in states]
+            out += [f"entities.{n}.reversal: {f} is not a number." for f in v["negate"]
+                    if entities[n]["fields"].get(f, {}).get("type") not in (None, "integer", "decimal")]
+    for n, fields in bp.get("fields", {}).items():
+        if n in entities:
+            known_fields(f"fields.{n}", n, fields)
+            for f, x in fields.items():
+                if f in entities[n]["fields"]:
+                    out += _field_problems(n, f, x, entities)
+                    known_roles(f"fields.{n}.{f}", x.get("read_roles", []) + x.get("write_roles", []))
+            needs = {f: [*x.get("filter_by", {}), *x.get("compute", {}).get("fields", [])] for f, x in fields.items()}
+            if loop := _circle(needs):
+                out.append(f"fields.{n}: {' -> '.join(loop)} depends on itself.")
+    if loop := _circle({f"{n}.{f}": [f"{x['rollup']['entity']}.{x['rollup'].get('field', '')}"] for n, fs in bp.get("fields", {}).items()
+                        for f, x in fs.items() if x.get("rollup")}):
+        out.append(f"fields: the totals {' -> '.join(loop)} depend on each other.")
+    for n, s in bp.get("screens", {}).items():
+        if n in entities:
+            sections = [f for sec in s.get("sections", []) for f in sec["fields"]]
+            known_fields(f"screens.{n}", n, {*s.get("columns", []), *sections, *([s["sort"]] if s.get("sort") else [])})
+            out += _twice(f"screens.{n}.sections", sections)
+            missing = [f for f, d in entities[n]["fields"].items() if d.get("required") and d.get("default") is None and f not in sections
+                       and not _given(bp, n, f)] if sections else []
+            out += [f"screens.{n}: the required field {f} is in no section, so nobody could save a record." for f in missing]
+    for r in bp.get("reports", []):
+        where = f"reports.{r['key']}"
+        if r["entity"] not in entities:
+            out.append(f"{where}: {r['entity']!r} is not an entity.")
+            continue
+        known_roles(where, r.get("roles", []))
+        known_fields(where, r["entity"], ({r["group_by"]} - {"sys_state"} if r.get("group_by") else set()) | ({r["field"]} if r.get("field") else set()))
+        out += _filter_problems(where, r["entity"], r.get("where", []), entities)
+        if r["measure"] != "count" and entities[r["entity"]]["fields"].get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
+            out.append(f"{where}: {r['measure']} needs a field with a number.")
+    for i, x in enumerate(bp.get("notifications", []), 1):
+        entity, _, event = x["event"].partition(".")
+        known_roles(f"notifications[{i}]", x["roles"])
+        if entity not in entities or event not in {"create", "update", "delete", *flows.get(entity, {}).get("transitions", {})}:
+            out.append(f"notifications[{i}]: {x['event']!r} is not an event (entity.create, entity.update, entity.delete or a transition).")
+    return out
+
+
+def _given(bp: dict, entity: str, field: str) -> bool:
+    """Is the value worked out by the application?"""
+    x = bp.get("fields", {}).get(entity, {}).get(field, {})
+    return bool(x.get("compute") or x.get("rollup")) or any(
+        field in a.get("set", {}) for r in bp.get("business_rules", {}).values() if r["entity"] == entity
+        for a in rules._actions(r["logic"]))
+
+
+def _doubles(items: list) -> list:
+    return sorted({i for i in items if i is not None and items.count(i) > 1}) if len(items) < 2000 else [
+        i for i in set(items) if i is not None and sum(1 for x in items if x == i) > 1]
+
+
+def _twice(where: str, items: list) -> list[str]:
+    return [f"{where}: {i} appears twice." for i in _doubles(items)]
+
+
+def _circle(needs: dict[str, list[str]]) -> list[str]:
+    """The first chain that comes back to its start, or []."""
+    done: set[str] = set()
+
+    def walk(n: str, path: list[str]) -> list[str]:
+        if n in path:
+            return [*path[path.index(n):], n]
+        if n in done:
+            return []
+        for m in needs.get(n, []):
+            if found := walk(m, [*path, n]):
+                return found
+        done.add(n)
+        return []
+
+    for n in needs:
+        if found := walk(n, []):
+            return found
+    return []
+
+
+def _filter_problems(where: str, entity: str, conditions: list[dict], entities: dict) -> list[str]:
+    out = []
+    for c in conditions:
+        spec = entities[entity]["fields"].get(c["field"])
+        if spec is None:
+            if c["field"] != "sys_state":
+                out.append(f"{where}: {c['field']!r} is not a field of {entity}.")
+            continue
+        if c["op"] in ("is_empty", "is_not_empty"):
+            continue
+        if ("value" in c) == ("user" in c):
+            out.append(f"{where}: {c['field']} needs either a value or a property of the user.")
+        elif "value" in c:
+            values = c["value"] if c["op"] == "in" else [c["value"]]
+            if not isinstance(values, list) or not values:
+                out.append(f"{where}: {c['field']} in needs a list of values.")
+            else:
+                out += [p for v in values for p in datamodel._bad_value("integer" if spec["type"] == "reference" else spec["type"], v, where)]
+    return out
+
+
+def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
+    at, spec, own = f"fields.{n}.{f}", entities[n]["fields"][f], entities[n]["fields"]
+    out = []
+    for parent, target in x.get("filter_by", {}).items():
+        if spec["type"] != "reference" or own.get(parent, {}).get("type") != "reference":
+            out.append(f"{at}.filter_by: both {f} and {parent} must be references.")
+        elif (link := entities[spec["to"]]["fields"].get(target, {})).get("type") != "reference" or link.get("to") != own[parent]["to"]:
+            out.append(f"{at}.filter_by: {spec['to']}.{target} must be a reference to {own[parent]['to']}.")
+    if c := x.get("compute"):
+        out += [f"{at}.compute: {g!r} is not a number of {n}." for g in c["fields"] if own.get(g, {}).get("type") not in ("integer", "decimal")]
+        if spec["type"] not in ("integer", "decimal") or len(c["fields"]) < 2:
+            out.append(f"{at}.compute: needs a number field and at least two source fields.")
+    if r := x.get("rollup"):
+        child = entities.get(r["entity"], {"fields": {}})["fields"]
+        if child.get(r["link"], {}).get("to") != n:
+            out.append(f"{at}.rollup: {r['entity']}.{r['link']} must be a reference to {n}.")
+        if r["fn"] == "sum" and child.get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
+            out.append(f"{at}.rollup: needs a number field of {r['entity']}.")
+        if spec["type"] not in ("integer", "decimal"):
+            out.append(f"{at}.rollup: {f} must be a number.")
+    if x.get("compute") and x.get("rollup"):
+        out.append(f"{at}: either compute or rollup, not both.")
+    out += [f"{at}.values: {v!r} is not one of its values." for v in x.get("values", {}) if v not in [str(i) for i in spec.get("values", [])]]
+    return out
+
+
+def _rule_problems(key: str, r: dict, entities: dict, bp: dict) -> list[str]:
+    at, own, out = f"business_rules.{key}", entities[r["entity"]]["fields"], []
+    sources = r.get("sources", {})
+    for name, spec in r["logic"]["inputs"].items():
+        if name in sources:
+            link, _, target = sources[name].partition(".")
+            place = entities.get(own.get(link, {}).get("to"), {"fields": {}})["fields"].get(target)
+            if place is None:
+                out.append(f"{at}.sources.{name}: {sources[name]!r} must be a reference of {r['entity']} and a field of its target.")
+                continue
+        elif (place := own.get(name)) is None:
+            out.append(f"{at}: {name!r} is not a field of {r['entity']}; add it, or say in sources where it comes from.")
+            continue
+        if datamodel.KIND.get(place["type"], "number") != spec["type"]:
+            out.append(f"{at}: {name} is a {place['type']}, not a {spec['type']}.")
+    out += [f"{at}.sources.{n}: the rule has no such input." for n in sources if n not in r["logic"]["inputs"]]
+    for a in rules._actions(r["logic"]):
+        out += [f"{at}: it sets {f!r}, which is not a field of {r['entity']}." for f in a.get("set", {}) if f not in own]
+        if a.get("approver") and a["approver"] not in {x["key"] for x in bp["roles"]}:
+            out.append(f"{at}: {a['approver']!r} is not one of the roles.")
+    events = {"", "create", "update", "delete", *next((w["transitions"] for w in bp.get("workflows", {}).values() if w["entity"] == r["entity"]), {})}
+    if r["logic"].get("trigger", "") not in events:
+        out.append(f"{at}.trigger: must be create, update, delete or a transition of the workflow.")
+    return out
+
+
+# --- advice: it works, but a person should look -----------------------------------------------------------------------------
+def advice(bp: dict) -> list[dict[str, str]]:
+    out = [{"where": f"data_model.{a['where']}", "advice": a["advice"]} for a in datamodel.advice(bp["data_model"])]
+    for part in STATEMENTS:
+        out += [{"where": f"{part}.{s['id']}", "advice": "Suggested by AI and not yet approved by a person."} for s in bp.get(part, [])
+                if s.get("origin") == "ai" and s.get("status", "proposed") == "proposed"]
+    placed = {n for m in bp.get("modules", []) for n in m["entities"]}
+    out += [{"where": f"modules.{n}", "advice": "In no module, so it stands at the end of the menu."} for n in bp["data_model"]["entities"] if n not in placed]
+    return out
+
+
+# --- derived parts -------------------------------------------------------------------------------------------------------------
+def words(name: str) -> str:
+    return name.replace("_", " ").strip().capitalize()
+
+
+def inherited(bp: dict) -> dict[str, list[str]]:
+    """Role -> the role itself and every role whose rights it has."""
+    direct = {r["key"]: r.get("inherits", []) for r in bp["roles"]}
+
+    def all_of(r: str) -> set[str]:
+        return {r}.union(*(all_of(i) for i in direct[r])) if direct[r] else {r}
+
+    return {r: sorted(all_of(r)) for r in direct}
+
+
+def derived(bp: dict) -> dict[str, Any]:
+    """What follows from the document: relationships, dependent lists, permissions and the address of each function."""
+    entities, flows = bp["data_model"]["entities"], {w["entity"]: (k, w) for k, w in bp.get("workflows", {}).items()}
+    apis = []
+    for n, e in entities.items():
+        access = e.get("access") or {}
+        for method, path, what in (("GET", "", "read"), ("POST", "", "create"), ("GET", "/{id}", "read"), ("PUT", "/{id}", "update"), ("DELETE", "/{id}", "delete")):
+            apis.append({"method": method, "path": f"/api/records/{n}{path}", "operation": what, "entity": n, "roles": access.get(what, [])})
+        for action, t in flows.get(n, ("", {"transitions": {}}))[1]["transitions"].items():
+            apis.append({"method": "POST", "path": f"/api/records/{n}/{{id}}/actions/{action}", "operation": action, "entity": n, "roles": t["roles"]})
+    return {
+        "relationships": [{"from": n, "field": f, "to": s["to"], "required": bool(s.get("required")), "on_delete": s.get("on_delete", "restrict")}
+                          for n, e in entities.items() for f, s in e["fields"].items() if s["type"] == "reference"],
+        "dependent_lists": [{"entity": n, "field": f, "depends_on": sorted(x["filter_by"])} for n, fs in bp.get("fields", {}).items()
+                            for f, x in fs.items() if x.get("filter_by")],
+        "permissions": datamodel.access_matrix(bp["data_model"]), "roles": inherited(bp), "api": apis,
+        "approvals": [{"workflow": k, **row} for k, w in bp.get("workflows", {}).items() for row in workflow.matrix(w) if row["approvals"]],
+        "diagrams": {"data_model": datamodel.diagram(bp["data_model"]), **{k: workflow.diagram(w) for k, w in bp.get("workflows", {}).items()}},
+    }
+
+
+def digest(bp: dict) -> str:
+    return hashlib.sha256(json.dumps(bp, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+# --- versions ------------------------------------------------------------------------------------------------------------------
+def differences(old: Any, new: Any, at: str = "", limit: int = 2000) -> list[dict[str, Any]]:
+    """What was added, removed and changed. A list whose items have an id or key is compared by it, not by position."""
+    if type(old) is not type(new) or not isinstance(old, (dict, list)):
+        return [] if old == new and type(old) is type(new) else [{"path": at, "change": "changed", "old": old, "new": new}]
+    if isinstance(old, list):
+        name = next((k for k in ("id", "key", "event") if all(isinstance(i, dict) and k in i for i in [*old, *new])), None)
+        if name is None or not (old or new):
+            return [] if old == new else [{"path": at, "change": "changed", "old": old, "new": new}]
+        left, right = {str(i[name]): i for i in old}, {str(i[name]): i for i in new}
+        out = differences(left, right, at, limit)
+        both = [k for k in right if k in left]
+        if not out and [k for k in left if k in right] != both:
+            out.append({"path": at, "change": "order", "old": list(left), "new": list(right)})
+        return out
+    out = []
+    for k in [*old, *(k for k in new if k not in old)]:
+        path = f"{at}.{k}" if at else str(k)
+        if k not in new:
+            out.append({"path": path, "change": "removed", "old": old[k]})
+        elif k not in old:
+            out.append({"path": path, "change": "added", "new": new[k]})
+        else:
+            out += differences(old[k], new[k], path, limit)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def dependencies(bp: dict) -> dict[str, list[str]]:
+    """Entity -> the other entities whose generated parts must be looked at when it changes."""
+    out: dict[str, set[str]] = {n: set() for n in bp["data_model"]["entities"]}
+    for n, e in bp["data_model"]["entities"].items():
+        for s in e["fields"].values():
+            if s["type"] == "reference" and s["to"] != n:
+                out[s["to"]].add(n)
+    for n, fs in bp.get("fields", {}).items():
+        for x in fs.values():
+            if x.get("rollup"):
+                out[x["rollup"]["entity"]].add(n)
+    return {n: sorted(o) for n, o in out.items()}
+
+
+def impact(old: dict, new: dict) -> dict[str, Any]:
+    """What a new version means: changed entities, what depends on them, the database change and what a person must decide."""
+    changes = differences(old, new)
+    touched: set[str] = set()
+    whole: list[str] = []
+    before, after = old["data_model"]["entities"], new["data_model"]["entities"]
+    flows = {k: w.get("entity") for bp in (old, new) for k, w in bp.get("workflows", {}).items()}
+    facts = {k: r["entity"] for bp in (old, new) for k, r in bp.get("business_rules", {}).items()}
+    reports = {r["key"]: r["entity"] for bp in (old, new) for r in bp.get("reports", [])}
+    for c in changes:
+        part, _, rest = c["path"].partition(".")
+        name = rest.split(".")[0]
+        if part == "data_model":
+            touched.add(rest.removeprefix("entities.").split(".")[0])
+        elif part in ("entities", "fields", "screens"):
+            touched.add(name)
+        elif part in ("workflows", "business_rules", "reports"):
+            touched.add(str({"workflows": flows, "business_rules": facts, "reports": reports}[part].get(name) or ""))
+        elif part == "notifications":
+            touched.add(name)
+        elif part in ("roles", "project", "modules", "localization", "stack") and part not in whole:
+            whole.append(part)
+    touched &= {*before, *after}
+    links = {**dependencies(old), **dependencies(new)}
+    plan = datamodel.migration(old["data_model"], new["data_model"], "postgresql") if before != after else {}
+    covered = [s["id"] for part in ("requirements", "acceptance_criteria", "test_scenarios") for s in new.get(part, [])
+               if touched & {str(i).split(".")[0] for i in s.get("covers", [])}]
+    return {"changes": changes, "entities": sorted(touched), "depending": sorted({d for n in touched for d in links.get(n, [])} - touched),
+            "whole_application": whole, "database": plan, "data_loss": bool(set(before) - set(after)) or bool(plan.get("loses")),
+            "requirements": covered, "stack_changed": old.get("stack") != new.get("stack") and bool(old.get("stack"))}
+
+
+def merged(base: dict | None, *, project: dict[str, Any], data_model: dict | None, workflows: dict[str, dict], facts: dict[str, dict]) -> dict:
+    """A new draft: the approved data model, workflows and rules, and everything that people already wrote in the blueprint."""
+    bp = copy.deepcopy(base) if base else {"format": 1, "project": {"name": project["name"]}, "roles": [], "data_model": {"entities": {}}}
+    if data_model:
+        bp["data_model"] = copy.deepcopy(data_model)
+    entities = bp["data_model"]["entities"]
+    if workflows:
+        bp["workflows"] = copy.deepcopy(workflows)
+    if facts:
+        old = bp.get("business_rules", {})
+        bp["business_rules"] = {}
+        for key, r in facts.items():
+            kept = old.get(key, {})
+            named = {n: kept.get("sources", {}).get(n) for n in r["logic"].get("inputs", {}) if kept.get("sources", {}).get(n)}
+            entity = kept.get("entity") or _owner(r["logic"], entities)
+            bp["business_rules"][key] = {"name": r.get("name", ""), "entity": entity, "version": r.get("version", 1), "logic": copy.deepcopy(r["logic"]),
+                                         **({"sources": named} if named else {})}
+    used = {r for e in entities.values() for rs in (e.get("access") or {}).values() for r in rs if r != "*"}
+    for w in bp.get("workflows", {}).values():
+        if not workflow.problems(w):
+            used |= set(workflow.roles_of(w)) | {r for t in w["transitions"].values() for r in t.get("notify", [])}
+    have = {r["key"] for r in bp["roles"]}
+    bp["roles"] += [{"key": r, "label": words(r)} for r in sorted(used - have)]
+    for part in ("entities", "fields", "screens"):  # what belonged to a table that is gone
+        if part in bp:
+            bp[part] = {n: x for n, x in bp[part].items() if n in entities}
+    for n, fs in bp.get("fields", {}).items():
+        bp["fields"][n] = {f: x for f, x in fs.items() if f in entities[n]["fields"]}
+    for n, s in bp.get("screens", {}).items():
+        real = entities[n]["fields"]
+        if "columns" in s:
+            s["columns"] = [f for f in s["columns"] if f in real]
+        for sec in s.get("sections", []):
+            sec["fields"] = [f for f in sec["fields"] if f in real]
+        if s.get("sections"):
+            placed = {f for sec in s["sections"] for f in sec["fields"]}
+            s["sections"][-1]["fields"] += [f for f in real if f not in placed]
+    placed = {n for m in bp.get("modules", []) for n in m["entities"]}
+    for m in bp.get("modules", []):
+        m["entities"] = [n for n in m["entities"] if n in entities]
+    if not bp.get("modules") and entities:
+        bp["modules"] = [{"key": "main", "label": words(project["name"])[:60] or "Main", "entities": list(entities)}]
+    elif rest := [n for n in entities if n not in placed]:
+        bp["modules"][-1]["entities"] += rest
+    return bp
+
+
+def _owner(logic: dict, entities: dict) -> str:
+    """The entity that has most of the fields a rule looks at."""
+    names = set(logic.get("inputs", {}))
+    return max(entities, key=lambda n: len(names & set(entities[n]["fields"])), default="")

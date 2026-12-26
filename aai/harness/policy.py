@@ -47,6 +47,10 @@ class Policy:
     interrupted: Callable[[], bool] | None = None
     # Results of builds and tests on unchanged source (harness.result_cache); None: always run.
     results: Any = None
+    # Writes one line into the record of executed actions (harness.action_log); None: nobody asked for a record.
+    record: Callable[..., None] | None = None
+    # Memory and processors for each command (aai.limits); None: no limits.
+    limits: Any = None
 
     def __post_init__(self) -> None:
         self.workspace = Path(self.workspace).resolve()

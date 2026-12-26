@@ -1,0 +1,252 @@
+"""From the approved parts of a project to its blueprint, and from the blueprint to the plan of the development.
+
+``compose`` makes a draft from the approved data model, workflows and rules and from the user stories. Whatever it has to
+assume stands in the draft as an assumption of AAI that a person can approve or reject; nothing is assumed silently.
+``plan`` says which stories the generated application answers. A story counts only when each of its acceptance criteria names
+something the blueprint holds and an ability the generators have; every other story stays open for the development agent."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from ..engineering import blueprint, workflow
+from ..generators import BACKENDS, FRONT_OWN, definition
+from ..generators.stacks import STACKS, STANDARD, problems as stack_problems
+from . import criteria
+
+KEY = blueprint.KEY
+STORIES = "docs/aai/user_stories.json"
+# What every generated application does with a table, a field, a step or a report of the blueprint.
+ABLE = re.compile(
+    r"\b(creat|add|enter|register|record|sav|stor|edit|updat|chang|modif|correct|delet|remov|view|see|display|show|list|open|search|find|filter|sort|export|import|"
+    r"select|choos|pick|requir|mandatory|refus|reject|approv|submit|cancel|return|confirm|order|issue|releas|post|revers|attach|upload|download|notif|"
+    r"calculat|total|sum|count|only|permit|allow|access|audit|histor|valid|unique|duplicate|number|status|state|page|column|assign|clos|reopen|escalat|delegat)\w*", re.I)
+CORE = re.compile(r"\b(sign[ -]?(in|out)|log[ -]?(in|out)|password|lock(ed|out)?|session|audit (log|trail)|role|permission|switch (the )?language|arabic|dark mode|user account)\b", re.I)
+# What no generator makes. One of these words keeps a story open.
+FOREIGN = re.compile(
+    r"\b(e-?mails?|sms|whats ?app|push notifications?|payment gateway|credit card|online payment|barcode|qr ?codes?|ocr|scan(s|ned|ning)?|biometric|gps|maps?|geo\w*|chat ?bot|chat|"
+    r"video|pdf|print\w*|excel|xlsx|word document|e-?signature|digital signature|active directory|ldap|sso|single sign|oauth|two[- ]factor|2fa|mfa|api integration|integrat\w*|"
+    r"synchroni\w*|external|third[- ]party|web ?hook|mobile app|android|ios|offline mode|artificial intelligence|predict\w*|recommend\w*|calendar|gantt|kanban|drag|chart|graph|"
+    r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|forgot\w*|reset link)\b", re.I)
+
+
+# Last words of table names that say too little without the words before them.
+GENERAL = {"application", "system", "item", "line", "type", "record", "data", "detail", "status", "state", "group", "list", "entry", "log", "history", "step", "user", "role", "report", "file"}
+
+
+def _text(story: dict[str, Any]) -> str:
+    return " ".join(str(story.get(k) or "") for k in ("title", "i_want", "feature"))
+
+
+def _words(text: str) -> list[str]:
+    """The words of a text in lower case and in the singular."""
+    return [w[:-3] + "y" if w.endswith("ies") else w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in re.findall(r"[^\W_]+", text.lower())]
+
+
+def _stems(text: str) -> set[str]:
+    return set(_words(text))
+
+
+def mentioned(text: str, bp: dict[str, Any]) -> list[str]:
+    """The entities that a text names by their name, label or plural."""
+    have, out = f" {' '.join(_words(text))} ", []
+    last = [_words(n)[-1] for n in bp["data_model"]["entities"]]
+    for n in bp["data_model"]["entities"]:
+        about, short = bp.get("entities", {}).get(n, {}), _words(n)[-1]
+        names = [n, about.get("label", ""), about.get("plural", "")]
+        if last.count(short) == 1 and short not in GENERAL:  # people say "requisition" for "purchase requisition"
+            names.append(short)
+        if any(name and f" {' '.join(_words(name))} " in have for name in names):
+            out.append(n)
+    return out
+
+
+def _names(bp: dict[str, Any], entity: str) -> set[str]:
+    """Words of the fields, states, steps and roles of an entity."""
+    fields = bp["data_model"]["entities"][entity]["fields"]
+    words = [*(f.replace("_", " ") for f in fields), *(x.get("label", "") for x in bp.get("fields", {}).get(entity, {}).values())]
+    for w in bp.get("workflows", {}).values():
+        if w.get("entity") == entity:
+            words += [x.replace("_", " ") for x in (*w["states"], *w["transitions"])]
+    return {w for x in words for w in _stems(x) if len(w) > 2}
+
+
+def open_points(story: dict[str, Any], bp: dict[str, Any], covers: list[str]) -> list[str]:
+    """The acceptance criteria that the generated application does not surely answer. Without criteria the story itself is one."""
+    entities = [n for n in dict.fromkeys(c.split(".")[0] for c in covers) if n in bp["data_model"]["entities"]]
+    known = set().union(*(_names(bp, n) for n in entities)) if entities else set()
+    out = []
+    for c in criteria.of(story) or [{"title": _text(story)}]:
+        text = " ".join(str(c.get(k) or "") for k in ("title", "description"))
+        named = bool(mentioned(text, bp)) or bool(_stems(text) & known)
+        if FOREIGN.search(text) or not (CORE.search(text) or named and ABLE.search(text)):
+            out.append(str(c.get("title") or text)[:300])
+    return out
+
+
+def _load(path: Path) -> list[dict[str, Any]]:
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [x for x in found if isinstance(x, dict) and x.get("id")] if isinstance(found, list) else []
+
+
+def stories(ws: Path) -> list[dict[str, Any]]:
+    return _load(ws / STORIES)
+
+
+def _assume(bp: dict[str, Any], key: str, text: str, covers: list[str], impact: str = "high") -> None:
+    have = bp.setdefault("assumptions", [])
+    if key not in {a["id"] for a in have}:
+        have.append({"id": key, "text": text, "origin": "ai", "status": "proposed", "impact": impact, "covers": covers})
+
+
+def _complete(bp: dict[str, Any]) -> None:
+    """Without these an application could be generated that nobody can use. Each one is written down as an assumption."""
+    entities = bp["data_model"]["entities"]
+    if "localization" not in bp:
+        bp["localization"] = {"languages": ["en", "ar"], "currency": "AED", "timezone": "Asia/Dubai"}
+        _assume(bp, "AS-PLACE", "The application speaks English and Arabic, counts in AED and works in the time zone of Dubai. Names of tables and fields without an Arabic text stay English.", [], "low")
+    if not bp["roles"]:
+        bp["roles"] = [{"key": "employee", "label": "Employee"}]
+        _assume(bp, "AS-ROLES", "The documents name no role, so there is one role, Employee.", [])
+    rejected = {a["id"] for a in bp.get("assumptions", []) if a.get("status") == "rejected"}
+    for n, e in entities.items():
+        key = f"AS-ACCESS-{n}"[:60]
+        if not any((e.get("access") or {}).values()) and key not in rejected:
+            every = [r["key"] for r in bp["roles"]]
+            e["access"] = {"create": every, "read": every, "update": every, "delete": []}
+            _assume(bp, key, f"Nobody said who may work with {blueprint.words(n)}: every role reads, creates and changes, nobody deletes.", [n])
+    for w in bp.get("workflows", {}).values():
+        n = w.get("entity")
+        if n not in entities or workflow.problems(w):
+            continue
+        have = {r["key"] for r in bp["roles"]}
+        readers = entities[n].setdefault("access", {}).setdefault("read", [])
+        needs = set(workflow.roles_of(w)) & have
+        if "*" in readers or blueprint._circle({r["key"]: r.get("inherits", []) for r in bp["roles"]}):
+            continue
+        rights = blueprint.inherited(bp) if all(i in have for r in bp["roles"] for i in r.get("inherits", [])) else {r: [r] for r in have}
+        if lacking := sorted(r for r in needs if not set(rights[r]) & set(readers)):
+            readers += lacking
+            _assume(bp, f"AS-READ-{n}"[:60], f"{', '.join(lacking)} may read {blueprint.words(n)}, because they decide in its workflow.", [n])
+
+
+def fit(bp: dict[str, Any]) -> list[str]:
+    """Take out the rules, workflows and assignments that do not fit to the tables, and say which. They stay in the Business Rules and Workflows pages."""
+    left_out = []
+    for _ in range(200):
+        wrong = blueprint.problems(bp)
+        found = next(((m, p) for p in wrong if (m := re.match(r"(business_rules|workflows)\.([A-Za-z0-9_-]+)", p)) and m.group(2) in bp.get(m.group(1), {})), None)
+        if not found:
+            break
+        m, why = found
+        del bp[m.group(1)][m.group(2)]
+        left_out.append(f"{'rule' if m.group(1) == 'business_rules' else 'workflow'} {m.group(2)}: {why}")
+    return left_out
+
+
+def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]:
+    """A new draft: ``body``, ``taken`` (versions of the parts that were taken over), ``left_out`` and ``problems``."""
+    pid = project["id"]
+    last = next(iter(knowledge.models.versions(pid, "blueprint", KEY)), None)
+    base = knowledge.models.get(last["id"])["body"] if last else None
+    before = _taken(last["source"]) if last else {}
+    now = {f"{kind} {m['item_key']}": m for kind in ("data_model", "workflow") for m in knowledge.models.in_effect(pid, kind)}
+    # A part that did not change since the last draft is not taken again: people may have changed it in the blueprint.
+    fresh = {k: m for k, m in now.items() if before.get(k) != m["version"]}
+    model = next((m["body"] for k, m in fresh.items() if k.startswith("data_model ")), None)
+    flows = {m["item_key"]: m["body"] for k, m in fresh.items() if k.startswith("workflow ")}
+    facts = knowledge.runnable_rules(pid)
+    new_facts = {k: r for k, r in facts.items() if before.get(f"rule {k}") != r["version"]}
+    if model is None and base is None:
+        return {"body": None, "taken": {}, "left_out": [], "problems": ["There is no approved data model yet. Approve one on the Data Model page, or start from an example."]}
+    keep = {k: {"name": r.get("name", ""), "version": r.get("version", 1), "logic": r["logic"]} for k, r in (base or {}).get("business_rules", {}).items()}
+    bp = blueprint.merged(base, project={"name": project["name"]}, data_model=model, workflows={**(base or {}).get("workflows", {}), **flows}, facts={**keep, **new_facts} if new_facts else {})
+    _statements(bp, stories(ws))
+    bp.setdefault("stack", dict(STANDARD))
+    _complete(bp)
+    left_out = fit(bp)
+    return {"body": bp, "taken": {k: m["version"] for k, m in now.items()} | {f"rule {k}": r["version"] for k, r in facts.items()}, "left_out": left_out,
+            "problems": blueprint.problems(bp)}
+
+
+def source(taken: dict[str, int]) -> str:
+    return "Taken over: " + (", ".join(f"{k} v{v}" for k, v in sorted(taken.items())) or "nothing")
+
+
+def _taken(text: str) -> dict[str, int]:
+    return {m.group(1): int(m.group(2)) for m in re.finditer(r"((?:data_model|workflow|rule) [^,]+?) v(\d+)", str(text or ""))}
+
+
+def _statements(bp: dict[str, Any], stories: list[dict[str, Any]]) -> None:
+    """Stories become requirements. What a person wrote or decided in the blueprint stays."""
+    for story in stories:
+        sid = str(story["id"])
+        text = ". ".join(filter(None, [str(story.get("title") or ""), f"As a {story['as_a']}, I want {story['i_want']}, so that {story.get('so_that') or '...'}" if story.get("i_want") and story.get("as_a") else ""]))
+        covers = mentioned(_text(story), bp)
+        priority = {"1": "must", "2": "should", "3": "could", "4": "could"}.get(str(story.get("priority") or ""), "should")
+        _put(bp, "requirements", {"id": sid, "text": text[:4000], "origin": "document", "status": "proposed", "priority": priority, "source": "user story", "covers": covers})
+        for c in criteria.of(story):
+            _put(bp, "acceptance_criteria", {"id": re.sub(r"[^A-Za-z0-9_.-]", "-", f"{sid}-{c['id']}")[:60], "text": str(c.get("title") or "")[:4000], "origin": "document", "status": "proposed",
+                                             "source": sid, "covers": mentioned(str(c.get("title") or ""), bp) or covers})
+
+
+def _put(bp: dict[str, Any], part: str, item: dict[str, Any]) -> None:
+    have = bp.setdefault(part, [])
+    old = next((x for x in have if x["id"] == item["id"]), None)
+    if old is None:
+        have.append(item)
+    elif old.get("text") != item["text"]:  # the story has changed, so what was decided about the old text does not count any more
+        old.update(text=item["text"], status="proposed")
+
+
+def plan(bp: dict[str, Any], stack: str, stories: list[dict[str, Any]], files: list[str]) -> list[dict[str, Any]]:
+    """The plan of the development: what the generator has made, and one open item for each story that needs more."""
+    back, app = STACKS[stack], definition.define(bp)
+    tests = [f for f in files if re.search(r"(Test\.php|Test\.java|Test\.cs|\.(test|spec)\.tsx?)$", f)]
+    core = [f for f in files if f.startswith("backend/") and "/tests/" not in f.lower() and re.search(r"\.(php|java|cs)$", f)][:40]
+    where = f"{back.where}/" if back.id == "laravel" else back.where
+    decided = {r["id"]: r for r in bp.get("requirements", []) if r.get("status") == "approved" and r.get("origin") != "ai"}
+    done: dict[str, list[str]] = {n: [] for n in app["entities"]}
+    basis, more = [], []
+    for story in stories:
+        sid, covers = str(story["id"]), mentioned(_text(story), bp)
+        covers = decided.get(sid, {}).get("covers") or covers
+        entities = [n for n in dict.fromkeys(c.split(".")[0] for c in covers) if n in done]
+        left = open_points(story, bp, covers)
+        if left:
+            more.append((story, entities, left))
+        elif entities:
+            for n in entities:
+                done[n].append(sid)
+        else:
+            basis.append(sid)
+    items = [{"id": "GEN-CORE", "title": "Sign-in, roles, audit, languages, tables, forms (made from the blueprint)", "status": "done", "stories": basis, "depends_on": [], "files": core[:12] or files[:3], "tests": tests}]
+    for n, e in app["entities"].items():
+        own = [f for f in files if f.startswith(where) and re.search(rf"/{n.replace('_', '')}\.\w+$", f, re.I)] + [f for f in files if f.startswith(back.rules) and n.replace("_", "") in f.lower().replace("_", "")]
+        items.append({"id": f"GEN-{n}"[:60], "title": f"{e['plural']}: table, form, rules, workflow (made from the blueprint)", "status": "done", "stories": done[n], "depends_on": ["GEN-CORE"],
+                      "files": own or core[:3], "tests": tests})
+    own_files = ", ".join([*BACKENDS[stack].OWN, *FRONT_OWN])
+    for story, entities, left in more:
+        items.append({"id": f"ADD-{story['id']}"[:60], "title": f"{str(story.get('title') or '')[:120]}: what the blueprint does not hold", "status": "todo", "stories": [str(story["id"])],
+                      "depends_on": [f"GEN-{n}"[:60] for n in entities] or ["GEN-CORE"], "files": [], "tests": [],
+                      "note": f"The application was generated and works. First check which of these points it answers already: {'; '.join(left)[:900]}. Add only what is missing. Your own code belongs in"
+                              f" {own_files} and in new files beside them; keep changes of generated files small, because AAI keeps them but then no longer updates them. Add a test that names {story['id']}."})
+    return items
+
+
+def technology(ctx: dict[str, Any]) -> str | None:
+    """The generator that was chosen for this delivery, or None when the development agent writes the application."""
+    chosen = str((ctx.get("technology") or {}).get("generator") or "")
+    return chosen if chosen in BACKENDS else None
+
+
+def choice(bp: dict[str, Any], stack: str) -> list[str]:
+    """What stops the generation with this back end: the blueprint names another one, or a part has no generator."""
+    wanted = {**STANDARD, **(bp.get("stack") or {}), "framework": stack}
+    return stack_problems({k: v for k, v in wanted.items() if k in STANDARD})

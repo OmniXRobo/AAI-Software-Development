@@ -1,0 +1,44 @@
+# Enterprise Application Blueprint
+
+The blueprint is one JSON document that describes a whole application. It is the only source for generated code, tests and documents.
+Schema: `aai/engineering/blueprint_schema.json`. Checks, comparison and impact: `aai/engineering/blueprint.py`. No language model is involved in
+checking or generating.
+
+## Where it comes from
+
+1. In a delivery, the step "Use the approved rules, data model and workflows" composes a draft from the approved parts (`aai/pipeline/blueprints.py`).
+2. On the page **Application Designer** a person starts from the project's parts or from one of three examples (HRMS, procurement, visa CRM).
+3. Agents can propose data models, workflows and rules. These are drafts until they are approved.
+
+## What it holds
+
+| Part | Content |
+|---|---|
+| `project`, `terminology` | Name in English and Arabic, summary, words of the business |
+| `requirements`, `acceptance_criteria`, `test_scenarios` | Each with `origin` (`user` or `ai`) and `status` (`proposed`, `approved`, `rejected`) |
+| `assumptions`, `risks`, `security_requirements` | The same two marks |
+| `roles`, `personas` | Roles with inheritance |
+| `data_model`, `entities`, `fields` | Tables, relationships, limits, labels, dependent lists, who may read and write a field, organization level, attachments |
+| `workflows` | States, transitions, approvals, delegation, time limits, reversal ([DATA_MODEL_AND_WORKFLOWS.md](DATA_MODEL_AND_WORKFLOWS.md)) |
+| `business_rules` | Checked logic, no program code ([BUSINESS_RULES_ENGINE.md](BUSINESS_RULES_ENGINE.md)) |
+| `modules`, `screens`, `reports`, `notifications`, `integrations` | Menu, forms, dashboard, reports, messages |
+| `localization`, `deployment_requirements`, `documentation_requirements`, `stack` | Languages, currency, time zone, chosen technology |
+
+An assumption that AAI made is stored with `origin: ai` and `status: proposed`. It never becomes a confirmed requirement by itself: a person
+approves or rejects it, and the generated `docs/REQUIREMENTS.md` keeps the difference visible.
+
+## Life of a version
+
+* An approved version is never changed. A change makes a new draft; the approved version stays in effect until the draft is approved.
+* Saving with an older state in the browser is refused (409) and names the person who saved in the meantime.
+* **Compare** shows added, changed and removed parts between two versions. **Impact** names the screens, rules, reports and files that a change touches.
+* **Restore** makes a new draft from an older version, so nothing in the history is lost.
+* Renaming or removing a table, field or role follows the name everywhere (`blueprint_edit.py`). Removing the last role that may read something never
+  opens it to everybody: the name stays and the check reports it.
+
+## API
+
+`GET /api/projects/{id}/blueprint` · `POST …/compose`, `…/example`, `…/edit`, `…/generate`, `…/verify` · `GET …/{version}/compare`, `…/technology`, `…/preview`
+· `POST …/{version}/restore`.
+
+Tests: `test_blueprint.py`, `test_blueprint_api.py`, `test_blueprint_edit.py`, `test_ui_designer.py`.

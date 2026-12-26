@@ -8,6 +8,7 @@
     hq_deliveries: "Projects and deliveries", hq_progress: "Progress", hq_step: "Current step", hq_tests: "Tests", hq_left: "Work left", hq_released: "Released to",
     hq_no_delivery: "No delivery started", hq_start: "Start", hq_open: "Open", hq_auto: "Full Auto", hq_done: "Finished", hq_not_yet: "not run yet", hq_unknown: "not measured yet",
     held_back: "Held back", hq_aside: "{n} set aside", hq_quality: "Quality", hq_defects: "Open defects", hq_security: "Open security findings", hq_no_scan: "No security scan yet", hq_none: "None",
+    hq_speed: "Load test", hq_speed_is: "95 of 100 answers within {n} ms",
     hq_coverage: "Requirements built and proven", hq_no_coverage: "Shown after the first verification of a delivery", hq_system: "System health", hq_models: "AI models", hq_checking: "checking",
     hq_unreachable: "not reachable", hq_reachable: "reachable", hq_agents: "Agents", hq_agents_on: "ready to work", hq_agents_off: "paused by an administrator", hq_workers_off: "no worker is running", hq_disk: "Free disk space",
     hq_audit: "Audit record", hq_audit_ok: "complete, {n} entries", hq_audit_bad: "damaged at entry {n}", hq_answer: "Model answer time (24 h)", hq_calls: "{n} calls, {f} failed", hq_no_calls: "no calls",
@@ -18,6 +19,7 @@
     hq_deliveries: "المشاريع وعمليات التسليم", hq_progress: "التقدم", hq_step: "الخطوة الحالية", hq_tests: "الاختبارات", hq_left: "العمل المتبقي", hq_released: "أُطلق إلى",
     hq_no_delivery: "لم يبدأ التسليم", hq_start: "بدء", hq_open: "فتح", hq_auto: "تلقائي بالكامل", hq_done: "مكتمل", hq_not_yet: "لم تُشغّل بعد", hq_unknown: "لم يُقَس بعد",
     held_back: "موقوفة مؤقتاً", hq_aside: "{n} مؤجلة", hq_quality: "الجودة", hq_defects: "العيوب المفتوحة", hq_security: "الملاحظات الأمنية المفتوحة", hq_no_scan: "لا يوجد فحص أمني بعد", hq_none: "لا يوجد",
+    hq_speed: "اختبار الحمل", hq_speed_is: "95 من كل 100 إجابة خلال {n} مللي ثانية",
     hq_coverage: "المتطلبات المنفذة والمثبتة", hq_no_coverage: "تظهر بعد أول تحقق من التسليم", hq_system: "حالة النظام", hq_models: "نماذج الذكاء الاصطناعي", hq_checking: "جارٍ الفحص",
     hq_unreachable: "لا يمكن الوصول إليه", hq_reachable: "متاح", hq_agents: "الوكلاء", hq_agents_on: "جاهزون للعمل", hq_agents_off: "أوقفهم المسؤول مؤقتاً", hq_workers_off: "لا يوجد عامل قيد التشغيل", hq_disk: "المساحة الحرة على القرص",
     hq_audit: "سجل التدقيق", hq_audit_ok: "مكتمل، {n} سجل", hq_audit_bad: "تالف عند السجل {n}", hq_answer: "زمن إجابة النموذج (24 ساعة)", hq_calls: "{n} طلب، فشل منها {f}", hq_no_calls: "لا توجد طلبات",
@@ -85,12 +87,14 @@
   }
   const worst = (by) => (by.critical || by.high ? "bad" : by.medium || by.low ? "warn" : "ok");
   function quality(q, rows) {
-    const proven = rows.filter((d) => d.coverage);
+    const proven = rows.filter((d) => d.coverage), timed = rows.filter((d) => typeof d.p95_ms === "number");
     return h("section", { class: "card", testid: "quality" }, h("h3", {}, t("hq_quality")), h("ul", { class: "state-list" },
       fact(t("hq_defects"), counts(q.defects), worst(q.defects), "#/defects"),
       fact(t("hq_security"), q.scanned ? counts(q.security) : t("hq_no_scan"), q.scanned ? worst(q.security) : "", "#/security"),
       proven.length ? proven.slice(0, 5).map((d) => fact(`${t("hq_coverage")}: ${d.project}`, `${num(d.coverage.implemented)} / ${num(d.coverage.stories)}`, d.coverage.implemented >= d.coverage.stories ? "ok" : "warn", `#/pipeline/${d.id}`))
-        : fact(t("hq_coverage"), h("span", { class: "muted", title: t("hq_no_coverage") }, t("hq_not_yet")))));
+        : fact(t("hq_coverage"), h("span", { class: "muted", title: t("hq_no_coverage") }, t("hq_not_yet"))),
+      timed.length ? timed.slice(0, 5).map((d) => fact(`${t("hq_speed")}: ${d.project}`, fill("hq_speed_is", { n: num(Math.round(d.p95_ms)) }), "ok", "#/performance"))
+        : fact(t("hq_speed"), h("span", { class: "muted" }, t("hq_not_yet")), "", "#/performance")));
   }
   function system(s, d) {
     const use = s.model_day;

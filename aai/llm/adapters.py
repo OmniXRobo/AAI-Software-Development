@@ -257,6 +257,18 @@ class OpenAICompatibleAdapter(Adapter):
 class OllamaAdapter(Adapter):
     kind = "ollama"
 
+    def make_room(self, model: str) -> str | None:
+        """Take the model that AAI used before out of the memory. For computers that cannot hold two; the server would
+        otherwise keep both for ten minutes. A model that another program loaded is not touched."""
+        before, self._in_memory = getattr(self, "_in_memory", None), model
+        if before in (None, model):
+            return None
+        try:
+            self._post("/api/generate", {"model": before, "keep_alive": 0})
+        except LLMError:
+            return None  # the server then decides itself
+        return before
+
     def chat(self, model: dict[str, Any], req: ChatRequest) -> ChatResponse:
         native = bool(model.get("native_tools")) and bool(req.tools)
         msgs = []

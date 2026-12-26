@@ -1,0 +1,38 @@
+namespace Application.Core;
+
+/// <summary>Who is signed in, with every role that counts now. Own: roles without a time limit.</summary>
+public sealed record Person(long Id, string Username, string Name, bool Admin, bool MustChange, long? Org, List<string> Roles, List<string> Own)
+{
+    public static bool Yes(object? v) => v is bool b ? b : v is not null && Convert.ToInt64(v) != 0;
+
+    public static Person? Load(Database db, long id)
+    {
+        var u = db.Row("SELECT * FROM sys_users WHERE id = ? AND active = ?", id, true);
+        if (u is null) return null;
+        var all = new List<string>();
+        var own = new List<string>();
+        foreach (var r in db.Rows("SELECT * FROM sys_user_roles WHERE member = ? ORDER BY id", id))
+        {
+            var role = (string)r["role"]!;
+            var until = Definition.Iso(r["valid_until"]);
+            if (!Definition.All.Roles.TryGetValue(role, out var known) || (until is not null && string.CompareOrdinal(until, Definition.Now()) <= 0)) continue;
+            all.AddRange(known.Includes);
+            if (until is null) own.Add(role);
+        }
+        return new Person(id, (string)u["username"]!, (string)u["name"]!, Yes(u["admin"]), Yes(u["must_change"]), (long?)u["org"], all.Distinct().ToList(), own);
+    }
+
+    public bool Has(IEnumerable<string> permitted) => permitted.Any(p => p == "*" || Roles.Contains(p));
+
+    /// <summary>The units of the given kind to which this person belongs, with everything below.</summary>
+    public List<object?> Units(Database db, string kind)
+    {
+        var rows = db.Rows("SELECT id, kind, parent FROM sys_org");
+        var at = rows.FirstOrDefault(r => Org is not null && (long)r["id"]! == Org);
+        for (var i = 0; at is not null && (string)at["kind"]! != kind; i++) at = i < 20 ? rows.FirstOrDefault(r => at["parent"] is long p && (long)r["id"]! == p) : null;
+        var found = new List<object?>();
+        if (at is not null) found.Add(at["id"]);
+        for (var i = 0; i < found.Count; i++) found.AddRange(rows.Where(r => Equals(r["parent"], found[i]) && !found.Contains(r["id"])).Select(r => r["id"]).ToList());
+        return found;
+    }
+}

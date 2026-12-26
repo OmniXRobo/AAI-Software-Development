@@ -2,7 +2,7 @@
 
     python tools/installer_check.py --full NEW.zip [--old OLD.zip --upgrade UPGRADE_FOLDER]
 
---full     the full installer of this version: it is installed, started and stopped.
+--full     the full installer of this version: it is installed, started and stopped; on Windows also uninstalled, with the data kept.
 --old      the full installers of earlier versions (one or more): each is installed, gets a project, a pipeline and a file, then the upgrade
            is applied, checked, undone, and the content is compared after each step.
 
@@ -57,7 +57,8 @@ class Installed:
                    "-InstallDir", str(self.root), "-NoLaunch", "-AdminUser", "admin"]
         else:
             cmd = ["bash", str(source / "install.sh"), str(self.root)]
-        done = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+        # In the unpacked folder, like a person. In the source folder Python would start the source instead of the installed program.
+        done = subprocess.run(cmd, env=env, cwd=source, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
         if done.returncode:
             raise SystemExit(f"Installation failed:\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
         self.python = self.root / ("runtime/venv/Scripts/python.exe" if WINDOWS else "runtime/venv/bin/python")
@@ -154,6 +155,11 @@ def main() -> int:
         fresh.start()
         expect("sign-in after the restore", fresh.sign_in()["projects"], ["Kept project"])
         fresh.aai("stop")
+        if WINDOWS:
+            before = fresh.content()
+            subprocess.run(["cmd", "/c", str(fresh.root / "UNINSTALL_AAI.cmd"), "/quiet"], capture_output=True, text=True, errors="replace", timeout=600, stdin=subprocess.DEVNULL)
+            expect("uninstall: only the data is left", sorted(x.name for x in fresh.root.iterdir()), ["home"])
+            expect("uninstall: the data is unchanged", fresh.content(), before)
         for package in a.old:
             earlier = re.search(r"_V([\d.]+)_", package.name)[1]
             old = Installed(package.resolve(), Path(tmp) / f"old-{earlier}", in_place=True)
@@ -162,7 +168,7 @@ def main() -> int:
             before = old.content()
             tool = [str(old.python), "-I", str(a.upgrade.resolve() / "patch_tool.py")]
             for step, version in (("apply", new), ("apply", new), ("rollback", earlier), ("apply", new)):
-                done = subprocess.run([*tool, step, str(old.root)], capture_output=True, text=True, errors="replace", timeout=1200)
+                done = subprocess.run([*tool, step, str(old.root)], cwd=a.upgrade.resolve(), capture_output=True, text=True, errors="replace", timeout=1200)
                 print("\n".join("        " + ln for ln in done.stdout.splitlines()), flush=True)
                 expect(f"{step}: exit code", done.returncode, 0)
                 expect(f"{step}: sign-in, version, project", old.sign_in(), {"version": version, "projects": ["Kept project"], "page": True})

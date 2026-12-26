@@ -1,0 +1,256 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Application.Core;
+using Body = System.Collections.Generic.Dictionary<string, System.Text.Json.JsonElement>;
+
+namespace Application.Web;
+
+/// <summary>The addresses of the application (docs/openapi.json). It only reads the request and writes the answer; Application.Core does the work.</summary>
+public static class Api
+{
+    private const string Cookie = "app_session";
+    private static readonly object Done = new { done = true };
+
+    // --- the request --------------------------------------------------------------------------------------------------------
+    private static string? Bearer(HttpContext c) => c.Request.Headers.Authorization.ToString() is var h && h.StartsWith("Bearer ", StringComparison.Ordinal) ? h[7..] : null;
+
+    private static string Token(HttpContext c) => Bearer(c) ?? c.Request.Cookies[Cookie] ?? "";
+
+    private static Person Anybody(HttpContext c, Database db)
+    {
+        var person = Auth.Of(db, Token(c)) ?? throw new ApiError(401, "session", "Sign in first.");
+        // A form of a foreign page cannot send this header, so it cannot use the cookie to change something.
+        if (!HttpMethods.IsGet(c.Request.Method) && !HttpMethods.IsHead(c.Request.Method) && Bearer(c) is null && c.Request.Headers["X-Requested-With"] != "app")
+        {
+            throw new ApiError(403, "origin", "The request did not come from this application.");
+        }
+        return person;
+    }
+
+    private static Person Of(HttpContext c, Database db) =>
+        Anybody(c, db) is { MustChange: false } person ? person : throw new ApiError(403, "password_change", "Change your password first.");
+
+    private static Records Records(HttpContext c, Database db) => new(db, Of(c, db));
+
+    private static string Text(Body body, string name) => body.TryGetValue(name, out var v) ? Definition.Plain(v)?.ToString() ?? "" : "";
+
+    private static string Comment(Body body) => Text(body, "comment") is var t && t.Length > 2000 ? t[..2000] : t;
+
+    private static long Version(Body body) => long.TryParse(Text(body, "version"), out var v) ? v : 0;
+
+    private static Body Values(Body body) => body.TryGetValue("values", out var v) && v.ValueKind == JsonValueKind.Object
+        ? v.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : throw new ApiError(400, "request", "The request needs values.");
+
+    private static int Number(string? text, int other) => int.TryParse(text, out var n) && n >= 0 ? n : other;
+
+    private static T Parsed<T>(string? text, string other)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(string.IsNullOrEmpty(text) ? other : text)!;
+        }
+        catch (JsonException)
+        {
+            throw new ApiError(400, "filter", "This filter is not known.");
+        }
+    }
+
+    private static Ask Asked(HttpContext c)
+    {
+        var q = c.Request.Query;
+        var filter = Parsed<List<JsonElement>>(q["filter"], "[]");
+        if (filter.Count > 30) throw new ApiError(400, "filter", "This filter is not known.");
+        return new Ask(filter, q["q"].ToString(), q["sort"].ToString(), q["dir"].ToString(), Number(q["page"], 1), Number(q["size"], 25));
+    }
+
+    /// <summary>Does the work once, even when the same request arrives again.</summary>
+    private static IResult Once(HttpContext c, Database db, Body body, Person person, int status, Func<object> work)
+    {
+        string Json(object v) => JsonSerializer.Serialize(v, Definition.Json);
+        static IResult Answer(int status, string text) => Results.Text(text, "application/json", Encoding.UTF8, status);
+        var key = c.Request.Headers["Idempotency-Key"].ToString();
+        if (key == "") return Answer(status, Json(work()));
+        if (key.Length > 100) throw new ApiError(400, "idempotency", "The key is too long.");
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(c.Request.Method + c.Request.Path + Json(body)))).ToLowerInvariant();
+        return db.Transaction(() =>
+        {
+            if (db.Run("INSERT INTO sys_requests (member, request_key, digest, at, status, answer) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT DO NOTHING", person.Id, key, digest,
+                    Definition.Stored(Definition.Now())) == 0)
+            {
+                var old = db.Row("SELECT * FROM sys_requests WHERE member = ? AND request_key = ?", person.Id, key)!;
+                return (string)old["digest"]! == digest ? Answer((int)(long)old["status"]!, (string)old["answer"]!) : throw new ApiError(422, "idempotency", "This key belongs to another request.");
+            }
+            var text = Json(work());
+            db.Run("UPDATE sys_requests SET status = ?, answer = ? WHERE member = ? AND request_key = ?", (long)status, text, person.Id, key);
+            return Answer(status, text);
+        });
+    }
+
+    private static async Task Refused(HttpContext c, ApiError e)
+    {
+        c.Response.StatusCode = e.Status;
+        await c.Response.WriteAsJsonAsync(e.Body(), Definition.Json);
+    }
+
+    public static void Map(WebApplication app)
+    {
+        app.Use(async (c, next) =>
+        {
+            var h = c.Response.Headers;
+            h.XContentTypeOptions = "nosniff";
+            h.XFrameOptions = "DENY";
+            h["Referrer-Policy"] = "same-origin";
+            h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+            if (c.Request.Path.StartsWithSegments("/api")) h.CacheControl = "no-store";
+            try
+            {
+                await next(c);
+            }
+            catch (ApiError e)
+            {
+                await Refused(c, e);
+            }
+            catch (BadHttpRequestException e) when (e.StatusCode is >= 400 and < 500)
+            {
+                await Refused(c, new ApiError(e.StatusCode, "request", "The request is not valid."));
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                app.Logger.LogError(e, "{Method} {Path}", c.Request.Method, c.Request.Path);
+                await Refused(c, new ApiError(500, "server", "The server could not do this. The reason is in its log."));
+            }
+        });
+        app.UseStaticFiles();  // the user interface, built in the folder frontend
+        var api = app.MapGroup("/api");
+        IResult Json(object v, int status = 200) => Results.Json(v, Definition.Json, statusCode: status);
+
+        api.MapGet("health", (Database db) =>
+        {
+            db.Rows("SELECT id FROM sys_users LIMIT 1");
+            return Json(new { status = "ok", blueprint = Definition.All.Blueprint[..12] });
+        });
+        api.MapPost("login", (HttpContext c, Database db, Body body) =>
+        {
+            var (token, person) = Auth.SignIn(db, Text(body, "username"), Text(body, "password"));
+            c.Response.Cookies.Append(Cookie, token, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = c.Request.IsHttps, Path = "/", MaxAge = TimeSpan.FromHours(10) });
+            return Json(new { token, person.MustChange });
+        });
+        api.MapPost("logout", (HttpContext c, Database db) =>
+        {
+            Anybody(c, db);
+            Auth.SignOut(db, Token(c));
+            c.Response.Cookies.Delete(Cookie);
+            return Json(Done);
+        });
+        api.MapPost("password", (HttpContext c, Database db, Body body) =>
+        {
+            Auth.Change(db, Anybody(c, db), Text(body, "old"), Text(body, "new"), Token(c));
+            return Json(Done);
+        });
+        api.MapGet("meta", (HttpContext c, Database db) => Json(Meta.For(db, Anybody(c, db))));
+
+        api.MapGet("records/{entity}", (HttpContext c, Database db, string entity) => Json(Records(c, db).List(entity, Asked(c))));
+        api.MapPost("records/{entity}", (HttpContext c, Database db, string entity, Body body) =>
+        {
+            var person = Of(c, db);
+            return Once(c, db, body, person, 201, () => new Records(db, person).Create(entity, Values(body)));
+        });
+        api.MapGet("records/{entity}/export", (HttpContext c, Database db, string entity) =>
+            Results.File(Encoding.UTF8.GetBytes("\uFEFF" + Records(c, db).Export(entity, Asked(c))), "text/csv; charset=UTF-8", $"{entity}.csv"));
+        api.MapPost("records/{entity}/import", (HttpContext c, Database db, string entity, Body body) =>
+            Json(Records(c, db).Import(entity, Text(body, "csv"), body.TryGetValue("try", out var t) && t.ValueKind == JsonValueKind.True)));
+        api.MapGet("records/{entity}/{id:long}", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Get(entity, id)));
+        api.MapPut("records/{entity}/{id:long}", (HttpContext c, Database db, string entity, long id, Body body) =>
+            Json(Records(c, db).Update(entity, id, Version(body), Values(body))));
+        api.MapDelete("records/{entity}/{id:long}", (HttpContext c, Database db, string entity, long id) =>
+        {
+            Records(c, db).Delete(entity, id, Number(c.Request.Query["version"], 0));
+            return Json(Done);
+        });
+        api.MapPost("records/{entity}/{id:long}/actions/{action}", (HttpContext c, Database db, string entity, long id, string action, Body body) =>
+        {
+            var person = Of(c, db);
+            return Once(c, db, body, person, 200, () => new Records(db, person).Act(entity, id, action, Version(body), Comment(body), Text(body, "to")));
+        });
+        api.MapPost("records/{entity}/{id:long}/reverse", (HttpContext c, Database db, string entity, long id, Body body) =>
+        {
+            var person = Of(c, db);
+            return Once(c, db, body, person, 201, () => new Records(db, person).Reverse(entity, id, Comment(body)));
+        });
+        api.MapGet("records/{entity}/{id:long}/audit", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Audit(entity, id)));
+        api.MapGet("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Files(entity, id)));
+        api.MapPost("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id, Body body) =>
+            Json(Records(c, db).Attach(entity, id, Text(body, "name"), body.TryGetValue("content", out var v) && v.ValueKind == JsonValueKind.String && v.TryGetBytesFromBase64(out var b) ? b : []), 201));
+        api.MapGet("records/{entity}/{id:long}/files/{file:long}", (HttpContext c, Database db, string entity, long id, long file) =>
+        {
+            var (name, content) = Records(c, db).FileOf(entity, id, file);
+            return Results.File(content, "application/octet-stream", name);
+        });
+        api.MapGet("options/{entity}/{field}", (HttpContext c, Database db, string entity, string field) =>
+            Json(Records(c, db).Options(entity, field, Parsed<Body>(c.Request.Query["parents"], "{}"), c.Request.Query["q"].ToString())));
+
+        api.MapGet("reports/{key}", (HttpContext c, Database db, string key) => Json(Records(c, db).Report(key)));
+        api.MapGet("dashboard", (HttpContext c, Database db) =>
+        {
+            var person = Of(c, db);
+            var records = new Records(db, person);
+            var reports = new List<object>();
+            foreach (var (key, r) in Definition.All.Reports)
+            {
+                try
+                {
+                    if (r.Dashboard) reports.Add(records.Report(key));
+                }
+                catch (ApiError)
+                {
+                    continue;  // not for this person
+                }
+            }
+            return Json(new { tasks = records.Tasks(), reports, notes = db.Count(new Sql("FROM sys_notes WHERE member = ? AND seen = ?", person.Id, false)) });
+        });
+        api.MapGet("notes", (HttpContext c, Database db) => Json(db.Rows("SELECT * FROM sys_notes WHERE member = ? ORDER BY id DESC LIMIT 100", Of(c, db).Id).Select(n => new
+        {
+            id = n["id"], at = Definition.Iso(n["at"]), entity = n["entity"], record_id = n["record_id"], message = n["message"], message_ar = n["message_ar"], seen = Person.Yes(n["seen"]),
+        }).ToList()));
+        api.MapPost("notes/seen", (HttpContext c, Database db) =>
+        {
+            db.Run("UPDATE sys_notes SET seen = ? WHERE member = ?", true, Of(c, db).Id);
+            return Json(Done);
+        });
+
+        IResult Views(Database db, Person person, string entity) => Json(db.Rows("SELECT * FROM sys_views WHERE member = ? AND entity = ? ORDER BY name", person.Id, entity)
+            .Select(v => new { id = v["id"], name = v["name"], settings = JsonSerializer.Deserialize<JsonElement>((string)v["settings"]!) }).ToList());
+        api.MapGet("views/{entity}", (HttpContext c, Database db, string entity) => Views(db, Of(c, db), entity));
+        api.MapPost("views/{entity}", (HttpContext c, Database db, string entity, Body body) =>
+        {
+            var person = Of(c, db);
+            Definition.Of(entity);
+            var name = Text(body, "name").Trim();
+            var settings = body.TryGetValue("settings", out var s) ? s.GetRawText() : "{}";
+            if (name.Length is 0 or > 80 || settings.Length > 20000) throw new ApiError(422, "validation", "A view needs a name of at most 80 characters.", new() { ["name"] = "invalid" });
+            db.Run("INSERT INTO sys_views (member, entity, name, settings) VALUES (?, ?, ?, ?) ON CONFLICT (member, entity, name) DO UPDATE SET settings = excluded.settings",
+                person.Id, entity, name, settings);
+            return Views(db, person, entity);
+        });
+        api.MapDelete("views/{entity}", (HttpContext c, Database db, string entity) =>
+        {
+            var person = Of(c, db);
+            db.Run("DELETE FROM sys_views WHERE id = ? AND member = ? AND entity = ?", (long)Number(c.Request.Query["id"], 0), person.Id, entity);
+            return Views(db, person, entity);
+        });
+
+        api.MapGet("users", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Users()));
+        api.MapPost("users", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).Save(null, body)));
+        api.MapPut("users/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).Save(id, body)));
+        api.MapGet("units", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Units()));
+        api.MapPost("units", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).SaveUnit(null, body)));
+        api.MapPut("units/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).SaveUnit(id, body)));
+        api.MapPost("substitute", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).Substitute(Text(body, "username"), Text(body, "until"))));
+        api.MapGet("audit", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Audit(Number(c.Request.Query["page"], 1))));
+
+        // The user interface is one page; it reads the address itself.
+        app.MapFallback("/api/{**rest}", () => Json(ApiError.NotFound().Body(), 404));
+        app.MapFallbackToFile("index.html");
+    }
+}

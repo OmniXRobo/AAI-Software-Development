@@ -79,6 +79,15 @@ class ToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             return ToolResult(False, f"Unknown tool '{name}'. Available: {', '.join(sorted(ctx.policy.allowed_tools))}")
+        result = self._execute(ctx, tool, name, args)
+        blocked = bool(result.data.get("blocked"))
+        if ctx.policy.record and (blocked or tool.mode in ("write", "control", "execute") and name != "run_command"):  # run_argv records commands
+            path = args.get("path") if isinstance(args, dict) else None
+            ctx.policy.record(name, "refused" if blocked else "ok" if result.ok else "failed", files=[path] if isinstance(path, str) else [],
+                              command=args.get("argv") if blocked and isinstance(args, dict) and isinstance(args.get("argv"), list) else None, detail=result.output[:300])
+        return result
+
+    def _execute(self, ctx: ToolContext, tool: Tool, name: str, args: dict[str, Any]) -> ToolResult:
         try:
             ctx.policy.check_tool(name, tool.mode)
             problems = validate_args(tool.parameters, args)
@@ -676,6 +685,14 @@ def _diff(path: str, a: str, b: str) -> str:
 
 
 def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: str = ".") -> ToolResult:
+    result = _run_argv(policy, argv, timeout, cwd)
+    if policy.record:
+        code = result.data.get("exit_code")
+        policy.record("run_command", "ok" if result.ok else "failed", command=[str(a) for a in argv], detail="did not finish" if code is None else f"exit code {code}")
+    return result
+
+
+def _run_argv(policy: Policy, argv: list[str], timeout: int | None, cwd: str) -> ToolResult:
     argv = policy.check_command(argv)
     workdir = policy.resolve(cwd)
     t0 = time.monotonic()
@@ -688,7 +705,7 @@ def run_argv(policy: Policy, argv: list[str], timeout: int | None = None, cwd: s
         reused = policy.results.find(argv, workdir, resolved) if policy.results else None
         if reused is not None:
             return reused
-        done = proc.run(resolved, cwd=workdir, env=env, cancel=policy.interrupted,
+        done = proc.run(resolved, cwd=workdir, env=env, cancel=policy.interrupted, limits=policy.limits,
                         timeout=min(int(timeout or policy.command_timeout), policy.command_timeout))
     except proc.Cancelled as e:
         return ToolResult(False, "Command stopped: the task was cancelled or all agents were paused.\n"

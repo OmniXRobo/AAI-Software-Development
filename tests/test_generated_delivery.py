@@ -1,0 +1,197 @@
+"""A delivery in which AAI makes the application from the approved blueprint, from the idea to the test server.
+
+The model is the scripted test double. The fast tests replace only the verification run; ``test_real_*`` build, start, deploy and
+check the application for real and need its tools (set AAI_REAL_APPS=1, about three minutes)."""
+
+import json
+import os
+import shutil
+
+import pytest
+from test_autopilot import start  # noqa: F401
+from test_pipeline import Model, act, approve, drive, env, server, stage, status  # noqa: F401
+
+from aai.engineering import blueprint
+from aai.generators import output, references
+from aai.integrations import local_deploy
+from aai.pipeline import generation, repairs
+from aai.pipeline.engine import PipelineError, check_details
+from aai.quality import performance
+
+VISA = references.REFERENCES["visa"]()
+STORIES = [
+    {"id": "US-001", "epic": "Customers", "feature": "Customer file", "title": "Register an applicant", "as_a": "visa officer", "i_want": "to create an applicant with name and passport",
+     "so_that": "applications can be opened", "acceptance_criteria": ["An applicant is created and shown in the list", "The list of applicants can be searched"], "priority": 1},
+    {"id": "US-002", "epic": "Applications", "feature": "Application stages", "title": "Submit a visa application", "as_a": "visa officer", "i_want": "to submit a visa application",
+     "so_that": "it is decided", "acceptance_criteria": ["A visa application can be submitted and its state is shown"], "priority": 1}]
+SMS = {"id": "US-003", "epic": "Customers", "feature": "Customer file", "title": "Tell the customer by SMS", "as_a": "visa officer", "i_want": "to send an SMS to the customer",
+       "so_that": "the customer knows the state", "acceptance_criteria": ["The customer receives an SMS after the decision"], "priority": 2}
+
+
+class Agents(Model):
+    """The analysts write what the visa example holds; the coding agent adds one file of its own."""
+
+    def __init__(self, stories):
+        super().__init__()
+        self.stories, self.coding, self.fail_first = stories, [], False
+
+    def scripts(self, task=""):
+        out = super().scripts(task)
+        flows = [act("propose_workflow", name=k, model=w) for k, w in VISA["workflows"].items()]
+        code = "// US-003\nexport function smsText(state: string): string {\n  const text = `Your application is ${state}`;\n  return text;\n}\n"
+        test = "import { expect, it } from 'vitest';\nimport { smsText } from './sms';\n\nit('US-003 names the state', () => {\n  expect(smsText('approved')).toContain('approved');\n});\n"
+        item = [{"id": "ADD-US-003", "status": "done", "files": ["frontend/src/sms.ts"], "tests": ["frontend/src/sms.test.ts"], "stories": ["US-003"]}]
+        return out | {
+            "Break down into epics": [act("save_artifact", kind="user_stories", content=json.dumps(self.stories)), act("finish", summary="stories")],
+            "Propose the data model": [act("propose_data_model", name="Visa", model=VISA["data_model"]), act("finish", summary="model")],
+            "Propose the workflows": [*flows, act("finish", summary="workflows")],
+            "Build the application": [act("write_file", path="frontend/src/sms.ts", content=code), act("write_file", path="frontend/src/sms.test.ts", content=test),
+                                      act("save_artifact", kind="dev_plan", mode="append", content=json.dumps(item)), act("finish", summary="The text of the message was missing; added it")]}
+
+
+@pytest.fixture
+def without_builds(factory, monkeypatch):
+    """The programs count as installed; the builds and the test of the deployed application are replaced."""
+    factory.pipelines._tools = lambda p, commands: {"missing": [], "tools": [], "auto_install": []}
+    monkeypatch.setattr("aai.harness.loop.AgentRunner._verify", lambda self, ctx, commands: [{"argv": c, "ok": True, "exit_code": 0, "output": "ok"} for c in commands])
+    monkeypatch.setattr(performance, "possible", lambda ws, url: "The deployed application is a stand-in.")
+    monkeypatch.setattr("aai.quality.system_test.run", lambda ws, url, commands=None: ("PASS", "VERDICT: PASS\n\nThe checks on the test server are replaced in this test.\n", {}))
+
+
+def test_the_technology_names_what_a_generated_application_can_be():
+    details, verify = check_details("php", {"framework": generation.label("laravel"), "database": "PostgreSQL"})
+    assert generation.chosen("php", details) == "laravel" and verify[0][0] == "composer" and any("npm" in c for c in verify)
+    with pytest.raises(PipelineError, match="Microsoft SQL Server"):
+        check_details("php", {"framework": generation.label("laravel"), "database": "Microsoft SQL Server"})
+    with pytest.raises(PipelineError, match="Gradle"):
+        check_details("java", {"framework": generation.label("spring"), "build_tool": "Gradle"})
+    assert generation.chosen("php", check_details("php", {"framework": "Laravel", "database": "Oracle"})[0]) is None
+
+
+@pytest.mark.parametrize("words,stack", [("PHP", "laravel"), ("Spring Boot", "spring"), ("C#", "aspnet")])
+def test_an_idea_becomes_an_application_without_a_coding_agent(factory, fake_server, env, without_builds, words, stack):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = model = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request=f"A visa processing system, made with {words}.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    drive(f)
+    ws = f.orchestrator.workspace(pid)
+    tech = P.get(p)["context"]["technology"]
+    assert tech["generator"] == stack
+    assert stage(f, p, "engineering_model")["status"] == "succeeded" and "blueprint version 1" in stage(f, p, "engineering_model")["message"]
+    dev = stage(f, p, "development")
+    assert dev["status"] == "succeeded" and dev["task_id"] is None and "no agent had to write code" in dev["message"], dev["message"]
+    assert "Build the application" not in model.seen
+    record = output.record(ws)
+    assert record["stack"] == stack and (ws / "docs/openapi.json").is_file()
+    plan = json.loads((ws / "docs/aai/dev_plan.json").read_text(encoding="utf-8"))
+    assert all(i["status"] == "done" for i in plan) and {s for i in plan for s in i["stories"]} == {"US-001", "US-002"}
+    m = f.models.in_effect(pid, "blueprint")[0]
+    assert blueprint.digest(m["body"]) == record["blueprint"] and m["body"]["stack"]["framework"] == stack
+    assert "No person reviewed it" in f.models.versions(pid, "blueprint")[0]["decision_comment"]
+    assert status(f, p)["approve_production"] == "waiting", {s["key"]: (s["status"], s["message"]) for s in P.get(p)["stages"]}
+
+
+def test_a_person_approves_the_blueprint_and_the_agent_adds_only_what_is_missing(factory, fake_server, env, without_builds):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = model = Agents([*STORIES, SMS])
+    p = P.start(project_id=pid, request="A visa processing system.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    drive(f)
+    approve(f, p, "approve_requirements", users["business_analyst"])
+    approve(f, p, "approve_stories", users["business_analyst"])
+    approve(f, p, "approve_design", users["ui_ux_designer"])
+    approve(f, p, "approve_tests", users["qa_lead"])
+    P.answer(p, "technology", user=users["technical_lead"], option_id="php", details={"framework": generation.label("laravel"), "database": "PostgreSQL"})
+    drive(f)
+    row = stage(f, p, "engineering_model")  # agents wrote drafts, because the blueprint needs them; people decide
+    assert row["status"] == "waiting" and "Approve or reject these drafts" in row["message"]
+    for kind in ("data_model", "workflow"):
+        for m in f.models.versions(pid, kind):
+            f.models.decide(m["id"], "approved", by="lead")
+    for r in f.knowledge.rules(pid):
+        if r["status"] == "draft":
+            f.knowledge.set_rule_status(r["id"], "rejected", by="lead", comment="Not needed")
+    drive(f)
+    row = stage(f, p, "engineering_model")
+    assert row["status"] == "waiting" and "Approve the blueprint, version 1" in row["message"] and "assumptions of AAI" in row["message"]
+    draft = f.models.versions(pid, "blueprint")[0]
+    drive(f)
+    assert len(f.models.versions(pid, "blueprint")) == 1  # looking again makes no new version
+    f.models.decide(draft["id"], "approved", by="lead")
+    drive(f)
+    dev = stage(f, p, "development")
+    task = f.orchestrator.task(dev["task_id"])
+    assert "ADD-US-003" in task["title"] and "SMS" in task["instructions"] and "The application exists already" in task["instructions"]
+    assert model.seen.count("Build the application") == 1 and dev["status"] == "succeeded", dev["message"]
+    ws = f.orchestrator.workspace(pid)
+    assert (ws / "frontend/src/sms.ts").is_file() and not (ws / "check.py").exists()
+
+
+def test_without_a_data_model_the_agent_writes_it_and_the_delivery_says_so(factory, fake_server, env, without_builds):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    model = Agents(STORIES)
+    base = model.scripts
+    model.scripts = lambda task="": {**base(task), "Propose the data model": [act("finish", summary="The documents name no data")]}
+    fake_server.replies = model
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A visa processing system in PHP.", created_by="admin")
+    for _ in range(4):
+        drive(f)
+    row, tech = stage(f, p, "engineering_model"), P.get(p)["context"]["technology"]
+    assert row["status"] == "succeeded" and "The development agent writes it, with the same technology" in row["message"]
+    assert tech["generator"] is None and tech["id"] == "php" and tech["verify"] == [["composer", "install"], ["php", "artisan", "test"]]
+    assert "Build the application" in model.seen and output.record(f.orchestrator.workspace(pid)) is None
+
+
+def test_a_failed_check_leaves_a_repair_record_with_its_facts(factory, fake_server, env, without_builds):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    gate, calls = P.evidence_gate, []
+
+    def once_broken(ws, **kw):
+        calls.append(1)
+        good = gate(ws, **kw)
+        if len(calls) > 1:
+            return good
+        finding = {"check": "test", "key": "US-002:x", "message": "US-002: TC-002 failed in sms.test.ts, the state is not shown", "severity": "blocker"}
+        return {**good, "verdict": "FAIL", "findings": [finding]}
+    P.evidence_gate = once_broken
+    fake_server.replies = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A visa processing system in PHP.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    drive(f)
+    r = P.get(p)["context"]["repairs"][0]
+    assert (r["stage"], r["iteration"], r["limit"], r["outcome"]) == ("verify_app", 1, 5, "repaired"), r
+    assert "US-002" in r["requirements"] and "TC-002" in r["tests"] and "frontend/src/sms.ts" in r["files"]
+    assert r["cause"]["said_by"] and r["patch"]["added"] >= 5 and r["patch"]["checkpoint"] and r["checked_again"] == r["regression"] == "passed"
+    text = repairs.markdown([r])
+    assert "attempt 1 of 5" in text and "| Outcome | repaired |" in text
+
+
+@pytest.mark.skipif(not os.environ.get("AAI_REAL_APPS") or not all(map(shutil.which, ("php", "composer", "npm"))), reason="needs AAI_REAL_APPS=1, PHP, Composer and Node.js")
+def test_real_application_from_the_idea_to_the_test_server(factory, fake_server, env):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    P.evidence_gate = None
+    P.health_attempts = 30
+    f.db.execute("DELETE FROM connections WHERE kind='deploy_target'")  # AAI makes this computer the test server
+    fake_server.replies = model = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A visa processing system in PHP.", created_by="admin")
+    ws = f.orchestrator.workspace(pid)
+    try:
+        drive(f)
+        steps = {s["key"]: (s["status"], s["message"]) for s in P.get(p)["stages"]}
+        assert "Build the application" not in model.seen
+        assert steps["performance"][0] == steps["user_manual"][0] == "succeeded", steps
+        assert "checks passed" in steps["verify_app"][1] and "verdict PASS" in steps["system_test"][1], steps
+        found = performance.history(ws)
+        if shutil.which("jmeter"):
+            assert found[0]["profile"] == "load" and found[0]["error_rate"] == 0 and len(found[0]["timeline"]) > 5
+            logs = "".join(x.read_text(encoding="utf-8", errors="replace") for x in (ws / "reports/load").iterdir())
+            assert "Bearer" not in logs and "password=" not in logs.lower()
+    finally:
+        local_deploy.stop(ws / ".aai_deploy/test/server.json")

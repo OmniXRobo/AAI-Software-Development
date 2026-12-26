@@ -1,0 +1,297 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { api, intention, type Refusal } from './api'
+import { Grid, recordTitle, START } from './grid'
+import { dependents, Input } from './inputs'
+import { Dialog, Failure, Labelled, Link, Loaded, State, useLoaded, useWork } from './parts'
+import { go, holdPage } from './route'
+import { useApp } from './text'
+import type { Ask, Detail, Entity, Value, Values } from './types'
+
+const shown = (e: Entity, writing: boolean) => e.screen.sections.map(s => ({ ...s, fields: writing ? s.fields.filter(n => e.fields[n]?.writable) : s.fields })).filter(s => s.fields.length)
+
+export function NewPage({ entity, at }: { entity: string; at: URL }) {
+  const { meta, text, tell } = useApp()
+  const e = meta.entities[entity]!
+  const given = Object.fromEntries([...at.searchParams].filter(([n, v]) => e.fields[n]?.type === 'reference' && /^\d+$/.test(v)).map(([n, v]) => [n, Number(v)]))
+  const above = Object.entries(given)[0]
+  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, given[n] ?? f.default]))
+  const names = useLoaded(async () => Object.fromEntries(await Promise.all(Object.entries(given).map(async ([n, id]) => {
+    const to = e.fields[n]!.to
+    return [n, recordTitle(meta.entities[to]!, await api<Detail>('GET', `records/${to}/${id}`), text)]
+  }))) as Record<string, string>, at.search)
+  return (
+    <>
+      <h1>{text.say('add')}: {text.label(e)}</h1>
+      <Loaded of={names}>{labels => (
+        <Form entity={entity} fresh start={start} labels={labels} onCancel={() => go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}`)}
+          save={async (values, key) => {
+            const made = await api<Detail>('POST', `records/${entity}`, { values }, key)
+            holdPage(null)
+            tell([text.say('saved'), ...(made.warnings ?? []).map(w => w.message)].join(' '))
+            go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}/${made.id}`)
+          }} />
+      )}</Loaded>
+    </>
+  )
+}
+
+/** The form of a record. Of an existing record it sends only what was changed. */
+export function Form({ entity, fresh, start, labels, save, onCancel }: {
+  entity: string; fresh?: boolean; start: Values; labels: Record<string, string>; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
+}) {
+  const { meta, text } = useApp()
+  const e = meta.entities[entity]!
+  const [values, setValues] = useState(start)
+  const [names, setNames] = useState(labels)
+  const [emptied, setEmptied] = useState<string[]>([])
+  const [key, setKey] = useState(intention)
+  const work = useWork()
+  const dirty = Object.keys(values).some(n => values[n] !== start[n])
+  useEffect(() => {
+    holdPage(dirty ? () => confirm(text.say('leave_sure')) : null)
+    const ask = (x: BeforeUnloadEvent) => dirty && x.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => {
+      window.removeEventListener('beforeunload', ask)
+      holdPage(null)
+    }
+  }, [dirty, text])
+  const change = (name: string, value: Value, label = '') => {
+    const gone = dependents(e, name).filter(n => values[n] !== null && values[n] !== undefined)
+    setValues({ ...values, [name]: value === '' ? null : value, ...Object.fromEntries(gone.map(n => [n, null])) })
+    setNames({ ...names, [name]: label })
+    setEmptied(gone)
+    setKey(intention()) // another content is another intention
+  }
+  const wrong = work.error?.fields ?? {}
+  return (
+    <form noValidate onSubmit={s => {
+      s.preventDefault()
+      void work.run(() => save(Object.fromEntries(Object.entries(values).filter(([n, v]) => e.fields[n]?.writable && (fresh ? v !== null : v !== start[n]))), key))
+    }}>
+      <Wrong error={work.error} entity={e} />
+      {shown(e, true).map((s, i) => (
+        <fieldset key={i} className="card"><legend>{text.language === 'ar' ? s.title_ar : s.title}</legend>
+          <div className={`fields c${s.columns}`}>{s.fields.map(n => (
+            <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={values} error={wrong[n]} onChange={(v, label) => change(n, v, label)} />
+          ))}</div>
+        </fieldset>
+      ))}
+      <p role="status" className="quiet">{emptied.length > 0 && text.say('emptied', { n: emptied.map(n => text.label(e.fields[n]!)).join(', ') })}</p>
+      <div className="actions"><button className="main" disabled={work.busy}>{text.say('save')}</button><button type="button" onClick={onCancel}>{text.say('cancel')}</button></div>
+    </form>
+  )
+}
+
+function Wrong({ error, entity: e }: { error: Refusal | null; entity: Entity }) {
+  const { text } = useApp()
+  const fields = Object.entries(error?.fields ?? {})
+  if (!error || !fields.length) return <Failure error={error} />
+  return (
+    <div role="alert" className="box bad"><p>{text.say('errors')}</p>
+      <ul>{fields.map(([n, code]) => <li key={n}>{e.fields[n] ? text.label(e.fields[n]) : n}: {text.wrong(code, e.fields[n])}</li>)}</ul>
+    </div>
+  )
+}
+
+export function RecordPage({ entity, id }: { entity: string; id: number }) {
+  const { meta, text, tell } = useApp()
+  const e = meta.entities[entity]!
+  const record = useLoaded(() => api<Detail>('GET', `records/${entity}/${id}`), `${entity}/${id}`)
+  const [editing, setEditing] = useState(false)
+  const [action, setAction] = useState('')
+  const [tab, setTab] = useState('')
+  const [hints, setHints] = useState<string[]>([])
+  const work = useWork()
+  const done = (next: Detail) => {
+    setEditing(false)
+    setAction('')
+    setHints((next.warnings ?? []).map(w => w.message))
+    if (next.hidden) {
+      tell(text.say('hidden_now'))
+      go('/')
+    } else if (next.id === id) {
+      record.set(next)
+      tell(text.say('saved'))
+    } else {
+      go(`/e/${entity}/${next.id}`)
+    }
+  }
+  const flow = e.workflow
+  const nameOf = (a: string) => (flow?.transitions[a] ? text.label(flow.transitions[a]) : text.maybe(a))
+  const act = (r: Detail, a: string, comment = '', to = '') => work.run(async () =>
+    done(await api('POST', a === 'reverse' ? `records/${entity}/${id}/reverse` : `records/${entity}/${id}/actions/${a}`, { version: r.version, comment, to }, `${entity}-${id}-${r.version}-${a}`)))
+  return (
+    <Loaded of={record}>{r => {
+      const children = e.children.filter(c => meta.entities[c.entity])
+      const tabs: [string, string, () => ReactNode][] = [
+        ...children.map((c): [string, string, () => ReactNode] => [`${c.entity}.${c.field}`, text.plural(meta.entities[c.entity]!), () => <Lines key={c.entity} entity={c.entity} field={c.field} id={id} open={r.can.update} />]),
+        ...(e.attachments ? [['files', text.say('files'), () => <Files entity={entity} id={id} may={e.can.update} />] as [string, string, () => ReactNode]] : []),
+        ...(flow ? [['history', text.say('history'), () => <History entity={entity} record={r} />] as [string, string, () => ReactNode]] : []),
+        ['changes', text.say('changes'), () => <Changes entity={entity} record={r} />],
+      ]
+      const now = tabs.find(([k]) => k === tab) ?? tabs[0]!
+      return (
+        <>
+          <p className="quiet"><Link to={`/e/${entity}`}>{text.plural(e)}</Link></p>
+          <div className="title">
+            <h1 dir="auto">{recordTitle(e, r, text)}</h1><State entity={entity} state={r.state} />
+            {!editing && <div className="bar">
+              {r.can.actions.map((a, i) => (
+                <button key={a} className={i || a === 'withdraw' ? '' : 'main'} disabled={work.busy} onClick={() => {
+                  work.forget()
+                  if (flow?.transitions[a]?.comment || ['approve', 'reject', 'delegate'].includes(a)) setAction(a)
+                  else void act(r, a)
+                }}>{nameOf(a)}</button>
+              ))}
+              {r.can.update && <button onClick={() => {
+                setHints([])
+                setEditing(true)
+              }}>{text.say('edit')}</button>}
+              {r.can.reverse && <button onClick={() => setAction('reverse')}>{text.say('reverse')}</button>}
+              <button onClick={() => window.print()}>{text.say('print')}</button>
+              {r.can.delete && <button className="danger" onClick={() => setAction('delete')}>{text.say('remove')}</button>}
+            </div>}
+          </div>
+          {!action && <Failure error={work.error} />}
+          {hints.length > 0 && <div role="status" className="box warn"><p>{text.say('hints')}</p><ul>{hints.map(h => <li key={h} dir="auto">{h}</li>)}</ul></div>}
+          {r.reverses !== null && <p className="box"><Link to={`/e/${entity}/${r.reverses}`}>{text.say('reverses', { n: r.reverses })}</Link></p>}
+          {r.pending && <div className="box warn">
+            <p><b>{text.say('waits', { n: nameOf(r.pending.action) })}</b> · {text.say('by', { n: r.pending.by })} · {text.time(r.pending.at)}{r.pending.escalated && ` · ${text.say('waits_escalated')}`}</p>
+            <ul>{r.pending.steps.map((s, i) => <li key={i}>{meta.roles[s.role] ? text.label(meta.roles[s.role]!) : text.maybe(s.role)}: {s.given.length}/{s.need}{s.given.length > 0 && ` (${s.given.join(', ')})`}</li>)}</ul>
+          </div>}
+          {editing
+            ? <Form entity={entity} start={r.values} labels={r.labels} onCancel={() => setEditing(false)}
+                save={async values => done(await api('PUT', `records/${entity}/${id}`, { version: r.version, values }))} />
+            : shown(e, false).map((s, i) => (
+              <section key={i} className="card">{s.title && <h2>{text.language === 'ar' ? s.title_ar : s.title}</h2>}
+                <dl className={`fields c${s.columns}`}>{s.fields.map(n => {
+                  const f = e.fields[n]!
+                  const words = text.show(f, r.values[n] ?? null, r.labels[n])
+                  return <div key={n} className={f.format === 'multiline' ? 'wide' : ''}><dt>{text.label(f)}</dt>
+                    <dd>{!words ? '–' : f.type === 'reference' && meta.entities[f.to] ? <Link to={`/e/${f.to}/${r.values[n]}`}>{words}</Link> : <span dir="auto">{words}</span>}</dd></div>
+                })}</dl>
+              </section>
+            ))}
+          {!editing && <section className="card">
+            <div role="tablist" className="tabs">{tabs.map(([k, label]) => (
+              <button key={k} role="tab" id={`tab-${k}`} aria-selected={k === now[0]} aria-controls="panel" tabIndex={k === now[0] ? 0 : -1} onClick={() => setTab(k)}
+                onKeyDown={x => {
+                  const step = { ArrowRight: 1, ArrowLeft: -1 }[x.key]
+                  if (!step) return
+                  const next = tabs[(tabs.findIndex(t => t[0] === k) + (text.language === 'ar' ? -step : step) + tabs.length) % tabs.length]!
+                  setTab(next[0])
+                  document.getElementById(`tab-${next[0]}`)?.focus()
+                }}>{label}</button>
+            ))}</div>
+            <div role="tabpanel" id="panel" aria-labelledby={`tab-${now[0]}`} key={`${now[0]}-${r.version}`}>{now[2]()}</div>
+          </section>}
+          {action === 'delete' && <Dialog title={text.say('remove')} onClose={() => setAction('')}>
+            <p>{text.say('remove_sure')}</p><Failure error={work.error} />
+            <div className="actions"><button className="danger" disabled={work.busy} onClick={() => work.run(async () => {
+              await api('DELETE', `records/${entity}/${id}?version=${r.version}`)
+              tell(text.say('saved'))
+              go(`/e/${entity}`)
+            })}>{text.say('remove')}</button><button onClick={() => setAction('')}>{text.say('cancel')}</button></div>
+          </Dialog>}
+          {action && action !== 'delete' && <Decide title={nameOf(action)} needsComment={action === 'reverse' || Boolean(flow?.transitions[action]?.comment)} person={action === 'delegate'}
+            error={work.error} busy={work.busy} onClose={() => setAction('')} onDone={(comment, to) => void act(r, action, comment, to)} />}
+        </>
+      )
+    }}</Loaded>
+  )
+}
+
+function Decide({ title, needsComment, person, error, busy, onClose, onDone }: {
+  title: string; needsComment: boolean; person: boolean; error: Refusal | null; busy: boolean; onClose: () => void; onDone: (comment: string, to: string) => void
+}) {
+  const { text } = useApp()
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <form onSubmit={e => {
+        e.preventDefault()
+        const data = new FormData(e.currentTarget)
+        onDone(String(data.get('comment') ?? '').trim(), String(data.get('to') ?? '').trim().toLowerCase())
+      }}>
+        {person && <Labelled label={text.say('person')} required>{tie => <input {...tie} name="to" autoComplete="off" />}</Labelled>}
+        <Labelled label={text.say('comment')} required={needsComment}>{tie => <textarea {...tie} name="comment" rows={3} maxLength={2000} dir="auto" />}</Labelled>
+        <Failure error={error} />
+        <div className="actions"><button className="main" disabled={busy}>{title}</button><button type="button" onClick={onClose}>{text.say('cancel')}</button></div>
+      </form>
+    </Dialog>
+  )
+}
+
+function Lines({ entity, field, id, open }: { entity: string; field: string; id: number; open: boolean }) {
+  const [ask, setAsk] = useState<Ask>(START)
+  return <Grid entity={entity} ask={ask} onAsk={setAsk} fixed={{ field, id, open }} />
+}
+
+function History({ entity, record }: { entity: string; record: Detail }) {
+  const { meta, text } = useApp()
+  const flow = meta.entities[entity]!.workflow!
+  const nameOf = (a: string) => {
+    const [first = '', ...rest] = a.split(':')
+    return [flow.transitions[first] ? text.label(flow.transitions[first]) : text.maybe(first), ...rest].join(': ')
+  }
+  const state = (s: string) => (flow.states[s] ? text.label(flow.states[s]) : s)
+  return (
+    <ol className="history">{[...record.history].reverse().map((h, i) => (
+      <li key={i}><b>{nameOf(h.action)}</b> · <span dir="auto">{h.actor}</span> · <span className="quiet">{text.time(h.at)}</span>
+        {h.from !== h.to && <div>{h.from && `${state(h.from)} ${text.language === 'ar' ? '←' : '→'} `}{state(h.to)}</div>}
+        {h.comment && <blockquote dir="auto">{h.comment}</blockquote>}</li>
+    ))}</ol>
+  )
+}
+
+interface Change { at: string; username: string; action: string; changes: Record<string, [Value, Value]> }
+
+function Changes({ entity, record }: { entity: string; record: Detail }) {
+  const { meta, text } = useApp()
+  const e = meta.entities[entity]!
+  const lines = useLoaded(() => api<Change[]>('GET', `records/${entity}/${record.id}/audit`), String(record.version))
+  const named = (n: string) => (e.fields[n] ? text.label(e.fields[n]) : n === 'sys_state' ? text.say('state') : text.maybe(n))
+  const words = (n: string, v: Value) => (e.fields[n] ? text.show(e.fields[n], v, v === record.values[n] ? record.labels[n] : '') : n === 'sys_state' && v ? (e.workflow?.states[String(v)] ? text.label(e.workflow.states[String(v)]!) : String(v)) : String(v ?? ''))
+  return (
+    <Loaded of={lines}>{all => (
+      <ol className="history">{all.map((a, i) => (
+        <li key={i}><b>{e.workflow?.transitions[a.action] ? text.label(e.workflow.transitions[a.action]!) : text.maybe(a.action)}</b> · <span dir="auto">{a.username}</span> · <span className="quiet">{text.time(a.at)}</span>
+          <ul>{Object.entries(a.changes).filter(([, c]) => Array.isArray(c)).map(([n, [old, now]]) => (
+            <li key={n}>{named(n)}: {words(n, old) && <><del dir="auto">{words(n, old)}</del>{' '}</>}<ins dir="auto">{words(n, now) || '–'}</ins></li>
+          ))}</ul></li>
+      ))}</ol>
+    )}</Loaded>
+  )
+}
+
+interface Attached { id: number; name: string; version: number; bytes: number; username: string; at: string }
+
+const base64 = (file: File) => new Promise<string>((done, failed) => {
+  const reader = new FileReader()
+  reader.onload = () => done(String(reader.result).split(',')[1] ?? '')
+  reader.onerror = () => failed(reader.error)
+  reader.readAsDataURL(file)
+})
+
+function Files({ entity, id, may }: { entity: string; id: number; may: boolean }) {
+  const { text } = useApp()
+  const address = `records/${entity}/${id}/files`
+  const files = useLoaded(() => api<Attached[]>('GET', address), address)
+  const work = useWork()
+  const size = (n: number) => (n < 1024 * 1024 ? `${text.amount(Math.ceil(n / 1024))} KB` : `${text.amount(Math.round(n / 104857.6) / 10)} MB`)
+  return (
+    <>
+      <Loaded of={files}>{all => (all.length === 0 ? <p className="quiet">{text.say('nothing')}</p> : <ul className="files">{all.map(f => (
+        <li key={f.id}><a href={`/api/${address}/${f.id}`} download={f.name} dir="auto">{f.name}</a> <span className="quiet">{text.say('version', { n: f.version })} · {size(f.bytes)} · {f.username} · {text.time(f.at)}</span></li>
+      ))}</ul>)}</Loaded>
+      {may && <Labelled label={text.say('add_file')} help={text.say('file_help')}>{tie => (
+        <input {...tie} type="file" disabled={work.busy} accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.csv,.txt" onChange={e => {
+          const input = e.target
+          const file = input.files?.[0]
+          if (file) void work.run(async () => files.set(await api('POST', address, { name: file.name, content: await base64(file) }))).finally(() => { input.value = '' })
+        }} />
+      )}</Labelled>}
+      <Failure error={work.error} />
+    </>
+  )
+}

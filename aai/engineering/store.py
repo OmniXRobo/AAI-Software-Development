@@ -7,12 +7,13 @@ import json
 from typing import Any
 
 from ..storage.db import Database, dumps, loads, now_iso
-from . import datamodel, workflow
+from . import blueprint, datamodel, workflow
 from .rules import KEY
 
-KINDS = {"data_model": datamodel.problems, "workflow": workflow.problems}
+KINDS = {"data_model": datamodel.problems, "workflow": workflow.problems, "blueprint": blueprint.problems}
+PARTS = ("data_model", "workflow")  # what a blueprint is composed of
 # Who approves: the same people as for the pipeline stages with this content (aai/security/rbac.py).
-APPROVAL_STAGE = {"data_model": "database_design", "workflow": "business_rules"}
+APPROVAL_STAGE = {"data_model": "database_design", "workflow": "business_rules", "blueprint": "architecture"}
 STEPS = {"draft": ("approved", "rejected"), "rejected": ("draft",), "approved": ("retired",)}
 MAX_SIZE = 1_000_000
 
@@ -71,8 +72,8 @@ class ModelStore:
                 if separate and by.casefold() in {e.casefold() for e in m["editors"]}:
                     raise ValueError("You wrote this version. Another person must approve it (segregation of duties).")
                 wrong = KINDS[m["kind"]](m["body"])
-                if not wrong and m["kind"] == "data_model":
-                    wrong = datamodel.prove(m["body"])["problems"]
+                if not wrong and m["kind"] != "workflow":
+                    wrong = datamodel.prove(m["body"] if m["kind"] == "data_model" else m["body"]["data_model"])["problems"]
                 if wrong:
                     raise ValueError("It cannot be approved yet: " + " ".join(wrong[:5]))
                 self.db.execute("UPDATE eng_models SET status='superseded' WHERE project_id=? AND kind=? AND item_key=? AND status='approved'",
@@ -84,7 +85,7 @@ class ModelStore:
     def context(self, project_id: int, budget: int = 6000) -> str:
         """What an agent must know of the approved models. What does not fit is named, never left out silently."""
         parts, left = [], budget
-        for kind in KINDS:
+        for kind in PARTS:
             for m in self.in_effect(project_id, kind):
                 text = f"{kind} {m['item_key']} v{m['version']} (approved, build exactly this):\n" + (
                     _model_text(m["body"]) if kind == "data_model" else _flow_text(m["body"]))

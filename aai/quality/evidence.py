@@ -37,6 +37,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from .. import proc
+from ..limits import Limits
 
 RUN_CONFIG = "docs/aai/run.json"
 ACCESS_MATRIX = "docs/aai/access_matrix.json"
@@ -227,7 +228,7 @@ def run_python_tests(work: Path, timeout: int = 600) -> dict[str, Any]:
     junit = work / ".aai_junit.xml"
     try:
         r = proc.run([_python(), "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
-                     cwd=work, timeout=timeout, env=_env())
+                     cwd=work, timeout=timeout, env=_env(), limits=Limits.of({}))
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"pytest did not finish in {timeout} s", "files": {}}
     files: dict[str, dict[str, int]] = {}
@@ -264,7 +265,7 @@ def run_java_tests(work: Path, timeout: int = 1200) -> dict[str, Any]:
     """Run the Maven tests once (offline) and read the Surefire reports; the outcome per test file."""
     env, argv = _portable(_env(), ["mvn", "-q", "test"])
     try:
-        r = proc.run(argv, cwd=work, timeout=timeout, env=env)
+        r = proc.run(argv, cwd=work, timeout=timeout, env=env, limits=Limits.of({}))
     except subprocess.TimeoutExpired:
         return {"ran": False, "error": f"mvn test did not finish in {timeout} s", "files": {}}
     except OSError as e:
@@ -311,7 +312,7 @@ def run_other_tests(work: Path, commands: list[list[str]], timeout: int = 1200) 
             continue  # the packages came with the workspace; AAI downloads nothing here
         env, argv = _portable(_env(), command)
         try:
-            r = proc.run(argv, cwd=work, timeout=timeout, env=env)
+            r = proc.run(argv, cwd=work, timeout=timeout, env=env, limits=Limits.of({}))
         except subprocess.TimeoutExpired:
             return {"ran": False, "error": f"{' '.join(command)} did not finish in {timeout} s", "files": {}}
         except OSError as e:
@@ -436,6 +437,22 @@ def start_cause(log: Path) -> str:
     return (". " + " ".join(found) + f" (full log: {EVIDENCE_DIR}/server.log)") if found else ""
 
 
+def build_commands(cfg: dict[str, Any]) -> list[list[str]]:
+    """"build" of run.json: one command, or a list of commands that run one after the other."""
+    build = cfg.get("build") or []
+    return [[str(w) for w in c] for c in build] if build and isinstance(build[0], list) else [[str(w) for w in build]] if build else []
+
+
+def run_environment(cfg: dict[str, Any], port: int, data: Path) -> dict[str, str]:
+    """"env" of run.json. {port} is the port and {data} a folder that outlives a new copy of the application."""
+    out = {k: str(v).replace("{port}", str(port)).replace("{data}", data.as_posix()) for k, v in (cfg.get("env") or {}).items()}
+    if any("{data}" in str(v) for v in (cfg.get("env") or {}).values()):
+        data.mkdir(parents=True, exist_ok=True)
+        if out.get("DB_CONNECTION") == "sqlite" and out.get("DB_DATABASE"):
+            Path(out["DB_DATABASE"]).touch()
+    return out
+
+
 class RunningApp:
     def __init__(self, ws: Path, cfg: dict[str, Any], log: Path) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="aai-verify-"))
@@ -454,21 +471,19 @@ class RunningApp:
         if cmd[0] in ("python", "python3"):
             cmd[0] = _python()
         env = _env()
-        env.update({"PORT": str(self.port),
-                    **{k: str(v).replace("{port}", str(self.port)) for k, v in (self.cfg.get("env") or {}).items()}})
+        env.update({"PORT": str(self.port), **run_environment(self.cfg, self.port, self.tmp / "data")})
         env, cmd = _portable(env, cmd)
         self.log.parent.mkdir(parents=True, exist_ok=True)
-        build = [str(c) for c in self.cfg.get("build") or []]
-        if build:
+        for build in build_commands(self.cfg):
             # Java (fix v14): build the jar first, then start it with java, which stop() can end (on Windows,
             # ending mvn.cmd spring-boot:run would leave the server running).
-            env_b, build = _portable(env, build)
+            env_b, argv = _portable(env, build)
             try:
-                b = proc.run(build, cwd=self.work, env=env_b, timeout=1200)
+                b = proc.run(argv, cwd=self.work, env=env_b, timeout=1200, limits=Limits.of({}))
             except (OSError, subprocess.TimeoutExpired) as e:
                 return f"The build ({' '.join(build[:3])}) could not run: {e}"
             if b.returncode != 0:
-                return f"The build ({' '.join(self.cfg['build'])}) failed: " + (b.stdout + b.stderr)[-600:]
+                return f"The build ({' '.join(build)}) failed: " + (b.stdout + b.stderr)[-600:]
         out = self.log.open("wb")
         try:
             self.proc = subprocess.Popen(cmd, cwd=self.work, stdout=out, stderr=subprocess.STDOUT, env=env,
@@ -809,6 +824,9 @@ def run_gate(ws: Path, *, language: str = "python", previous: dict[str, Any] | N
     """Collect the evidence and decide. Writes docs/aai/evidence/EVIDENCE.json and VERIFICATION_REPORT.md. With
     base_url, the deployed application there is checked instead of a copy AAI starts, and the files go to
     docs/aai/evidence/test_server/. ``commands`` are the project's build and test commands (PHP, Node.js, .NET)."""
+    from . import generated
+    if generated.applies(ws):
+        return generated.run_gate(ws, previous=previous, browser_checks=browser, base_url=base_url)
     t0 = time.time()
     ws = ws.resolve()
     if language in ("java", "dotnet"):
@@ -1121,6 +1139,12 @@ def report_markdown(ev: dict[str, Any]) -> str:
     lines += [f"## Findings ({len(blockers)} blocking, {len(ev['findings']) - len(blockers)} other)", ""]
     for f in ev["findings"][:200]:
         lines.append(f"- **{f['severity']}** [{f['check']}] {f['message']}")
+    if ev.get("results"):
+        words = {"passed": "Passed", "failed": "FAILED", "blocked": "BLOCKED", "not_executed": "Not executed", "not_applicable": "Not applicable"}
+        lines += ["", "## Checks", "", ", ".join(f"{words[k]}: {n}" for k, n in ev["summary"].items()) + ".", "", "| Area | Check | Result | Detail |", "|---|---|---|---|"]
+        for r in ev["results"]:
+            detail = " ".join(r["detail"].split())[:300].replace("|", "\\|")
+            lines.append(f"| {r['area']} | {r['check']} | {words[r['result']]} | {detail} |")
     comp = ev.get("comparison", {})
     if comp.get("resolved") or comp.get("remaining") or comp.get("new"):
         lines += ["", "## Compared with the previous run", "",

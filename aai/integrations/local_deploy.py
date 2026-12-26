@@ -180,7 +180,7 @@ def _serve(cmd: list[str], folder: Path, env: dict[str, str], port: int, health:
 
 def _from_run_config(ws: Path, cfg: dict[str, Any], deploy: Path, port: int, wait: float) -> int:
     """Deploy an application from its docs/aai/run.json."""
-    from ..quality.evidence import _copy_application, _portable, _python
+    from ..quality.evidence import _copy_application, _portable, _python, build_commands, run_environment
     app = deploy / "app"
     shutil.rmtree(app, ignore_errors=True)
     if app.exists():
@@ -188,16 +188,17 @@ def _from_run_config(ws: Path, cfg: dict[str, Any], deploy: Path, port: int, wai
         return 3
     _copy_application(ws, app)
     (deploy / "data").mkdir(exist_ok=True)
-    env = {**os.environ, "HOST": "127.0.0.1", "PORT": str(port), "APP_DATA": str(deploy / "data"), "AAI_DEPLOY": "test",
-           **{k: str(v).replace("{port}", str(port)) for k, v in (cfg.get("env") or {}).items()}}
-    if cfg.get("build"):
-        env_b, build = _portable(env, [str(c) for c in cfg["build"]])
+    # AAI's own settings and secrets are no business of the application.
+    env = {**{k: v for k, v in os.environ.items() if not k.upper().startswith("AAI_")}, "HOST": "127.0.0.1", "PORT": str(port), "APP_DATA": str(deploy / "data"),
+           "AAI_DEPLOY": "test", **run_environment(cfg, port, deploy / "data")}
+    for command in build_commands(cfg):
+        env_b, build = _portable(env, command)
         _say("2. Building: " + " ".join(build))
         r = run_tree(build, cwd=app, env=env_b, timeout=1200)
         if r.returncode != 0:
             _say("FAILED: the build failed:\n" + (r.stdout + r.stderr)[-3000:])
             return 3
-    else:
+    if not cfg.get("build"):
         _say("2. Nothing to build.")
     # The test accounts have known passwords, so the application may only be reached from this PC.
     start = [str(c).replace("{port}", str(port)).replace("0.0.0.0", "127.0.0.1") for c in cfg["start"]]

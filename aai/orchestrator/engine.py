@@ -30,6 +30,7 @@ from typing import Any, Iterator
 from ..agents.catalog import AgentCatalog
 from ..agents.contracts import gave_up, missing_deliverable
 from ..approvals.engine import ApprovalEngine, artifact_hash
+from ..harness.action_log import ActionLog
 from ..harness.loop import AgentRunner
 from ..harness.build_recovery import reset_for_retry
 from ..harness.policy import Policy
@@ -37,6 +38,7 @@ from ..harness.result_cache import ResultCache
 from ..harness.solution_memory import SolutionMemory
 from ..harness.tools import ToolContext, ToolRegistry
 from ..knowledge.engine import KnowledgeEngine
+from ..limits import Limits
 from ..llm.gateway import preferring
 from ..llm.stop import Stopped, stopping
 from ..security.audit import AuditLog
@@ -557,9 +559,11 @@ class Orchestrator:
         policy = Policy(self.workspace(task["project_id"]), agent.tools,
                         set(self.harness_cfg.get("allowed_executables", [])),
                         int(self.harness_cfg.get("command_timeout_seconds", 600)),
-                        int(self.harness_cfg.get("max_output_chars", 20000)), read_only=agent.read_only)
+                        int(self.harness_cfg.get("max_output_chars", 20000)), read_only=agent.read_only,
+                        limits=Limits.of(self.harness_cfg))
         # Cancel and the kill switch stop a running build now, not when it ends. A pause waits for the command.
         policy.interrupted = lambda: self.kill_switch() or hooks.control() == "cancel"
+        policy.record = ActionLog(self.db, project_id=task["project_id"], actor=f"agent:{agent.id}", task_id=tid, approval_id=task.get("approval_id"))
         if self.harness_cfg.get("reuse_results", True):
             policy.results = ResultCache(self.db, policy.workspace, task["project_id"], tid, emit=hooks.emit,
                                          hours=float(self.harness_cfg.get("reuse_results_hours", 12)))

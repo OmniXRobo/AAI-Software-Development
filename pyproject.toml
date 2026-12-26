@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aai-software-factory"
-version = "1.5.0"
+version = "2.0.0"
 description = "AAI Software Development - offline, multi-agent enterprise software factory"
 requires-python = ">=3.11"
 license = { text = "Proprietary" }
@@ -41,6 +41,11 @@ include = ["aai*"]
 "aai.web" = ["static/*", "static/**/*"]
 "aai.kits" = ["python/aai_security/*", "php/*.php", "php/AaiSecurity/*"]
 "aai.starters" = ["**/*", "shared/.gitignore"]
+"aai.engineering" = ["*.json"]
+"aai.generators" = ["**/*", "laravel/public/.htaccess"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["*.pyc"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

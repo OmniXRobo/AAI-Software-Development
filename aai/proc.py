@@ -6,7 +6,8 @@ inherited the output pipe, the caller could wait for it far beyond the timeout. 
 
 * ends the whole process tree on a timeout, on cancel, and when the caller is interrupted;
 * writes the output to temporary files, so a surviving grandchild can never block the caller;
-* asks ``cancel()`` about once a second, so stopping a task stops its build and does not wait for it.
+* asks ``cancel()`` about once a second, so stopping a task stops its build and does not wait for it;
+* keeps the program within ``limits`` (memory, processors), when it has some.
 
 A program that deliberately detaches itself (the test deployment's server) is left alone on a normal exit.
 """
@@ -20,6 +21,8 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Sequence
+
+from .limits import Limits, Watch
 
 POLL_SECONDS = 0.05
 CANCEL_SECONDS = 1.0
@@ -65,7 +68,7 @@ def _text(handle: Any) -> str:
 
 def run(argv: Sequence[str], *, cwd: str | Path | None = None, env: dict[str, str] | None = None,
         timeout: float | None = None, cancel: Callable[[], bool] | None = None,
-        input: str | None = None) -> "subprocess.CompletedProcess[str]":  # noqa: A002 - same name as subprocess.run
+        input: str | None = None, limits: Limits | None = None) -> "subprocess.CompletedProcess[str]":  # noqa: A002 - same name as subprocess.run
     """``subprocess.run(argv, capture_output=True, text=True, shell=False)`` with a tree-wide stop.
 
     Raises ``subprocess.TimeoutExpired`` (with the partial output) or ``Cancelled``."""
@@ -77,6 +80,7 @@ def run(argv: Sequence[str], *, cwd: str | Path | None = None, env: dict[str, st
             inp.seek(0)
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=out, stderr=err, shell=False,
                                 stdin=inp if input is not None else subprocess.DEVNULL, **kw)
+        watch = Watch(proc.pid, limits, getattr(proc, "_handle", None)) if limits else None
         start = asked = time.monotonic()
         try:
             while True:
@@ -88,13 +92,19 @@ def run(argv: Sequence[str], *, cwd: str | Path | None = None, env: dict[str, st
                     if timeout is not None and now - start >= timeout:
                         kill_tree(proc)
                         raise subprocess.TimeoutExpired(argv, timeout, _text(out), _text(err)) from None
-                    if cancel is not None and now - asked >= CANCEL_SECONDS:
+                    if now - asked >= CANCEL_SECONDS:
                         asked = now
-                        if cancel():
+                        if watch and watch.too_much():
+                            kill_tree(proc)
+                            break
+                        if cancel is not None and cancel():
                             kill_tree(proc)
                             raise Cancelled(_text(out) + _text(err)) from None
         except BaseException:
             if proc.poll() is None:
                 kill_tree(proc)
             raise
-        return subprocess.CompletedProcess(argv, proc.returncode, _text(out), _text(err))
+        finally:
+            if watch:
+                watch.close(proc.returncode != 0)
+        return subprocess.CompletedProcess(argv, proc.returncode, _text(out), _text(err) + (f"\n{watch.exceeded}\n" if watch and watch.exceeded else ""))

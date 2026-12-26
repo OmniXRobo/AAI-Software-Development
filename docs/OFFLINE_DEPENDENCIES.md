@@ -54,7 +54,26 @@ build fails if any pinned requirement or any dependency in `pyproject.toml` has 
 ## Not bundled (by design)
 
 Local LLM server and model weights (several GB each, organisation-approved sources), development tools (JDK,
-.NET SDK, PHP, Node, Git), browsers. They are detected, not installed.
+.NET SDK, PHP, Node, Git), browsers. They are detected; the development tools can come from a package that you prepare (next part).
+
+## The package for development and generated applications (2.0.0)
+
+Prepared on an approved computer with the internet, installed without it. Step by step: [OFFLINE_DEPLOYMENT.md](OFFLINE_DEPLOYMENT.md).
+
+| Kind | How |
+|---|---|
+| JDK, Maven, Gradle, Node.js, .NET SDK 8 and 10, PHP 8.3, Composer, JMeter | Exact versions from the publishers, checksum compared |
+| Composer, npm, Maven, NuGet packages | The stores that a real build of the three generated applications filled, with everything they need |
+| Python wheels | In AAI's own installer |
+| Playwright | The npm package is included. The browser is the installed Edge or Chrome, so no browser file is needed |
+| Gradle packages | Not collected: the generators use Maven |
+| PostgreSQL, browsers, models | Not in the package. Carry their official installers; the page Technology shows what is missing |
+
+Files: `TRANSFER_MANIFEST.json` (checksums), its signature, `PACKAGES.csv` (name, version, licence, known weaknesses). The steps of the preparation: exact versions, download, everything they need, manifest,
+SHA-256, look-up in the OSV database (weaknesses and packages known as malware), licences, proof build without the network, signature. A step that could not run is written into the manifest as not executed.
+AAI does not start a virus scanner. Let the scanner of your organisation check the medium.
+
+Build of 25 December 2026 for all three technologies: 416 packages, no known weakness, all three applications built and tested without the network, and again from a fresh installation of the package.
 
 ## Reproducing the package
 

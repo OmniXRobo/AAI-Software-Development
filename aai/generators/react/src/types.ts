@@ -1,0 +1,49 @@
+// What the server tells about the application and its records (docs/openapi.json).
+export type Value = string | number | boolean | null
+export type Values = Record<string, Value>
+export interface Labels { label: string; label_ar: string }
+export interface Choice extends Labels { value: Value }
+
+export interface Field extends Labels {
+  type: 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'reference'
+  help: string; help_ar: string; required: boolean; length: number; min: Value; max: Value; precision: number; scale: number
+  values: Choice[]; default: Value; to: string; cascade: boolean; filter_by: Record<string, string>; format: string; writable: boolean
+}
+export interface Section { title: string; title_ar: string; columns: number; fields: string[] }
+export interface Entity extends Labels {
+  plural: string; plural_ar: string; number: string; attachments: boolean; title: string[]
+  children: { entity: string; field: string }[]
+  fields: Record<string, Field>
+  can: Record<'create' | 'read' | 'update' | 'delete', boolean>
+  screen: { columns: string[]; sections: Section[]; sort: string; descending: boolean; hidden: boolean }
+  workflow: null | {
+    states: Record<string, Labels & { final: boolean; hours: number }>
+    transitions: Record<string, Labels & { comment: boolean; approvals: boolean }>
+  }
+}
+export interface Report extends Labels { entity: string; group_by: string; measure: string; field: string; chart: 'bar' | 'table' | 'figure'; dashboard: boolean }
+export interface Person { id: number; username: string; name: string; admin: boolean; must_change: boolean; org: number | null; roles: string[] }
+export interface Meta {
+  name: string; name_ar: string; languages: Language[]; currency: string; timezone: string; person: Person
+  roles: Record<string, Labels>; modules: (Labels & { key: string; entities: string[] })[]
+  entities: Record<string, Entity>; reports: Record<string, Report>
+}
+export type Language = 'en' | 'ar'
+
+export interface Row {
+  id: number; version: number; number: string; state: string; updated_at: string; updated_by: string; reverses: number | null
+  values: Values; labels: Record<string, string>
+}
+export interface Pending { action: string; by: string; at: string; escalated: boolean; steps: { role: string; need: number; given: string[]; delegates: string[] }[] }
+export interface Detail extends Row {
+  can: { update: boolean; delete: boolean; actions: string[]; reverse: boolean }
+  pending: Pending | null
+  history: { at: string; actor: string; action: string; from: string; to: string; comment: string }[]
+  warnings?: { message: string }[]
+  hidden?: boolean
+}
+export interface Page { items: Row[]; total: number; page: number; size: number }
+export interface Condition { field: string; op: string; value?: Value | Value[] }
+export interface Ask { filter: Condition[]; q: string; sort: string; dir: '' | 'asc' | 'desc'; page: number; size: number; columns: string[] }
+export interface ReportRows { key: string; rows: { group: Value; label: string; value: string }[] }
+export interface Option { id: number; label: string }

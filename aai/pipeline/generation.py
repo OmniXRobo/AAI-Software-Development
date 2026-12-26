@@ -1,0 +1,191 @@
+"""The generators inside a delivery: from the technology that was chosen to the finished application.
+
+The step "Use the approved rules, data model and workflows" also makes the blueprint, and the development writes the application from
+it without a language model. The development agent then builds only what the blueprint does not hold. When there is no approved blueprint
+the agent writes the whole application as before, with the same technology, and the delivery says so."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from .. import generators
+from ..engineering import blueprint
+from ..generators import output, stacks
+from . import blueprints
+from .artifacts import ARTIFACTS
+
+STACK_OF = {"php": "laravel", "java": "spring", "dotnet": "aspnet"}
+# What a generated application is. Another choice needs the development agent.
+FITS: dict[str, dict[str, tuple[str, ...]]] = {
+    "version": {"laravel": ("PHP 8.3",), "spring": ("Java 17 (LTS)", "Java 21 (LTS)"), "aspnet": (".NET 8 (LTS)",)},
+    "build_tool": {"spring": ("Maven",)},
+    "data_access": {"spring": ("JDBC templates",), "aspnet": ("ADO.NET",)},
+    "architecture": dict.fromkeys(stacks.STACKS, ("Layered (controllers, services, repositories)", "Modular monolith (one module per business area)")),
+    "database": dict.fromkeys(stacks.STACKS, ("PostgreSQL", "SQLite (demonstration only)")),
+    "authentication": dict.fromkeys(stacks.STACKS, ("Application accounts (hashed passwords)",)),
+}
+OWN_INTEGRATION = ("REST API with OpenAPI documentation", "No external integration", "File exchange (CSV / XML)")  # CSV is in every table
+
+INSTRUCTIONS = (
+    "The application exists already: AAI made it from the approved blueprint (.aai/blueprint.json) with {technology_label}, and it builds, starts and has tests."
+    " Your work is only what it does not do yet. Do not write it again and do not start another project.\n\nWHERE THINGS ARE: README.md and docs/ describe it; backend/ is"
+    " the server, frontend/ the React client, docs/openapi.json every address, docs/ACCESS.md every permission. Tables, forms, fields, permissions, rules, workflows, reports,"
+    " search, export, import, attachments, notifications, audit and the user pages come from the blueprint and work for every table.\n\nWHERE YOUR CODE GOES: {own}. New files"
+    " beside them are yours too. AAI keeps your changes of generated files, but then no longer updates those files, so change them only when nothing else works. Keep every"
+    " permission on the server, use bound SQL parameters, no address outside this computer, no secret in the code. The database steps in backend/ belong to the generator: a new"
+    " table or field belongs in the blueprint, so name it in your summary instead of making it.\n\nCHOICES:\n{technology_details}\nNOTES: {technology_notes}\n\nRead the files"
+    " first. Add tests for what you add and name the story in them. The task only succeeds when these commands pass: {verify_text}.{change_text}{fix_text}")
+
+
+def label(stack: str) -> str:
+    s = stacks.STACKS[stack]
+    return f"Made by AAI from the approved blueprint: {s.framework}, React + TypeScript"
+
+
+def chosen(option: str, details: dict[str, Any]) -> str | None:
+    stack = STACK_OF.get(option)
+    return stack if stack and details.get("framework") == label(stack) else None
+
+
+def conflicts(stack: str, details: dict[str, Any]) -> list[str]:
+    """Choices that an application made by AAI cannot fulfil. They are named instead of being ignored."""
+    out = []
+    for key, by_stack in FITS.items():
+        value = details.get(key)
+        if value and stack in by_stack and value not in by_stack[stack]:
+            out.append(f"{key.replace('_', ' ')} '{value}' (possible: {', '.join(by_stack[stack])})")
+    return out
+
+
+def choice_of(stack: str, details: dict[str, Any]) -> dict[str, str]:
+    return {**stacks.STANDARD, "framework": stack, **({"database": "sqlite"} if str(details.get("database") or "").startswith("SQLite") else {})}
+
+
+class Generation:
+    """The part of the PipelineEngine that works with the blueprint and the generators."""
+
+    def _generator(self, p: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+        """The back end and the approved blueprint of this delivery, or None when the agent writes the application."""
+        stack = blueprints.technology(p.get("context") or {})
+        if stack is None:
+            return None
+        found = next((m for m in self.orch.knowledge.models.in_effect(p["project_id"], "blueprint") if m["item_key"] == blueprints.KEY), None)
+        return (stack, found) if found else None
+
+    def _without_generator(self, p: dict[str, Any], default: list[list[str]], reason: str) -> None:
+        tech = p["context"]["technology"]
+        tech.update(generator=None, not_generated=reason, verify=default)
+        self._save_ctx(p["id"], p["context"])
+        self.audit.record(actor="pipeline", actor_type="system", action="pipeline.without_generator", project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                          details={"reason": reason[:500]})
+
+    def _blueprint_state(self, p: dict[str, Any], stack: str, auto: dict[str, Any] | None) -> tuple[str, str, dict[str, Any] | None]:
+        """``ready`` with the version, ``waiting`` for a person, or ``impossible``; and why."""
+        k, pid = self.orch.knowledge, p["project_id"]
+        details = (p["context"].get("technology") or {}).get("details") or {}
+        got = blueprints.compose(k, self._workspace(p), self.orch.project(pid))
+        body = got["body"]
+        wrong = got["problems"]
+        if body is not None:
+            wanted = choice_of(stack, details)
+            body["stack"] = {**wanted, **{x: v for x, v in (body.get("stack") or {}).items() if x == "deployment"}}
+            wrong = wrong or stacks.problems(body["stack"])
+        if wrong:
+            return "impossible", " ".join(wrong[:4]), None
+        rows = k.models.versions(pid, "blueprint", blueprints.KEY)
+        last = k.models.get(rows[0]["id"]) if rows else None
+        if last is None or json.dumps(last["body"], sort_keys=True) != json.dumps(body, sort_keys=True):
+            last = k.models.get(k.models.save(pid, "blueprint", blueprints.KEY, str(body["project"]["name"]), body, by="AAI", source=blueprints.source(got["taken"])))
+        note = f" Left out, because it does not fit to the tables: {'; '.join(got['left_out'][:4])}." if got["left_out"] else ""
+        if last["status"] == "draft" and auto and self.approvals.autopilot.covers(pid, "architecture"):
+            try:
+                k.models.decide(last["id"], "approved", by="autopilot", comment=f"Approved automatically: Fully automated mode, allowed by {auto['by']}. No person reviewed it.")
+            except ValueError as e:
+                return "impossible", str(e), None
+            self.approvals.autopilot.record(pid, "model.approved_automatically", f"blueprint:{blueprints.KEY}", {"allowed_by": auto["by"]})
+            last = k.models.get(last["id"])
+        if last["status"] != "approved":
+            open_ = sum(1 for part in blueprint.STATEMENTS for s in body.get(part, []) if s.get("origin") == "ai" and s.get("status", "proposed") == "proposed")
+            what = "Change and approve" if last["status"] == "rejected" else "Approve"
+            return "waiting", f"{what} the blueprint, version {last['version']} (Blueprint page), then the application is made from it. It holds {open_} assumptions of AAI to look at.{note}", last
+        return "ready", note, last
+
+    def _generate(self, p: dict[str, Any], stage: dict[str, Any], stack: str, version: dict[str, Any]) -> bool | None:
+        """Write the application. None: the development agent goes on with what is left."""
+        ws, body, ctx = self._workspace(p), version["body"], p["context"]
+        was, made, point = output.record(ws), None, None
+        if was is None or was.get("blueprint") != blueprint.digest(body) or was.get("stack") != stack:
+            store = self.orch.services.get("checkpoints")
+            if store is not None:
+                point = store.create(p["project_id"], label=f"Before generating blueprint version {version['version']}", actor="pipeline")
+            try:
+                made = generators.into(ws, body, stack)
+            except generators.GeneratorError as e:
+                self._set_stage(stage["id"], "blocked", evidence={**(stage["evidence"] or {}), "blocked_on": "decision"},
+                                message=f"{e} Look at the comparison on the Blueprint page and generate there, then retry this step.")
+                return False
+            self.audit.record(actor="pipeline", actor_type="system", action="blueprint.generate", project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                              details={"version": version["version"], "stack": stack, "checkpoint": point, **{k: len(v) for k, v in made["files"].items()}})
+        files = sorted((output.record(ws) or {})["files"])
+        self._plan_of(ws, body, stack, files, ctx)
+        facts = {"stack": stack, "framework": stacks.STACKS[stack].framework, "blueprint": version["version"], "files": len(files), "checkpoint": point,
+                 "kept": (made or {}).get("files", {}).get("kept", [])[:20]}
+        tools = self._tools(p, self._verify(p, {"verify": "technology"}))
+        if tools["missing"]:
+            from ..harness import prereq_gate
+            self._block_on_prerequisites(p, {**stage, "evidence": {**(stage["evidence"] or {}), "generated": facts}}, tools["missing"],
+                                         prereq_gate.guidance(tools["missing"], tools["auto_install"]))
+            return False
+        todo = [i for i in self._plan_items(p) if i.get("status") != "done"]
+        notes = [n for n in self._open_notes(p) if n.get("stage") not in ("development", None)]
+        if todo or notes or ctx.get("change_requests"):
+            ctx["generated"] = facts
+            return None
+        ctx["generated"] = facts
+        self._save_ctx(p["id"], ctx)
+        self._set_stage(stage["id"], "succeeded", evidence={"generated": facts},
+                        message=f"AAI made the application from blueprint version {version['version']}: {len(files)} files, {facts['framework']}. Every story is answered by the blueprint, so no"
+                                " agent had to write code. The next step builds, starts and checks it.")
+        return True
+
+    def _plan_of(self, ws: Path, body: dict[str, Any], stack: str, files: list[str], ctx: dict[str, Any]) -> None:
+        """What was made and what is left, for the agent and for the person. Finished work on a point that did not change stays finished."""
+        items = blueprints.plan(body, stack, blueprints.stories(ws), files)
+        wanted = [x for x in ((ctx.get("technology") or {}).get("details") or {}).get("integration") or [] if x not in OWN_INTEGRATION]
+        if wanted:
+            items.append({"id": "ADD-INTEGRATIONS", "title": f"Integrations that were chosen: {', '.join(wanted)}"[:240], "status": "todo", "stories": [], "depends_on": ["GEN-CORE"], "files": [], "tests": [],
+                          "note": "Read the notes of the technology choice. Build them in your own files, with the addresses in the settings of the server and a test against a local stand-in."})
+        path = ws / ARTIFACTS["dev_plan"]
+        try:
+            old = {str(i.get("id")): i for i in json.loads(path.read_text(encoding="utf-8")) if isinstance(i, dict)}
+        except (OSError, ValueError, TypeError):
+            old = {}
+        merged = []
+        for i in items:
+            before = old.pop(i["id"], None)
+            same = before and not i["id"].startswith("GEN-") and before.get("note") == i.get("note") and before.get("title") == i["title"]
+            merged.append(before if same else i)
+        merged += [i for k, i in old.items() if not k.startswith(("GEN-", "ADD-"))]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def _model_with_generator(self, p: dict[str, Any], stage: dict[str, Any], stack: str, auto: dict[str, Any] | None, default: list[list[str]]) -> tuple[bool, str]:
+        """(may the delivery go on, note). Without a person nothing waits: the agent then writes the application."""
+        state, why, version = self._blueprint_state(p, stack, auto)
+        if state == "ready":
+            return True, f" The application is made from blueprint version {version['version']}.{why}"
+        if auto:
+            self._without_generator(p, default, why)
+            return True, f" The application cannot be made from a blueprint: {why} The development agent writes it, with the same technology."
+        message = why if state == "waiting" else f"There is no blueprint to make the application from yet: {why} Correct it on the Data Model, Workflows or Blueprint page. AAI looks again by itself."
+        if (stage["status"], stage["message"]) != ("waiting", message[:2000]):
+            self._set_stage(stage["id"], "waiting", message=message)
+        return False, ""
+
+
+def model_technology(ctx: dict[str, Any]) -> str:
+    """Generated applications hold the code of rules and workflows already, so there is no second copy in the documents."""
+    tech = ctx.get("technology") or {}
+    return "" if blueprints.technology(ctx) else str(tech.get("id") or "")

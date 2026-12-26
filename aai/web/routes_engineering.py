@@ -18,6 +18,7 @@ from ..knowledge.engine import logic_of
 from ..pipeline import requirements_check
 from ..quality.evidence import EVIDENCE_JSON
 from ..security.rbac import STAGE_APPROVERS, has_permission
+from . import routes_blueprint
 
 
 class TryIn(BaseModel):
@@ -38,6 +39,7 @@ class ModelIn(BaseModel):
     name: str = ""
     source: str = ""
     body: dict[str, Any]
+    expected: str | None = None  # the newest version the person has seen; "" for none. Without it nothing is compared.
 
 
 class DecideIn(BaseModel):
@@ -63,6 +65,8 @@ def described(kind: str, body: dict[str, Any]) -> dict[str, Any]:
     wrong = KINDS[kind](body)
     if wrong:
         return {"problems": wrong}
+    if kind == "blueprint":
+        return {"problems": [], **routes_blueprint.documents(body)}
     if kind == "data_model":
         return {"problems": [], "advice": datamodel.advice(body), "dictionary": datamodel.dictionary(body), "access": datamodel.access_matrix(body),
                 "validation": datamodel.validation_matrix(body), "diagram": datamodel.diagram(body), "proof": datamodel.prove(body),
@@ -172,8 +176,12 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
     @app.post("/api/projects/{pid}/models")
     def save_model(pid: int, body: ModelIn, ctx: Any = Depends(need("project.write"))) -> dict[str, Any]:
         check_project(ctx, pid)
-        try:
-            mid = f.models.save(pid, body.kind, body.key, body.name, body.body, by=ctx.user.username, source=body.source)
+        before = f.models.versions(pid, body.kind, body.key) if body.kind == "blueprint" else []
+        if body.kind == "blueprint" and body.expected is not None and body.expected != (f"{before[0]['id']} {before[0]['updated_at']}" if before else ""):
+            who = ", ".join(e for e in before[0]["editors"] if e != ctx.user.username) if before else ""
+            raise HTTPException(409, f"Another version was saved in the meantime{f' ({who})' if who else ''}. Open it before you save yours.")
+        try:  # a blueprint keeps the note which approved parts it holds, so that they do not replace what was changed since
+            mid = f.models.save(pid, body.kind, body.key, body.name, body.body, by=ctx.user.username, source=body.source or (before[0]["source"] if before else ""))
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         f.audit.record(actor=ctx.user.username, action="model.save", project_id=pid, target=f"{body.kind}:{body.key}", details={"id": mid})
@@ -183,6 +191,8 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
     def propose(pid: int, kind: str, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
         """An analysis agent writes the first draft from the requirements and stories. A person still approves it."""
         check_project(ctx, pid)
+        if kind == "blueprint":
+            raise HTTPException(400, "Compose the blueprint from the approved parts instead.")
         tool = {"data_model": "propose_data_model", "workflow": "propose_workflow"}[kind_of(kind)]
         what = {"data_model": "the data model of the application: every table with its fields, links, limits, unique combinations and access by"
                               " role", "workflow": "the workflow of each main record of the application: states, transitions, roles, conditions"

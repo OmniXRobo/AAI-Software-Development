@@ -1,0 +1,44 @@
+namespace Application.Core;
+
+/// <summary>What the user interface needs, with only the parts this person may use.</summary>
+public static class Meta
+{
+    public static object For(Database db, Person person)
+    {
+        var all = Definition.All;
+        var access = new Access(db, person);
+        var entities = all.Entities.Where(e => person.Has(e.Value.Access["read"])).ToDictionary(e => e.Key, e => Entity(access, person, e.Value));
+        return new
+        {
+            all.Name, all.NameAr, all.Languages, all.Currency, all.Timezone,
+            person = new { person.Id, person.Username, person.Name, person.Admin, person.MustChange, person.Org, person.Roles },
+            roles = person.Admin ? all.Roles.ToDictionary(r => r.Key, r => (object)new { r.Value.Label, r.Value.LabelAr }) : [],
+            modules = all.Modules.Select(m => m with { Entities = m.Entities.Where(entities.ContainsKey).ToList() }).Where(m => m.Entities.Count > 0).ToList(),
+            entities,
+            reports = all.Reports.Where(r => person.Has(r.Value.Roles) && entities.ContainsKey(r.Value.Entity)).ToDictionary(r => r.Key, r => (object)new
+            {
+                r.Value.Label, r.Value.LabelAr, r.Value.Entity, r.Value.GroupBy, r.Value.Measure, r.Value.Field, r.Value.Chart, r.Value.Dashboard,
+            }),
+        };
+    }
+
+    private static object Entity(Access access, Person person, Entity e)
+    {
+        var fields = e.Fields.Where(f => access.Readable(f.Value)).ToDictionary(f => f.Key, f => (object)new
+        {
+            f.Value.Type, f.Value.Label, f.Value.LabelAr, f.Value.Help, f.Value.HelpAr, f.Value.Required, f.Value.Length, f.Value.Min, f.Value.Max, f.Value.Precision, f.Value.Scale,
+            f.Value.Values, f.Value.Default, f.Value.To, f.Value.Cascade, f.Value.FilterBy, f.Value.Format, writable = access.Writable(f.Value),
+        });
+        List<string> Seen(List<string> names) => names.Where(fields.ContainsKey).ToList();
+        return new
+        {
+            e.Label, e.LabelAr, e.Plural, e.PluralAr, e.Number, e.Attachments, e.Children, title = Seen(e.Title), fields,
+            can = e.Access.ToDictionary(a => a.Key, a => person.Has(a.Value)),
+            screen = e.Screen with { Columns = Seen(e.Screen.Columns), Sections = e.Screen.Sections.Select(s => s with { Fields = Seen(s.Fields) }).Where(s => s.Fields.Count > 0).ToList() },
+            workflow = e.Workflow is null ? null : new
+            {
+                e.Workflow.States, transitions = e.Workflow.Transitions.ToDictionary(t => t.Key, t => (object)new { t.Value.Label, t.Value.LabelAr, t.Value.Comment, t.Value.Approvals }),
+            },
+        };
+    }
+}

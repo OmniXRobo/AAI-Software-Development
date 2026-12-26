@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -170,7 +171,57 @@ def _java(folder):
     return ["java", "-cp", ".", "com.example.rules.Ask"]
 
 
-@pytest.mark.parametrize("language, tool, run", [("python", sys.executable, _python), ("javascript", "node", _javascript), ("java", "javac", _java)])
+PHPUNIT = """<?php
+namespace PHPUnit\\Framework { class TestCase { public function assertSame($a, $b, $m = '') { if ($a !== $b) { throw new \\Exception("$m: $a but was $b"); } } } }
+"""
+XUNIT = """using System; using System.Collections.Generic; using System.Reflection;
+namespace Xunit { public class FactAttribute : Attribute {} public class TheoryAttribute : Attribute {}
+[AttributeUsage(AttributeTargets.All)] public class MemberDataAttribute(string name) : Attribute { public string Name = name; }
+public static class Assert { public static void False(bool b) { if (b) throw new Exception("not false"); }
+public static void Equal(object a, object b) { if (!a.Equals(b)) throw new Exception(a + " but was " + b); } }
+public static class All { public static int Run(Type t) { var n = 0; foreach (var m in t.GetMethods()) { var d = m.GetCustomAttribute<MemberDataAttribute>();
+if (d == null) continue; foreach (var row in (IEnumerable<object[]>)t.GetMethod(d.Name)!.Invoke(null, null)!) { m.Invoke(Activator.CreateInstance(t), row); n++; } } return n; } } }
+"""
+PROJECT = """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net%s.0</TargetFramework>
+<Nullable>annotations</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>"""
+
+
+def dotnet(folder, main):
+    """Compile the folder and give the command that runs it."""
+    version = subprocess.run(["dotnet", "--version"], capture_output=True, text=True).stdout.split(".")[0]
+    (folder / "ask.csproj").write_text(PROJECT % version, "utf-8")
+    (folder / "Xunit.cs").write_text(XUNIT, "utf-8")
+    (folder / "Ask.cs").write_text(main, "utf-8")
+    done = subprocess.run(["dotnet", "build", "-c", "Release", "-o", "out", "--nologo"], cwd=folder, capture_output=True, encoding="utf-8",
+                          env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"})
+    assert done.returncode == 0, done.stdout[-3000:]
+    return ["dotnet", "out/ask.dll"]
+
+
+def _php(folder):
+    (folder / "phpunit.php").write_text(PHPUNIT, "utf-8")
+    (folder / "ask.php").write_text("""<?php foreach (['phpunit', 'RuleRuntime', 'Run', 'BusinessRules', 'BusinessRulesTest'] as $f) { require "$f.php"; }
+(new Tests\\Unit\\BusinessRulesTest())->test_cases();
+foreach (json_decode(file_get_contents('samples.json'), true) as $a) { echo App\\Rules\\RuleRuntime::summary(App\\Rules\\BusinessRules::decide(...$a)), "\\n"; }""", "utf-8")
+    return ["php", "ask.php"]
+
+
+def _csharp(folder):
+    return dotnet(folder, """using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Text.Json; using Example.Rules;
+if (Xunit.All.Run(typeof(BusinessRulesTest)) < 10) throw new Exception("no cases");
+var o = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false));
+foreach (var a in JsonDocument.Parse(File.ReadAllText("samples.json")).RootElement.EnumerateArray()) {
+ var d = a[0].EnumerateObject().ToDictionary(p => p.Name, p => (object?)(p.Value.ValueKind switch { JsonValueKind.String => p.Value.GetString(), JsonValueKind.True => true,
+  JsonValueKind.False => false, JsonValueKind.Null => null, _ => p.Value.GetDouble() }));
+ o.Write(BusinessRules.Decide(d, a[1].GetString()!, a[2].EnumerateArray().Select(r => r.GetString()!).ToList(), a[3].GetString()).Summary() + "\\n"); }
+o.Flush();""")
+
+
+ALL_LANGUAGES = [("python", sys.executable), ("javascript", "node"), ("java", "javac"), ("php", "php"), ("csharp", "dotnet")]
+RUNS = [(name, tool, run) for (name, tool), run in zip(ALL_LANGUAGES, (_python, _javascript, _java, _php, _csharp), strict=True)]
+
+
+@pytest.mark.parametrize("language, tool, run", RUNS)
 def test_generated_code_answers_like_the_engine(tmp_path, language, tool, run):
     if not shutil.which(tool):
         pytest.skip(f"{tool} is not installed")
@@ -182,7 +233,7 @@ def test_generated_code_answers_like_the_engine(tmp_path, language, tool, run):
     got, expected = done.stdout.splitlines(), [rt.summary(decide(ALL, d, trigger=t, roles=r, today=day)) for d, t, r, day in _samples()]
     assert len(got) == len(expected)
     wrong = [(s, g, e) for s, g, e in zip(_samples(), got, expected) if g != e]
-    assert not wrong, wrong[0]
+    assert not wrong, "\n".join([f"{len(wrong)} differ", *map(str, wrong[0])])
     assert len({e.split(" ")[0] for e in expected}) == 4
 
 

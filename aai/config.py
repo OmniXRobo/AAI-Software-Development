@@ -32,7 +32,7 @@ DEFAULTS: dict[str, Any] = {
                # largest request body (design uploads); failed sign-ins allowed from one address in five minutes
                "max_request_mb": 100, "login_failures_per_address": 30},
     "workers": {"count": 2, "poll_seconds": 1.0, "scheduler_poll_seconds": 30},
-    "pipeline": {"max_fix_cycles": 3, "poll_seconds": 3,
+    "pipeline": {"max_fix_cycles": 5, "poll_seconds": 3,
                  # Full Auto may use this PC (127.0.0.1 only) as the test server when a project has none
                  "local_test_server": True,
                  # narrated user-manual videos (English and Arabic). A missing video is a warning on the row;
@@ -78,6 +78,8 @@ DEFAULTS: dict[str, Any] = {
         "max_repeat_actions": 3,
         "max_consecutive_errors": 4,
         "command_timeout_seconds": 600,
+        # For each command of an agent: megabytes for it and all it starts, and processors. 0: AAI chooses (three quarters; all but one).
+        "command_memory_mb": 0, "command_processors": 0,
         "max_output_chars": 20000,
         # Reuse a build or test that passed while the source, the command and the tools are unchanged.
         "reuse_results": True, "reuse_results_hours": 12,
