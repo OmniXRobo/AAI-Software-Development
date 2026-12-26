@@ -1,0 +1,7 @@
+# Written into applications byte for byte, and compared by tests
+aai/ui_kit/**/*.html text eol=lf
+aai/ui_kit/**/*.css text eol=lf
+aai/ui_kit/**/*.js text eol=lf
+aai/ui_kit/**/*.json text eol=lf
+aai/ui_kit/**/*.txt text eol=lf
+aai/generators/preview/** text eol=lf
