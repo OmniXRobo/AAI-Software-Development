@@ -9,6 +9,8 @@ import copy
 import re
 from typing import Any, Callable
 
+from . import screen_layout
+
 NAME = re.compile(r"[a-z][a-z0-9_]{0,29}")
 KINDS = ("entity", "field", "role")
 
@@ -125,6 +127,7 @@ def _rename_field(bp: dict, entity: str, old: str, new: str, base: dict) -> None
                 for k in ("link", "field"):
                     if facts["rollup"].get(k) == old:
                         facts["rollup"][k] = new
+    screen_layout.rename(bp, entity, old, new)
     s = bp.get("screens", {}).get(entity, {})
     _swap(s.get("columns"), old, new)
     if s.get("sort") == old:
@@ -249,6 +252,7 @@ def _remove_field(bp: dict, entity: str, name: str, also: list[str]) -> None:
             if entities.get(n, {}).get("fields", {}).get(f, {}).get("to") == entity and name in facts.get("filter_by", {}).values():
                 facts["filter_by"] = {k: v for k, v in facts["filter_by"].items() if v != name}
                 also.append(f"{n}.{f}: its list no longer depends on another field")
+    also += screen_layout.forget(bp, entity, name)
     s = bp.get("screens", {}).get(entity, {})
     if "columns" in s:
         s["columns"] = [c for c in s["columns"] if c != name]

@@ -12,7 +12,7 @@ from types import ModuleType
 from typing import Any
 
 from .. import ui_kit
-from ..engineering import blueprint, datamodel
+from ..engineering import blueprint, datamodel, screen_layout
 from ..ui_kit import design
 from . import aspnet, definition, extras, laravel, output, spring
 
@@ -80,7 +80,7 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
     values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
     s = look(bp)
-    values |= {"LOOK": json.dumps({"navigation": s["navigation"], "theme": s["theme"], "icon": s["icon"], "name_ar": app["name_ar"]}, ensure_ascii=False),
+    values |= {"SCREENS": json.dumps(screen_layout.layout(app, bp), ensure_ascii=False, indent=2), "LOOK": json.dumps({"navigation": s["navigation"], "theme": s["theme"], "icon": s["icon"], "name_ar": app["name_ar"]}, ensure_ascii=False),
                "TONES": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.TONES),
                "ICONS": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.ICONS)}
     files = {f"backend/{n}": d for n, d in _template(stack, values).items()}

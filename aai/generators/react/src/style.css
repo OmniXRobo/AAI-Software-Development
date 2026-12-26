@@ -5,6 +5,9 @@
 .door .scene { justify-content: space-between; } .door .scene circle { fill: none; stroke: var(--rail-ink); stroke-opacity: .16; stroke-width: 1.5; } .door .scene p { margin-block-start: .8rem; color: var(--rail-quiet); }
 .door .entry { grid-template-rows: auto 1fr; align-content: stretch; } .door .entry form { align-self: center; } .door .corner { justify-self: end; } .door h2 { font-size: 1.5rem; }
 .fields { grid-template-columns: minmax(0, 1fr); } @media (min-width: 45rem) { .fields.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fields.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 45rem) { .fields.c2 .w2, .fields.c2 .w3, .fields.c3 .w3 { grid-column: 1 / -1; } .fields.c3 .w2 { grid-column: span 2; } }
+.one-of { flex-wrap: wrap; } .one-of .btn:has(:checked) { background: var(--soft); box-shadow: inset 0 0 0 2px var(--main); font-weight: 600; } .one-of .btn:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fold.flat { border: 0; } .fold.flat > summary { padding: 0; } .fold.flat > div { padding: .8rem 0 0; color: inherit; } .note { margin-block-end: 1rem; }
 fieldset.card > h2 { margin-block-end: 1rem; } .facts .wide { grid-column: 1 / -1; } .facts dd { white-space: pre-wrap; }
 .stay { position: sticky; inset-block-end: .8rem; z-index: 3; padding-block: .8rem; }
 .toolbar .grow { flex: 1 1 14rem; } .toolbar .input { inline-size: 100%; } .inner .toolbar, .inner .pager { padding-inline: 0; } .input.small { inline-size: auto; min-block-size: 2.1rem; padding-block: .2rem; }

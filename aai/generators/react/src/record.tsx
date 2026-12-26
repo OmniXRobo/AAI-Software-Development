@@ -2,20 +2,25 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api, intention, type Refusal } from './api'
 import { Grid, recordTitle, START } from './grid'
 import { dependents, Input } from './inputs'
+import { hiddenFields, layoutOf, sectionLook } from './layout'
 import { tone } from './look'
-import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, useLoaded, useWork } from './parts'
+import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, Tabs, useLoaded, useWork } from './parts'
 import { go, holdPage } from './route'
 import { useApp } from './text'
 import type { Ask, Detail, Entity, Value, Values } from './types'
 
-const shown = (e: Entity, writing: boolean) => e.screen.sections.map(s => ({ ...s, fields: writing ? s.fields.filter(n => e.fields[n]?.writable) : s.fields })).filter(s => s.fields.length)
+/** The sections with the fields that are there for these values, and how the designer arranged them. */
+const shown = (name: string, e: Entity, values: Values, writing: boolean) => {
+  const hidden = hiddenFields(name, e, values)
+  return e.screen.sections.map((s, i) => ({ ...s, at: String(i), look: sectionLook(name, s.fields), fields: s.fields.filter(n => !hidden.has(n) && (!writing || e.fields[n]?.writable)) })).filter(s => s.fields.length)
+}
 
 export function NewPage({ entity, at }: { entity: string; at: URL }) {
   const { meta, text, tell } = useApp()
   const e = meta.entities[entity]!
   const given = Object.fromEntries([...at.searchParams].filter(([n, v]) => e.fields[n]?.type === 'reference' && /^\d+$/.test(v)).map(([n, v]) => [n, Number(v)]))
   const above = Object.entries(given)[0]
-  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, given[n] ?? f.default]))
+  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, given[n] ?? f.default ?? (f.required && ['switch', 'checkbox'].includes(layoutOf(entity).fields[n]?.widget ?? '') ? false : null)]))
   const names = useLoaded(async () => Object.fromEntries(await Promise.all(Object.entries(given).map(async ([n, id]) => {
     const to = e.fields[n]!.to
     return [n, recordTitle(meta.entities[to]!, await api<Detail>('GET', `records/${to}/${id}`), text)]
@@ -64,25 +69,66 @@ export function Form({ entity, fresh, start, labels, save, onCancel }: {
     setEmptied(gone)
     setKey(intention()) // another content is another intention
   }
-  const wrong = work.error?.fields ?? {}
+  const [missing, setMissing] = useState<Record<string, string>>({})
+  const wrong: Record<string, string> = { ...work.error?.fields, ...missing }
+  const all = shown(entity, e, values, true)
+  // Going step by step helps with a new record. Whoever corrects one goes straight to the place.
+  const plan = layoutOf(entity).layout
+  const mode = e.screen.sections.length < 2 || !all.length ? 'page' : plan === 'steps' && !fresh ? 'tabs' : plan
+  const [open, setOpen] = useState('')
+  const at = Math.max(0, all.findIndex(s => s.at === open))
+  const title = (s: (typeof all)[number]) => (text.language === 'ar' ? s.title_ar : s.title) || text.say('details')
+  const faulty = (s: (typeof all)[number]) => s.fields.some(n => wrong[n])
+  useEffect(() => { // the first part with a mistake opens, so nobody has to look for it
+    const first = work.error && all.find(faulty)
+    if (first) setOpen(first.at)
+  }, [work.error])
+  const forward = () => {
+    const none = Object.fromEntries(all[at]!.fields.filter(n => e.fields[n]!.required && (values[n] === null || values[n] === undefined || values[n] === '')).map(n => [n, 'required']))
+    setMissing(none)
+    if (!Object.keys(none).length) setOpen(all[at + 1]!.at)
+  }
+  const last = mode !== 'steps' || at === all.length - 1
   return (
     <form noValidate className="stack" onSubmit={s => {
       s.preventDefault()
-      void work.run(() => save(Object.fromEntries(Object.entries(values).filter(([n, v]) => e.fields[n]?.writable && (fresh ? v !== null : v !== start[n]))), key))
+      if (!last) return forward()
+      setMissing({})
+      const hidden = hiddenFields(entity, e, values)
+      const sent = Object.entries(values).map(([n, v]): [string, Value] => [n, hidden.has(n) ? null : v]) // what is not shown is not kept
+      void work.run(() => save(Object.fromEntries(sent.filter(([n, v]) => e.fields[n]?.writable && (fresh ? v !== null : v !== start[n]))), key))
     }}>
       <Wrong error={work.error} entity={e} />
-      {shown(e, true).map((s, i) => (
-        <fieldset key={i} className="card"><legend className="sr">{(text.language === 'ar' ? s.title_ar : s.title) || text.say('details')}</legend>
-          {s.title && <h2 aria-hidden="true">{text.language === 'ar' ? s.title_ar : s.title}</h2>}
-          <div className={`fields c${s.columns}`}>{s.fields.map(n => (
-            <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={values} error={wrong[n]} onChange={(v, label) => change(n, v, label)} />
-          ))}</div>
-        </fieldset>
-      ))}
+      {mode === 'tabs' && <Tabs name="part" now={all[at]!.at} onPick={setOpen} tabs={all.map(s => ({ key: s.at, label: title(s), wrong: faulty(s) }))} />}
+      {mode === 'steps' && <><ol className="steps" tabIndex={0} aria-label={text.say('step', { n: at + 1, m: all.length })}>{all.map((s, i) => <li key={s.at} className={i < at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{title(s)}</li>)}</ol>
+        <p role="status" className="sr">{text.say('step', { n: at + 1, m: all.length })}: {title(all[at]!)}</p></>}
+      {all.map((s, i) => {
+        const note = text.language === 'ar' ? s.look?.note_ar : s.look?.note
+        const fields = <>{note && <p className="quiet note" dir="auto">{note}</p>}<div className={`fields c${s.columns}`}>{s.fields.map(n => (
+          <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={values} error={wrong[n]} onChange={(v, label) => change(n, v, label)} />
+        ))}</div></>
+        const panel = mode === 'tabs' ? { role: 'tabpanel', id: i === at ? 'part-panel' : undefined, 'aria-labelledby': `part-${s.at}` } : {}
+        return (
+          <div key={s.at} hidden={mode !== 'page' && i !== at} {...panel}><fieldset className="card"><legend className="sr">{title(s)}</legend>
+            {mode === 'page' && s.look?.fold
+              ? <Fold title={title(s)} open={faulty(s) || s.fields.some(n => e.fields[n]!.required)}>{fields}</Fold>
+              : <>{s.title && mode !== 'tabs' && <h2 aria-hidden="true">{title(s)}</h2>}{fields}</>}
+          </fieldset></div>
+        )
+      })}
       <p role="status" className="quiet">{emptied.length > 0 && text.say('emptied', { n: emptied.map(n => text.label(e.fields[n]!)).join(', ') })}</p>
-      <div className="card row end stay"><button type="button" className="btn" onClick={onCancel}>{text.say('cancel')}</button><button className="btn primary" aria-busy={work.busy} disabled={work.busy}><Icon name="save" />{text.say('save')}</button></div>
+      <div className="card row end stay"><button type="button" className="btn" onClick={onCancel}>{text.say('cancel')}</button>
+        {mode === 'steps' && at > 0 && <button type="button" className="btn" onClick={() => setOpen(all[at - 1]!.at)}>{text.say('previous')}</button>}
+        {last ? <button key="save" className="btn primary" aria-busy={work.busy} disabled={work.busy}><Icon name="save" />{text.say('save')}</button> : <button key="next" className="btn primary">{text.say('next')}</button>}</div>
     </form>
   )
+}
+
+/** A part that starts closed. A mistake in it opens it. */
+function Fold({ title, open, children }: { title: string; open: boolean; children: ReactNode }) {
+  const [seen, setSeen] = useState(open)
+  useEffect(() => { if (open) setSeen(true) }, [open])
+  return <details className="fold flat" open={seen} onToggle={x => setSeen(x.currentTarget.open)}><summary>{title}<Icon name="down" /></summary><div>{children}</div></details>
 }
 
 function Wrong({ error, entity: e }: { error: Refusal | null; entity: Entity }) {
@@ -167,8 +213,8 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
           {editing
             ? <Form entity={entity} start={r.values} labels={r.labels} onCancel={() => setEditing(false)}
                 save={async values => done(await api('PUT', `records/${entity}/${id}`, { version: r.version, values }))} />
-            : shown(e, false).map((s, i) => (
-              <section key={i} className="card">{s.title && <header><h2>{text.language === 'ar' ? s.title_ar : s.title}</h2></header>}
+            : shown(entity, e, r.values, false).map(s => (
+              <section key={s.at} className="card">{s.title && <header><h2>{text.language === 'ar' ? s.title_ar : s.title}</h2></header>}
                 <dl className={`facts c${s.columns}`}>{s.fields.map(n => {
                   const f = e.fields[n]!
                   const words = text.show(f, r.values[n] ?? null, r.labels[n])
@@ -178,17 +224,8 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
               </section>
             ))}
           {!editing && <section className="card">
-            <div role="tablist" className="tabs">{tabs.map(([k, label]) => (
-              <button key={k} role="tab" id={`tab-${k}`} aria-selected={k === now[0]} aria-controls="panel" tabIndex={k === now[0] ? 0 : -1} onClick={() => setTab(k)}
-                onKeyDown={x => {
-                  const step = { ArrowRight: 1, ArrowLeft: -1 }[x.key]
-                  if (!step) return
-                  const next = tabs[(tabs.findIndex(t => t[0] === k) + (text.language === 'ar' ? -step : step) + tabs.length) % tabs.length]!
-                  setTab(next[0])
-                  document.getElementById(`tab-${next[0]}`)?.focus()
-                }}>{label}</button>
-            ))}</div>
-            <div role="tabpanel" id="panel" aria-labelledby={`tab-${now[0]}`} key={`${now[0]}-${r.version}`}>{now[2]()}</div>
+            <Tabs name="tab" now={now[0]} onPick={setTab} tabs={tabs.map(([key, label]) => ({ key, label }))} />
+            <div role="tabpanel" id="tab-panel" aria-labelledby={`tab-${now[0]}`} key={`${now[0]}-${r.version}`}>{now[2]()}</div>
           </section>}
           </div>{flow && !editing && <section className="card"><header><h2>{text.say('history')}</h2></header><History entity={entity} record={r} /></section>}</div>
           {action === 'delete' && <Dialog title={text.say('remove')} onClose={() => setAction('')}>

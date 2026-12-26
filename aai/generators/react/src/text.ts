@@ -13,7 +13,7 @@ const TEXTS = {
   views: ['Saved views', 'العروض المحفوظة'], view_name: ['Name of the view', 'اسم العرض'], save_view: ['Save this view', 'حفظ هذا العرض'], print: ['Print', 'طباعة'],
   nothing: ['Nothing here yet.', 'لا يوجد شيء بعد.'], nothing_found: ['Nothing fits these conditions.', 'لا يوجد ما يطابق هذه الشروط.'], total: ['{n} in total', 'المجموع {n}'],
   page: ['Page {n} of {m}', 'الصفحة {n} من {m}'], previous: ['Previous', 'السابق'], next: ['Next', 'التالي'], page_size: ['Rows on a page', 'الصفوف في الصفحة'],
-  number: ['Number', 'الرقم'], state: ['State', 'الحالة'], changed: ['Changed', 'آخر تعديل'], yes: ['Yes', 'نعم'], no: ['No', 'لا'], choose: ['Choose…', 'اختر…'], field: ['Field', 'الحقل'],
+  number: ['Number', 'الرقم'], state: ['State', 'الحالة'], changed: ['Changed', 'آخر تعديل'], yes: ['Yes', 'نعم'], no: ['No', 'لا'], choose: ['Choose…', 'اختر…'], none: ['None', 'بدون'], step: ['Step {n} of {m}', 'الخطوة {n} من {m}'], field: ['Field', 'الحقل'],
   condition: ['Condition', 'الشرط'], value: ['Value', 'القيمة'], first_choose: ['First choose: {n}', 'اختر أولاً: {n}'], type_search: ['Type to search', 'اكتب للبحث'], emptied: ['Emptied because it depends on the value you changed: {n}', 'تم المسح لأنه يعتمد على القيمة التي غيّرتها: {n}'],
   worked_out: ['Worked out by the application', 'يُحسب تلقائياً'], history: ['History', 'السجل'], changes: ['Changes', 'التغييرات'], files: ['Files', 'الملفات'], add_file: ['Add a file', 'إضافة ملف'], version: ['Version {n}', 'الإصدار {n}'],
   file_help: ['PDF, pictures, Word, Excel, CSV or text, at most 10 MB. The same name makes a new version.', 'ملف PDF أو صورة أو Word أو Excel أو CSV أو نص، 10 ميغابايت كحد أقصى. الاسم نفسه ينشئ إصداراً جديداً.'],

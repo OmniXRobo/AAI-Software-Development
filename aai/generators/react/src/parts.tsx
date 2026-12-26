@@ -115,19 +115,52 @@ export function Menu({ label, name, look = 'btn', wide = true, children }: { lab
   )
 }
 
+interface About { help?: string; error?: string; required?: boolean; wide?: boolean; width?: number }
+const place = ({ wide, width = 1, required }: About) => `field${wide ? ' wide' : ''}${width > 1 ? ` w${width}` : ''}${required ? ' must' : ''}`
+
+/** Several controls that answer one question together. */
+export function Group({ label, help, error, children, ...more }: About & { label: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <div className={place(more)} role="radiogroup" aria-labelledby={`${id}l`} aria-describedby={[help && `${id}h`, error && `${id}e`].filter(Boolean).join(' ') || undefined} aria-invalid={error ? true : undefined} aria-required={more.required}>
+      <span className="label" id={`${id}l`}>{label}</span>
+      {children}
+      {help && <small id={`${id}h`}>{help}</small>}
+      {error && <small id={`${id}e`} className="wrong"><Icon name="warn" />{error}</small>}
+    </div>
+  )
+}
+
 /** One label with its input, the help below it and what is wrong with it. */
-export function Labelled({ label, help, error, required, wide, children }: {
-  label: string; help?: string; error?: string; required?: boolean; wide?: boolean; children: (tie: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true; required?: boolean }) => ReactNode
+export function Labelled({ label, help, error, required, wide, width, children }: About & {
+  label: string; children: (tie: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true; required?: boolean }) => ReactNode
 }) {
   const id = useId()
   const about = [help && `${id}h`, error && `${id}e`].filter(Boolean).join(' ')
   return (
-    <div className={`field${wide ? ' wide' : ''}${required ? ' must' : ''}`}>
+    <div className={place({ wide, width, required })}>
       <label htmlFor={id}>{label}</label>
       {children({ id, 'aria-describedby': about || undefined, 'aria-invalid': error ? true : undefined, required })}
       {help && <small id={`${id}h`}>{help}</small>}
       {error && <small id={`${id}e`} className="wrong"><Icon name="warn" />{error}</small>}
     </div>
+  )
+}
+
+/** The heads of pages that lie behind each other. The arrow keys follow the direction of writing. */
+export function Tabs({ tabs, now, name, onPick }: { tabs: { key: string; label: string; wrong?: boolean }[]; now: string; name: string; onPick: (key: string) => void }) {
+  const { text } = useApp()
+  return (
+    <div role="tablist" className="tabs">{tabs.map(({ key, label, wrong }) => (
+      <button key={key} type="button" role="tab" id={`${name}-${key}`} aria-selected={key === now} aria-controls={`${name}-panel`} tabIndex={key === now ? 0 : -1} onClick={() => onPick(key)}
+        onKeyDown={e => {
+          const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
+          if (!step) return
+          const next = tabs[(tabs.findIndex(t => t.key === key) + (text.language === 'ar' ? -step : step) + tabs.length) % tabs.length]!
+          onPick(next.key)
+          document.getElementById(`${name}-${next.key}`)?.focus()
+        }}>{label}{wrong && <> <Icon name="warn" /><span className="sr">{text.say('errors')}</span></>}</button>
+    ))}</div>
   )
 }
 

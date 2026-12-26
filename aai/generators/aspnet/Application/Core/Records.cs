@@ -272,13 +272,14 @@ public sealed partial class Records(Database db, Person person)
             if (!Whole().IsMatch(id)) return [];
             q.Add($" AND {target} = ?", long.Parse(id));
         }
+        foreach (var c in f.Choices) q.Add(" AND ").Add(_access.Where(c));
         if (text.Trim() != "")
         {
             q.Add(" AND (1 = 0");
             foreach (var n in to.Title) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(Access.Contains(n, text.Trim()));
             q.Add(")");
         }
-        return db.Rows(q.Add($" ORDER BY {to.Title[0]}, id LIMIT 100")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
+        return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id LIMIT 100")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
     }
 
     private static string Amount(object? v)
@@ -499,6 +500,7 @@ public sealed partial class Records(Database db, Person person)
     private string Choice(Field f, Row row, string name, bool same)
     {
         var q = same ? new Sql($"SELECT * FROM {f.To} WHERE 1 = 1") : new Sql("SELECT *").Add(Visible(f.To, "read"));
+        if (!same) foreach (var c in f.Choices) q.Add(" AND ").Add(_access.Where(c)); // a choice of earlier stays valid until it is changed
         var target = db.Rows(q.Add(" AND id = ?", row[name])).FirstOrDefault();
         return target is null ? "not_found" : f.FilterBy.Any(x => !Equals(target[x.Value], row[x.Key])) ? "dependent" : "";
     }

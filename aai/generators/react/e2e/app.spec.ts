@@ -125,24 +125,30 @@ test('a record is created, found, changed and stays after a reload', async ({ pa
   const [name, e] = Object.entries(meta.entities).find(([, x]) => simple(x))!
   await page.goto(`/e/${name}`)
   await page.getByRole('link', { name: 'New', exact: true }).click()
-  await page.getByRole('button', { name: 'Save' }).click() // empty: every needed field says so
-  await expect(page.getByRole('alert')).toContainText('A value is needed.')
+  const save = page.getByRole('button', { name: 'Save' }), next = page.getByRole('button', { name: 'Next', exact: true })
+  await save.or(next).click() // empty: every needed field says so
+  await expect(page.locator('.wrong').first()).toContainText('A value is needed.')
   await clean(page, `${name}: empty form`)
   const title = e.title[0]!
-  const fill = async (word: string) => {
+  const fill = async (word: string) => { // a form can have several steps or tabs
     for (const [n, f] of Object.entries(e.fields)) {
       if (!f.writable || (!f.required && n !== title)) continue
-      const input = page.getByLabel(f.label, { exact: true }).first()
-      if (f.values.length) await input.selectOption(String(f.values[0]!.value))
+      const input = page.getByLabel(f.label, { exact: true }).first(), group = page.getByRole('radiogroup', { name: f.label, exact: true })
+      while (await next.isVisible() && !(await input.isVisible())) await next.click()
+      for (const tab of await page.locator('form [role=tab]').all()) if (!(await input.isVisible())) await tab.click()
+      if (await group.count()) await group.getByText(f.type === 'boolean' ? 'Yes' : f.values[0]!.label, { exact: true }).click()
+      else if (await input.getAttribute('type') === 'checkbox') await input.check()
+      else if (f.values.length) await input.selectOption(String(f.values[0]!.value))
       else if (f.type === 'boolean') await input.selectOption('true')
       else if (f.type === 'date') await input.fill('2030-06-15')
       else if (f.type === 'datetime') await input.fill('2030-06-15T09:30')
       else if (f.type === 'text') await input.fill(`${word}${n}`.slice(0, f.length || 40))
       else await input.fill(String(Math.max(1, Number(f.min ?? 1))))
     }
+    while (await next.isVisible()) await next.click()
   }
   await fill(`a${mark}`)
-  await page.getByRole('button', { name: 'Save' }).click()
+  await save.click()
   await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible()
   await clean(page, `${name}: record`)
   await page.goto(`/e/${name}`)

@@ -88,12 +88,12 @@ def hrms() -> dict[str, Any]:
                               "locked_states": ["submitted", "approved", "cancelled"], "attachments": True}},
         "fields": fields | {
             "employee": CASCADE | {"code": {"label": "Code", "label_ar": "الرمز"}, "full_name": {"label": "Full name", "label_ar": "الاسم الكامل"},
-                                   "email": {"label": "E-mail", "label_ar": "البريد الإلكتروني", "format": "email"},
+                                   "email": {"label": "E-mail", "label_ar": "البريد الإلكتروني", "format": "email", "hint": "name@company.com"},
                                    "hired_on": {"label": "Hired on", "label_ar": "تاريخ التعيين"}, "status": {"label": "Status", "label_ar": "الحالة"},
                                    "salary": {"label": "Salary", "label_ar": "الراتب", "format": "currency", "read_roles": ["hr_officer"], "write_roles": ["hr_director"]}},
-            "leave_type": {"name": {"label": "Name", "label_ar": "الاسم"}, "paid": {"label": "Paid", "label_ar": "مدفوعة"},
+            "leave_type": {"name": {"label": "Name", "label_ar": "الاسم"}, "paid": {"label": "Paid", "label_ar": "مدفوعة", "widget": "switch"},
                            "yearly_days": {"label": "Days in a year", "label_ar": "الأيام في السنة"}},
-            "leave_request": {"leave_type": {"label": "Type", "label_ar": "النوع"}, "starts_on": {"label": "First day", "label_ar": "اليوم الأول"},
+            "leave_request": {"leave_type": {"label": "Type", "label_ar": "النوع", "choices": {"sort": "yearly_days", "descending": True}}, "starts_on": {"label": "First day", "label_ar": "اليوم الأول"},
                               "ends_on": {"label": "Last day", "label_ar": "اليوم الأخير"}, "days": {"label": "Days", "label_ar": "الأيام"},
                               "reason": {"label": "Reason", "label_ar": "السبب", "format": "multiline"}}},
         "workflows": {"leave": {
@@ -115,7 +115,7 @@ def hrms() -> dict[str, Any]:
             "LEAVE-ORDER": {"name": "The last day is not before the first", "entity": "leave_request", "logic": {
                 "inputs": {"starts_on": {"type": "date"}, "ends_on": {"type": "date"}}, "when": {"field": "ends_on", "op": "<", "other": "starts_on"},
                 "then": {"decision": "deny", "message": "The last day is before the first day."}}}},
-        "screens": {"employee": {"columns": ["code", "full_name", "status", "hired_on", "salary"], "sort": "code", "sections": [
+        "screens": {"employee": {"layout": "steps", "columns": ["code", "full_name", "status", "hired_on", "salary"], "sort": "code", "sections": [
             {"title": "Person", "title_ar": "الشخص", "fields": ["code", "full_name", "email", "status", "hired_on", "salary"]},
             {"title": "Address", "title_ar": "العنوان", "fields": ["country", "emirate", "city", "area"]}]}},
         "reports": [{"key": "leave_by_state", "label": "Leave requests by state", "label_ar": "الطلبات حسب الحالة", "entity": "leave_request",
@@ -166,16 +166,16 @@ def procurement() -> dict[str, Any]:
             "supplier": {"name": {"label": "Name", "label_ar": "الاسم"}, "trade_licence": {"label": "Trade licence", "label_ar": "الرخصة التجارية"},
                          "licence_until": {"label": "Licence valid until", "label_ar": "صلاحية الرخصة"},
                          "bank_account": {"label": "Bank account", "label_ar": "الحساب البنكي", "read_roles": ["finance", "buyer"], "write_roles": ["buyer"]},
-                         "blocked": {"label": "Blocked", "label_ar": "محظور"}},
+                         "blocked": {"label": "Blocked", "label_ar": "محظور", "widget": "switch"}},
             "purchase_request": {"subject": {"label": "Subject", "label_ar": "الموضوع"}, "supplier": {"label": "Supplier", "label_ar": "المورد"},
-                                 "needed_on": {"label": "Needed on", "label_ar": "مطلوب في"}, "priority": {"label": "Priority", "label_ar": "الأولوية"},
+                                 "needed_on": {"label": "Needed on", "label_ar": "مطلوب في"}, "priority": {"label": "Priority", "label_ar": "الأولوية", "widget": "buttons"},
                                  "total": {"label": "Total", "label_ar": "الإجمالي", "format": "currency",
                                            "rollup": {"entity": "request_line", "link": "purchase_request", "field": "amount", "fn": "sum"}},
                                  "note": {"label": "Note", "label_ar": "ملاحظة", "format": "multiline"}},
             "request_line": {"item": {"label": "Item", "label_ar": "الصنف"}, "quantity": {"label": "Quantity", "label_ar": "الكمية"},
                              "unit_price": {"label": "Unit price", "label_ar": "سعر الوحدة", "format": "currency"},
                              "amount": {"label": "Amount", "label_ar": "المبلغ", "format": "currency", "compute": {"op": "multiply", "fields": ["quantity", "unit_price"]}}},
-            "payment": {"supplier": {"label": "Supplier", "label_ar": "المورد"}, "reference": {"label": "Reference", "label_ar": "المرجع"},
+            "payment": {"supplier": {"label": "Supplier", "label_ar": "المورد", "choices": {"where": [{"field": "blocked", "op": "=", "value": False}]}}, "reference": {"label": "Reference", "label_ar": "المرجع"},
                         "amount": {"label": "Amount", "label_ar": "المبلغ", "format": "currency"}, "paid_on": {"label": "Paid on", "label_ar": "تاريخ الدفع"}}},
         "workflows": {
             "purchase": {"entity": "purchase_request", "initial": "draft", "inputs": {"total": number},
@@ -197,7 +197,9 @@ def procurement() -> dict[str, Any]:
             "PR-URGENT": {"name": "An urgent request is marked", "entity": "purchase_request", "logic": {
                 "inputs": {"priority": {"type": "text", "required": False}}, "when": {"field": "priority", "op": "=", "value": "urgent"},
                 "then": {"decision": "warn", "message": "An urgent request needs a reason in the note."}}}},
-        "screens": {"purchase_request": {"columns": ["subject", "supplier", "needed_on", "priority", "total"]}, "request_line": {"hidden": True}},
+        "screens": {"purchase_request": {"columns": ["subject", "supplier", "needed_on", "priority", "total"]}, "request_line": {"hidden": True}, "supplier": {"layout": "tabs", "sections": [
+            {"title": "Company", "title_ar": "الشركة", "fields": ["name", "trade_licence", "licence_until"]},
+            {"title": "Payment", "title_ar": "الدفع", "fields": ["bank_account", "blocked"], "note": "Nobody can request from or pay a blocked supplier.", "note_ar": "لا يمكن الطلب من مورد محظور أو الدفع له."}]}},
         "reports": [{"key": "spend_by_supplier", "label": "Requests by supplier", "label_ar": "الطلبات حسب المورد", "entity": "purchase_request", "group_by": "supplier",
                      "measure": "sum", "field": "total", "dashboard": True},
                     {"key": "open_requests", "label": "Requests that wait", "label_ar": "الطلبات المنتظرة", "entity": "purchase_request", "measure": "count",
@@ -243,12 +245,12 @@ def visa() -> dict[str, Any]:
                                     "nationality": {"label": "Nationality", "label_ar": "الجنسية"}, "phone": {"label": "Phone", "label_ar": "الهاتف", "format": "phone"}},
             "visa_type": {"name": {"label": "Name", "label_ar": "الاسم"}, "fee": {"label": "Fee", "label_ar": "الرسوم", "format": "currency"}, "days": {"label": "Days", "label_ar": "الأيام"}},
             "visa_application": {"applicant": {"label": "Applicant", "label_ar": "مقدم الطلب"}, "visa_type": {"label": "Visa type", "label_ar": "نوع التأشيرة"},
-                                 "travel_on": {"label": "Travels on", "label_ar": "تاريخ السفر"}, "risk": {"label": "Risk", "label_ar": "المخاطر"},
+                                 "travel_on": {"label": "Travels on", "label_ar": "تاريخ السفر"}, "risk": {"label": "Risk", "label_ar": "المخاطر", "widget": "radio"},
                                  "service_fee": {"label": "Service fee", "label_ar": "رسوم الخدمة", "format": "currency"},
                                  "government_fee": {"label": "Government fee", "label_ar": "الرسوم الحكومية", "format": "currency"},
                                  "fee_total": {"label": "Fees in total", "label_ar": "إجمالي الرسوم", "format": "currency",
                                                "compute": {"op": "add", "fields": ["service_fee", "government_fee"]}},
-                                 "remark": {"label": "Remark", "label_ar": "ملاحظة", "format": "multiline"}}},
+                                 "remark": {"label": "Remark", "label_ar": "ملاحظة", "format": "multiline", "show_if": [{"field": "risk", "op": "=", "value": "high"}]}}},
         "workflows": {"visa": {
             "entity": "visa_application", "initial": "draft", "inputs": {"risk": {"type": "text", "required": False}},
             "states": {"draft": {}, "in_check": {"timeout": {"hours": 72, "transition": "give_back"}}, "ready": {}, "sent": {}, "issued": {"final": True}, "refused": {"final": True}},

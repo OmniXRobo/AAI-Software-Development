@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readAsk, START, writeAsk } from './grid'
 import { dependents } from './inputs'
+import { hiddenFields, holds, layouts } from './layout'
 import { App } from './main'
 import { go } from './route'
 import { localTime, Text, utcTime } from './text'
@@ -36,6 +37,7 @@ const sent: { address: string; body: unknown; headers: Record<string, string> }[
 
 beforeEach(() => {
   sent.length = 0
+  delete layouts['shop']
   localStorage.clear()
   answers = { 'GET meta': [200, meta], 'GET notes': [200, []], 'GET dashboard': [200, { tasks: [], reports: [], notes: 0 }], 'GET views/shop': [200, []], 'GET records/shop/7': [200, record], 'GET records/shop/7/audit': [200, []] }
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
@@ -119,4 +121,33 @@ test('another country empties city and area and says it', async () => {
   expect((screen.getByLabelText('City') as HTMLInputElement).value).toBe('')
   expect((screen.getByLabelText('Area') as HTMLInputElement).disabled).toBe(true)
   expect(screen.getByText(/Emptied because it depends/).textContent).toContain('City, Area')
+})
+
+test('conditions compare numbers, texts and nothing, and a hidden field counts as empty', () => {
+  expect([holds({ field: 'x', op: '>', value: 9 }, '10.50'), holds({ field: 'x', op: '=', value: true }, false), holds({ field: 'x', op: 'in', value: ['a', 'b'] }, 'b'), holds({ field: 'x', op: '!=', value: 'a' }, null)])
+    .toEqual([true, false, true, true])
+  const when = (field: string) => ({ widget: '', hint: '', hint_ar: '', width: 1, show: [{ field, op: 'is_not_empty' }] })
+  layouts['shop'] = { layout: 'page', sections: [], fields: { city: when('country'), rent: when('city') } }
+  expect([...hiddenFields('shop', place, { country: null, city: 2 })]).toEqual(['city', 'rent'])
+  expect([...hiddenFields('shop', place, { country: 1, city: 2 })]).toEqual([])
+})
+
+test('a new record is made step by step, and what is not shown is not sent', async () => {
+  const shop: Entity = { ...place, screen: { ...place.screen, sections: [{ title: 'Name', title_ar: 'الاسم', columns: 2, fields: ['name'] }, { title: 'Money', title_ar: 'المال', columns: 2, fields: ['rent'] }] } }
+  answers['GET meta'] = [200, { ...meta, entities: { shop } }]
+  answers['POST records/shop'] = [422, { error: { code: 'validation', message: '', fields: { name: 'duplicate' } } }]
+  layouts['shop'] = { layout: 'steps', sections: [], fields: { rent: { widget: '', hint: 'per month', hint_ar: '', width: 2, show: [{ field: 'name', op: '!=', value: 'Free' }] } } }
+  go('/e/shop/new')
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Next' }))
+  expect(await screen.findByText('A value is needed.')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Corner' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  fireEvent.change(await screen.findByPlaceholderText('per month'), { target: { value: '5' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('This exists already.')).toBeTruthy() // back at the step with the mistake
+  expect(screen.getByLabelText('Name').closest('[hidden]')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Free' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sent.filter(s => s.address === 'POST records/shop').map(s => s.body)).toEqual([{ values: { name: 'Corner', rent: '5' } }, { values: { name: 'Free' } }]))
 })

@@ -164,7 +164,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             "precision": s.get("precision", 18 if s["type"] == "decimal" else 0), "scale": s.get("scale", 2 if s["type"] == "decimal" else 0),
             "values": [{"value": v, **_word(bp, str(v)), **{k: w for k, w in t.get("values", {}).get(str(v), {}).items() if w}} for v in s.get("values", [])],
             "default": s.get("default"), "unique": bool(s.get("unique")), "to": s.get("to", ""), "cascade": s.get("on_delete") == "cascade",
-            "read_roles": t.get("read_roles", ["*"]), "write_roles": t.get("write_roles", ["*"]), "filter_by": t.get("filter_by", {}),
+            "read_roles": t.get("read_roles", ["*"]), "write_roles": [] if t.get("read_only") else t.get("write_roles", ["*"]), "filter_by": t.get("filter_by", {}),
+            "choices": t.get("choices", {}).get("where", []), "sort": t.get("choices", {}).get("sort", ""), "descending": t.get("choices", {}).get("descending", False),
             "compute": t.get("compute"), "rollup": t.get("rollup"), "format": t.get("format", ""),
             "given": blueprint._given(bp, name, f)}
     texted = [f for f, s in fields.items() if s["type"] == "text" and not s["values"]]

@@ -20,7 +20,7 @@ final class Meta
             $fields = [];
             foreach ($e['fields'] as $n => $f) {
                 if ($access->readable($f)) {
-                    $fields[$n] = array_diff_key($f, ['read_roles' => 1, 'write_roles' => 1, 'compute' => 1, 'rollup' => 1, 'given' => 1, 'unique' => 1])
+                    $fields[$n] = array_diff_key($f, ['read_roles' => 1, 'write_roles' => 1, 'compute' => 1, 'rollup' => 1, 'given' => 1, 'unique' => 1, 'choices' => 1, 'sort' => 1, 'descending' => 1])
                         + ['writable' => $access->writable($f)];
                     $fields[$n]['filter_by'] = (object) $f['filter_by'];
                 }

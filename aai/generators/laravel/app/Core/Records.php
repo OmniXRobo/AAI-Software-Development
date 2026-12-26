@@ -316,6 +316,9 @@ final class Records
             }
             $q->where($target, (int) $parents[$parent]);
         }
+        foreach ($f['choices'] as $c) {
+            Query::condition($q, $c, $this->person);
+        }
         if (trim($text) !== '') {
             $q->where(function (Builder $any) use ($to, $text): void {
                 $any->whereRaw('1 = 0');
@@ -326,7 +329,7 @@ final class Records
                 }
             });
         }
-        return $q->orderBy($to['title'][0])->orderBy('id')->limit(100)->get()->map(fn (Model $r) => ['id' => (int) $r->id, 'label' => $this->named($to, $r)])->all();
+        return $q->orderBy($f['sort'] ?: $to['title'][0], $f['descending'] ? 'desc' : 'asc')->orderBy('id')->limit(100)->get()->map(fn (Model $r) => ['id' => (int) $r->id, 'label' => $this->named($to, $r)])->all();
     }
 
     /** @return array<string, mixed> */
@@ -584,6 +587,9 @@ final class Records
     private function choice(array $f, array $row, string $name, bool $same): string
     {
         $q = $same ? self::model($f['to']) : $this->visible($f['to']);
+        foreach ($same ? [] : $f['choices'] as $c) {  // a choice of earlier stays valid until it is changed
+            Query::condition($q, $c, $this->person);
+        }
         $target = $q->where('id', $row[$name])->first();
         if (!$target) {
             return 'not_found';
