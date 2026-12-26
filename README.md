@@ -3,7 +3,7 @@
 Offline, multi-agent enterprise software factory. Python agents do the work; locally hosted LLMs
 (Ollama, vLLM, llama.cpp or any OpenAI-compatible local server) provide the intelligence.
 
-**Version 2.0.0.** What is new, and what was tested, is in the [release notes](docs/RELEASE_NOTES_V2.0.0.md) and the [test report](docs/TEST_EXECUTION_REPORT.md).
+**Version 2.1.0.** What is new, and what was tested, is in the [release notes](docs/RELEASE_NOTES_V2.1.0.md) and the [test report](docs/TEST_EXECUTION_REPORT.md).
 [User manual](docs/USER_MANUAL.md), [administrator manual](docs/ADMIN_MANUAL.md), [developer guide](docs/DEVELOPER_GUIDE.md), [architecture](docs/ENTERPRISE_ARCHITECTURE.md), [requirement by requirement](docs/IMPLEMENTATION_TRACEABILITY.md). What is implemented and verified, and what is not yet, is tracked honestly in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
 and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md); requirement by requirement in the
 [traceability matrix](docs/TRACEABILITY_MATRIX.md).
