@@ -20,6 +20,8 @@ def app(tmp_path_factory):
     f, server, base, ids = ui.start(tmp_path_factory.mktemp("ui") / "home")
     yield f, base, ids
     server.should_exit = True
+    f.db.execute("DELETE FROM own_roles")  # roles count in the whole process: the next test file starts without them
+    f.own_roles.apply()
 
 
 @contextmanager
