@@ -24,6 +24,8 @@ from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E40
 
 RELEASE = "ce72234"
 COMPONENTS = [
+    {"type": "feature", "description": "Application Designer: component library, form layouts, working preview with sample data, proposals for improvement"},
+    {"type": "feature", "description": "Generated applications: design by kind of business, light, dark and premium, English and Arabic"},
     {"type": "platform", "description": "New interface: menu by work, search, shared tables and dialogs, complete Arabic, accessible pages"},
     {"type": "feature", "description": "Starters for Python, PHP, Node.js and .NET; verification, system test and test deployment for every language"},
     {"type": "agent", "description": "AAI names the first real error, checks syntax on every write, reuses passed checks and avoids failed solutions"},
@@ -41,7 +43,7 @@ def git(*args: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
-    ap.add_argument("--numbers", type=int, default=43, help="highest patch number to bundle (patch_tool.py expects 43)")
+    ap.add_argument("--numbers", type=int, default=44, help="highest patch number to bundle (patch_tool.py expects 44)")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")

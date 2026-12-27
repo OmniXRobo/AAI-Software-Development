@@ -2,7 +2,7 @@
 
 ## Upgrade
 
-1. Finish or pause running tasks. 2. Unpack `AAI_V2.0.0_Upgrade_Installer.zip`. 3. Double-click `APPLY_PATCH.cmd` (Linux: `bash apply.sh /path/to/AAI`).
+1. Finish or pause running tasks. 2. Unpack `AAI_V2.1.0_Upgrade_Installer.zip`. 3. Double-click `APPLY_PATCH.cmd` (Linux: `bash apply.sh /path/to/AAI`).
 4. Press Ctrl+F5 in the browser.
 
 It is the same tool as before. It checks its files and the database, makes a backup, installs, starts AAI and says SUCCESS or FAILED. Running it again does no harm.

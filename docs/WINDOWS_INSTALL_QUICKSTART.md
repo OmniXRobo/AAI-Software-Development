@@ -18,8 +18,8 @@ Python is **not** needed: the package contains its own Python runtime.
 
 ## Steps
 
-1. Copy `AAI_Software_Development_V2.0.0_Installer.zip` to the PC.
-2. Optional check: `certutil -hashfile AAI_Software_Development_V2.0.0_Installer.zip SHA256` and compare with the
+1. Copy `AAI_Software_Development_V2.1.0_Installer.zip` to the PC.
+2. Optional check: `certutil -hashfile AAI_Software_Development_V2.1.0_Installer.zip SHA256` and compare with the
    `.sha256` file.
 3. Right-click the zip → **Extract All**.
 4. Open the extracted `AAI_Software_Factory` folder and double-click **`INSTALL_AAI.cmd`**.
