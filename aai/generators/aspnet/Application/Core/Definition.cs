@@ -73,13 +73,22 @@ public record Alert(string Key, string Label, string LabelAr, string Entity, Lis
 public record SettingsAccess(List<string> Read, List<string> Change, List<string> Confirm);
 /// <summary>Roles that see the errors of the application and that work on them, besides the administrators.</summary>
 public record DefectAccess(List<string> See, List<string> Work);
+/// <summary>A value that the assistant asks for. <see cref="After"/>: words before a name that belongs to it, such as from; <see cref="Words"/>: words beside its number;
+/// <see cref="CountField"/>: the choices are also known by a number, such as 40 seats; <see cref="Offer"/>: the assistant suggests the first choice that is possible.</summary>
+public record Asking(string Field, List<string> After, List<string> Words, string CountField, List<string> CountWords, bool Offer, bool Optional);
+/// <summary>A line below the record that the assistant prepares, such as a stop with its time or a driver.</summary>
+public record AskingLine(string Entity, string Field, List<string> Words, string From, string To, string Number, string Place, bool Offer, Dictionary<string, JsonElement> Set);
+public record Preparing(string Entity, List<Asking> Fields, List<AskingLine> Lines, string Ready);
+/// <summary>Who uses the assistant, who sees what it did, what it can prepare, and other words for tables and states.</summary>
+public record Assisting(List<string> Roles, List<string> See, Preparing Prepare, Dictionary<string, List<string>> Words, List<Example> Examples);
+public record Example(string Text, string TextAr);
 public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles);
 
 /// <summary>The definition of this application, made from its approved blueprint (definition.json).</summary>
 public record Definition(string Name, string NameAr, string Blueprint, List<string> Languages, string Currency, string Timezone, Dictionary<string, Role> Roles,
     Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications, List<DataLimit>? DataLimits = null,
     bool? Codes = null, List<string>? Exports = null, Dictionary<string, Setting>? Settings = null, List<Alert>? Alerts = null, List<Dashboard>? Dashboards = null,
-    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null)
+    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null)
 {
     public static readonly JsonSerializerOptions Json = new()
     {

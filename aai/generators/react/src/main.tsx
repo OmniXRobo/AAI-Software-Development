@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useId, useLayoutEffect, useMemo, us
 import { createRoot } from 'react-dom/client'
 import { AccountPage, AuditPage, DefectsPage, PasswordForm, PeoplePage, SettingsPage } from './admin'
 import { api, onExpired, query, Refusal } from './api'
+import { ActionsPage, AssistantPage } from './assistant'
 import { pages } from './custom'
 import { ListPage, START, writeAsk } from './grid'
 import { HomePage, NotesPage, ReportPage, type Note } from './home'
@@ -136,7 +137,7 @@ interface Part { key: string; label: string; icon: string; entries: Entry[] }
 function useParts(): Part[] {
   const { meta, text } = useApp()
   const parts: Part[] = [
-    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
+    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...(meta.assistant?.use ? [{ path: '/assistant', label: text.say('assistant'), icon: 'star' }] : []), ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
     { key: '_dashboards', label: text.say('dashboards'), icon: 'dashboard', entries: (meta.dashboards ?? []).map(d => ({ path: `/d/${d.key}`, label: text.label(d), icon: iconOf(d.label) })) },
     ...meta.modules.map(m => ({
       key: m.key, label: text.label(m), icon: iconOf(m.label),
@@ -144,7 +145,7 @@ function useParts(): Part[] {
     })),
     // A single figure of the first page needs no page of its own in the menu.
     { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
-    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.defects?.see ? [{ path: '/defects', label: text.say('defects'), icon: 'error' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
+    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.defects?.see ? [{ path: '/defects', label: text.say('defects'), icon: 'error' }] : []), ...(meta.assistant?.see ? [{ path: '/assistant/actions', label: text.say('assistant_actions'), icon: 'star' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
   ]
   return parts.filter(p => p.entries.length > 0)
 }
@@ -279,6 +280,8 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   if (first === 'account') return <AccountPage />
   if (first === 'people' && meta.person.admin) return <PeoplePage />
   if (first === 'settings' && meta.settings) return <SettingsPage />
+  if (first === 'assistant' && name === '' && meta.assistant?.use) return <AssistantPage />
+  if (first === 'assistant' && name === 'actions' && meta.assistant?.see) return <ActionsPage />
   if (first === 'defects' && meta.defects?.see) return <DefectsPage />
   if (first === 'audit' && meta.person.admin) return <AuditPage />
   return <><h1>404</h1><p>{text.say('missing')}</p></>

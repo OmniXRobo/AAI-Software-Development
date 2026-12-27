@@ -6,6 +6,9 @@ public sealed record Person(long Id, string Username, string Name, bool Admin, b
     /// <summary>Whether this person reads Arabic now; then records have their Arabic names.</summary>
     public bool Arabic { get; init; }
 
+    /// <summary>Whether the assistant acts for this person now. It can do less than the person.</summary>
+    public bool Assistant { get; init; }
+
     public static bool Yes(object? v) => v is bool b ? b : v is not null && Convert.ToInt64(v) != 0;
 
     public static Person? Load(Database db, long id)

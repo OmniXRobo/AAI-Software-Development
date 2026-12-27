@@ -37,6 +37,8 @@ public final class Records {
     private final Person person;
     private final Access access;
     private final Map<String, Map<Long, String>> titles = new TreeMap<>();
+    /** The names of records that are part of another title. */
+    private final Map<String, String> parts = new TreeMap<>();
 
     public Records(Database db, Files files, Person person) {
         this.db = db;
@@ -251,14 +253,28 @@ public final class Records {
     }
 
     private String named(String entity, Map<String, Object> r) {
+        return named(entity, r, true);
+    }
+
+    /** A reference in the title gives the name of its record, but not again of those behind it. */
+    private String named(String entity, Map<String, Object> r, boolean deep) {
         Entity e = Definition.entity(entity);
-        List<String> parts = new ArrayList<>();
-        if (r.get("sys_number") != null) parts.add((String) r.get("sys_number"));
+        List<String> all = new ArrayList<>();
+        if (r.get("sys_number") != null) all.add((String) r.get("sys_number"));
         for (String n : e.title()) {
-            Object v = access.readable(e.fields().get(n)) ? value(e.fields().get(n), r.get(n)) : null;
-            if (v != null) parts.add(v.toString());
+            Field f = e.fields().get(n);
+            Object v = access.readable(f) ? value(f, r.get(n)) : null;
+            if (v != null && f.type().equals("reference")) {
+                String key = f.to() + " " + v;
+                if (deep && !parts.containsKey(key)) {
+                    Map<String, Object> to = plainRow(f.to(), (Long) v, false);
+                    parts.put(key, to == null ? "" : named(f.to(), to, false));
+                }
+                v = deep ? parts.get(key) : null;
+            }
+            if (v != null) all.add(v.toString());
         }
-        return parts.isEmpty() ? "#" + r.get("id") : String.join(" ", parts);
+        return all.isEmpty() ? "#" + r.get("id") : String.join(" ", all);
     }
 
     public Map<String, Object> get(String entity, long id) {

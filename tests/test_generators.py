@@ -533,6 +533,9 @@ def watch() -> dict:
     own["trip"]["steps"]["other_bay"] = {"fields": ["bay"], "required": ["bay"], "below": {"crew": "again"}}
     bp["settings_access"] = {"change": ["officer"], "confirm": ["planner"]}
     bp["defects"] = {"see": ["planner"], "work": ["officer"]}
+    tables["trip"]["fields"]["kind"]["default"] = "bus"
+    bp["assistant"] = {"roles": ["planner"], "see": ["officer"], "words": {"trip.planned": ["not released"]}, "examples": [{"text": "Trip from North tomorrow at 9"}], "prepare": {"entity": "trip", "ready": "release", "fields": [
+        {"field": "depot", "after": ["from", "من"]}, {"field": "departs"}, {"field": "arrives"}, {"field": "passengers", "optional": True, "words": ["people"]}], "lines": [{"entity": "crew", "field": "driver", "offer": True}]}}
     bp["business_rules"] = {"LONG": {"name": "Longest trip", "entity": "trip", "sources": {"longest": "settings.longest_minutes"}, "logic": {
         "inputs": {"minutes": {"type": "number", "required": False}, "longest": {"type": "number"}}, "when": {"field": "minutes", "op": ">", "other": "longest"}, "then": {"decision": "deny", "message": "The trip is too long."}}}}
     late = [{"field": "left_at", "op": "is_empty"}, {"field": "departs", "op": "<", "now": {"setting": "late_minutes", "before": True}}]
@@ -564,6 +567,16 @@ def test_times_lines_and_people_of_conditions_are_checked():
             (lambda b: b["entities"]["trip"]["steps"]["other_bay"].update(below={"stop": "again"}), "not a transition of lines"),
             (lambda b: b["settings_access"].update(confirm=["nobody"]), "not one of the roles"),
             (lambda b: b["entities"]["stop"].update(own_changes=["station"]), "may not change stop"),
+            (lambda b: b["assistant"]["roles"].append("nobody"), "not one of the roles"),
+            (lambda b: b["assistant"]["prepare"].update(entity="nothing"), "is not an entity"),
+            (lambda b: b["assistant"]["prepare"].update(ready="nothing"), "is not a transition of trip"),
+            (lambda b: b["assistant"]["prepare"]["fields"].pop(0), "the required field depot is missing"),
+            (lambda b: b["assistant"]["prepare"]["fields"].pop(1), "name the start and the end"),
+            (lambda b: b["assistant"]["prepare"]["fields"].append({"field": "minutes"}), "not a field of trip that people enter"),
+            (lambda b: b["assistant"]["prepare"]["fields"][0].update(count_field="name"), "is not a whole number"),
+            (lambda b: b["assistant"]["prepare"]["lines"].append({"entity": "town", "field": "name", "offer": True}), "has no line under trip"),
+            (lambda b: b["assistant"]["prepare"]["lines"][0].pop("offer"), "either from and to, or offer"),
+            (lambda b: b["assistant"]["words"].update({"trip.nowhere": ["x"]}), "neither an entity nor one of its states"),
             (lambda b: b["entities"]["trip"]["copies"].update({"from": "minutes"}), "is not a date or time that people enter"),
             (lambda b: b["entities"]["trip"]["copies"].update(lines=["town"]), "has no line under trip"),
             (lambda b: b["fields"]["trip"]["phone"].update(take={"from": "depot.nothing"}), "of the same kind"),
@@ -745,6 +758,44 @@ def test_the_running_application_watches_the_time(tmp_path):
         equal([board(paula)["alerts"], paula.get("trip", trip["id"])["values"]["late"]], [[], 14])
         equal(olaf.ask("PUT", f"records/event/{event['id']}", {"version": 1, "values": {"at": at(-1)}})[0], 200)
         equal(paula.get("trip", trip["id"])["values"]["late"], 10)
+        # The assistant prepares a trip from a sentence. It asks for what is missing, writes nothing before the confirmation, gives true reasons, and never decides.
+        day = (now + timedelta(days=9)).date()
+        fresh = [paula.new("driver", name=n)["id"] for n in ("Zara", "Yasin")]
+        paula.new("licence", driver=fresh[0], kind="bus", first_day=str(day), last_day=str(day))
+        paula.new("fitness", driver=fresh[0], checked=str(now.date()), result="fit")
+
+        def say(c, text="", draft=None, **more):
+            status, got = c.ask("POST", "assistant/messages", {"text": text, "draft": draft} | more)
+            assert status == 200, got
+            return got
+        many = paula.ask("GET", "records/trip")[1]["total"]
+        a = say(paula, f"Please plan a trip with 12 people on {day} at 9 AM")
+        equal([a["result"], [p["label"] for p in a["picks"]], a["proposal"]], ["ASKED", ["North", "South"], None])
+        b = say(paula, "", a["draft"], field="depot", value=str(north))
+        assert b["result"] == "ASKED" and "Arrives" in b["say"], b
+        c = say(paula, "11:30", b["draft"])
+        values = c["summary"][0]["item"]["values"]
+        equal([c["result"], values["depot"], values["passengers"], values["departs"][:16], values["arrives"][11:16], c["summary"][1]["item"]["labels"]["driver"], c["summary"][1]["notes"]],
+              ["PROPOSED", north, 12, f"{day}T05:00", "07:30", "Zara", {"driver": "only"}])
+        equal([paula.ask("GET", "records/trip")[1]["total"], peter.ask("POST", "assistant/confirm", {"proposal": c["proposal"]})[0]], [many, 404])
+        newer = say(paula, "14 people", c["draft"])
+        refused(paula.ask("POST", "assistant/confirm", {"proposal": c["proposal"]}), 409, "old_summary")
+        done = paula.ask("POST", "assistant/confirm", {"proposal": newer["proposal"]})
+        equal([done[0], paula.ask("POST", "assistant/confirm", {"proposal": newer["proposal"]})[1], paula.ask("GET", "records/trip")[1]["total"]], [201, done[1], many + 1])
+        made = paula.get("trip", done[1]["id"])
+        equal([made["values"]["passengers"], made["state"], "assistant" in [x["action"] for x in paula.ask("GET", f"records/trip/{made['id']}/audit")[1]]], [14, "planned", True])
+        why = say(paula, f"why can Zara not drive on {day} at 10?")
+        assert made["number"] in why["reasons"][0]["error"]["error"]["message"], why
+        equal(say(paula, f"كم رحلة يوم {day}")["say"].split()[0], "1")
+        count = say(paula, f"How many trips are there on {day}?")
+        equal([count["say"][:6], paula.ids("trip", filter=count["links"][0]["filter"])], ["1 Trip", [made["id"]]])
+        # A decision, a code and a request with the mark of the assistant are refused and recorded; the code is nowhere.
+        equal([say(paula, f"Release {made['number']}")["result"], say(paula, "my code is 482913")["result"]], ["REFUSED", "REFUSED"])
+        refused(olaf.ask("POST", f"records/trip/{made['id']}/actions/release", {"version": 1}, headers={"X-Assistant": "1"}), 403, "assistant")
+        refused(paula.ask("PUT", f"records/trip/{made['id']}", {"version": 1, "values": {"passengers": 3}}, headers={"X-Assistant": "1"}), 403, "assistant")
+        seen = olaf.ask("GET", "assistant/actions")[1]
+        equal([seen["items"][0]["result"], "482913" in json.dumps(seen), len([x for x in seen["items"] if x["result"] == "CONFIRMED" and x["record_id"] == made["id"]])], ["REFUSED", False, 1])
+        equal([paula.ask("GET", "assistant/actions")[0], ali.ask("POST", "assistant/messages", {"text": "hello"})[0]], [403, 403])
 
 
 def test_steps_checks_and_moves_name_known_things():

@@ -98,6 +98,8 @@ def openapi(app: dict[str, Any], version: str) -> dict[str, Any]:
             add("post", base + "/{id}/actions/{action}", name, f"One step of the workflow: {', '.join(steps)}", _ref(title), obj(version=number, comment=text, to=text), once=True)
         if e["reversal"]:
             add("post", base + "/{id}/reverse", name, "Correct a posted record by a second one", _ref(title), obj(comment=text), status="201", once=True)
+        if e.get("copies"):
+            add("post", base + "/{id}/copy", name, "A copy at another time, with its lines", _ref(title), obj(start=text), status="201", once=True)
         if e["attachments"]:
             add("get", base + "/{id}/files", name, "Attached files", {"type": "array"})
             add("post", base + "/{id}/files", name, "Attach a file; the same name makes the next version", {"type": "array"},
@@ -121,6 +123,14 @@ def openapi(app: dict[str, Any], version: str) -> dict[str, Any]:
         add("post", f"/{what}", "administration", f"New {one}", {"type": "array"}, {"type": "object"})
         add("put", f"/{what}/{{id}}", "administration", f"Change an {one}" if one == "account" else f"Change a {one}", {"type": "array"}, {"type": "object"})
     add("get", "/audit", "administration", "The log of all changes", {"type": "object"}, query=[{"name": "page", "in": "query", "schema": number}])
+    if app.get("defects"):
+        add("get", "/defects", "defects", "Errors of the application", {"type": "object"}, query=[{"name": n, "in": "query", "schema": x} for n, x in (("state", text), ("page", number))])
+        add("post", "/defects", "defects", "Tell about a problem", obj(number=number), obj(kind=text, text=text, place=text), status="201")
+        add("post", "/defects/{id}/status", "defects", "The next state of a defect", {"type": "object"}, obj(state=text, severity=text, version=text, note=text))
+    if app.get("assistant"):
+        add("post", "/assistant/messages", "assistant", "Say something to the assistant, or choose one of its choices; nothing is saved", {"type": "object"}, obj(text=text, field=text, value=text, draft={"type": "object"}))
+        add("post", "/assistant/confirm", "assistant", "Save the summary that the person has seen", obj(entity=text, id=number, number=text), obj(proposal=number), status="201")
+        add("get", "/assistant/actions", "assistant", "What the assistant did", {"type": "object"}, query=[{"name": n, "in": "query", "schema": x} for n, x in (("username", text), ("result", text), ("from", text), ("until", text), ("page", number))])
     return {"openapi": "3.1.0", "info": {"title": app["name"], "version": version, "description": "Made by AAI from the approved blueprint. Requests with the cookie also need the header"
                                                                                                   " X-Requested-With: app when they change something."},
             "paths": paths, "security": [{"bearer": []}, {"cookie": []}],
@@ -285,7 +295,7 @@ The collation compares texts exactly, so `A1` and `a1` are two codes. With snaps
 makes and changes its tables itself. With Windows sign-in, create the login from the service account instead and leave `DB_USERNAME` empty."""
 
 
-def deployment(stack: str, slug: str, sqlserver: bool = False) -> str:
+def deployment(stack: str, slug: str, sqlserver: bool = False, assistant: bool = False) -> str:
     s = STACKS[stack]
     return f"""# Putting it into use
 
@@ -304,6 +314,8 @@ The application makes its tables itself at the start and brings them to the pres
 {_table(['Variable', 'Meaning'], [['DB_CONNECTION', 'sqlsrv, pgsql, or sqlite for a trial' if sqlserver else 'pgsql, or sqlite for a trial'], ['DB_HOST, DB_PORT, DB_DATABASE', 'Where the database is'], ['DB_USERNAME, DB_PASSWORD', 'The role of the application'],
                                   ['DB_SSLMODE', 'SQL Server: the connection is always encrypted; require also accepts a certificate that nobody signed, for tests only' if sqlserver else 'require when the database is on another computer'], ['APP_ADMIN_PASSWORD', 'Password of the first account, used once; remove it afterwards'],
                                   ['APP_STORAGE', 'Folder of the attached files, outside the program'],
+                                  *([['ASSISTANT_MODEL_URL, ASSISTANT_MODEL', 'Optional: address and name of a language model for the assistant, for example http://127.0.0.1:11434. It receives the sentences of people and the names in the lists, so it should run on your own server'],
+                                     ['ASSISTANT_MODEL_KEY, ASSISTANT_MODEL_SECONDS', 'Optional: its key, and how long the assistant waits for it (8 seconds)']] if assistant else []),
                                   *([['HOST, PORT', 'Where it listens: 127.0.0.1 and 8000 when not given']] if stack != 'laravel' else [['APP_URL', 'The address people use']])])}
 ## 4. HTTPS
 
@@ -472,7 +484,7 @@ def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dic
            "users": [{"role": "administrator", "username": "admin", "password": password}]}
     rules = [{"id": f"{a['method']} {a['entity']}.{a['operation']}", "method": a["method"], "path": a["path"], "roles": a["roles"]} for a in blueprint.derived(bp)["api"]]
     return {
-        ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug, sqlserver),
+        ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug, sqlserver, "assistant" in bp),
         "docs/ACCESS.md": access(app, bp), "docs/DATA.md": data(bp), "docs/WORKFLOWS.md": flows(app, bp), "docs/REQUIREMENTS.md": traces(app, bp, stack), "docs/USER_GUIDE.md": guide(app, bp),
         "docs/aai/run.json": json.dumps(run, indent=1) + "\n", "docs/aai/access_matrix.json": json.dumps(rules, indent=1) + "\n",
         "scripts/backup.sh": (_for_sql_server(BACKUP_SH) if sqlserver else BACKUP_SH).replace("SLUG", slug).replace("STORAGE}", storage + "}"), "scripts/backup.ps1": (_for_sql_server(BACKUP_PS1) if sqlserver else BACKUP_PS1).replace("SLUG", slug).replace("'STORAGE'", f"'{storage}'"),

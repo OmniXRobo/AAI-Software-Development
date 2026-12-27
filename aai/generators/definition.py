@@ -73,6 +73,10 @@ DEFECT_TABLE: dict[str, Any] = {"description": "Errors of the application; the s
     "times": {"type": "integer", "required": True, "default": 1}, "first_at": {"type": "datetime", "required": True}, "last_at": {"type": "datetime", "required": True},
     "told_by": {"type": "text", "length": 60}, "program": {"type": "text", "length": 20}, "solved_in": {"type": "text", "length": 60}, "solved_by": {"type": "text", "length": 60},
     "note": {"type": "text", "length": 400}}}
+ASSISTANT_TABLE: dict[str, Any] = {"description": "What the assistant did: request without codes, result, and the summary that waited for a confirmation", "fields": {
+    "at": {"type": "datetime", "required": True}, "username": {"type": "text", "length": 60, "required": True}, "model": {"type": "text", "length": 80}, "request": {"type": "text", "length": 500},
+    "action": {"type": "text", "length": 20, "required": True}, "result": {"type": "text", "length": 20, "required": True}, "entity": {"type": "text", "length": 60}, "record_id": {"type": "integer"},
+    "title": {"type": "text", "length": 200}, "proposal": {"type": "text"}}}
 SETTING_TABLE: dict[str, Any] = {"description": "Settings that differ from their first value, and changes that wait for a second person", "fields": {
     "name": {"type": "text", "length": 60, "required": True, "unique": True}, "chosen": {"type": "integer"}, "source": {"type": "text", "length": 400},
     "wanted": {"type": "integer"}, "wanted_source": {"type": "text", "length": 400}, "wanted_by": {"type": "text", "length": 60}}}
@@ -98,7 +102,8 @@ def database(bp: dict[str, Any]) -> dict[str, Any]:
     """The data model with the tables and columns that every generated application has."""
     model = {"entities": copy.deepcopy(SYSTEM_TABLES | ({"sys_limits": LIMIT_TABLE} if bp.get("data_limits") else {})
                                        | ({"sys_codes": CODE_TABLE} if coded(bp) else {}) | ({"sys_settings": SETTING_TABLE} if bp.get("settings") else {})
-                                       | ({"sys_alerts": ALERT_TABLE} if bp.get("alerts") else {}) | ({"sys_defects": DEFECT_TABLE} if "defects" in bp else {}))}
+                                       | ({"sys_alerts": ALERT_TABLE} if bp.get("alerts") else {}) | ({"sys_defects": DEFECT_TABLE} if "defects" in bp else {})
+                                       | ({"sys_assistant": ASSISTANT_TABLE} if "assistant" in bp else {}))}
     for name, e in bp["data_model"]["entities"].items():
         e = copy.deepcopy(e)
         e["fields"] |= _own(name, bool(bp.get("entities", {}).get(name, {}).get("number")))
@@ -150,6 +155,11 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
         out["settings_access"] = {"read": [], "change": [], "confirm": [], **bp["settings_access"]}
     if "defects" in bp:
         out["defects"] = {"see": [], "work": [], **bp["defects"]}
+    if a := bp.get("assistant"):
+        asked = {"after": [], "words": [], "count_field": "", "count_words": [], "offer": False, "optional": False}
+        line = {"words": [], "from": "", "to": "", "number": "", "place": "", "offer": False, "set": {}}
+        out["assistant"] = {"roles": a["roles"], "see": a.get("see", []), "words": a.get("words", {}), "examples": [{"text": x["text"], "text_ar": x.get("text_ar") or x["text"]} for x in a.get("examples", [])], "prepare": {"entity": a["prepare"]["entity"], "ready": a["prepare"].get("ready", ""),
+                            "fields": [asked | f for f in a["prepare"]["fields"]], "lines": [line | x for x in a["prepare"].get("lines", [])]}}
     if bp.get("dashboards"):
         out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"])} for d in bp["dashboards"]]
     if bp.get("report_filters"):

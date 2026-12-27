@@ -18,9 +18,14 @@ const shown = (name: string, e: Entity, values: Values, writing: boolean) => {
 export function NewPage({ entity, at }: { entity: string; at: URL }) {
   const { meta, text, tell } = useApp()
   const e = meta.entities[entity]!
-  const given = Object.fromEntries([...at.searchParams].filter(([n, v]) => e.fields[n]?.type === 'reference' && /^\d+$/.test(v)).map(([n, v]) => [n, Number(v)]))
-  const above = Object.entries(given)[0]
-  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, given[n] ?? f.default ?? (f.required && ['switch', 'checkbox'].includes(layoutOf(entity).fields[n]?.widget ?? '') ? false : null)]))
+  const known = (n: string, type: string) => e.fields[n]?.type === type
+  const given = Object.fromEntries([...at.searchParams].filter(([n, v]) => known(n, 'reference') && /^\d+$/.test(v)).map(([n, v]) => [n, Number(v)]))
+  // The assistant fills in the form with everything it has understood; then there is no record above to go back to.
+  const filled = at.searchParams.has('filled')
+  const more: Values = !filled ? {} : Object.fromEntries([...at.searchParams].filter(([n, v]) => (known(n, 'integer') && /^\d+$/.test(v)) || (known(n, 'datetime') && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v)))
+    .map(([n, v]) => [n, known(n, 'integer') ? Number(v) : v]))
+  const above = filled ? undefined : Object.entries(given)[0]
+  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, given[n] ?? more[n] ?? f.default ?? (f.required && ['switch', 'checkbox'].includes(layoutOf(entity).fields[n]?.widget ?? '') ? false : null)]))
   const names = useLoaded(async () => Object.fromEntries(await Promise.all(Object.entries(given).map(async ([n, id]) => {
     const to = e.fields[n]!.to
     return [n, recordTitle(meta.entities[to]!, await api<Detail>('GET', `records/${to}/${id}`), text)]

@@ -29,6 +29,9 @@ final class Records
     /** @var array<string, array<int, string>> */
     private array $titles = [];
 
+    /** @var array<string, string> the names of records that are part of another title */
+    private array $parts = [];
+
     public function __construct(private Person $person)
     {
         $this->access = new Access($person);
@@ -230,11 +233,19 @@ final class Records
     }
 
     /** @param array<string, mixed> $e */
-    private function named(array $e, Model $r): string
+    private function named(array $e, Model $r, bool $deep = true): string
     {
         $parts = $e['number'] ? [$r->sys_number] : [];
         foreach ($e['title'] as $n) {
-            $parts[] = $this->access->readable($e['fields'][$n]) ? (string) $r->getAttribute($n) : '';
+            [$f, $v] = [$e['fields'][$n], (string) $r->getAttribute($n)];
+            if (!$this->access->readable($f)) {
+                continue;
+            }
+            // A reference gives the name of its record, but not again of those behind it.
+            if ($f['type'] === 'reference' && $v !== '') {
+                $v = !$deep ? '' : $this->parts["{$f['to']} $v"] ??= ($to = self::model($f['to'])->whereKey((int) $v)->first()) ? $this->named(Definition::entity($f['to']), $to, false) : '';
+            }
+            $parts[] = $v;
         }
         return implode(' ', array_filter($parts)) ?: '#' . $r->id;
     }

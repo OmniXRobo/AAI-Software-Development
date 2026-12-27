@@ -13,6 +13,9 @@ public sealed record Ask(List<JsonElement> Filter, string Text, string Sort, str
 /// <summary>The records behind a report: which report, which of its groups, and the filters above it (a record of another table by its name, and from, to).</summary>
 public sealed record Behind(string Report, string? Group, Dictionary<string, JsonElement> Scope);
 
+/// <summary>One choice of a reference field.</summary>
+public sealed record Offer(long Id, string Label);
+
 /// <summary>Reads and changes the records of every entity. Every change goes through here: permission, checks, rules, totals and audit in one transaction.</summary>
 public sealed partial class Records(Database db, Person person)
 {
@@ -31,6 +34,7 @@ public sealed partial class Records(Database db, Person person)
 
     private readonly Access _access = new(db, person);
     private readonly Dictionary<string, Dictionary<long, string>> _titles = [];
+    private readonly Dictionary<(string Entity, long Id), string> _parts = [];
 
     [GeneratedRegex(@"\A-?[0-9]{1,18}\z")]
     private static partial Regex Whole();
@@ -242,14 +246,31 @@ public sealed partial class Records(Database db, Person person)
         if (!_titles.TryGetValue(entity, out var known)) _titles[entity] = known = [];
         var fresh = ids.Where(i => i is long n && !known.ContainsKey(n)).Distinct().ToList();
         if (fresh.Count == 0) return;
-        foreach (var r in db.Rows(new Sql($"SELECT * FROM {entity} WHERE ").Add(Access.In("id", fresh)))) known[(long)r["id"]!] = Named(entity, r);
+        var rows = db.Rows(new Sql($"SELECT * FROM {entity} WHERE ").Add(Access.In("id", fresh)));
+        Parts(entity, rows);
+        foreach (var r in rows) known[(long)r["id"]!] = Named(entity, r);
     }
 
-    private string Named(string entity, Row r)
+    /// <summary>The names of the records that are part of these titles, such as the stations of a trip.</summary>
+    private void Parts(string entity, List<Row> rows)
     {
         var e = Definition.Of(entity);
+        foreach (var (n, to) in e.Title.Concat(e.TitleAr ?? []).Distinct().Where(n => e.Fields[n].Type == "reference").Select(n => (n, e.Fields[n].To)))
+        {
+            var fresh = rows.Select(r => r[n]).Where(i => i is long id && !_parts.ContainsKey((to, id))).Distinct().ToList();
+            if (fresh.Count == 0) continue;
+            foreach (var r in db.Rows(new Sql($"SELECT * FROM {to} WHERE ").Add(Access.In("id", fresh)))) _parts[(to, (long)r["id"]!)] = Named(to, r, false);
+        }
+    }
+
+    /// <summary>What people call a record. A reference in the title gives the name of that record, but not again of those behind it.</summary>
+    private string Named(string entity, Row r, bool deep = true)
+    {
+        if (deep) Parts(entity, [r]);
+        var e = Definition.Of(entity);
         var names = person.Arabic && e.TitleAr is { } arabic && arabic.Exists(n => r[n] is not null) ? arabic : e.Title; // without an Arabic name the other one
-        var parts = names.Where(n => _access.Readable(e.Fields[n])).Select(n => Value(e.Fields[n], r[n])).Prepend(r.GetValueOrDefault("sys_number")).Where(v => v is not null).ToList();
+        var parts = names.Where(n => _access.Readable(e.Fields[n]) && (deep || e.Fields[n].Type != "reference"))
+            .Select(n => e.Fields[n].Type == "reference" && r[n] is long id ? _parts.GetValueOrDefault((e.Fields[n].To, id)) : Value(e.Fields[n], r[n])).Prepend(r.GetValueOrDefault("sys_number")).Where(v => v is not null).ToList();
         return parts.Count == 0 ? $"#{r["id"]}" : string.Join(" ", parts);
     }
 
@@ -305,8 +326,8 @@ public sealed partial class Records(Database db, Person person)
     }
 
     // --- choices, reports and work -----------------------------------------------------------------------------------------
-    /// <summary>The choices of a reference field. Fields it depends on must have a value first.</summary>
-    public List<object> Options(string entity, string field, Dictionary<string, JsonElement> parents, string text)
+    /// <summary>The choices of a reference field. Fields it depends on must have a value first; with open they limit the choices only when they have one.</summary>
+    public List<Offer> Options(string entity, string field, Dictionary<string, JsonElement> parents, string text, bool open = false)
     {
         var e = Definition.Of(entity);
         if (!e.Fields.TryGetValue(field, out var f) || f.Type != "reference" || !_access.Readable(f)) throw ApiError.NotFound();
@@ -316,8 +337,9 @@ public sealed partial class Records(Database db, Person person)
         foreach (var (parent, target) in f.FilterBy)
         {
             var id = parents.TryGetValue(parent, out var p) ? Definition.Plain(p)?.ToString() ?? "" : "";
-            if (!Whole().IsMatch(id)) return [];
-            q.Add($" AND {target} = ?", long.Parse(id));
+            if (Whole().IsMatch(id)) q.Add($" AND {target} = ?", long.Parse(id));
+            else if (!open) return [];
+            else if (Under(e, parent, parents) is { } under) q.Add($" AND {target} IN (").Add(under).Add(")");
         }
         string? Typed(string name)
         {
@@ -332,7 +354,8 @@ public sealed partial class Records(Database db, Person person)
         }
         // A path of a choice starts at a value of the form: trip.category is the category of the trip that is chosen there.
         var form = e.Fields.Keys.ToDictionary(n => n, n => Typed(n) is { } v ? e.Fields[n].Type is "integer" or "reference" ? long.Parse(v) : (object?)v : null);
-        q.Add(" AND ").Add(_access.Where(f.To, f.Choices, path => new Checks(db, _access, Name).Reach(entity, form, path)));
+        var conditions = open ? f.Choices.Where(c => c.Path is null || form.GetValueOrDefault(c.Path.Split('.')[0]) is not null).ToList() : f.Choices;
+        q.Add(" AND ").Add(_access.Where(f.To, conditions, path => new Checks(db, _access, Name).Reach(entity, form, path)));
         q.Add(new Bookings(db).Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
         if (text.Trim() != "")
         {
@@ -340,7 +363,24 @@ public sealed partial class Records(Database db, Person person)
             foreach (var n in to.Title.Concat(to.TitleAr ?? [])) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(_access.Contains(n, text.Trim()));
             q.Add(")");
         }
-        return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
+        return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => new Offer((long)r["id"]!, Named(f.To, r))).ToList();
+    }
+
+    /// <summary>The records of a field without a value, when a field above it has one: the areas of the chosen city.</summary>
+    private static Sql? Under(Entity e, string field, Dictionary<string, JsonElement> parents)
+    {
+        var f = e.Fields[field];
+        var q = new Sql($"SELECT id FROM {f.To} WHERE 1 = 1");
+        var some = false;
+        foreach (var (parent, target) in f.FilterBy)
+        {
+            var id = parents.TryGetValue(parent, out var p) ? Definition.Plain(p)?.ToString() ?? "" : "";
+            if (Whole().IsMatch(id)) q.Add($" AND {target} = ?", long.Parse(id));
+            else if (Under(e, parent, parents) is { } under) q.Add($" AND {target} IN (").Add(under).Add(")");
+            else continue;
+            some = true;
+        }
+        return some ? q : null;
     }
 
     private static string Amount(object? v)
@@ -573,7 +613,7 @@ public sealed partial class Records(Database db, Person person)
         row["sys_updated_by"] = person.Username;
     }
 
-    public Row Update(string entity, long id, long version, Dictionary<string, JsonElement> input) => Guarded(() =>
+    public Row Update(string entity, long id, long version, Dictionary<string, JsonElement> input) => ByPerson(() =>
     {
         var before = Values(entity, Open(entity, id, version, "update"));
         var (row, warnings) = Checked(entity, before, input, id, "update");
@@ -582,7 +622,7 @@ public sealed partial class Records(Database db, Person person)
         return After(entity, id, warnings);
     });
 
-    public void Delete(string entity, long id, long version) => Guarded(() =>
+    public void Delete(string entity, long id, long version) => ByPerson(() =>
     {
         var before = Values(entity, Open(entity, id, version, "delete"));
         Judge(entity, before, "delete");
@@ -826,7 +866,7 @@ public sealed partial class Records(Database db, Person person)
         return true;
     }
 
-    public Row Act(string entity, long id, string action, long version, StepInput given) => Guarded(() =>
+    public Row Act(string entity, long id, string action, long version, StepInput given) => ByPerson(() =>
     {
         var r = Find(entity, id, "read", true);
         if ((long)r["sys_version"]! != version) throw Conflict();
@@ -953,7 +993,7 @@ public sealed partial class Records(Database db, Person person)
         && db.Row($"SELECT id FROM {entity} WHERE sys_reverses = ?", r["id"]) is null;
 
     /// <summary>Corrects a posted record by a second one with the opposite amounts. The posted record itself never changes.</summary>
-    public Row Reverse(string entity, long id, string comment) => Guarded(() =>
+    public Row Reverse(string entity, long id, string comment) => ByPerson(() =>
     {
         var r = Find(entity, id, "read", true);
         if (!Reversible(entity, r)) throw new ApiError(409, "not_reversible", "This record cannot be reversed, or it is reversed already.");
@@ -1132,6 +1172,9 @@ public sealed partial class Records(Database db, Person person)
         }
         return found;
     }
+
+    /// <summary>Changing, deleting and deciding belong to people. The assistant only makes new records.</summary>
+    private T ByPerson<T>(Func<T> job) => person.Assistant ? throw ApiError.ForPeople() : Guarded(job);
 
     private T Guarded<T>(Func<T> job)
     {

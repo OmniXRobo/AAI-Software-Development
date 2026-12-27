@@ -25,7 +25,15 @@ public static class Api
         {
             throw new ApiError(403, "origin", "The request did not come from this application.");
         }
-        return person with { Arabic = (c.Request.Headers["X-Language"] is { Count: > 0 } said ? said : c.Request.Query["language"]) == "ar" };
+        // Whoever works for the assistant says so with this header, and then can only read and make new records.
+        var assisted = c.Request.Headers.ContainsKey("X-Assistant");
+        if (assisted && !HttpMethods.IsGet(c.Request.Method) && !HttpMethods.IsHead(c.Request.Method) && !(c.Request.Path.StartsWithSegments("/api/assistant")
+            || (HttpMethods.IsPost(c.Request.Method) && c.Request.RouteValues.ContainsKey("entity") && c.Request.Path.Value!.Count(x => x == '/') == 3 && c.Request.Path.StartsWithSegments("/api/records"))))
+        {
+            Assistant.Tried(db, person, $"{c.Request.Method} {c.Request.Path}");
+            throw ApiError.ForPeople();
+        }
+        return person with { Assistant = assisted, Arabic = (c.Request.Headers["X-Language"] is { Count: > 0 } said ? said : c.Request.Query["language"]) == "ar" };
     }
 
     private static Person Of(HttpContext c, Database db) =>
@@ -302,6 +310,26 @@ public static class Api
         api.MapGet("defects", (HttpContext c, Database db) => Json(new Defects(db, Of(c, db)).All(c.Request.Query["state"].ToString(), Number(c.Request.Query["page"], 1))));
         api.MapPost("defects/{id:long}/status", (HttpContext c, Database db, long id, Body body) =>
             Json(new Defects(db, Of(c, db)).Move(id, Text(body, "state"), Text(body, "severity"), Text(body, "version"), Text(body, "note"))));
+        api.MapPost("assistant/messages", (HttpContext c, Database db, Speech speech, Body body) =>
+        {
+            Draft? draft = null;
+            try
+            {
+                if (body.TryGetValue("draft", out var d) && d.ValueKind == JsonValueKind.Object) draft = d.Deserialize<Draft>(Definition.Json);
+            }
+            catch (JsonException)
+            {
+                throw new ApiError(400, "request", "The request is not valid.");
+            }
+            return Json(new Assistant(db, Of(c, db), speech).Say(Text(body, "text"), draft, Text(body, "field"), Text(body, "value")));
+        });
+        api.MapPost("assistant/confirm", (HttpContext c, Database db, Speech speech, Body body) =>
+            Json(new Assistant(db, Of(c, db), speech).Confirm(long.TryParse(Text(body, "proposal"), out var id) ? id : 0), 201));
+        api.MapGet("assistant/actions", (HttpContext c, Database db) =>
+        {
+            string Asked(string name) => c.Request.Query[name].ToString();
+            return Json(Assistant.Actions(db, Of(c, db), Asked("username"), Asked("result"), Asked("from"), Asked("until"), Number(Asked("page"), 1)));
+        });
         api.MapGet("limits", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Limits()));
         api.MapGet("units", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Units()));
         api.MapPost("units", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).SaveUnit(null, body)));

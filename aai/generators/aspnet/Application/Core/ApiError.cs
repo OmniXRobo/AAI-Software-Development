@@ -17,5 +17,7 @@ public sealed class ApiError(int status, string code, string message, Dictionary
 
     public static ApiError NotFound() => new(404, "not_found", "This does not exist, or you may not see it.");
 
+    public static ApiError ForPeople() => new(403, "assistant", "This decision needs a person.") { Arabic = "هذا القرار يتخذه شخص." };
+
     public static ApiError Forbidden(string message = "Your role does not permit this.") => new(403, "forbidden", message);
 }

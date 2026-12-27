@@ -152,6 +152,9 @@ def problems(bp: Any) -> list[str]:
             out.append(f"{where}: {r['measure']} needs a field with a number.")
     out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
     known_roles("defects", {r for rs in bp.get("defects", {}).values() for r in rs})
+    if a := bp.get("assistant"):
+        known_roles("assistant", {*a["roles"], *a.get("see", [])})
+        out += _assistant_problems(a, bp, entities, flows)
     known_roles("settings_access", {r for rs in bp.get("settings_access", {}).values() for r in rs})
     for n, x in bp.get("entities", {}).items():
         for role, conditions in x.get("creates", {}).items() if n in entities else []:
@@ -185,6 +188,48 @@ def problems(bp: Any) -> list[str]:
         else:
             out += _people_problems(f"notifications[{i}]", entity, x.get("people", []), entities) + _text_problems(f"notifications[{i}]", entity, x, entities)
             out += [f"notifications[{i}]: name the roles or the people who get it."] if not x.get("roles") and not x.get("people") else []
+    return out
+
+
+def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict) -> list[str]:
+    """The assistant must be able to ask for everything that a new record needs."""
+    p, at, out = a["prepare"], "assistant.prepare", []
+    name = p["entity"]
+    if name not in entities:
+        return [f"{at}.entity: {name!r} is not an entity."]
+    spec, extra, asked = entities[name]["fields"], bp.get("fields", {}).get(name, {}), [f["field"] for f in p["fields"]]
+    if unknown := [f for f in asked if f not in spec or _given(bp, name, f)]:
+        return [f"{at}.fields: {f} is not a field of {name} that people enter." for f in unknown]
+    out += _twice(f"{at}.fields", asked)
+    if sum(spec[f]["type"] == "datetime" for f in asked) != 2:
+        out.append(f"{at}.fields: name the start and the end, two fields with date and time, in this order.")
+    out += [f"{at}.fields: {f} is neither a reference, a whole number nor a time." for f in asked if spec[f]["type"] not in ("reference", "integer", "datetime")]
+    for f in p["fields"]:
+        there = entities.get(spec[f["field"]].get("to", ""), {}).get("fields", {})
+        if f.get("count_field") and there.get(f["count_field"], {}).get("type") != "integer":
+            out.append(f"{at}.fields.{f['field']}.count_field: {f['count_field']} is not a whole number of the records to choose from.")
+    known, new = set(asked), set(asked)
+    while new:
+        new = {n for f in new for n in extra.get(f, {}).get("filter_by", {})} - known
+        known |= new
+    chosen = {n for f in asked for n, d in spec.items() if n in entities.get(spec[f].get("to", ""), {}).get("fields", {}) and d.get("to") and d["to"] == entities[spec[f]["to"]]["fields"][n].get("to")}
+    out += [f"{at}.fields: the required field {f} is missing, so nothing could be saved." for f, d in spec.items() if d.get("required") and d.get("default") is None and f not in known | chosen and not _given(bp, name, f)]
+    if p.get("ready") and p["ready"] not in flows.get(name, {}).get("transitions", {}):
+        out.append(f"{at}.ready: {p['ready']!r} is not a transition of {name}.")
+    for i, x in enumerate(p.get("lines", []), 1):
+        fields = entities.get(x["entity"], {}).get("fields", {})
+        if not any(f.get("to") == name and f.get("on_delete") == "cascade" for f in fields.values()):
+            out.append(f"{at}.lines[{i}]: {x['entity']} has no line under {name}.")
+            continue
+        wanted = {"field": "reference", "from": "datetime", "to": "datetime", "number": "integer", "place": "text"}
+        out += [f"{at}.lines[{i}].{k}: {x[k]} is not a {kind} field of {x['entity']}." for k, kind in wanted.items() if x.get(k) and fields.get(x[k], {}).get("type") != kind]
+        out += [f"{at}.lines[{i}].set: {f} is not a field of {x['entity']}." for f in x.get("set", {}) if f not in fields]
+        if ("from" in x) != ("to" in x) or ("from" in x) == bool(x.get("offer")):
+            out.append(f"{at}.lines[{i}]: a line has either from and to, or offer.")
+    for key in a.get("words", {}):
+        entity, _, state = key.partition(".")
+        if entity not in entities or (state and state not in flows.get(entity, {}).get("states", {})):
+            out.append(f"assistant.words: {key!r} is neither an entity nor one of its states.")
     return out
 
 

@@ -9,6 +9,7 @@ Definition.Today();
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args.Where(a => a != "tick").ToArray(), ContentRootPath = AppContext.BaseDirectory });
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);  // its lines about requests hold the whole address, and with it what people searched for
 builder.Services.AddSingleton(new Settings(builder.Configuration));
+builder.Services.AddSingleton(new Speech(builder.Configuration));
 builder.Services.AddScoped<Database>();
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 20 * 1024 * 1024);
 if (!args.Contains("tick"))
