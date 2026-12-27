@@ -325,7 +325,8 @@ The application makes its tables itself at the start and brings them to the pres
                                   ['DB_SSLMODE', 'SQL Server: the connection is always encrypted; require also accepts a certificate that nobody signed, for tests only' if sqlserver else 'require when the database is on another computer'], ['APP_ADMIN_PASSWORD', 'Password of the first account, used once; remove it afterwards'],
                                   ['APP_STORAGE', 'Folder of the attached files, outside the program'],
                                   *([['ASSISTANT_MODEL_URL, ASSISTANT_MODEL', 'Optional: address and name of a language model for the assistant, for example http://127.0.0.1:11434. It receives the sentences of people and the names in the lists, so it should run on your own server'],
-                                     ['ASSISTANT_MODEL_KEY, ASSISTANT_MODEL_SECONDS', 'Optional: its key, and how long the assistant waits for it (8 seconds)']] if assistant else []),
+                                     ['ASSISTANT_MODEL_KEY, ASSISTANT_MODEL_SECONDS', 'Optional: its key, and how long the assistant waits for it (8 seconds)'],
+                                     ['ASSISTANT_MODEL_EFFORT', 'Optional: how much a model thinks before it answers, such as none or low. The assistant only sorts words, so a thinking model answers sooner with none']] if assistant else []),
                                   *([['HOST, PORT', 'Where it listens: 127.0.0.1 and 8000 when not given']] if stack != 'laravel' else [['APP_URL', 'The address people use']])])}
 ## 4. HTTPS
 

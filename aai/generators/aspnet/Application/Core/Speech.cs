@@ -14,6 +14,9 @@ public sealed class Speech(IConfiguration c)
     private readonly string _key = c["ASSISTANT_MODEL_KEY"] ?? "";
     private readonly int _seconds = int.TryParse(c["ASSISTANT_MODEL_SECONDS"], out var s) && s is > 0 and <= 60 ? s : 8;
 
+    private static readonly JsonSerializerOptions Asked = new(Definition.Json) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+    private readonly string? _effort = c["ASSISTANT_MODEL_EFFORT"] is { Length: > 0 } e ? e : null;
+
     public bool On => _address != "" && Name != "";
 
     public string Name { get; } = c["ASSISTANT_MODEL"] ?? "";
@@ -26,9 +29,9 @@ public sealed class Speech(IConfiguration c)
             + string.Join("\n", fields.Select(f => $"{f.Key}: {f.Value}")) + $"\nToday is {today}.";
         var body = JsonSerializer.Serialize(new
         {
-            model = Name, temperature = 0, stream = false, max_tokens = 400, response_format = new { type = "json_object" },
+            model = Name, temperature = 0, stream = false, max_tokens = 400, reasoning_effort = _effort, response_format = new { type = "json_object" },
             messages = new object[] { new { role = "system", content = order }, new { role = "user", content = sentence } },
-        }, Definition.Json);
+        }, Asked);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(_seconds));
         try
         {
@@ -44,7 +47,7 @@ public sealed class Speech(IConfiguration c)
     /// <summary>A short text about these facts, or null when the model did not answer. A text takes longer than sorting words, so it has more time.</summary>
     public string? Write(string order, string facts)
     {
-        var body = JsonSerializer.Serialize(new { model = Name, temperature = 0, stream = false, max_tokens = 900, messages = new object[] { new { role = "system", content = order }, new { role = "user", content = facts } } }, Definition.Json);
+        var body = JsonSerializer.Serialize(new { model = Name, temperature = 0, stream = false, max_tokens = 900, reasoning_effort = _effort, messages = new object[] { new { role = "system", content = order }, new { role = "user", content = facts } } }, Asked);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(_seconds, 60)));
         try
         {
