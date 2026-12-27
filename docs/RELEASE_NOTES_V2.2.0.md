@@ -9,12 +9,14 @@ These parts are for ASP.NET Core and are written in the blueprint ([APPLICATION_
 * **Microsoft SQL Server** as the database, also with many records.
 * **Who sees what**: people are limited to chosen records, such as their vehicle groups; administrators change what each role may do, and duties that must stay apart cannot come together.
 * **Bookings**: a vehicle, driver or other resource is never booked twice, and a calendar gives every reason against a period.
+* **Reasons**: "Show others" beside a choice says why a vehicle or driver is not offered; leave over a planned trip asks first, then tells the people of the trip.
+* **Audit trail**: the database itself refuses to change or remove an entry.
 * **Work of several people**: authentication codes, checks in other tables, settings that a second person approves, own number formats.
 * **Dashboards, alerts and reports** with Excel and PDF, in English and Arabic.
 * **Defects**: every error gets a number and tells the administrator, without passwords and codes.
 * **A manual** in the application that answers questions, and **an assistant** that prepares records from a sentence, fills in the form in the page of the person, explains and never decides.
 
-* **A test server on Windows**: `scripts/install-test-server.ps1` in the application installs it as a Windows service with an own SQL Server Express, beside other programs. It checks the server first, and the application answers only on that computer. Every night it saves the database and the files, and it keeps the newest 14 backups.
+* **A test server on Windows**: `scripts/install-test-server.ps1` in the application installs it as a Windows service with an own SQL Server Express, beside other programs, also on a computer without internet. It checks the server first, and the application answers only on that computer. Every night it saves the database and the files, and it keeps the newest 14 backups.
 
 For all three back ends: a choice is found by its number, and a new version of AAI brings the new fields of its own tables to the application.
 
