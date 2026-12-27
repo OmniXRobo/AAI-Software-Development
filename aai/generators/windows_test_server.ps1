@@ -3,6 +3,7 @@ Installs TITLE as TEST on a Windows server, beside what already runs there. Wind
 
   install-test-server.ps1 -Check                         only looks at the server and changes nothing
   install-test-server.ps1 -AcceptSqlServerLicence        installs
+  install-test-server.ps1 -Backup                        saves the database and the files; a task does it every night at 2
   install-test-server.ps1 -Remove                        removes the service and the program; the database stays
 
 It makes: a folder, an own instance of SQL Server Express with the name of -Name, one database and one Windows service with an own account.
@@ -11,7 +12,7 @@ It never changes another service, another database, a port that is in use, or th
 -AcceptSqlServerLicence means that you accept the licence of Microsoft SQL Server 2022 Express: https://aka.ms/useterms
 #>
 param(
-    [switch]$Check, [switch]$Remove, [switch]$AcceptSqlServerLicence,
+    [switch]$Check, [switch]$Remove, [switch]$Backup, [switch]$AcceptSqlServerLicence,
     [string]$Name = 'NAME', [string]$Folder = 'C:\NAME', [int]$Port = 8085,
     [string]$Program = (Join-Path $PSScriptRoot '..\backend\out'),   # a build for Windows: dotnet publish -r win-x64 --self-contained true
     [string]$SampleData = '',                                         # a .bak file with invented records; without it the database starts empty
@@ -62,6 +63,20 @@ function Problems($f) {
     if (-not (Test-Path (Join-Path $Program 'Application.exe'))) { "There is no Application.exe in $Program." }
 }
 
+if ($Backup) {
+    $to = "$Folder\backup\$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    New-Item -ItemType Directory -Force $to | Out-Null
+    $bak = Join-Path (Ask-Sql "SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(400)) AS b").Rows[0].b "$Database.bak"   # SQL Server writes only into its own folder
+    Ask-Sql "BACKUP DATABASE [$Database] TO DISK = N'$bak' WITH CHECKSUM, INIT; RESTORE VERIFYONLY FROM DISK = N'$bak' WITH CHECKSUM" | Out-Null
+    Move-Item $bak "$to\database.bak"
+    if (Test-Path "$Folder\storage\*") { Compress-Archive "$Folder\storage\*" "$to\files.zip" }
+    $sums = Get-ChildItem $to -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
+    Set-Content "$to\SHA256SUMS" $sums
+    Get-ChildItem "$Folder\backup" -Directory | Sort-Object Name -Descending | Select-Object -Skip 14 | Remove-Item -Recurse -Force
+    Say "Saved in $to. The newest 14 are kept."
+    exit 0
+}
+
 $facts = Server-Facts
 if (-not $Remove) {
     $facts.GetEnumerator() | ForEach-Object { Say "$($_.Key): $($_.Value -join ', ')" }
@@ -73,8 +88,9 @@ if (-not $Remove) {
 if ($Remove) {
     if (-not $facts.administrator) { throw 'Start PowerShell as administrator.' }
     if ($facts.service_exists) { Stop-Service $Service -Force; & sc.exe delete $Service | Out-Null; Say "The service $Service is removed." }
+    Unregister-ScheduledTask "$Name backup" -Confirm:$false -ErrorAction SilentlyContinue
     if (Test-Path "$Folder\app") { Start-Sleep 2; Remove-Item "$Folder\app" -Recurse -Force; Say 'The program is removed.' }
-    Say "The database $Database in .\$Name and the files in $Folder\storage are still there."
+    Say "The database $Database in .\$Name and the files in $Folder\storage and $Folder\backup are still there."
     exit 0
 }
 
@@ -139,8 +155,9 @@ if (-not $facts.service_exists) {
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Service"
 function Set-Values { New-ItemProperty $key -Name Environment -PropertyType MultiString -Force -Value @($values.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) | Out-Null }
 Set-Values
+# Other people of this computer can neither change the program nor read the files.
+& icacls.exe $Folder /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "NT SERVICE\${Service}:(OI)(CI)RX" | Out-Null
 & icacls.exe "$Folder\storage" /grant "NT SERVICE\${Service}:(OI)(CI)M" | Out-Null
-& icacls.exe "$Folder\app" /grant "NT SERVICE\${Service}:(OI)(CI)RX" | Out-Null
 Ask-Sql "IF SUSER_ID(N'NT SERVICE\$Service') IS NULL CREATE LOGIN [NT SERVICE\$Service] FROM WINDOWS" | Out-Null
 Ask-Sql "IF USER_ID(N'NT SERVICE\$Service') IS NOT NULL DROP USER [NT SERVICE\$Service]; CREATE USER [NT SERVICE\$Service] FOR LOGIN [NT SERVICE\$Service]; ALTER ROLE db_owner ADD MEMBER [NT SERVICE\$Service]" $Database | Out-Null
 Start-Service $Service
@@ -154,4 +171,12 @@ if ($first) {
     $values.Remove('APP_ADMIN_PASSWORD'); Set-Values   # it is needed only once
     Say "The first password is in $note, which only administrators can read."
 }
+# Every night a backup, by the account of Windows itself, which may only save this database.
+if ("$PSCommandPath" -ne "$Folder\install-test-server.ps1") { Copy-Item $PSCommandPath "$Folder\install-test-server.ps1" -Force }
+New-Item -ItemType Directory -Force "$Folder\backup" | Out-Null
+& icacls.exe "$Folder\backup" /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
+Ask-Sql "IF SUSER_ID(N'NT AUTHORITY\SYSTEM') IS NULL CREATE LOGIN [NT AUTHORITY\SYSTEM] FROM WINDOWS; GRANT CREATE ANY DATABASE TO [NT AUTHORITY\SYSTEM]" | Out-Null   # the second right is for the check of the file
+Ask-Sql "IF USER_ID(N'NT AUTHORITY\SYSTEM') IS NULL CREATE USER [NT AUTHORITY\SYSTEM] FOR LOGIN [NT AUTHORITY\SYSTEM]; ALTER ROLE db_backupoperator ADD MEMBER [NT AUTHORITY\SYSTEM]" $Database | Out-Null
+$task = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$Folder\install-test-server.ps1`" -Backup -Name $Name -Folder `"$Folder`""
+Register-ScheduledTask "$Name backup" -Action $task -Trigger (New-ScheduledTaskTrigger -Daily -At '02:00') -User 'NT AUTHORITY\SYSTEM' -RunLevel Highest -Force | Out-Null
 Say "TEST is installed and answers: http://127.0.0.1:$Port  (only on this computer)"

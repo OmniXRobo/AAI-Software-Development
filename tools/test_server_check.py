@@ -8,6 +8,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,9 +71,13 @@ def main() -> None:
     run()
     there()
     assert list(home.glob("app-before-*")) and "APP_ADMIN_PASSWORD" not in subprocess.run(["reg", "query", rf"HKLM\SYSTEM\CurrentControlSet\Services\{name}", "/v", "Environment"], capture_output=True, text=True).stdout
-    backup = root / "sample.bak"
-    subprocess.run(["icacls", str(root), "/grant", f"NT SERVICE\\MSSQL${name}:(OI)(CI)M"], check=True, capture_output=True)
-    sql(f"BACKUP DATABASE [{slug}] TO DISK = N'{backup}' WITH INIT")
+    subprocess.run(["powershell.exe", "-NoProfile", "-Command", f"Start-ScheduledTask '{name} backup'"], check=True, timeout=60)  # as at night, with the account of Windows
+    for _ in range(60):
+        if made := list(home.glob("backup/*/SHA256SUMS")):
+            break
+        time.sleep(2)
+    assert made, "the nightly task saved nothing"
+    backup = made[0].parent / "database.bak"
     run("-Remove")
     assert not (home / "app").exists()
     sql(f"ALTER DATABASE [{slug}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{slug}]")

@@ -14,7 +14,7 @@ These parts are for ASP.NET Core and are written in the blueprint ([APPLICATION_
 * **Defects**: every error gets a number and tells the administrator, without passwords and codes.
 * **A manual** in the application that answers questions, and **an assistant** that prepares records from a sentence, fills in the form in the page of the person, explains and never decides.
 
-* **A test server on Windows**: `scripts/install-test-server.ps1` in the application installs it as a Windows service with an own SQL Server Express, beside other programs. It checks the server first, and the application answers only on that computer.
+* **A test server on Windows**: `scripts/install-test-server.ps1` in the application installs it as a Windows service with an own SQL Server Express, beside other programs. It checks the server first, and the application answers only on that computer. Every night it saves the database and the files, and it keeps the newest 14 backups.
 
 For all three back ends: a choice is found by its number, and a new version of AAI brings the new fields of its own tables to the application.
 
