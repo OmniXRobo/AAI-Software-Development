@@ -748,6 +748,9 @@ def test_the_running_application_watches_the_time(tmp_path):
         long = plan(paula, 5, 4 * 1440)[1]
         for t, offered in ((trip, [good]), (long, [])):
             equal([x["id"] for x in paula.ask("GET", "options/crew/driver", params={"parents": json.dumps({"trip": t["id"]})})[1]], offered)
+        # A choice is found by what it shows: its number and the names in it, in any order.
+        typed = lambda text: trip["id"] in [x["id"] for x in paula.ask("GET", "options/crew/trip", params={"q": text})[1]]  # noqa: E731
+        equal([typed(trip["number"]), typed(f"{trip['number'][-3:]} {trip['number'][:2]}"), typed("north nowhere"), typed("%")], [True, True, False, False])
         crew = {"trip": trip["id"], "driver": no_licence}
         failed(paula.ask("POST", "records/crew", {"values": crew | {"duty": "trainee"}}), "Omar has no licence", "A trainee is never alone.")
         release = {"version": 2, "employee_no": "olaf", "code": "482913", "values": {"bay": "B7"}}

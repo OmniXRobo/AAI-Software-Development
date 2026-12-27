@@ -333,6 +333,9 @@ final class Records
         if (trim($text) !== '') {
             $q->where(function (Builder $any) use ($to, $text): void {
                 $any->whereRaw('1 = 0');
+                if ($to['number']) {
+                    Query::contains($any, 'sys_number', trim($text), 'or');
+                }
                 foreach ($to['title'] as $n) {
                     if ($to['fields'][$n]['type'] === 'text' && $this->access->readable($to['fields'][$n])) {
                         Query::contains($any, $n, trim($text), 'or');

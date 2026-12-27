@@ -23,7 +23,7 @@ export function HelpPage({ part }: { part: string }) {
     <>
       <Head title={text.say('help')} crumbs={[['/', text.say('home')]]} />
       <section className="card stack">
-        <form className="row" onSubmit={e => {
+        <form className="row ask" onSubmit={e => {
           e.preventDefault()
           if (typed.trim()) void work.run(async () => setAnswer(await api('POST', 'help/questions', { text: typed.trim() })))
         }}>

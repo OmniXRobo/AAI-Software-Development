@@ -392,10 +392,21 @@ public sealed partial class Records(Database db, Person person)
         var conditions = open ? f.Choices.Where(c => c.Path is null || form.GetValueOrDefault(c.Path.Split('.')[0]) is not null).ToList() : f.Choices;
         q.Add(" AND ").Add(_access.Where(f.To, conditions, path => new Checks(db, _access, Name).Reach(entity, form, path)));
         q.Add(new Bookings(db).Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
-        if (text.Trim() != "")
+        // Each word stands somewhere in what the choice shows: its number, its names, or the names of the records that it names.
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(8))
         {
             q.Add(" AND (1 = 0");
-            foreach (var n in to.Title.Concat(to.TitleAr ?? [])) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(_access.Contains(n, text.Trim()));
+            if (to.Number != "") q.Add(" OR ").Add(_access.Contains("sys_number", word));
+            foreach (var n in to.Title.Concat(to.TitleAr ?? []).Distinct().Where(n => _access.Readable(to.Fields[n])))
+            {
+                if (to.Fields[n].Type == "text") q.Add(" OR ").Add(_access.Contains(n, word));
+                if (to.Fields[n].Type != "reference") continue;
+                var named = Definition.Of(to.Fields[n].To);
+                foreach (var name in named.Title.Concat(named.TitleAr ?? []).Distinct().Where(x => named.Fields[x].Type == "text" && _access.Readable(named.Fields[x])))
+                {
+                    q.Add($" OR {n} IN (SELECT id FROM {to.Fields[n].To} WHERE ").Add(_access.Contains(name, word)).Add(")");
+                }
+            }
             q.Add(")");
         }
         return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => new Offer((long)r["id"]!, Named(f.To, r))).ToList();

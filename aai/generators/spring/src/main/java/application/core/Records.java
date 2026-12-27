@@ -356,6 +356,7 @@ public final class Records {
         for (Definition.Condition c : f.choices()) q.add(" AND ").add(access.condition(c));
         if (!text.isBlank()) {
             q.add(" AND (1 = 0");
+            if (!to.number().isEmpty()) q.add(" OR ").add(Access.contains("sys_number", text.trim()));
             for (String n : to.title()) {
                 if (to.fields().get(n).type().equals("text") && access.readable(to.fields().get(n))) q.add(" OR ").add(Access.contains(n, text.trim()));
             }
