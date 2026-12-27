@@ -88,7 +88,7 @@ def problems(bp: Any) -> list[str]:
     for n, x in bp.get("entities", {}).items():
         if n not in entities:
             continue
-        known_fields(f"entities.{n}.title", n, x.get("title", []))
+        known_fields(f"entities.{n}.title", n, [*x.get("title", []), *x.get("title_ar", [])])
         known_roles(f"entities.{n}.scopes", x.get("scopes", {}))
         known_roles(f"entities.{n}.filters", x.get("filters", {}))
         for conditions in x.get("filters", {}).values():
@@ -150,6 +150,12 @@ def problems(bp: Any) -> list[str]:
         if r["measure"] != "count" and entities[r["entity"]]["fields"].get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{where}: {r['measure']} needs a field with a number.")
     out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
+    known_roles("settings_access", {r for rs in bp.get("settings_access", {}).values() for r in rs})
+    for n, x in bp.get("entities", {}).items():
+        for role, conditions in x.get("creates", {}).items() if n in entities else []:
+            if role not in (entities[n].get("access") or {}).get("create", []):
+                out.append(f"entities.{n}.creates: {role!r} may not create {n}.")
+            out += _filter_problems(f"entities.{n}.creates", n, conditions, entities, n)
     out += _twice("dashboards", [d["key"] for d in bp.get("dashboards", [])]) + _twice("alerts", [a["key"] for a in bp.get("alerts", [])])
     for d in bp.get("dashboards", []):
         known_roles(f"dashboards.{d['key']}", d.get("roles", []))
@@ -368,6 +374,9 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
         fields(at, [*s.get("fields", []), *s.get("clear", []), *s.get("stamp", {}).values()])
         out += [f"{at}: the required field {f} is not one of the fields." for f in s.get("required", []) if f not in s.get("fields", [])]
         out += [f"{at}: {f} cannot be emptied, because it is required." for f in s.get("clear", []) if own.get(f, {}).get("required")]
+        for child, action in s.get("below", {}).items():
+            if action not in flows.get(child, {}).get("transitions", {}) or not any(f.get("to") == n and f.get("on_delete") == "cascade" for f in entities[child]["fields"].values()):
+                out.append(f"{at}.below: {action!r} is not a transition of lines {child!r} below {n}.")
         for part, kind in (("at", "datetime"), ("by", "text"), ("note", "text")):
             if (f := s.get("stamp", {}).get(part)) and own.get(f, {}).get("type") != kind:
                 out.append(f"{at}.stamp: {f} must be a {kind}.")
@@ -406,7 +415,7 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
             continue
         if m.get("on", "create") not in {"create", "update", *moves}:
             out.append(f"{at}: {m['on']!r} is neither create, update nor a transition of its workflow.")
-        out += _filter_problems(at, n, [*m.get("when", []), *m.get("every", [])], entities)
+        out += _filter_problems(at, n, [*m.get("when", []), *m.get("every", []), *m.get("among", [])], entities, n)
         there = entities[link["to"]]["fields"]
         out += [f"{at}.set: {a} and {b} do not fit together." for a, b in m.get("set", {}).items() if there.get(a, {}).get("type", "-") != own.get(b, {}).get("type")]
         out += [f"{at}: {s!r} is not a state of {link['to']}." for s in m.get("unless_states", []) if s not in flows.get(link["to"], {}).get("states", {})]

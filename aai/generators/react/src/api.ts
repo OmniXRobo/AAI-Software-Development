@@ -15,7 +15,7 @@ export function onExpired(job: () => void) {
 
 export async function api<T>(method: string, path: string, body?: unknown, key?: string): Promise<T> {
   // The session is in a cookie that scripts cannot read; the extra header proves that the request comes from this page.
-  const headers: Record<string, string> = { 'X-Requested-With': 'app', Accept: 'application/json' }
+  const headers: Record<string, string> = { 'X-Requested-With': 'app', Accept: 'application/json', 'X-Language': document.documentElement.lang }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (key) headers['Idempotency-Key'] = key
   let answer: Response

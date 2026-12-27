@@ -140,6 +140,8 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
     if bp.get("settings"):
         out["settings"] = {k: {**_labels(s, k), "help": s.get("help", ""), "help_ar": s.get("help_ar") or s.get("help", ""), "default": s["default"],
                                "minimum": s["minimum"], "maximum": s["maximum"], "second_person": s.get("second_person", False)} for k, s in bp["settings"].items()}
+    if bp.get("settings_access"):
+        out["settings_access"] = {"read": [], "change": [], "confirm": [], **bp["settings_access"]}
     if bp.get("dashboards"):
         out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"])} for d in bp["dashboards"]]
     if bp.get("report_filters"):
@@ -228,13 +230,17 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     if x.get("number_by"):
         out["number_by"] = x["number_by"]
     if x.get("steps"):
-        out["steps"] = {k: {"code": s.get("code", False), "fields": s.get("fields", []), "required": s.get("required", []), "clear": s.get("clear", []), "stamp": s.get("stamp", {}),
+        out["steps"] = {k: {"code": s.get("code", False), "fields": s.get("fields", []), "required": s.get("required", []), "clear": s.get("clear", []), "stamp": s.get("stamp", {}), **({"below": s["below"]} if s.get("below") else {}),
                             "opens": {"minutes": 0, "setting": "", **s["opens"]} if s.get("opens") else None} for k, s in x["steps"].items()}
     if x.get("checks"):
         out["checks"] = [{"where": [], "latest": "", "valid_from": "", "valid_to": "", "from": "", "to": "", "steps": [], "above_steps": [], **c,
                           "message_ar": c.get("message_ar") or c["message"], **dict(zip(("link", "above"), blueprint._above(bp["data_model"]["entities"], name, c), strict=True))} for c in x["checks"]]
         for c in out["checks"]:
             c.setdefault("at_least", 0 if "at_most" in c else 1)
+    if x.get("title_ar"):
+        out["title_ar"] = x["title_ar"]
+    if x.get("creates"):
+        out["creates"] = x["creates"]
     if x.get("own_changes"):
         out["own_changes"] = x["own_changes"]
     for f, t in texts.items():

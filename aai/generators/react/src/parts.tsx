@@ -35,6 +35,7 @@ export function Empty({ icon, children, action }: { icon: string; children: Reac
 
 /** Loads something and shows the wait and the failure in one way everywhere. */
 export function useLoaded<T>(load: () => Promise<T>, key: string): { data: T | null; error: Refusal | null; again: () => Promise<void>; set: (data: T) => void } {
+  const { text: { language } } = useApp() // names of records come in the chosen language
   const [state, set] = useState<{ key: string; data: T | null; error: Refusal | null }>({ key: '', data: null, error: null })
   const latest = useRef({ load, key })
   latest.current = { load, key }
@@ -49,7 +50,7 @@ export function useLoaded<T>(load: () => Promise<T>, key: string): { data: T | n
     }
     if (latest.current.key === asked) set(next)
   }, [])
-  useEffect(() => void again(), [key, again])
+  useEffect(() => void again(), [key, again, language])
   return { data: state.data, error: state.error, again, set: data => set({ key, data, error: null }) }
 }
 

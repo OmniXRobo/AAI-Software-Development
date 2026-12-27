@@ -25,7 +25,7 @@ public static class Api
         {
             throw new ApiError(403, "origin", "The request did not come from this application.");
         }
-        return person;
+        return person with { Arabic = (c.Request.Headers["X-Language"] is { Count: > 0 } said ? said : c.Request.Query["language"]) == "ar" };
     }
 
     private static Person Of(HttpContext c, Database db) =>

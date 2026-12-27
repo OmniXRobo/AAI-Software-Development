@@ -11,7 +11,7 @@ export interface Field extends Labels {
 }
 export interface Section { title: string; title_ar: string; columns: number; fields: string[] }
 export interface Entity extends Labels {
-  plural: string; plural_ar: string; number: string; attachments: boolean; title: string[]
+  plural: string; plural_ar: string; number: string; attachments: boolean; title: string[]; title_ar?: string[] | null
   children: { entity: string; field: string }[]
   fields: Record<string, Field>
   can: Record<'create' | 'read' | 'update' | 'delete', boolean>

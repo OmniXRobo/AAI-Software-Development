@@ -25,9 +25,9 @@ export const writeAsk = (ask: Ask): string => {
   return Object.keys(kept).length ? JSON.stringify(kept) : ''
 }
 
-export const recordTitle = (e: Entity, r: Row, text: { show: (f: Field, v: Value, n?: string) => string }) =>
+export const recordTitle = (e: Entity, r: Row, text: { language: string; show: (f: Field, v: Value, n?: string) => string }) =>
   // Each part keeps its own direction of writing, so an Arabic date beside a Latin number stays readable.
-  [r.number, ...e.title.map(n => text.show(e.fields[n]!, r.values[n] ?? null, r.labels[n]))].filter(Boolean).map((x, _, all) => (all.length > 1 ? `\u2068${x}\u2069` : x)).join(' · ') || `#${r.id}`
+  [r.number, ...(text.language === 'ar' && e.title_ar?.some(n => r.values[n]) ? e.title_ar : e.title).map(n => text.show(e.fields[n]!, r.values[n] ?? null, r.labels[n]))].filter(Boolean).map((x, _, all) => (all.length > 1 ? `\u2068${x}\u2069` : x)).join(' · ') || `#${r.id}`
 
 export function Cell({ entity, name, row }: { entity: string; name: string; row: Row }) {
   const { meta, text } = useApp()

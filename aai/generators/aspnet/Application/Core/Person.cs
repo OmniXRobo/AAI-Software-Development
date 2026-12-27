@@ -3,6 +3,9 @@ namespace Application.Core;
 /// <summary>Who is signed in, with every role that counts now. Own: roles without a time limit.</summary>
 public sealed record Person(long Id, string Username, string Name, bool Admin, bool MustChange, long? Org, List<string> Roles, List<string> Own, HashSet<string> Limited)
 {
+    /// <summary>Whether this person reads Arabic now; then records have their Arabic names.</summary>
+    public bool Arabic { get; init; }
+
     public static bool Yes(object? v) => v is bool b ? b : v is not null && Convert.ToInt64(v) != 0;
 
     public static Person? Load(Database db, long id)

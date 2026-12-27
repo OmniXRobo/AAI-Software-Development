@@ -14,7 +14,7 @@ public static class Meta
             person = new { person.Id, person.Username, person.Name, person.Admin, person.MustChange, person.Org, person.Roles },
             roles = person.Admin ? all.Roles.ToDictionary(r => r.Key, r => (object)new { r.Value.Label, r.Value.LabelAr }) : [],
             modules = all.Modules.Select(m => m with { Entities = m.Entities.Where(entities.ContainsKey).ToList() }).Where(m => m.Entities.Count > 0).ToList(),
-            entities, limited = all.DataLimits is not null, codes = all.Codes == true, has_code = Codes.Has(db, person), settings = person.Admin && all.Settings is not null,
+            entities, limited = all.DataLimits is not null, codes = all.Codes == true, has_code = Codes.Has(db, person), settings = all.Settings is not null && Preferences.May(person, "read"),
             exports = new[] { "xlsx" }.Concat(all.Exports ?? []).ToList(),
             alerts = all.Alerts is not null, report_filters = (all.ReportFilters ?? []).Where(entities.ContainsKey).ToList(),
             dashboards = (all.Dashboards ?? []).Where(d => person.Has(d.Roles)).Select(d => new { d.Key, d.Label, d.LabelAr }).ToList(),
@@ -36,7 +36,7 @@ public static class Meta
         List<string> Seen(List<string> names) => names.Where(fields.ContainsKey).ToList();
         return new
         {
-            e.Label, e.LabelAr, e.Plural, e.PluralAr, e.Number, e.Attachments, e.Children, title = Seen(e.Title), fields,
+            e.Label, e.LabelAr, e.Plural, e.PluralAr, e.Number, e.Attachments, e.Children, title = Seen(e.Title), title_ar = e.TitleAr is { } arabic ? Seen(arabic) : null, fields,
             can = e.Access.ToDictionary(a => a.Key, a => person.Has(a.Value)),
             screen = e.Screen with { Columns = Seen(e.Screen.Columns), Sections = e.Screen.Sections.Select(s => s with { Fields = Seen(s.Fields) }).Where(s => s.Fields.Count > 0).ToList() },
             workflow = e.Workflow is null ? null : new

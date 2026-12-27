@@ -230,7 +230,8 @@ public sealed partial class Records(Database db, Person person)
     private string Named(string entity, Row r)
     {
         var e = Definition.Of(entity);
-        var parts = e.Title.Where(n => _access.Readable(e.Fields[n])).Select(n => Value(e.Fields[n], r[n])).Prepend(r.GetValueOrDefault("sys_number")).Where(v => v is not null).ToList();
+        var names = person.Arabic && e.TitleAr is { } arabic && arabic.Exists(n => r[n] is not null) ? arabic : e.Title; // without an Arabic name the other one
+        var parts = names.Where(n => _access.Readable(e.Fields[n])).Select(n => Value(e.Fields[n], r[n])).Prepend(r.GetValueOrDefault("sys_number")).Where(v => v is not null).ToList();
         return parts.Count == 0 ? $"#{r["id"]}" : string.Join(" ", parts);
     }
 
@@ -317,7 +318,7 @@ public sealed partial class Records(Database db, Person person)
         if (text.Trim() != "")
         {
             q.Add(" AND (1 = 0");
-            foreach (var n in to.Title) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(Access.Contains(n, text.Trim()));
+            foreach (var n in to.Title.Concat(to.TitleAr ?? [])) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(Access.Contains(n, text.Trim()));
             q.Add(")");
         }
         return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
@@ -469,6 +470,14 @@ public sealed partial class Records(Database db, Person person)
         if (e.Number != "") row["sys_number"] = Number(e, row);
         if (RuleBook.Workflow(entity) is { } workflow) Place(row, workflow.Start(person.Username, now), workflow);
         var id = db.Insert(entity, ForDatabase(entity, row));
+        if (e.Creates is { } only)  // some roles make only some records, for example a departure officer only departures
+        {
+            var checks = new Checks(db, _access, Name);
+            var made = Plainly(entity, id)!;
+            var may = e.Access["create"].Any(r => (r == "*" || person.Roles.Contains(r)) && (only.GetValueOrDefault(r) is not { } conditions
+                || db.Count(new Sql($"FROM {entity} WHERE id = ? AND ", id).Add(_access.Where(entity, conditions, path => checks.Reach(entity, made, path)))) > 0));
+            if (!may) throw ApiError.Forbidden();
+        }
         Done(entity, id, "create", [], row);
         return (id, warnings);
     }
@@ -799,6 +808,15 @@ public sealed partial class Records(Database db, Person person)
         foreach (var (n, v) in Worked(entity, after)) if (n != "sys_state" && !Equals(after[n], v)) set[n] = after[n] = v;
         Place(set, next, workflow);
         Store(entity, id, set, (long)r["sys_version"]!);
+        foreach (var (child, down) in e.Steps?.GetValueOrDefault(action)?.Below ?? [])  // the same step for the lines below, where it is possible
+        {
+            var link = Definition.Of(child).Fields.First(f => f.Value.To == entity && f.Value.Cascade).Key;
+            var from = Definition.Of(child).Workflow!.Transitions[down].From;
+            foreach (var line in db.Rows($"SELECT * FROM {child} WHERE {link} = ? ORDER BY id", id))
+            {
+                if (from.Contains((string?)line["sys_state"] ?? "")) Step(child, line, down, new StepInput(given.Comment, Automatic: true));
+            }
+        }
         Done(entity, id, action, before, after, given.Comment);
         return Warnings(said);
     }
@@ -814,16 +832,12 @@ public sealed partial class Records(Database db, Person person)
         foreach (var m in e.Moves ?? [])
         {
             if (m.On != action || Plainly(entity, id) is not { } line || line[m.Link] is not long above) continue;
-            Sql All(Sql from, List<Condition> conditions)
-            {
-                foreach (var c in conditions) from.Add(" AND ").Add(_access.Where(entity, c));
-                return from;
-            }
+            Sql All(Sql from, List<Condition> conditions) => from.Add(" AND ").Add(_access.Where(entity, conditions, path => new Checks(db, _access, Name).Reach(entity, line, path)));
             if (db.Count(All(new Sql($"FROM {entity} WHERE id = ?", id), m.When)) == 0) continue;
             var to = e.Fields[m.Link].To;
             var r = Plainly(to, above, true)!;
             if (m.UnlessStates.Contains((string?)r["sys_state"] ?? "")) continue;
-            if (m.Every.Count > 0 && db.Count(new Sql($"FROM {entity} WHERE {m.Link} = ?", above)) != db.Count(All(new Sql($"FROM {entity} WHERE {m.Link} = ?", above), m.Every))) continue;
+            if (m.Every.Count > 0 && db.Count(All(new Sql($"FROM {entity} WHERE {m.Link} = ?", above), m.Among ?? [])) != db.Count(All(new Sql($"FROM {entity} WHERE {m.Link} = ?", above), [.. m.Among ?? [], .. m.Every]))) continue;
             var set = m.Set.ToDictionary(x => x.Key, x => Value(e.Fields[x.Value], line[x.Value])).Where(x => !m.SetFilled || x.Value is not null).ToDictionary(x => x.Key, x => x.Value);
             if (m.Action != "") Step(to, r, m.Action, new StepInput(Set: set, Automatic: true));
             else Copied(to, r, set);

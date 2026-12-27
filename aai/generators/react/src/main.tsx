@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { StrictMode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AccountPage, AuditPage, PasswordForm, PeoplePage, SettingsPage } from './admin'
 import { api, onExpired, query, Refusal } from './api'
@@ -40,7 +40,7 @@ export function App() {
     onExpired(() => setMeta(null))
     void reload()
   }, []) // once, at the start
-  useEffect(() => {
+  useLayoutEffect(() => { // before the pages ask for their data in this language
     document.documentElement.lang = language
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
     if (meta) document.title = language === 'ar' ? meta.name_ar : meta.name
@@ -144,7 +144,7 @@ function useParts(): Part[] {
     })),
     // A single figure of the first page needs no page of its own in the menu.
     { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
-    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }, ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), { path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [] },
+    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
   ]
   return parts.filter(p => p.entries.length > 0)
 }

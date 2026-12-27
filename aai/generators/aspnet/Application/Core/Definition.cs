@@ -43,13 +43,13 @@ public record NumberBy(string Link, string Format);
 public record Stamp(string? At, string? By, string? Note = null);
 public record Opening(string Before, int Minutes, string Setting);
 /// <summary>What a step of the workflow asks for and writes besides the new state.</summary>
-public record StepOptions(bool Code, List<string> Fields, List<string> Required, List<string> Clear, Stamp Stamp, Opening? Opens);
+public record StepOptions(bool Code, List<string> Fields, List<string> Required, List<string> Clear, Stamp Stamp, Opening? Opens, Dictionary<string, string>? Below = null);
 /// <summary>A record of another table must exist, for example a licence that is valid from the first to the last day.</summary>
 public record Check(string Key, string Table, Dictionary<string, string> Match, List<Condition> Where, string Latest, string ValidFrom, string ValidTo, string From, string To,
     List<string> Steps, List<string> AboveSteps, string Message, string MessageAr, string Link, string Above, int AtLeast, int? AtMost = null, List<Condition>? When = null,
     List<string>? Changed = null, bool Others = false, bool OnlySteps = false, List<string>? UnlessNone = null);
 /// <summary>A change here makes a step of the record above.</summary>
-public record Move(string On, string Link, string Action, List<Condition> When, List<Condition> Every, List<string> UnlessStates, Dictionary<string, string> Set, bool SetFilled = false);
+public record Move(string On, string Link, string Action, List<Condition> When, List<Condition> Every, List<string> UnlessStates, Dictionary<string, string> Set, bool SetFilled = false, List<Condition>? Among = null);
 public record Setting(string Label, string LabelAr, string Help, string HelpAr, int Default, int Minimum, int Maximum, bool SecondPerson);
 /// <summary>A person can be limited to chosen records of this entity. <see cref="Required"/>: whoever has no choice sees nothing; otherwise no choice means all.</summary>
 public record DataLimit(string Entity, bool Required);
@@ -58,7 +58,7 @@ public record Entity(string Label, string LabelAr, string Plural, string PluralA
     Dictionary<string, List<string>> Access, Dictionary<string, string> Scopes, Dictionary<string, List<Condition>> Filters, List<string> LockedStates, bool Attachments,
     Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
     Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
-    List<string>? OwnChanges = null);
+    List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,
     List<string>? Columns = null, string Sort = "", bool Descending = false, string? On = null, string? By = null, string? Period = null);
 /// <summary>Somebody who gets a message besides the roles: the creator, or the user name in a field of the record or of its lines.</summary>
@@ -66,13 +66,15 @@ public record Who(bool Creator = false, string Field = "", string? Via = null);
 public record Note(string Event, List<string> Roles, string Text, string TextAr, List<Who>? People = null);
 /// <summary>Something that has not happened in time. It is open as long as its conditions hold.</summary>
 public record Alert(string Key, string Label, string LabelAr, string Entity, List<Condition> Where, List<string> Roles, List<Who> People, string Text, string TextAr);
+/// <summary>Roles that see, change and confirm settings besides the administrators.</summary>
+public record SettingsAccess(List<string> Read, List<string> Change, List<string> Confirm);
 public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles);
 
 /// <summary>The definition of this application, made from its approved blueprint (definition.json).</summary>
 public record Definition(string Name, string NameAr, string Blueprint, List<string> Languages, string Currency, string Timezone, Dictionary<string, Role> Roles,
     Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications, List<DataLimit>? DataLimits = null,
     bool? Codes = null, List<string>? Exports = null, Dictionary<string, Setting>? Settings = null, List<Alert>? Alerts = null, List<Dashboard>? Dashboards = null,
-    List<string>? ReportFilters = null)
+    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null)
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -90,7 +92,8 @@ public record Definition(string Name, string NameAr, string Blueprint, List<stri
 
     /// <summary>Steps that only a change of another record makes; nobody can choose them.</summary>
     public static bool Automatic(string entity, string action) =>
-        All.Entities.Values.Any(e => e.Moves?.Any(m => m.Action != "" && m.Action == action && e.Fields[m.Link].To == entity) == true);
+        All.Entities.Values.Any(e => e.Moves?.Any(m => m.Action != "" && m.Action == action && e.Fields[m.Link].To == entity) == true)
+        || All.Entities.Values.Any(e => e.Steps?.Values.Any(s => s.Below?.GetValueOrDefault(entity) == action) == true);
 
     /// <summary>The time in UTC, without a zone.</summary>
     public static string Now(long later = 0) => DateTime.UtcNow.AddSeconds(later).ToString(Seconds, CultureInfo.InvariantCulture);

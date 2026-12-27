@@ -267,7 +267,7 @@ function CodeForm() {
   )
 }
 
-interface Setting { name: string; label: string; label_ar: string; help: string; help_ar: string; minimum: number; maximum: number; second_person: boolean; value: number; source: string; wanted: number | null; wanted_source: string; wanted_by: string }
+interface Setting { name: string; label: string; label_ar: string; help: string; help_ar: string; minimum: number; maximum: number; second_person: boolean; value: number; source: string; wanted: number | null; wanted_source: string; wanted_by: string; can_change: boolean; can_confirm: boolean }
 
 export function SettingsPage() {
   const { text } = useApp()
@@ -295,14 +295,14 @@ function SettingCard({ setting: s, onDone }: { setting: Setting; onDone: (all: S
         const data = new FormData(e.currentTarget)
         void send('PUT', `settings/${s.name}`, { value: Number(data.get('value')), source: data.get('source') ?? '' })
       }}>
-        <Labelled label={text.say('value')} required help={text.say('range', { n: s.minimum, m: s.maximum })} error={work.error?.fields.value && text.say('setting')}>{tie => <input {...tie} name="value" type="number" min={s.minimum} max={s.maximum} step={1} defaultValue={s.value} />}</Labelled>
-        {s.second_person && <Labelled label={text.say('source')} required error={work.error?.fields.source && text.say('setting_source')}>{tie => <input {...tie} name="source" maxLength={400} dir="auto" defaultValue={s.source} />}</Labelled>}
+        <Labelled label={text.say('value')} required help={text.say('range', { n: s.minimum, m: s.maximum })} error={work.error?.fields.value && text.say('setting')}>{tie => <input {...tie} name="value" type="number" min={s.minimum} max={s.maximum} step={1} readOnly={!s.can_change} defaultValue={s.value} />}</Labelled>
+        {s.second_person && <Labelled label={text.say('source')} required error={work.error?.fields.source && text.say('setting_source')}>{tie => <input {...tie} name="source" maxLength={400} dir="auto" readOnly={!s.can_change} defaultValue={s.source} />}</Labelled>}
         {!Object.keys(work.error?.fields ?? {}).length && <Failure error={work.error} />}
-        <button className="btn" disabled={work.busy}><Icon name="save" />{text.say('save')}</button>
+        {s.can_change && <button className="btn" disabled={work.busy}><Icon name="save" />{text.say('save')}</button>}
       </form>
       {s.wanted !== null && <div className="banner warn"><Icon name="clock" /><div><p>{text.say('waits_second', { n: s.wanted, m: s.wanted_by })}</p><p className="quiet" dir="auto">{s.wanted_source}</p>
-        <div className="row"><button className="btn small primary" disabled={work.busy || s.wanted_by === meta.person.username} onClick={() => void send('POST', `settings/${s.name}/decide`, { yes: true })}>{text.say('confirm')}</button>
-          <button className="btn small" disabled={work.busy} onClick={() => void send('POST', `settings/${s.name}/decide`, { yes: false })}>{text.say('refuse')}</button></div></div></div>}
+        <div className="row">{s.can_confirm && <button className="btn small primary" disabled={work.busy || s.wanted_by === meta.person.username} onClick={() => void send('POST', `settings/${s.name}/decide`, { yes: true })}>{text.say('confirm')}</button>}
+          {(s.can_change || s.can_confirm) && <button className="btn small" disabled={work.busy} onClick={() => void send('POST', `settings/${s.name}/decide`, { yes: false })}>{text.say('refuse')}</button>}</div></div></div>}
     </section>
   )
 }

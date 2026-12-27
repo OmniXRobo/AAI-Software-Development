@@ -37,7 +37,7 @@
     "step": {
       "type": "object", "additionalProperties": false,
       "properties": {
-        "code": {"type": "boolean"}, "fields": {"$ref": "#/$defs/names"}, "required": {"$ref": "#/$defs/names"}, "clear": {"$ref": "#/$defs/names"},
+        "below": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}, "code": {"type": "boolean"}, "fields": {"$ref": "#/$defs/names"}, "required": {"$ref": "#/$defs/names"}, "clear": {"$ref": "#/$defs/names"},
         "stamp": {"type": "object", "additionalProperties": false, "properties": {"at": {"$ref": "#/$defs/name"}, "by": {"$ref": "#/$defs/name"}, "note": {"$ref": "#/$defs/name"}}},
         "opens": {"type": "object", "required": ["before"], "additionalProperties": false,
                   "properties": {"before": {"$ref": "#/$defs/path"}, "minutes": {"type": "integer", "minimum": 0, "maximum": 525600}, "setting": {"$ref": "#/$defs/name"}}}
@@ -62,7 +62,7 @@
       "type": "object", "required": ["link"], "additionalProperties": false,
       "properties": {
         "on": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "action": {"$ref": "#/$defs/name"}, "when": {"$ref": "#/$defs/conditions"}, "every": {"$ref": "#/$defs/conditions"},
-        "unless_states": {"$ref": "#/$defs/names"}, "set": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}, "set_filled": {"type": "boolean"}
+        "unless_states": {"$ref": "#/$defs/names"}, "set": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}, "set_filled": {"type": "boolean"}, "among": {"$ref": "#/$defs/conditions"}
       }
     }
   },
@@ -111,6 +111,7 @@
       "type": "object", "required": ["label", "default", "minimum", "maximum"], "additionalProperties": false,
       "properties": {"label": {"type": "string"}, "label_ar": {"type": "string"}, "help": {"$ref": "#/$defs/text"}, "help_ar": {"$ref": "#/$defs/text"}, "default": {"type": "integer"},
                      "minimum": {"type": "integer"}, "maximum": {"type": "integer"}, "second_person": {"type": "boolean"}}}},
+    "settings_access": {"type": "object", "additionalProperties": false, "properties": {"read": {"$ref": "#/$defs/names"}, "change": {"$ref": "#/$defs/names"}, "confirm": {"$ref": "#/$defs/names"}}},
     "exports": {"type": "array", "items": {"enum": ["pdf"]}},
     "data_limits": {"type": "object", "additionalProperties": {
       "type": "object", "additionalProperties": false, "properties": {"required": {"type": "boolean"}}}},
@@ -120,10 +121,11 @@
         "type": "object", "additionalProperties": false,
         "properties": {
           "label": {"type": "string"}, "label_ar": {"type": "string"}, "plural": {"type": "string"}, "plural_ar": {"type": "string"},
-          "title": {"$ref": "#/$defs/names"}, "number": {"type": "string", "pattern": "^[A-Z]{1,8}$"},
+          "title": {"$ref": "#/$defs/names"}, "title_ar": {"$ref": "#/$defs/names"}, "number": {"type": "string", "pattern": "^[A-Z]{1,8}$"},
           "scopes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/scope"}},
           "filters": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/condition"}}},
           "own_changes": {"$ref": "#/$defs/names"},
+          "creates": {"type": "object", "additionalProperties": {"$ref": "#/$defs/conditions"}},
           "bookings": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "required": ["resource", "from", "to"], "additionalProperties": false,
             "properties": {"resource": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"},
