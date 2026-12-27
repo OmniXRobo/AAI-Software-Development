@@ -10,13 +10,13 @@
     <AssemblyName>Application</AssemblyName>
     <RootNamespace>Application</RootNamespace>
     <!-- Windows needs its language data to know time zones such as Asia/Dubai. Linux has them in files. Build for the system it will run on. -->
-    <InvariantGlobalization Condition="'$(OS)' != 'Windows_NT'">true</InvariantGlobalization>
+    <InvariantGlobalization Condition="'$(OS)' != 'Windows_NT'">{{INVARIANT}}</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-  </PropertyGroup>
+{{DEFINE}}  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="8.0.6" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
-  </ItemGroup>
+{{DRIVER}}  </ItemGroup>
   <ItemGroup>
     <Content Update="definition.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="database/*.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

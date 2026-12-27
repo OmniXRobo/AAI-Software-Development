@@ -184,6 +184,11 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
         "screen": {"columns": columns, "sections": sections, "sort": screen.get("sort", ""), "descending": screen.get("descending", not screen.get("sort")),
                    "hidden": screen.get("hidden", False)},
         "totals": [], "children": [], "workflow": None}
+    if x.get("bookings"):  # only then, because not every back end knows them
+        out["bookings"] = [{"resource": b["resource"], "from": b["from"], "to": b["to"], "period_of": b.get("period_of", ""), "free_states": b.get("free_states", []),
+                            "draft_states": b.get("draft_states", []), "gap_minutes": b.get("gap_minutes", 0)} for b in x["bookings"]]
+        for b in out["bookings"]:  # the form asks again for free ones when these values change
+            fields[b["resource"]]["period"] = sorted({*fields[b["resource"]].get("period", []), *([b["period_of"]] if b["period_of"] else [b["from"], b["to"]])})
     if flow:
         w = flow[1]
         out["workflow"] = {

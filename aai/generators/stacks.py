@@ -58,7 +58,7 @@ CHOICES: dict[str, list[dict[str, Any]]] = {
     "frontend": [{"id": "react", "label": "React + TypeScript", "ready": True}, {"id": "angular", "label": "Angular", "ready": False}, {"id": "vue", "label": "Vue", "ready": False},
                  {"id": "server", "label": "Pages made by the server", "ready": False}],
     "database": [{"id": "postgresql", "label": "PostgreSQL", "ready": True}, {"id": "sqlite", "label": "SQLite", "ready": True},
-                 {"id": "sqlserver", "label": "Microsoft SQL Server", "ready": False}, {"id": "mysql", "label": "MySQL", "ready": False}],
+                 {"id": "sqlserver", "label": "Microsoft SQL Server", "ready": True, "only": ("aspnet",)}, {"id": "mysql", "label": "MySQL", "ready": False}],
     "deployment": [{"id": "windows", "label": "Windows Server", "ready": True}, {"id": "linux", "label": "Linux", "ready": True}],
 }
 STANDARD = {"framework": "laravel", "frontend": "react", "database": "postgresql", "deployment": "windows"}
@@ -84,6 +84,8 @@ def problems(choice: Any) -> list[str]:
         elif not found["ready"]:
             out.append(f"{found['label']} has no generator that passed the conformance checks. Choose "
                        f"{' or '.join(c['label'] for c in options if c['ready'])}, or let the development agent write the application.")
+        elif choice.get("framework") not in found.get("only", (choice.get("framework"),)):
+            out.append(f"{found['label']} is generated only with {' or '.join(STACKS[s].framework for s in found['only'])}.")
     return out
 
 

@@ -68,7 +68,7 @@ TECH_OPTIONS: list[dict[str, Any]] = [
     {"id": "php", "label": "PHP 8 (Laravel, Composer)", "language": "php",
      "verify": [["composer", "install"], ["php", "artisan", "test"]]},
     {"id": "java", "label": "Java 17 (Spring Boot, Maven)", "language": "java", "verify": [["mvn", "-q", "verify"]]},
-    {"id": "dotnet", "label": ".NET 8 (ASP.NET Core MVC / Razor, C#)", "language": "dotnet",
+    {"id": "dotnet", "label": ".NET (ASP.NET Core, C#)", "language": "dotnet",
      "verify": [["dotnet", "build"], ["dotnet", "test"]]},
     {"id": "node", "label": "Node.js (React front end + Express API)", "language": "javascript",
      "verify": [["npm", "install"], ["npm", "test"]]},
@@ -103,7 +103,7 @@ TECH_DETAILS: dict[str, list[dict[str, Any]]] = {
             "ASP.NET Core MVC", "ASP.NET Core Razor Pages", "Blazor Server", "ASP.NET Core Web API + Angular",
             "ASP.NET Core Web API + React",
             {"label": starters.STARTERS["dotnet"][1], "verify": starters.STARTERS["dotnet"][0]}]},
-        {"key": "version", "label": "Version", "multiple": False, "choices": [".NET 8 (LTS)", ".NET 6", ".NET Framework 4.8"]},
+        {"key": "version", "label": "Version", "multiple": False, "choices": [".NET 10 (LTS)", ".NET 8 (LTS)", ".NET 6", ".NET Framework 4.8"]},
         {"key": "data_access", "label": "Data access", "multiple": False, "choices": [
             "ADO.NET", "Entity Framework Core", "Dapper"]},
     ],

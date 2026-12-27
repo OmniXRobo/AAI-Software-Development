@@ -42,8 +42,8 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
 }
 
 /** The form of a record. Of an existing record it sends only what was changed. */
-export function Form({ entity, fresh, start, labels, save, onCancel }: {
-  entity: string; fresh?: boolean; start: Values; labels: Record<string, string>; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
+export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
+  entity: string; id?: number; fresh?: boolean; start: Values; labels: Record<string, string>; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
 }) {
   const { meta, text } = useApp()
   const e = meta.entities[entity]!
@@ -105,7 +105,7 @@ export function Form({ entity, fresh, start, labels, save, onCancel }: {
       {all.map((s, i) => {
         const note = text.language === 'ar' ? s.look?.note_ar : s.look?.note
         const fields = <>{note && <p className="quiet note" dir="auto">{note}</p>}<div className={`fields c${s.columns}`}>{s.fields.map(n => (
-          <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={values} error={wrong[n]} onChange={(v, label) => change(n, v, label)} />
+          <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={id ? { ...values, id } : values} error={wrong[n]} onChange={(v, label) => change(n, v, label)} />
         ))}</div></>
         const panel = mode === 'tabs' ? { role: 'tabpanel', id: i === at ? 'part-panel' : undefined, 'aria-labelledby': `part-${s.at}` } : {}
         return (
@@ -211,7 +211,7 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
           </div></div>}
           <div className={flow && !editing ? 'cols wide-start' : 'stack'}><div className="stack">
           {editing
-            ? <Form entity={entity} start={r.values} labels={r.labels} onCancel={() => setEditing(false)}
+            ? <Form entity={entity} id={id} start={r.values} labels={r.labels} onCancel={() => setEditing(false)}
                 save={async values => done(await api('PUT', `records/${entity}/${id}`, { version: r.version, values }))} />
             : shown(entity, e, r.values, false).map(s => (
               <section key={s.at} className="card">{s.title && <header><h2>{text.language === 'ar' ? s.title_ar : s.title}</h2></header>}

@@ -81,7 +81,7 @@ public static class Auth
     /// <summary>The first account, only in an empty database. Its password comes from APP_ADMIN_PASSWORD or is written to a file once.</summary>
     public static string? First(Database db, Settings settings)
     {
-        if (db.Row("SELECT id FROM sys_users LIMIT 1") is not null) return null;
+        if (db.Row($"SELECT id FROM sys_users ORDER BY id{db.Page(1)}") is not null) return null;
         var given = settings.AdminPassword;
         var password = given == "" ? Random(10) : given;
         Good(password, "admin");

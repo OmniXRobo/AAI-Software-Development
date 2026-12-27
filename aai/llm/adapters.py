@@ -305,6 +305,8 @@ class OllamaAdapter(Adapter):
             body["tools"] = [t.openai() for t in req.tools]
         if req.json_mode and not native:
             body["format"] = "json"
+        if isinstance(model.get("thinking"), bool):  # a reasoning model without a graphics card: its thoughts would use up the answer
+            body["think"] = model["thinking"]
         t0 = time.monotonic()
         data = self._chat_stream(body)
         msg = data.get("message") or {}

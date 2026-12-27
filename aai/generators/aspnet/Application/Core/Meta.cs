@@ -27,7 +27,7 @@ public static class Meta
         var fields = e.Fields.Where(f => access.Readable(f.Value)).ToDictionary(f => f.Key, f => (object)new
         {
             f.Value.Type, f.Value.Label, f.Value.LabelAr, f.Value.Help, f.Value.HelpAr, f.Value.Required, f.Value.Length, f.Value.Min, f.Value.Max, f.Value.Precision, f.Value.Scale,
-            f.Value.Values, f.Value.Default, f.Value.To, f.Value.Cascade, f.Value.FilterBy, f.Value.Format, writable = access.Writable(f.Value),
+            f.Value.Values, f.Value.Default, f.Value.To, f.Value.Cascade, f.Value.FilterBy, period = f.Value.Period ?? [], f.Value.Format, writable = access.Writable(f.Value),
         });
         List<string> Seen(List<string> names) => names.Where(fields.ContainsKey).ToList();
         return new

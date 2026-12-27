@@ -24,12 +24,12 @@ approves it.
 | SQLite | Yes | Yes |
 | PostgreSQL | Yes | Yes, versions 16 and 18 |
 | MySQL | Yes | Yes, version 8.0 |
-| SQL Server | Yes | **No** |
+| SQL Server | Yes | New databases: yes, version 2022. Changes of an existing one: **no** |
 | Oracle | Yes | **No** |
 | Db2 | Yes | **No** |
 
-The scripts for the last three say so in their first lines. Try them on a copy first. SQL Server was left out because its
-licence has to be accepted by you, Oracle and Db2 because no server was available.
+The scripts for the last three say so in their first lines. Try them on a copy first. For SQL Server the scripts of three new databases ran on a real server through
+the generated applications, by hand and not in the automatic tests; Oracle and Db2 were left out because no server was available.
 
 AAI does not run a script on your database. It is a file that a person or the delivery pipeline uses.
 

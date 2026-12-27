@@ -1,29 +1,68 @@
 using System.Data.Common;
 using System.Text;
+#if SQLSERVER
+using Microsoft.Data.SqlClient;
+#endif
 using Microsoft.Data.Sqlite;
 using Npgsql;
 using NpgsqlTypes;
 
 namespace Application.Core;
 
+/// <summary>The databases on which the application runs. SQL Server only when the application was generated for it.</summary>
+public enum Engine { Postgres, Sqlite, SqlServer }
+
 /// <summary>The settings from the environment.</summary>
 public sealed class Settings(IConfiguration c)
 {
     public string AdminPassword { get; } = c["APP_ADMIN_PASSWORD"] ?? "";
     public string Storage { get; } = c["APP_STORAGE"] ?? "storage";
-    public bool Postgres { get; } = (c["DB_CONNECTION"] ?? "pgsql") switch
+    public Engine Engine { get; } = (c["DB_CONNECTION"] ?? "{{CONNECTION}}") switch
     {
-        "pgsql" => true,
-        "sqlite" => false,
-        _ => throw new InvalidOperationException("DB_CONNECTION must be pgsql or sqlite."),
+        "pgsql" => Engine.Postgres,
+        "sqlite" => Engine.Sqlite,
+#if SQLSERVER
+        "sqlsrv" => Engine.SqlServer,
+#endif
+        _ => throw new InvalidOperationException("DB_CONNECTION must be {{CONNECTIONS}}."),
     };
-    public string Connection => Postgres
-        ? new NpgsqlConnectionStringBuilder
+
+    public string Connection => Engine switch
+    {
+        Engine.Postgres => new NpgsqlConnectionStringBuilder
         {
             Host = c["DB_HOST"] ?? "127.0.0.1", Port = int.Parse(c["DB_PORT"] ?? "5432"), Database = c["DB_DATABASE"] ?? "{{DATABASE}}",
             Username = c["DB_USERNAME"] ?? "{{DATABASE}}", Password = c["DB_PASSWORD"] ?? "", SslMode = Enum.Parse<SslMode>(c["DB_SSLMODE"] ?? "prefer", true),
-        }.ConnectionString
-        : new SqliteConnectionStringBuilder { DataSource = c["DB_DATABASE"] ?? "application.sqlite", ForeignKeys = true, DefaultTimeout = 20 }.ConnectionString;
+        }.ConnectionString,
+#if SQLSERVER
+        Engine.SqlServer => SqlServer(),
+#endif
+        _ => new SqliteConnectionStringBuilder { DataSource = c["DB_DATABASE"] ?? "application.sqlite", ForeignKeys = true, DefaultTimeout = 20 }.ConnectionString,
+    };
+#if SQLSERVER
+
+    /// <summary>The connection is always encrypted. DB_SSLMODE=require accepts a certificate that nobody signed, for a test server. Without DB_USERNAME
+    /// the Windows account of the service signs in.</summary>
+    private string SqlServer()
+    {
+        var host = c["DB_HOST"] ?? "127.0.0.1";
+        var made = new SqlConnectionStringBuilder
+        {
+            DataSource = c["DB_PORT"] is { Length: > 0 } port ? $"{host},{int.Parse(port)}" : host, InitialCatalog = c["DB_DATABASE"] ?? "{{DATABASE}}",
+            Encrypt = SqlConnectionEncryptOption.Mandatory, TrustServerCertificate = c["DB_SSLMODE"] == "require", ApplicationName = "{{DATABASE}}",
+        };
+        if (c["DB_USERNAME"] is { Length: > 0 } name)
+        {
+            made.UserID = name;
+            made.Password = c["DB_PASSWORD"] ?? "";
+        }
+        else
+        {
+            made.IntegratedSecurity = true;
+        }
+        return made.ConnectionString;
+    }
+#endif
 }
 
 /// <summary>A part of a query with its values. Values are always bound, never written into the text.</summary>
@@ -49,7 +88,10 @@ public sealed class Sql
     }
 }
 
-/// <summary>One connection for one request, and the few things in which PostgreSQL and SQLite differ.</summary>
+/// <summary>A decimal number for the database. SQL Server would round a text to the type of the column before it compares.</summary>
+public sealed record Amount(string Text);
+
+/// <summary>One connection for one request, and the few things in which the databases differ.</summary>
 public sealed class Database(Settings settings) : IDisposable
 {
     private DbConnection? _open;
@@ -61,7 +103,14 @@ public sealed class Database(Settings settings) : IDisposable
     private DbConnection Connection()
     {
         if (_open is not null) return _open;
-        _open = settings.Postgres ? new NpgsqlConnection(settings.Connection) : new SqliteConnection(settings.Connection);
+        _open = settings.Engine switch
+        {
+            Engine.Postgres => new NpgsqlConnection(settings.Connection),
+#if SQLSERVER
+            Engine.SqlServer => new SqlConnection(settings.Connection),
+#endif
+            _ => new SqliteConnection(settings.Connection),
+        };
         _open.Open();
         return _open;
     }
@@ -76,17 +125,24 @@ public sealed class Database(Settings settings) : IDisposable
         for (var i = 0; i < values.Count; i++)
         {
             full.Append("@p").Append(i).Append(parts[i + 1]);
-            var v = values[i] ?? DBNull.Value;
-            // PostgreSQL finds the type of a text itself, so the same text works for a date or a number.
-            command.Parameters.Add(settings.Postgres
-                ? v is string or DBNull ? new NpgsqlParameter($"p{i}", NpgsqlDbType.Unknown) { Value = v } : new NpgsqlParameter($"p{i}", v)
-                : new SqliteParameter($"@p{i}", v));
+            command.Parameters.Add(Parameter(i, values[i] ?? DBNull.Value));
         }
         command.CommandText = full.ToString();
         return command;
     }
 
-    /// <summary>Times come as 2026-12-24T09:30:00 and days as 2026-12-24, from both databases.</summary>
+    private DbParameter Parameter(int i, object v)
+    {
+#if SQLSERVER
+        if (settings.Engine == Engine.SqlServer) return new SqlParameter($"@p{i}", v is Amount a ? System.Data.SqlTypes.SqlDecimal.Parse(a.Text) : v);
+#endif
+        if (v is Amount amount) v = amount.Text;
+        if (settings.Engine == Engine.Sqlite) return new SqliteParameter($"@p{i}", v);
+        // PostgreSQL finds the type of a text itself, so the same text works for a date or a number.
+        return v is string or DBNull ? new NpgsqlParameter($"p{i}", NpgsqlDbType.Unknown) { Value = v } : new NpgsqlParameter($"p{i}", v);
+    }
+
+    /// <summary>Times come as 2026-12-24T09:30:00 and days as 2026-12-24, from every database.</summary>
     private static object? Read(DbDataReader reader, int i) => reader.IsDBNull(i) ? null : reader.GetValue(i) switch
     {
         DateTime t => t.ToString(reader.GetDataTypeName(i) == "date" ? "yyyy-MM-dd" : "yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
@@ -125,10 +181,31 @@ public sealed class Database(Settings settings) : IDisposable
 
     /// <summary>Insert and give the new id.</summary>
     public long Insert(string table, Dictionary<string, object?> row) => (long)Rows(new Sql(
-        $"INSERT INTO {table} ({string.Join(", ", row.Keys)}) VALUES ({string.Join(", ", row.Keys.Select(_ => "?"))}) RETURNING id", [.. row.Values]))[0]["id"]!;
+        settings.Engine == Engine.SqlServer
+            ? $"INSERT INTO {table} ({string.Join(", ", row.Keys)}) OUTPUT INSERTED.id VALUES ({string.Join(", ", row.Keys.Select(_ => "?"))})"
+            : $"INSERT INTO {table} ({string.Join(", ", row.Keys)}) VALUES ({string.Join(", ", row.Keys.Select(_ => "?"))}) RETURNING id", [.. row.Values]))[0]["id"]!;
 
-    /// <summary>Whoever changes a record waits for the one before. SQLite has one writer at a time anyway.</summary>
-    public string Lock => settings.Postgres ? " FOR UPDATE" : "";
+    /// <summary>Insert unless a row with the same values in <paramref name="key"/> exists. False: it exists, also when somebody else inserts it now.</summary>
+    public bool InsertNew(string table, Dictionary<string, object?> row, params string[] key)
+    {
+        var (names, places) = (string.Join(", ", row.Keys), string.Join(", ", row.Keys.Select(_ => "?")));
+        if (settings.Engine != Engine.SqlServer) return Run(new Sql($"INSERT INTO {table} ({names}) VALUES ({places}) ON CONFLICT DO NOTHING", [.. row.Values])) == 1;
+        return Run(new Sql($"INSERT INTO {table} ({names}) SELECT {places} WHERE NOT EXISTS (SELECT 1 FROM {table} WITH (UPDLOCK, HOLDLOCK) WHERE {string.Join(" AND ", key.Select(k => $"{k} = ?"))})",
+            [.. row.Values, .. key.Select(k => row[k])])) == 1;
+    }
+
+    /// <summary>A table whose rows are read to be changed: whoever changes a record waits for the one before. SQLite has one writer at a time anyway.</summary>
+    public string Locked(string table) => settings.Engine == Engine.SqlServer ? $"{table} WITH (UPDLOCK, ROWLOCK)" : table;
+
+    /// <summary>The end of a query that reads with <see cref="Locked"/>.</summary>
+    public string Lock => settings.Engine == Engine.Postgres ? " FOR UPDATE" : "";
+
+    /// <summary>The end of a query with an order: at most so many rows.</summary>
+    public string Page(long size, long skip = 0) =>
+        settings.Engine == Engine.SqlServer ? $" OFFSET {skip} ROWS FETCH NEXT {size} ROWS ONLY" : $" LIMIT {size}{(skip > 0 ? $" OFFSET {skip}" : "")}";
+
+    /// <summary>SQL Server gives the average of whole numbers without its decimal places.</summary>
+    public string Average(string column) => settings.Engine == Engine.SqlServer ? $"avg(CAST({column} AS DECIMAL(38, 6)))" : $"avg({column})";
 
     /// <summary>All or nothing. Inside another transaction it is a part of it that can fail alone.</summary>
     public T Transaction<T>(Func<T> job)
@@ -169,6 +246,10 @@ public sealed class Database(Settings settings) : IDisposable
     /// <summary>unique, reference or ""</summary>
     public static string Broken(DbException e) => e switch
     {
+#if SQLSERVER
+        SqlException { Number: 2601 or 2627 } => "unique",
+        SqlException { Number: 547 } s when s.Message.Contains("fk_", StringComparison.Ordinal) => "reference",
+#endif
         PostgresException { SqlState: "23505" } or SqliteException { SqliteExtendedErrorCode: 2067 } => "unique",
         PostgresException { SqlState: "23503" } or SqliteException { SqliteExtendedErrorCode: 787 or 1811 } => "reference",
         _ => "",
@@ -177,16 +258,19 @@ public sealed class Database(Settings settings) : IDisposable
     /// <summary>Runs the steps of the database that have not run yet, each in a transaction of its own.</summary>
     public void Migrate()
     {
-        if (!settings.Postgres) Run("PRAGMA journal_mode = WAL");
-        Run("CREATE TABLE IF NOT EXISTS sys_migrations (step INTEGER PRIMARY KEY, done_at VARCHAR(30) NOT NULL)");
+        if (settings.Engine == Engine.Sqlite) Run("PRAGMA journal_mode = WAL");
+        Run(settings.Engine == Engine.SqlServer
+            ? "IF OBJECT_ID('sys_migrations') IS NULL CREATE TABLE sys_migrations (step INTEGER NOT NULL PRIMARY KEY, done_at VARCHAR(30) NOT NULL)"
+            : "CREATE TABLE IF NOT EXISTS sys_migrations (step INTEGER PRIMARY KEY, done_at VARCHAR(30) NOT NULL)");
+        var kind = settings.Engine switch { Engine.Postgres => "pgsql", Engine.SqlServer => "sqlsrv", _ => "sqlite" };
         for (var step = 1; ; step++)
         {
-            var file = Path.Combine(AppContext.BaseDirectory, "database", $"{step:0000}.{(settings.Postgres ? "pgsql" : "sqlite")}.sql");
+            var file = Path.Combine(AppContext.BaseDirectory, "database", $"{step:0000}.{kind}.sql");
             if (!File.Exists(file)) return;
             var statements = File.ReadAllText(file).Replace("\r\n", "\n").Split(";\n\n");
             Transaction(() =>
             {
-                if (Run("INSERT INTO sys_migrations (step, done_at) VALUES (?, ?) ON CONFLICT DO NOTHING", (long)step, Definition.Now()) == 1)
+                if (InsertNew("sys_migrations", new() { ["step"] = (long)step, ["done_at"] = Definition.Now() }, "step"))
                 {
                     foreach (var text in statements.Where(s => !string.IsNullOrWhiteSpace(s)))
                     {

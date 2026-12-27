@@ -127,6 +127,19 @@ test('choices of the former country are not offered while the new ones are on th
   await screen.findByRole('option', { name: 'Muscat' })
 })
 
+test('the list of a resource that is used once at a time asks with the values of the form', async () => {
+  go('/e/shop/7')
+  place.fields.country!.period = ['rent']
+  answers['GET options/shop/country'] = [200, [{ id: 9, label: 'Oman' }]]
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  fireEvent.click(screen.getByLabelText('Country'))
+  await screen.findByRole('option', { name: 'Oman' })
+  delete place.fields.country!.period
+  const asked = sent.find(s => s.address.startsWith('GET options/shop/country'))!.address
+  expect(JSON.parse(new URLSearchParams(asked.split('?')[1]).get('parents')!)).toEqual({ rent: '1250.50', id: 7 })
+})
+
 test('another country empties city and area and says it', async () => {
   go('/e/shop/7')
   answers['GET options/shop/country'] = [200, [{ id: 9, label: 'Oman' }]]

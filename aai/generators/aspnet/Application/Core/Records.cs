@@ -81,7 +81,7 @@ public sealed partial class Records(Database db, Person person)
         return "";
     }
 
-    private static object? Stored(Field f, object? v) => f.Type == "datetime" ? Definition.Stored((string?)v) : v;
+    private static object? Stored(Field f, object? v) => f.Type == "datetime" ? Definition.Stored((string?)v) : f.Type == "decimal" && v is string number ? new Amount(number) : v;
 
     // --- reading -----------------------------------------------------------------------------------------------------------
     private Sql Visible(string entity, string operation)
@@ -90,7 +90,7 @@ public sealed partial class Records(Database db, Person person)
         return new Sql($" FROM {entity} WHERE ").Add(_access.Limit(entity, operation));
     }
 
-    private Row? Plainly(string entity, long id, bool locking = false) => db.Row($"SELECT * FROM {entity} WHERE id = ?{(locking ? db.Lock : "")}", id);
+    private Row? Plainly(string entity, long id, bool locking = false) => db.Row($"SELECT * FROM {(locking ? db.Locked(entity) : entity)} WHERE id = ?{(locking ? db.Lock : "")}", id);
 
     private bool May(string entity, long id, string operation) => db.Count(new Sql($"FROM {entity} WHERE id = ? AND ", id).Add(_access.Limit(entity, operation))) > 0;
 
@@ -98,7 +98,7 @@ public sealed partial class Records(Database db, Person person)
     {
         var e = Definition.Of(entity);
         if (operation != "read") _access.Require(e.Access[operation]);
-        var found = db.Rows(new Sql($"SELECT * FROM {entity} WHERE id = ? AND ", id).Add(_access.Limit(entity, operation)).Add(locking ? db.Lock : ""));
+        var found = db.Rows(new Sql($"SELECT * FROM {(locking ? db.Locked(entity) : entity)} WHERE id = ? AND ", id).Add(_access.Limit(entity, operation)).Add(locking ? db.Lock : ""));
         if (found.Count > 0) return found[0];
         throw operation != "read" && May(entity, id, "read") ? ApiError.Forbidden("You may see this record but not change it.") : ApiError.NotFound();
     }
@@ -166,7 +166,7 @@ public sealed partial class Records(Database db, Person person)
     {
         var (page, size) = (Math.Max(1, ask.Page), Math.Clamp(ask.Size, 1, 200));
         var from = Asked(entity, ask);
-        var rows = db.Rows(new Sql("SELECT *").Add(from).Add(Order(entity, ask)).Add(" LIMIT ? OFFSET ?", (long)size, (long)(page - 1) * size));
+        var rows = db.Rows(new Sql("SELECT *").Add(from).Add(Order(entity, ask)).Add(db.Page(size, (long)(page - 1) * size)));
         return new { items = Shown(entity, rows), total = db.Count(from), page, size };
     }
 
@@ -273,13 +273,25 @@ public sealed partial class Records(Database db, Person person)
             q.Add($" AND {target} = ?", long.Parse(id));
         }
         foreach (var c in f.Choices) q.Add(" AND ").Add(_access.Where(c));
+        string? Typed(string name)
+        {
+            try
+            {
+                return parents.TryGetValue(name, out var v) && e.Fields.TryGetValue(name, out var known) ? Stored(known, Given(known, v))?.ToString() : null;
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+        q.Add(new Bookings(db).Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
         if (text.Trim() != "")
         {
             q.Add(" AND (1 = 0");
             foreach (var n in to.Title) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(Access.Contains(n, text.Trim()));
             q.Add(")");
         }
-        return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id LIMIT 100")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
+        return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
     }
 
     private static string Amount(object? v)
@@ -302,9 +314,10 @@ public sealed partial class Records(Database db, Person person)
         if (new[] { r.GroupBy, r.Field }.Any(n => n is not ("" or "sys_state") && !_access.Readable(e.Fields[n]))) throw ApiError.Forbidden("You may not see a field of this report.");
         var from = Visible(r.Entity, "read");
         foreach (var c in r.Where) from.Add(" AND ").Add(_access.Where(c));
-        var what = r.Measure switch { "average" => "avg", "minimum" => "min", "maximum" => "max", var m => m } + $"({(r.Field == "" ? "*" : r.Field)}) AS amount";
+        var what = r.Measure switch { "average" => "avg", "minimum" => "min", "maximum" => "max", var m => m };
+        what = (what == "avg" ? db.Average(r.Field) : $"{what}({(r.Field == "" ? "*" : r.Field)})") + " AS amount";
         if (r.GroupBy == "") return new { key, rows = new[] { new { group = (object?)null, label = "", value = Amount(db.Rows(new Sql($"SELECT {what}").Add(from))[0]["amount"]) } } };
-        var rows = db.Rows(new Sql($"SELECT {r.GroupBy} AS part, {what}").Add(from).Add($" GROUP BY {r.GroupBy} ORDER BY {r.GroupBy} LIMIT 500"));
+        var rows = db.Rows(new Sql($"SELECT {r.GroupBy} AS part, {what}").Add(from).Add($" GROUP BY {r.GroupBy} ORDER BY {r.GroupBy}{db.Page(500)}"));
         var f = e.Fields.GetValueOrDefault(r.GroupBy);
         if (f?.Type == "reference") Title(f.To, rows.Select(x => x["part"]));
         return new
@@ -326,7 +339,7 @@ public sealed partial class Records(Database db, Person person)
         {
             if (e.Workflow is null) continue;
             foreach (var r in db.Rows(new Sql($"SELECT * FROM {name} WHERE sys_waiting IS NOT NULL AND ").Add(_access.Waiting()).Add(" AND ").Add(_access.Limit(name, "read"))
-                         .Add(" ORDER BY id LIMIT 100")))
+                         .Add(" ORDER BY id").Add(db.Page(100))))
             {
                 var p = FlowOf(r)!.Pending!;
                 if (p.By != person.Username) tasks.Add(new { entity = name, id = r["id"], title = Named(name, r), action = p.Action, by = p.By, since = p.At });
@@ -339,7 +352,7 @@ public sealed partial class Records(Database db, Person person)
     {
         Find(entity, id);
         var e = Definition.Of(entity);
-        return db.Rows("SELECT * FROM sys_audit WHERE entity = ? AND record_id = ? ORDER BY id DESC LIMIT 500", entity, id).Select(a => (object)new
+        return db.Rows(new Sql("SELECT * FROM sys_audit WHERE entity = ? AND record_id = ? ORDER BY id DESC", entity, id).Add(db.Page(500))).Select(a => (object)new
         {
             at = Definition.Iso(a["at"]),
             username = a["username"],
@@ -553,7 +566,7 @@ public sealed partial class Records(Database db, Person person)
     private string Number(string series)
     {
         var name = $"{series}-{Definition.Today()[..4]}";
-        db.Run("INSERT INTO sys_numbers (series, last_number) VALUES (?, 0) ON CONFLICT DO NOTHING", name);
+        db.InsertNew("sys_numbers", new() { ["series"] = name, ["last_number"] = 0L }, "series");
         db.Run("UPDATE sys_numbers SET last_number = last_number + 1 WHERE series = ?", name);
         return $"{name}-{db.Row("SELECT last_number FROM sys_numbers WHERE series = ?", name)!["last_number"]:00000}";
     }
@@ -642,7 +655,7 @@ public sealed partial class Records(Database db, Person person)
             {
                 count += db.Transaction(() =>
                 {
-                    var r = db.Row($"SELECT * FROM {name} WHERE id = ?{db.Lock}", one["id"]);
+                    var r = db.Row($"SELECT * FROM {db.Locked(name)} WHERE id = ?{db.Lock}", one["id"]);
                     if (r is null) return 0;
                     var flow = FlowOf(r)!;
                     var now = Definition.Now();
@@ -674,6 +687,7 @@ public sealed partial class Records(Database db, Person person)
             var (old, now) = (before.GetValueOrDefault(n), after.GetValueOrDefault(n));
             if (!Equals(old, now)) changes[n] = new[] { old, now };
         }
+        if (action is not ("delete" or "total")) new Bookings(db).Check(entity, id, (n, i) => Plainly(n, i) is { } r ? Named(n, r) : $"#{i}", (n, i) => May(n, i, "read"));
         Audited(entity, id, action, changes);
         foreach (var t in e.Totals)
         {
@@ -747,7 +761,7 @@ public sealed partial class Records(Database db, Person person)
         var names = e.Fields.Where(f => _access.Readable(f.Value)).Select(f => f.Key).ToList();
         IEnumerable<object?> Start(object? id, object? number, object? state) => new[] { (true, id), (e.Number != "", number), (e.Workflow is not null, state) }.Where(x => x.Item1).Select(x => x.Item2);
         var text = new System.Text.StringBuilder(Csv.Line(Start("id", "number", "state").Concat(names)));
-        foreach (var part in db.Rows(new Sql("SELECT *").Add(Asked(entity, ask)).Add(Order(entity, ask)).Add(" LIMIT 50000")).Chunk(500))
+        foreach (var part in db.Rows(new Sql("SELECT *").Add(Asked(entity, ask)).Add(Order(entity, ask)).Add(db.Page(50000))).Chunk(500))
         {
             foreach (var r in Shown(entity, [.. part]))
             {
@@ -808,7 +822,7 @@ public sealed partial class Records(Database db, Person person)
 
     private long ByTitle(string entity, string title)
     {
-        var found = db.Rows(new Sql("SELECT id").Add(Visible(entity, "read")).Add($" AND {Definition.Of(entity).Title[0]} = ? LIMIT 2", title));
+        var found = db.Rows(new Sql("SELECT id").Add(Visible(entity, "read")).Add($" AND {Definition.Of(entity).Title[0]} = ? ORDER BY id{db.Page(2)}", title));
         return found.Count == 1 ? (long)found[0]["id"]! : 0;
     }
 

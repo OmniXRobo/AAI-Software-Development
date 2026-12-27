@@ -33,7 +33,7 @@ export function Input({ entity, name, value, label = '', values, error, onChange
   return (
     <Labelled {...about}>
       {tie => <Control field={f} tie={tie} value={value} onChange={onChange} time={look?.widget === 'time'} hint={look && (text.language === 'ar' ? look.hint_ar : look.hint)}
-        reference={{ path: `options/${entity}/${name}`, parents: Object.fromEntries(Object.keys(f.filter_by).map(p => [p, values[p] ?? null])), closed: empty.length > 0, label }} />}
+        reference={{ path: `options/${entity}/${name}`, parents: Object.fromEntries([...Object.keys(f.filter_by), ...(f.period ?? []), ...(f.period?.length && values.id ? ['id'] : [])].map(p => [p, values[p] ?? null])), closed: empty.length > 0, label }} />}
     </Labelled>
   )
 }

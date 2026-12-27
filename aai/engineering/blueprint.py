@@ -100,6 +100,8 @@ def problems(bp: Any) -> list[str]:
             out += [f"entities.{n}.reversal: {s!r} is not a state of its workflow." for s in v["states"] if s not in states]
             out += [f"entities.{n}.reversal: {f} is not a number." for f in v["negate"]
                     if entities[n]["fields"].get(f, {}).get("type") not in (None, "integer", "decimal")]
+        for b in x.get("bookings", []):
+            out += _booking_problems(n, b, entities, flows)
     for n, fields in bp.get("fields", {}).items():
         if n in entities:
             known_fields(f"fields.{n}", n, fields)
@@ -224,6 +226,19 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
         out.append(f"{at}: either compute or rollup, not both.")
     out += [f"{at}.values: {v!r} is not one of its values." for v in x.get("values", {}) if v not in [str(i) for i in spec.get("values", [])]]
     return out
+
+
+def _booking_problems(n: str, b: dict, entities: dict, flows: dict) -> list[str]:
+    at, own = f"entities.{n}.bookings.{b['resource']}", entities[n]["fields"]
+    out = [] if own.get(b["resource"], {}).get("type") == "reference" else [f"{at}: the resource must be a reference of {n}."]
+    owner = n
+    if link := b.get("period_of"):
+        if own.get(link, {}).get("type") != "reference" or not own[link].get("required"):
+            return [*out, f"{at}.period_of: {link!r} must be a required reference of {n}."]
+        owner = own[link]["to"]
+    out += [f"{at}: {f!r} must be a date with time of {owner}." for f in (b["from"], b["to"]) if entities[owner]["fields"].get(f, {}).get("type") != "datetime"]
+    states = flows.get(owner, {}).get("states", {})
+    return out + [f"{at}: {s!r} is not a state of the workflow of {owner}." for s in [*b.get("free_states", []), *b.get("draft_states", [])] if s not in states]
 
 
 def _rule_problems(key: str, r: dict, entities: dict, bp: dict) -> list[str]:
