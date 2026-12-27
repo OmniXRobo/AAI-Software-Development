@@ -26,6 +26,7 @@ checking or generating.
 | `entities.<table>.number_by` | `link` and `format`: the number of a record comes from a text in the record above, such as `HPT-{year}-{number}`, and is counted for each of them |
 | `entities.<table>.steps.<transition>` | What a step needs: `code` (employee number and authentication code, with limited attempts), `fields` and `required` (asked in the dialog of the step, also when they are read-only elsewhere), `opens` (not earlier than some minutes before a time); and what it writes: `stamp` (time, person, and `note` for the comment), `clear`, `below` (a step that the lines below make at the same time) |
 | `entities.<table>.title_ar` | The fields that name a record for people who read Arabic, such as the Arabic name |
+| `entities.<table>.copies` | People can copy a record to another start: `from` is the time they choose, all other times move with it; `lines` are the tables whose lines come along. A line that a rule refuses stays out and the page says why |
 | `entities.<table>.attachment_roles` | Who may see and add the files of a record, when that is fewer people than those who read the record |
 | `fields.<table>.<field>.choices.offer_only` | The conditions of the choices only shorten the offered list. A value outside is refused by the checks, which say why |
 | `entities.<table>.creates` | Which records a role may create, such as only departures: conditions for each role |

@@ -54,11 +54,14 @@ public record Setting(string Label, string LabelAr, string Help, string HelpAr, 
 /// <summary>A person can be limited to chosen records of this entity. <see cref="Required"/>: whoever has no choice sees nothing; otherwise no choice means all.</summary>
 public record DataLimit(string Entity, bool Required);
 public record Child(string Entity, string Field);
+/// <summary>People can copy a record to another start. All its times and those of the lines move with <see cref="From"/>.</summary>
+public record Copying(string From, List<string> Lines);
 public record Entity(string Label, string LabelAr, string Plural, string PluralAr, List<string> Title, string Number, Dictionary<string, Field> Fields, List<List<string>> Unique,
     Dictionary<string, List<string>> Access, Dictionary<string, string> Scopes, Dictionary<string, List<Condition>> Filters, List<string> LockedStates, bool Attachments,
     Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
     Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
-    List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null);
+    List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null,
+    Copying? Copies = null);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,
     List<string>? Columns = null, string Sort = "", bool Descending = false, string? On = null, string? By = null, string? Period = null);
 /// <summary>Somebody who gets a message besides the roles: the creator, or the user name in a field of the record or of its lines.</summary>

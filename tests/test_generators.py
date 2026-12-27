@@ -520,6 +520,7 @@ def watch() -> dict:
     own["depot"] = {"title": ["name"], "title_ar": ["name_ar"], "checks": [{"key": "format_stays", "table": "trip", "match": {"depot": "id"}, "at_most": 0, "changed": ["reference_format"], "message": "The format is used."}]}
     own["stop"] = {"checks": [{"key": "apart", "table": "stop", "match": {"trip": "trip"}, "others": True, "at_most": 0, "message": "Two stops overlap.",
                                "where": [{"field": "starts", "op": "<", "path": "ends"}, {"field": "ends", "op": ">", "path": "starts"}]}]}
+    own["trip"]["copies"] = {"from": "departs", "lines": ["stop", "crew"]}
     own["crew"]["checks"].append({"key": "alone", "table": "crew", "match": {"trip": "trip"}, "when": [{"field": "duty", "op": "=", "value": "trainee"}], "others": True, "message": "A trainee is never alone."})
     own["event"]["moves"].append({"on": "update", "link": "trip", "when": [{"field": "kind", "op": "=", "value": "departure"}, {"field": "trip.left_at", "op": "!=", "path": "at"}], "set": {"left_at": "at"}})
     own["event"]["creates"] = {"officer": [{"field": "kind", "op": "=", "value": "arrival"}]}
@@ -562,6 +563,8 @@ def test_times_lines_and_people_of_conditions_are_checked():
             (lambda b: b["entities"]["trip"]["steps"]["other_bay"].update(below={"stop": "again"}), "not a transition of lines"),
             (lambda b: b["settings_access"].update(confirm=["nobody"]), "not one of the roles"),
             (lambda b: b["entities"]["stop"].update(own_changes=["station"]), "may not change stop"),
+            (lambda b: b["entities"]["trip"]["copies"].update({"from": "minutes"}), "is not a date or time that people enter"),
+            (lambda b: b["entities"]["trip"]["copies"].update(lines=["town"]), "has no line under trip"),
             (lambda b: b["fields"]["trip"]["phone"].update(take={"from": "depot.nothing"}), "of the same kind"),
             (lambda b: b["fields"]["trip"]["late"].update(compute={"op": "minutes", "fields": ["departs", "kind"]}), "is not a time"),
             (lambda b: b["business_rules"]["LONG"]["sources"].update(longest="settings.nothing"), "must be one of the settings"),
@@ -636,6 +639,15 @@ def test_the_running_application_watches_the_time(tmp_path):
         paula.new("stop", trip=trip["id"], starts=at(20), ends=at(40))
         paula.new("stop", trip=trip["id"], starts=at(40), ends=at(50))
         failed(paula.ask("POST", "records/stop", {"values": {"trip": trip["id"], "starts": at(39), "ends": at(45)}}), "Two stops overlap.")
+        # A copy takes the lines along and moves every time; the number is new, and nothing of the way of the first one stays.
+        status, copy = paula.ask("POST", f"records/trip/{trip['id']}/copy", {"start": at(1445)})
+        equal([status, copy["left_out"], copy["values"]["arrives"], copy["values"]["minutes"], copy["state"], copy["number"] != trip["number"]], [201, [], at(1565), 120, trip["state"], True])
+        stops = paula.ask("GET", "records/stop", params={"filter": json.dumps([{"field": "trip", "op": "=", "value": copy["id"]}]), "dir": "asc"})[1]["items"]
+        equal([[s["values"][n] for n in ("starts", "ends")] for s in stops], [[at(1460), at(1480)], [at(1480), at(1490)]])
+        refused(paula.ask("POST", f"records/trip/{trip['id']}/copy", {"start": "soon"}), 422, "validation", departs="invalid")
+        refused(paula.ask("POST", f"records/depot/{north}/copy", {"start": at(1)}), 404)
+        equal(paula.ask("DELETE", f"records/trip/{copy['id']}?version={copy['version']}")[0], 200)
+        equal([paula.get("trip", trip["id"])["can"]["copy"], paula.get("depot", north)["can"]["copy"]], [True, False])
         # A driver is offered only with a licence for this kind until the end of the trip.
         good, no_licence = (paula.new("driver", name=n, account=a)["id"] for n, a in (("Ali", "ali"), ("Omar", "omar")))
         day = (now + timedelta(hours=4)).date()

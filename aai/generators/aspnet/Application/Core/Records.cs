@@ -261,7 +261,8 @@ public sealed partial class Records(Database db, Person person)
         var flow = FlowOf(r);
         var item = Shown(entity, [r])[0];
         bool Can(string op) => open && person.Has(e.Access[op]) && May(entity, id, op);
-        item["can"] = new { update = Can("update"), delete = Can("delete"), actions = Actions(entity, r), reverse = Reversible(entity, r) };
+        item["can"] = new { update = Can("update"), delete = Can("delete"), actions = Actions(entity, r), reverse = Reversible(entity, r),
+            copy = Definition.Of(entity).Copies is not null && person.Has(Definition.Of(entity).Access["create"]) && r["sys_reverses"] is null };
         item["pending"] = flow?.Pending;
         item["history"] = flow?.History ?? [];
         return item;
@@ -499,6 +500,68 @@ public sealed partial class Records(Database db, Person person)
         }
         Done(entity, id, "create", [], row);
         return (id, warnings);
+    }
+
+    /// <summary>A new record with the values of this one, moved to another start, with its lines. Every rule counts as for a new record. A line that is refused stays out,
+    /// and the answer says which one and why.</summary>
+    public Row Copy(string entity, long id, string start)
+    {
+        var e = Definition.Of(entity);
+        if (e.Copies is not { } copying) throw ApiError.NotFound();
+        _access.Require(e.Access["create"]);
+        return Guarded(() =>
+        {
+            var old = Values(entity, Find(entity, id, "read"));
+            if (old[copying.From] is not string was || !DateTime.TryParse(start, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var from))
+            {
+                throw ApiError.Invalid(new() { [copying.From] = "invalid" });
+            }
+            var by = from - DateTime.Parse(was, System.Globalization.CultureInfo.InvariantCulture);
+            var (made, warnings) = Insert(entity, Moved(entity, old, by));
+            var without = new List<object>();
+            foreach (var line in copying.Lines)
+            {
+                var link = Definition.Of(line).Fields.First(f => f.Value.To == entity && f.Value.Cascade).Key;
+                if (!person.Has(Definition.Of(line).Access["read"])) continue;
+                foreach (var r in db.Rows(new Sql("SELECT *").Add(Visible(line, "read")).Add($" AND {link} = ? ORDER BY id", id)))
+                {
+                    var values = Moved(line, Values(line, r), by);
+                    values[link] = JsonSerializer.SerializeToElement(made);
+                    try
+                    {
+                        db.Transaction(() =>
+                        {
+                            _access.Require(Definition.Of(line).Access["create"]);
+                            return Insert(line, values);
+                        });
+                    }
+                    catch (ApiError x)
+                    {
+                        without.Add(new { entity = line, title = Named(line, r), message = x.Message, message_ar = x.Arabic, fields = x.Fields });
+                    }
+                }
+            }
+            Audited(entity, id, "copied", new() { ["to"] = new object?[] { null, made } });
+            var item = After(entity, made, warnings);
+            item["left_out"] = without;
+            return item;
+        });
+    }
+
+    /// <summary>What a person could enter again, with the times moved.</summary>
+    private Dictionary<string, JsonElement> Moved(string entity, Row values, TimeSpan by)
+    {
+        var moved = new Dictionary<string, JsonElement>();
+        foreach (var (n, f) in Definition.Of(entity).Fields)
+        {
+            if (!_access.Writable(f) || values.GetValueOrDefault(n) is not { } v) continue;
+            if (f.Type is "date" or "datetime")
+            {
+                v = DateTime.Parse(v.ToString()!, System.Globalization.CultureInfo.InvariantCulture).Add(by).ToString(f.Type == "date" ? "yyyy-MM-dd" : "yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            moved[n] = JsonSerializer.SerializeToElement(v, Definition.Json);
+        }
+        return moved;
     }
 
     private void Stamp(Row row, long? org, string now)

@@ -126,6 +126,7 @@
           "filters": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/condition"}}},
           "own_changes": {"$ref": "#/$defs/names"},
           "creates": {"type": "object", "additionalProperties": {"$ref": "#/$defs/conditions"}},
+          "copies": {"type": "object", "required": ["from"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/name"}, "lines": {"$ref": "#/$defs/names"}}},
           "bookings": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "required": ["resource", "from", "to"], "additionalProperties": false,
             "properties": {"resource": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"},

@@ -204,6 +204,11 @@ public static class Api
             var person = Of(c, db);
             return Once(c, db, body, person, 201, () => new Records(db, person).Reverse(entity, id, Comment(body)));
         });
+        api.MapPost("records/{entity}/{id:long}/copy", (HttpContext c, Database db, string entity, long id, Body body) =>
+        {
+            var person = Of(c, db);
+            return Once(c, db, body, person, 201, () => new Records(db, person).Copy(entity, id, Text(body, "start")));
+        });
         api.MapGet("records/{entity}/{id:long}/audit", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Audit(entity, id)));
         api.MapGet("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Files(entity, id)));
         api.MapPost("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id, Body body) =>

@@ -19,6 +19,8 @@ const TEXTS = {
   worked_out: ['Worked out by the application', 'يُحسب تلقائياً'], history: ['History', 'السجل'], changes: ['Changes', 'التغييرات'], files: ['Files', 'الملفات'], add_file: ['Add a file', 'إضافة ملف'], version: ['Version {n}', 'الإصدار {n}'],
   file_help: ['PDF, pictures, Word, Excel, CSV or text, at most 10 MB. The same name makes a new version.', 'ملف PDF أو صورة أو Word أو Excel أو CSV أو نص، 10 ميغابايت كحد أقصى. الاسم نفسه ينشئ إصداراً جديداً.'],
   waits: ['Waits for approval: {n}', 'بانتظار الموافقة: {n}'], waits_escalated: ['Overdue; it was passed on', 'متأخر؛ تم تصعيده'], approve: ['Approve', 'موافقة'], reject: ['Reject', 'رفض'], delegate: ['Pass to another person', 'تفويض شخص آخر'],
+  copy: ['Copy', 'نسخ'], copied: ['Copied', 'تم النسخ'], copy_note: ['All other times move along with this one.', 'تتحرك جميع الأوقات الأخرى مع هذا الوقت.'], open_copy: ['Open the copy', 'فتح النسخة'],
+  left_out: ['The copy is there. This could not come along:', 'تم إنشاء النسخة. تعذر نسخ ما يلي:'],
   withdraw: ['Withdraw', 'سحب'], reverse: ['Reverse', 'عكس القيد'], reverses: ['This reverses record {n}.', 'هذا السجل يعكس السجل {n}.'], comment: ['Comment', 'تعليق'], person_short: ['Person', 'مستخدم'], person: ['User name of the person', 'اسم مستخدم الشخص'], confirm: ['Confirm', 'تأكيد'],
   start: ['Created', 'أُنشئ'], create: ['Created', 'أُنشئ'], update: ['Changed', 'عُدّل'], delete: ['Deleted', 'حُذف'], attach: ['File added', 'أُضيف ملف'], reversed: ['Reversed', 'عُكس'], sign_in_failed: ['Failed sign-in', 'فشل تسجيل الدخول'],
   hidden_now: ['Done. You no longer have access to this record.', 'تم. لم يعد لديك حق الوصول إلى هذا السجل.'],

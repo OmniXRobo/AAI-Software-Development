@@ -196,6 +196,7 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
               ))}
               <Menu look="btn icon" wide={false} name={text.say('more')} label={<Icon name="more" />}>
                 <button className="item" onClick={() => window.print()}><Icon name="print" />{text.say('print')}</button>
+                {r.can.copy && <button className="item" onClick={() => setAction('copy')}><Icon name="copy" />{text.say('copy')}</button>}
                 {r.can.reverse && <button className="item" onClick={() => setAction('reverse')}><Icon name="refresh" />{text.say('reverse')}</button>}
                 {r.can.delete && <button className="item danger" onClick={() => setAction('delete')}><Icon name="trash" />{text.say('remove')}</button>}
               </Menu>
@@ -236,7 +237,8 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
               go(`/e/${entity}`)
             })}>{text.say('remove')}</button></footer>
           </Dialog>}
-          {action && action !== 'delete' && <Decide title={nameOf(action)} needsComment={action === 'reverse' || Boolean(flow?.transitions[action]?.comment)} person={action === 'delegate'}
+          {action === 'copy' && <Copying entity={entity} record={r} onClose={() => setAction('')} />}
+          {action && action !== 'delete' && action !== 'copy' && <Decide title={nameOf(action)} needsComment={action === 'reverse' || Boolean(flow?.transitions[action]?.comment)} person={action === 'delegate'}
             entity={entity} record={r} step={flow?.transitions[action]} error={work.error} busy={work.busy} onClose={() => setAction('')} onDone={(comment, to, more) => void act(r, action, comment, to, more)} />}
         </>
       )
@@ -277,6 +279,46 @@ function Decide({ title, needsComment, person, entity, record, step, error, busy
         <Labelled label={text.say('comment')} required={needsComment}>{tie => <textarea {...tie} name="comment" rows={3} maxLength={2000} dir="auto" />}</Labelled>
         <Failure error={error} />
         <footer className="row end"><button type="button" className="btn" onClick={onClose}>{text.say('cancel')}</button><button className="btn primary" disabled={busy}>{title}</button></footer>
+      </form>
+    </Dialog>
+  )
+}
+
+/** A copy at another time. What could not come along stays on the page with its reason until the person has read it. */
+function Copying({ entity, record, onClose }: { entity: string; record: Detail; onClose: () => void }) {
+  const { meta, text, tell } = useApp()
+  const from = meta.entities[entity]!.copies!.from
+  const [start, setStart] = useState<Value>(record.values[from] ?? null)
+  const [made, setMade] = useState<Detail | null>(null)
+  const [key, setKey] = useState(intention)
+  const work = useWork()
+  if (made) {
+    return (
+      <Dialog title={text.say('copied')} onClose={() => go(`/e/${entity}/${made.id}`)}>
+        <p>{text.say('left_out')}</p>
+        <ul>{made.left_out!.map((x, i) => <li key={i}><b>{text.label(meta.entities[x.entity]!)} {x.title}</b>: {(text.language === 'ar' && x.message_ar) || x.message}</li>)}</ul>
+        <footer className="row end"><button className="btn primary" onClick={() => go(`/e/${entity}/${made.id}`)}>{text.say('open_copy')}</button></footer>
+      </Dialog>
+    )
+  }
+  return (
+    <Dialog title={text.say('copy')} onClose={onClose}>
+      <form className="stack" onSubmit={e => {
+        e.preventDefault()
+        void work.run(async () => {
+          const got = await api<Detail>('POST', `records/${entity}/${record.id}/copy`, { start }, key)
+          if (got.left_out?.length) return setMade(got)
+          tell(text.say('copied'))
+          go(`/e/${entity}/${got.id}`)
+        })
+      }}>
+        <Input entity={entity} name={from} value={start} values={record.values} required error={work.error?.fields[from]} onChange={v => {
+          setStart(v)
+          setKey(intention())
+        }} />
+        <p className="quiet">{text.say('copy_note')}</p>
+        <Wrong error={work.error} entity={meta.entities[entity]!} />
+        <footer className="row end"><button type="button" className="btn" onClick={onClose}>{text.say('cancel')}</button><button className="btn primary" disabled={work.busy || !start}>{text.say('copy')}</button></footer>
       </form>
     </Dialog>
   )

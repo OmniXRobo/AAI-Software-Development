@@ -157,6 +157,12 @@ def problems(bp: Any) -> list[str]:
             if role not in (entities[n].get("access") or {}).get("create", []):
                 out.append(f"entities.{n}.creates: {role!r} may not create {n}.")
             out += _filter_problems(f"entities.{n}.creates", n, conditions, entities, n)
+        if n in entities and (c := x.get("copies")):
+            fields = entities[n]["fields"]
+            if fields.get(c["from"], {}).get("type") not in ("date", "datetime") or _given(bp, n, c["from"]):
+                out.append(f"entities.{n}.copies.from: {c['from']} is not a date or time that people enter.")
+            out += [f"entities.{n}.copies.lines: {line} has no line under {n}." for line in c.get("lines", [])
+                    if not any(f.get("to") == n and f.get("on_delete") == "cascade" for f in entities.get(line, {}).get("fields", {}).values())]
     out += _twice("dashboards", [d["key"] for d in bp.get("dashboards", [])]) + _twice("alerts", [a["key"] for a in bp.get("alerts", [])])
     for d in bp.get("dashboards", []):
         known_roles(f"dashboards.{d['key']}", d.get("roles", []))

@@ -12,7 +12,7 @@ export interface Field extends Labels {
 export interface Section { title: string; title_ar: string; columns: number; fields: string[] }
 export interface Entity extends Labels {
   plural: string; plural_ar: string; number: string; attachments: boolean; title: string[]; title_ar?: string[] | null
-  children: { entity: string; field: string }[]
+  children: { entity: string; field: string }[]; copies?: { from: string } | null
   fields: Record<string, Field>
   can: Record<'create' | 'read' | 'update' | 'delete', boolean>
   screen: { columns: string[]; sections: Section[]; sort: string; descending: boolean; hidden: boolean }
@@ -38,11 +38,12 @@ export interface Row {
 }
 export interface Pending { action: string; by: string; at: string; escalated: boolean; steps: { role: string; need: number; given: string[]; delegates: string[] }[] }
 export interface Detail extends Row {
-  can: { update: boolean; delete: boolean; actions: string[]; reverse: boolean }
+  can: { update: boolean; delete: boolean; actions: string[]; reverse: boolean; copy?: boolean }
   pending: Pending | null
   history: { at: string; actor: string; action: string; from: string; to: string; comment: string }[]
   warnings?: { message: string }[]
   hidden?: boolean
+  left_out?: { entity: string; title: string; message: string; message_ar: string }[]
 }
 export interface Page { items: Row[]; total: number; page: number; size: number }
 export interface Condition { field: string; op: string; value?: Value | Value[] }

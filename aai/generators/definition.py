@@ -243,6 +243,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
         out["title_ar"] = x["title_ar"]
     if x.get("creates"):
         out["creates"] = x["creates"]
+    if x.get("copies"):
+        out["copies"] = {"lines": [], **x["copies"]}
     if x.get("own_changes"):
         out["own_changes"] = x["own_changes"]
     for f, t in texts.items():
