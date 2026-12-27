@@ -19,6 +19,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# Started from PowerShell 7, this one would look for its own parts among those of the other version.
+if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }
 $Database = 'SLUG'
 $Collation = 'COLLATION'
 $Service = $Name
