@@ -11,6 +11,9 @@ builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);  // its lin
 builder.Services.AddSingleton(new Settings(builder.Configuration));
 builder.Services.AddSingleton(new Speech(builder.Configuration));
 builder.Services.AddScoped<Database>();
+#if SQLSERVER
+builder.Services.AddWindowsService();  // Windows can start and stop it as a service; elsewhere this does nothing
+#endif
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 20 * 1024 * 1024);
 if (!args.Contains("tick"))
 {
