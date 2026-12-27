@@ -167,7 +167,7 @@ test('a step asks for its fields, employee number and code, and a list report sh
   const words = { label: 'Release', label_ar: 'إطلاق' }
   const flow = { states: { open: { label: 'Open', label_ar: 'مفتوح', final: false, hours: 0 } }, transitions: { release: { ...words, comment: false, approvals: false, code: true, fields: ['name'], required: ['name'] } } }
   answers['GET meta'] = [200, { ...meta, exports: ['xlsx', 'pdf'], entities: { shop: { ...place, workflow: flow } },
-    reports: { dear: { label: 'Dear shops', label_ar: 'متاجر', entity: 'shop', group_by: '', measure: 'count', field: '', chart: 'list', dashboard: false, columns: ['rent'], sort: 'rent', descending: true, where: [{ field: 'rent', op: '>', value: 100 }] } } }]
+    reports: { dear: { label: 'Dear shops', label_ar: 'متاجر', entity: 'shop', group_by: '', measure: 'count', field: '', chart: 'list', dashboard: false, columns: ['rent'], sort: 'rent', descending: true } } }]
   answers['GET records/shop/7'] = [200, { ...record, state: 'open', can: { ...record.can, actions: ['release'] } }]
   answers['POST records/shop/7/actions/release'] = [422, { error: { code: 'wrong_code', message: 'Employee number or code is wrong. Attempts left: 2.', fields: { code: 'invalid' } } }]
   go('/e/shop/7')
@@ -183,9 +183,28 @@ test('a step asks for its fields, employee number and code, and a list report sh
   go('/r/dear')
   await screen.findByRole('heading', { name: 'Dear shops' })
   const asked = new URLSearchParams(sent.filter(s => s.address.startsWith('GET records/shop?')).at(-1)!.address.split('?')[1])
-  expect([asked.get('filter'), asked.get('sort'), asked.get('dir')]).toEqual(['[{"field":"rent","op":">","value":100}]', 'rent', 'desc'])
+  expect([asked.get('behind'), asked.get('sort'), asked.get('dir')]).toEqual(['{"report":"dear","scope":{}}', 'rent', 'desc'])
   const file = new URL((await screen.findByText('PDF')).closest('a')!.href)
   expect([file.pathname, file.searchParams.get('columns'), file.searchParams.get('report'), file.searchParams.get('format')]).toEqual(['/api/records/shop/export', 'rent', 'dear', 'pdf'])
+})
+
+test('a dashboard filters its figures, opens the records behind a number and shows alerts at home', async () => {
+  const report = { label: 'Shops', label_ar: 'المتاجر', entity: 'shop', group_by: '', measure: 'count', field: '', chart: 'figure', dashboard: true }
+  answers['GET meta'] = [200, { ...meta, alerts: true, report_filters: ['shop'], dashboards: [{ key: 'day', label: 'Today', label_ar: 'اليوم' }], entities: { shop: place }, reports: { many: { ...report, on: 'day' } } }]
+  answers['GET records/shop'] = [200, { items: [record], total: 1, page: 1, size: 200 }]
+  answers['GET dashboard'] = [200, { tasks: [], notes: 0, reports: [{ key: 'many', left: ['from'], rows: [{ group: null, label: '', value: '7' }] }], alerts: [{ key: 'late', label: 'Late', label_ar: 'متأخر', entity: 'shop', id: 7, title: 'Corner', since: '2027-01-15T08:00:00' }] }]
+  go('/')
+  render(<App />)
+  expect((await screen.findByRole('link', { name: /Late: Corner/ })).getAttribute('href')).toBe('/e/shop/7')
+  fireEvent.click(await screen.findByRole('link', { name: 'Today' }))
+  await screen.findByRole('heading', { name: 'Today' })
+  expect(screen.queryByRole('link', { name: /Late: Corner/ })).toBeNull()
+  await screen.findByText('Not filtered by From')
+  fireEvent.change(await screen.findByLabelText('From'), { target: { value: '2027-01-15' } })
+  await waitFor(() => expect(sent.some(s => s.address.startsWith('GET dashboard?on=day') && s.address.includes('2027-01-15'))).toBe(true))
+  fireEvent.click(await screen.findByRole('link', { name: /Shops.*7/ }))
+  await screen.findByText(/Report: Shops/)
+  expect(new URLSearchParams(sent.filter(s => s.address.startsWith('GET records/shop?')).at(-1)!.address.split('?')[1]).get('behind')).toBe('{"report":"many","scope":{"from":"2027-01-15"}}')
 })
 
 test('another country empties city and area and says it', async () => {
@@ -226,7 +245,7 @@ test('a new record is made step by step, and what is not shown is not sent', asy
   fireEvent.change(await screen.findByPlaceholderText('per month'), { target: { value: '5' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('This exists already.')).toBeTruthy() // back at the step with the mistake
-  expect(screen.getByLabelText('Name').closest('[hidden]')).toBeNull()
+  await waitFor(() => expect(screen.getByLabelText('Name').closest('[hidden]')).toBeNull())
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Free' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(sent.filter(s => s.address === 'POST records/shop').map(s => s.body)).toEqual([{ values: { name: 'Corner', rent: '5' } }, { values: { name: 'Free' } }]))

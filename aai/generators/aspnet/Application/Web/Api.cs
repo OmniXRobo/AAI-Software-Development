@@ -61,8 +61,18 @@ public static class Api
         var q = c.Request.Query;
         var filter = Parsed<List<JsonElement>>(q["filter"], "[]");
         if (filter.Count > 30) throw new ApiError(400, "filter", "This filter is not known.");
-        return new Ask(filter, q["q"].ToString(), q["sort"].ToString(), q["dir"].ToString(), Number(q["page"], 1), Number(q["size"], 25));
+        Behind? behind = null;
+        if (q["behind"].ToString() is { Length: > 0 } text)
+        {
+            var given = Parsed<Body>(text, "{}");
+            behind = new Behind(Text(given, "report"), given.TryGetValue("group", out var g) ? Definition.Plain(g)?.ToString() ?? "" : null,
+                given.TryGetValue("scope", out var s) && s.ValueKind == JsonValueKind.Object ? s.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : []);
+        }
+        return new Ask(filter, q["q"].ToString(), q["sort"].ToString(), q["dir"].ToString(), Number(q["page"], 1), Number(q["size"], 25), behind);
     }
+
+    /// <summary>The filters above a report, for example {"vehicle_group": 3, "from": "2027-01-01"}.</summary>
+    private static Body Scope(HttpContext c) => Parsed<Body>(c.Request.Query["scope"], "{}");
 
     /// <summary>Does the work once, even when the same request arrives again.</summary>
     private static IResult Once(HttpContext c, Database db, Body body, Person person, int status, Func<object> work)
@@ -165,7 +175,7 @@ public static class Api
 #endif
             throw new ApiError(400, "format", "This file format is not known.");
         }
-        api.MapGet("reports/{key}/export", (HttpContext c, Database db, string key) => File(c, key, arabic => Records(c, db).TableOf(key, arabic)));
+        api.MapGet("reports/{key}/export", (HttpContext c, Database db, string key) => File(c, key, arabic => Records(c, db).TableOf(key, arabic, Scope(c))));
         api.MapGet("records/{entity}/export", (HttpContext c, Database db, string entity) => c.Request.Query["format"].ToString() is not ("" or "csv")
             ? File(c, entity, arabic => Records(c, db).TableOf(entity, Asked(c), [.. c.Request.Query["columns"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)], arabic, c.Request.Query["report"].ToString()))
             :
@@ -206,24 +216,27 @@ public static class Api
         api.MapGet("options/{entity}/{field}", (HttpContext c, Database db, string entity, string field) =>
             Json(Records(c, db).Options(entity, field, Parsed<Body>(c.Request.Query["parents"], "{}"), c.Request.Query["q"].ToString())));
 
-        api.MapGet("reports/{key}", (HttpContext c, Database db, string key) => Json(Records(c, db).Report(key)));
+        api.MapGet("reports/{key}", (HttpContext c, Database db, string key) => Json(Records(c, db).Report(key, Scope(c))));
         api.MapGet("dashboard", (HttpContext c, Database db) =>
         {
             var person = Of(c, db);
             var records = new Records(db, person);
             var reports = new List<object>();
+            var on = c.Request.Query["on"].ToString();
+            if (on != "" && Definition.All.Dashboards?.Any(d => d.Key == on && person.Has(d.Roles)) != true) throw ApiError.NotFound();
+            var scope = Scope(c);
             foreach (var (key, r) in Definition.All.Reports)
             {
                 try
                 {
-                    if (r.Dashboard) reports.Add(records.Report(key));
+                    if (r.Dashboard && (r.On ?? "") == on) reports.Add(records.Report(key, scope));
                 }
-                catch (ApiError)
+                catch (ApiError e) when (e.Status is 403 or 404)
                 {
                     continue;  // not for this person
                 }
             }
-            return Json(new { tasks = records.Tasks(), reports, notes = db.Count(new Sql("FROM sys_notes WHERE member = ? AND seen = ?", person.Id, false)) });
+            return Json(new { tasks = records.Tasks(), reports, alerts = on == "" ? records.Alerts() : [], notes = db.Count(new Sql("FROM sys_notes WHERE member = ? AND seen = ?", person.Id, false)) });
         });
         api.MapGet("notes", (HttpContext c, Database db) => Json(db.Rows(new Sql("SELECT * FROM sys_notes WHERE member = ? ORDER BY id DESC", Of(c, db).Id).Add(db.Page(100))).Select(n => new
         {

@@ -37,18 +37,48 @@ public sealed class Access(Database db, Person person)
     /// <summary>A condition of the blueprint on records of an entity, or on records they refer to or that refer to them.</summary>
     public Sql Where(string entity, Condition c)
     {
+        if (c.Of is { } of)
+        {
+            return new Sql($"{of} {(c.None ? "NOT " : "")}IN (SELECT id FROM {Definition.Of(entity).Fields[of].To} WHERE ").Add(Where(Definition.Of(entity).Fields[of].To, c with { Of = null, None = false })).Add(")");
+        }
         if (!string.IsNullOrEmpty(c.Via))
         {
             var (child, link) = (c.Via.Split('.')[0], c.Via.Split('.')[1]);
-            return new Sql($"id IN (SELECT {link} FROM {child} WHERE ").Add(Where(child, c with { Via = null })).Add(")");
+            var lines = new Sql($"id {(c.None ? "NOT " : "")}IN (SELECT {link} FROM {child} WHERE {link} IS NOT NULL");
+            foreach (var one in c.All ?? [c with { Via = null, None = false }]) lines.Add(" AND ").Add(Where(child, one));
+            return lines.Add(")");
         }
         if (c.Field.IndexOf('.') is var dot and > 0)
         {
             var to = Definition.Of(entity).Fields[c.Field[..dot]].To;
             return new Sql($"{c.Field[..dot]} IN (SELECT id FROM {to} WHERE ").Add(Where(to, c with { Field = c.Field[(dot + 1)..] })).Add(")");
         }
+        if (c.Now is { } now) return Where(c.Field, c.Op, Moment(Definition.Of(entity).Fields[c.Field], now));
+        if (c.Path is not null) return Where(c.Field, c.Op, Fitting(Definition.Of(entity).Fields.GetValueOrDefault(c.Field), c.Bound));
         return Where(c);
     }
+
+    /// <summary>All conditions together, with the values of the record that is checked in the places of their paths.</summary>
+    public Sql Where(string entity, IEnumerable<Condition> conditions, Func<string, (Field?, object?)>? reach = null)
+    {
+        Condition Filled(Condition c) => reach is null ? c : c with { Bound = c.Path is { } p ? reach(p) : default, All = c.All?.Select(Filled).ToList() };
+        var all = new Sql("(1 = 1");
+        foreach (var c in conditions) all.Add(" AND ").Add(Where(entity, Filled(c)));
+        return all.Add(")");
+    }
+
+    /// <summary>Now, moved by some minutes; for a date the day of today, moved by some days.</summary>
+    private object Moment(Field f, Relative now)
+    {
+        var add = now.Add + (now.Before ? -1 : 1) * Preferences.Of(db, now.Setting, 0);
+        return f.Type == "date"
+            ? DateOnly.ParseExact(Definition.Today(), "yyyy-MM-dd").AddDays(add).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            : Definition.Moved(Definition.Now(), add);
+    }
+
+    /// <summary>A time as the other table keeps it: the day in the time zone of the application, or the time itself.</summary>
+    public static object? Fitting(Field? there, (Field? Field, object? Value) given) =>
+        given.Value is not null && there?.Type == "date" && given.Field?.Type == "datetime" ? Definition.Clock(given.Value)[..10] : given.Value;
 
     private Sql Where(Condition c) => Where(c.Field, c.Op, c.User switch
     {
@@ -78,6 +108,7 @@ public sealed class Access(Database db, Person person)
             var scope = e.Scopes.GetValueOrDefault(role, "all");
             if (scope == "own") any.Add(" AND sys_owner = ?", person.Id);
             else if (scope != "all") any.Add(" AND ").Add(In("sys_org", person.Units(db, scope)));
+            if (operation is "update" or "delete" && e.OwnChanges?.Contains(role) == true) any.Add(" AND sys_owner = ?", person.Id);
             foreach (var c in e.Filters.GetValueOrDefault(role, [])) any.Add(" AND ").Add(Where(entity, c));
             any.Add(")");
         }

@@ -207,6 +207,14 @@ public sealed class Database(Settings settings) : IDisposable
     /// <summary>SQL Server gives the average of whole numbers without its decimal places.</summary>
     public string Average(string column) => settings.Engine == Engine.SqlServer ? $"avg(CAST({column} AS DECIMAL(38, 6)))" : $"avg({column})";
 
+    /// <summary>The first letters of a time or a date as text, 10 for the day and 7 for the month, on a clock that is ahead of UTC by some minutes.</summary>
+    public string Day(string column, int ahead, int length) => settings.Engine switch
+    {
+        Engine.SqlServer => $"CONVERT(varchar({length}), {(ahead == 0 ? column : $"DATEADD(minute, {ahead}, {column})")}, 23)",
+        Engine.Sqlite => $"strftime('{(length == 7 ? "%Y-%m" : "%Y-%m-%d")}', {column}, '{ahead} minutes')",
+        _ => $"to_char({column} + interval '{ahead} minutes', '{(length == 7 ? "YYYY-MM" : "YYYY-MM-DD")}')",
+    };
+
     /// <summary>All or nothing. Inside another transaction it is a part of it that can fail alone.</summary>
     public T Transaction<T>(Func<T> job)
     {

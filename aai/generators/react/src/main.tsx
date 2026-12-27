@@ -137,6 +137,7 @@ function useParts(): Part[] {
   const { meta, text } = useApp()
   const parts: Part[] = [
     { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
+    { key: '_dashboards', label: text.say('dashboards'), icon: 'dashboard', entries: (meta.dashboards ?? []).map(d => ({ path: `/d/${d.key}`, label: text.label(d), icon: iconOf(d.label) })) },
     ...meta.modules.map(m => ({
       key: m.key, label: text.label(m), icon: iconOf(m.label),
       entries: m.entities.filter(n => meta.entities[n] && !meta.entities[n]!.screen.hidden).map(n => ({ path: `/e/${n}`, label: text.plural(meta.entities[n]!), icon: iconOf(n) })),
@@ -251,11 +252,12 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   if (own) return <>{own.show()}</>
   const [, first = '', name = '', id = ''] = at.pathname.split('/').map(decodeURIComponent)
   const e = Object.hasOwn(meta.entities, name) ? meta.entities[name] : undefined
-  if (first === '') return <HomePage />
+  if (first === '') return <HomePage at={at} />
+  if (first === 'd' && meta.dashboards?.some(d => d.key === name)) return <HomePage key={name} at={at} on={name} />
   if (first === 'e' && e && id === '') return <ListPage entity={name} at={at} />
   if (first === 'e' && e?.can.create && id === 'new') return <NewPage key={at.href} entity={name} at={at} />
   if (first === 'e' && e && /^\d{1,18}$/.test(id)) return <RecordPage key={at.pathname} entity={name} id={Number(id)} />
-  if (first === 'r' && Object.hasOwn(meta.reports, name)) return <ReportPage report={name} />
+  if (first === 'r' && Object.hasOwn(meta.reports, name)) return <ReportPage key={name} report={name} at={at} />
   if (first === 'notes') return <NotesPage onSeen={onSeen} />
   if (first === 'account') return <AccountPage />
   if (first === 'people' && meta.person.admin) return <PeoplePage />

@@ -6,7 +6,7 @@ import { iconOf, tone } from './look'
 import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, useLoaded, useWork } from './parts'
 import { go } from './route'
 import { useApp, type Word } from './text'
-import type { Ask, Condition, Entity, Field, Page, Row, Value } from './types'
+import type { Ask, Behind, Condition, Entity, Field, Page, Row, Value } from './types'
 
 export const START: Ask = { filter: [], q: '', sort: '', dir: '', page: 1, size: 25, columns: [] }
 
@@ -66,6 +66,8 @@ export function Grid({ entity, ask, onAsk, fixed, report }: { entity: string; as
             ))}
           </fieldset>
         </Menu>
+        {ask.behind && !report && meta.reports[ask.behind.report] && <span className="chip">{text.say('records_of', { n: text.label(meta.reports[ask.behind.report]!) })}{ask.behind.group !== undefined && <> · <GroupName behind={ask.behind} /></>}
+          <button className="btn plain icon small" aria-label={`${text.say('remove')}: ${text.label(meta.reports[ask.behind.report]!)}`} onClick={() => change({ behind: undefined })}><Icon name="close" /></button></span>}
         {!fixed && <Views entity={entity} ask={ask} onAsk={onAsk} />}
         <Files address={`records/${entity}/export`} given={{ ...Object.fromEntries(new URLSearchParams(asked({ ...full, sort: sorted, dir: falling ? 'desc' : 'asc', page: 0, size: 0 }))), columns: columns.join(','), report: report ?? '' }}
           plain={`/api/records/${entity}/export${asked({ ...full, page: 0, size: 0 })}`} />
@@ -103,6 +105,17 @@ export function Grid({ entity, ask, onAsk, fixed, report }: { entity: string; as
       }} />}
     </section>
   )
+}
+
+/** The group of a report in words; a reference shows only its number until the table shows its name. */
+function GroupName({ behind }: { behind: Behind }) {
+  const { meta, text } = useApp()
+  const r = meta.reports[behind.report]!
+  const e = meta.entities[r.entity]!
+  const f = e.fields[r.group_by]
+  if (behind.group === '') return <>{text.say('none_value')}</>
+  if (r.group_by === 'sys_state') return <>{e.workflow?.states[behind.group!] ? text.label(e.workflow.states[behind.group!]!) : behind.group}</>
+  return <span dir="auto">{!f || r.by ? behind.group : f.type === 'reference' ? `${text.label(f)} #${behind.group}` : text.show(f, behind.group!)}</span>
 }
 
 const KINDS: Record<string, string> = { xlsx: 'Excel', pdf: 'PDF' }

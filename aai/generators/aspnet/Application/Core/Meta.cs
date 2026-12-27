@@ -16,10 +16,12 @@ public static class Meta
             modules = all.Modules.Select(m => m with { Entities = m.Entities.Where(entities.ContainsKey).ToList() }).Where(m => m.Entities.Count > 0).ToList(),
             entities, limited = all.DataLimits is not null, codes = all.Codes == true, has_code = Codes.Has(db, person), settings = person.Admin && all.Settings is not null,
             exports = new[] { "xlsx" }.Concat(all.Exports ?? []).ToList(),
+            alerts = all.Alerts is not null, report_filters = (all.ReportFilters ?? []).Where(entities.ContainsKey).ToList(),
+            dashboards = (all.Dashboards ?? []).Where(d => person.Has(d.Roles)).Select(d => new { d.Key, d.Label, d.LabelAr }).ToList(),
             reports = all.Reports.Where(r => person.Has(r.Value.Roles) && entities.ContainsKey(r.Value.Entity)).ToDictionary(r => r.Key, r => (object)new
             {
                 r.Value.Label, r.Value.LabelAr, r.Value.Entity, r.Value.GroupBy, r.Value.Measure, r.Value.Field, r.Value.Chart, r.Value.Dashboard, columns = r.Value.Columns ?? [], r.Value.Sort, r.Value.Descending,
-                where = r.Value.Chart == "list" ? r.Value.Where.Select(c => new { c.Field, c.Op, c.Value }).ToList() : [],
+                r.Value.On, r.Value.By, r.Value.Period,
             }),
         };
     }

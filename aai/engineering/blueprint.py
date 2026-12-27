@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -134,26 +135,78 @@ def problems(bp: Any) -> list[str]:
             out.append(f"{where}: {r['entity']!r} is not an entity.")
             continue
         known_roles(where, r.get("roles", []))
+        spec = entities[r["entity"]]["fields"]
+        if r.get("on") and r["on"] not in {d["key"] for d in bp.get("dashboards", [])}:
+            out.append(f"{where}.on: {r['on']!r} is not one of the dashboards.")
+        if r.get("by") and spec.get(r.get("group_by", ""), {}).get("type") not in ("date", "datetime"):
+            out.append(f"{where}.by: only a date or a time can be grouped by {r['by']}.")
+        if r.get("period") and spec.get(r["period"], {}).get("type") not in ("date", "datetime"):
+            out.append(f"{where}.period: {r['period']!r} is not a date or a time of {r['entity']}.")
         known_fields(where, r["entity"], ({r["group_by"]} - {"sys_state"} if r.get("group_by") else set()) | ({r["field"]} if r.get("field") else set()))
         out += _filter_problems(where, r["entity"], r.get("where", []), entities)
         known_fields(where, r["entity"], [*r.get("columns", []), *([r["sort"]] if r.get("sort") else [])])
-        if r.get("chart") == "list" and (any("." in c["field"] or "user" in c or "via" in c for c in r.get("where", [])) or not r.get("columns") or r.get("dashboard")):
-            out.append(f"{where}: a list needs columns, has only conditions on its own fields and is not on the dashboard.")
+        if r.get("chart") == "list" and (not r.get("columns") or r.get("dashboard")):
+            out.append(f"{where}: a list needs columns and is not on the dashboard.")
         if r["measure"] != "count" and entities[r["entity"]]["fields"].get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{where}: {r['measure']} needs a field with a number.")
     out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
+    out += _twice("dashboards", [d["key"] for d in bp.get("dashboards", [])]) + _twice("alerts", [a["key"] for a in bp.get("alerts", [])])
+    for d in bp.get("dashboards", []):
+        known_roles(f"dashboards.{d['key']}", d.get("roles", []))
+    out += [f"report_filters: {n!r} is not an entity." for n in bp.get("report_filters", []) if n not in entities]
+    for a in bp.get("alerts", []):
+        at = f"alerts.{a['key']}"
+        if a["entity"] not in entities:
+            out.append(f"{at}: {a['entity']!r} is not an entity.")
+            continue
+        known_roles(at, a.get("roles", []))
+        out += _filter_problems(at, a["entity"], a["where"], entities) + _people_problems(at, a["entity"], a.get("people", []), entities) + _text_problems(at, a["entity"], a, entities)
+        out += [f"{at}: name the roles or the people who get it."] if not a.get("roles") and not a.get("people") else []
+    out += [f"{at}: {name!r} is not one of the settings." for at, name in _named_settings(bp) if name not in bp.get("settings", {})]
     for i, x in enumerate(bp.get("notifications", []), 1):
         entity, _, event = x["event"].partition(".")
-        known_roles(f"notifications[{i}]", x["roles"])
+        known_roles(f"notifications[{i}]", x.get("roles", []))
         if entity not in entities or event not in {"create", "update", "delete", *flows.get(entity, {}).get("transitions", {})}:
             out.append(f"notifications[{i}]: {x['event']!r} is not an event (entity.create, entity.update, entity.delete or a transition).")
+        else:
+            out += _people_problems(f"notifications[{i}]", entity, x.get("people", []), entities) + _text_problems(f"notifications[{i}]", entity, x, entities)
+            out += [f"notifications[{i}]: name the roles or the people who get it."] if not x.get("roles") and not x.get("people") else []
     return out
+
+
+def _named_settings(part: Any, at: str = "") -> list[tuple[str, str]]:
+    """Every setting that a time of a condition uses."""
+    if isinstance(part, dict):
+        own = [(at, part["now"]["setting"])] if isinstance(part.get("now"), dict) and part["now"].get("setting") else []
+        return own + [x for k, v in part.items() for x in _named_settings(v, f"{at}.{k}" if at else str(k))]
+    return [x for i, v in enumerate(part, 1) for x in _named_settings(v, f"{at}[{i}]")] if isinstance(part, list) else []
+
+
+def _people_problems(at: str, entity: str, people: list[dict], entities: dict) -> list[str]:
+    out = []
+    for p in people:
+        if p.get("creator"):
+            continue
+        child, _, link = p.get("via", "").partition(".")
+        if child and entities.get(child, {}).get("fields", {}).get(link, {}).get("to") != entity:
+            out.append(f"{at}.people: {p['via']!r} is not a reference to {entity}.")
+            continue
+        owner, last = _follow(entities, child or entity, p.get("field", "-"))
+        if entities.get(owner, {"fields": {}})["fields"].get(last, {}).get("type") != "text":
+            out.append(f"{at}.people: name the creator, or a text field that holds a user name.")
+    return out
+
+
+def _text_problems(at: str, entity: str, x: dict, entities: dict) -> list[str]:
+    """Places such as {vehicle.code} in a message must lead to a field."""
+    found = {p for t in (x["text"], x.get("text_ar", "")) for p in re.findall(r"\{([a-z0-9_.]+)\}", t)} - {"number", "comment"}
+    return [f"{at}: {{{p}}} does not lead to a field." for p in sorted(found) if not _follow(entities, entity, p)[0]]
 
 
 def _given(bp: dict, entity: str, field: str) -> bool:
     """Is the value worked out by the application?"""
     x = bp.get("fields", {}).get(entity, {}).get(field, {})
-    return bool(x.get("compute") or x.get("rollup")) or any(
+    return bool(x.get("compute") or x.get("rollup") or x.get("take", {}).get("always")) or any(
         field in a.get("set", {}) for r in bp.get("business_rules", {}).values() if r["entity"] == entity
         for a in rules._actions(r["logic"]))
 
@@ -188,9 +241,28 @@ def _circle(needs: dict[str, list[str]]) -> list[str]:
     return []
 
 
-def _filter_problems(where: str, entity: str, conditions: list[dict], entities: dict) -> list[str]:
+def _filter_problems(where: str, entity: str, conditions: list[dict], entities: dict, source: str = "") -> list[str]:
+    """``source``: the table of the record from which ``path`` reads its value; only checks and choices have one."""
     out = []
     for c in conditions:
+        if "of" in c or "all" in c:
+            child, _, link = c.get("via", "").partition(".")
+            if "of" in c:
+                to = entities[entity]["fields"].get(c["of"], {}).get("to")
+                out += _filter_problems(where, to, [{k: v for k, v in c.items() if k not in ("of", "none")}], entities, source) if to else [f"{where}: {c['of']!r} is not a reference of {entity}."]
+            elif not child or "field" in c:
+                out.append(f"{where}: 'all' needs 'via' and has no field of its own.")
+            elif entities.get(child, {}).get("fields", {}).get(link, {}).get("to") != entity:
+                out.append(f"{where}: {c['via']!r} is not a reference to {entity}.")
+            else:
+                out += _filter_problems(where, child, c["all"], entities, source)
+            continue
+        if "field" not in c or "op" not in c:
+            out.append(f"{where}: a condition needs a field and op.")
+            continue
+        if c.get("none") and "via" not in c:
+            out.append(f"{where}: 'none' needs 'via' or 'of'.")
+            continue
         if "via" in c or "." in c["field"]:
             child, _, link = c.get("via", "").partition(".")
             if child and entities.get(child, {}).get("fields", {}).get(link, {}).get("to") != entity:
@@ -200,17 +272,21 @@ def _filter_problems(where: str, entity: str, conditions: list[dict], entities: 
             if not owner:
                 out.append(f"{where}: {c['field']!r} does not lead to a field.")
             else:
-                out += _filter_problems(where, owner, [{k: v for k, v in c.items() if k != "via"} | {"field": last}], entities)
+                out += _filter_problems(where, owner, [{k: v for k, v in c.items() if k not in ("via", "none")} | {"field": last}], entities, source)
             continue
-        spec = entities[entity]["fields"].get(c["field"])
+        spec = {"type": "integer"} if c["field"] == "id" else entities[entity]["fields"].get(c["field"])
         if spec is None:
             if c["field"] != "sys_state":
                 out.append(f"{where}: {c['field']!r} is not a field of {entity}.")
             continue
         if c["op"] in ("is_empty", "is_not_empty"):
             continue
-        if ("value" in c) == ("user" in c):
+        if sum(k in c for k in ("value", "user", "path", "now")) != 1:
             out.append(f"{where}: {c['field']} needs either a value or a property of the user.")
+        elif "now" in c and spec["type"] not in ("date", "datetime"):
+            out.append(f"{where}: {c['field']} is not a date or a time.")
+        elif "path" in c and not (source and _follow(entities, source, c["path"])[0]):
+            out.append(f"{where}: {c['path']!r} does not lead to a field here.")
         elif "value" in c:
             values = c["value"] if c["op"] == "in" else [c["value"]]
             if not isinstance(values, list) or not values:
@@ -229,7 +305,10 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
         elif (link := entities[spec["to"]]["fields"].get(target, {})).get("type") != "reference" or link.get("to") != own[parent]["to"]:
             out.append(f"{at}.filter_by: {spec['to']}.{target} must be a reference to {own[parent]['to']}.")
     if c := x.get("compute"):
-        out += [f"{at}.compute: {g!r} is not a number of {n}." for g in c["fields"] if own.get(g, {}).get("type") not in ("integer", "decimal")]
+        out += [f"{at}.compute: {g!r} is not a {'time' if c['op'] == 'minutes' else 'number'} of {n}." for g in c["fields"]
+                if own.get(g, {}).get("type") not in (("datetime",) if c["op"] == "minutes" else ("integer", "decimal"))]
+        if c["op"] == "minutes" and len(c["fields"]) != 2:
+            out.append(f"{at}.compute: minutes needs the first and the second time.")
         if spec["type"] not in ("integer", "decimal") or len(c["fields"]) < 2:
             out.append(f"{at}.compute: needs a number field and at least two source fields.")
     if r := x.get("rollup"):
@@ -240,6 +319,10 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
             out.append(f"{at}.rollup: needs a number field of {r['entity']}.")
         if spec["type"] not in ("integer", "decimal"):
             out.append(f"{at}.rollup: {f} must be a number.")
+    if t := x.get("take"):
+        owner, last = _follow(entities, n, t["from"])
+        if "." not in t["from"] or entities.get(owner, {"fields": {}})["fields"].get(last, {}).get("type") != spec["type"]:
+            out.append(f"{at}.take: {t['from']!r} must lead to a field of the same kind in another record.")
     if x.get("compute") and x.get("rollup"):
         out.append(f"{at}: either compute or rollup, not both.")
     out += [f"{at}.values: {v!r} is not one of its values." for v in x.get("values", {}) if v not in [str(i) for i in spec.get("values", [])]]
@@ -254,7 +337,7 @@ def _follow(entities: dict, entity: str, path: str) -> tuple[str, str]:
         if spec.get("type") != "reference":
             return "", ""
         entity = spec["to"]
-    return (entity, last) if last in {*entities[entity]["fields"], "id"} else ("", "")
+    return (entity, last) if last in {*entities[entity]["fields"], "id", "sys_state"} else ("", "")
 
 
 def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict) -> list[str]:
@@ -285,7 +368,7 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
         fields(at, [*s.get("fields", []), *s.get("clear", []), *s.get("stamp", {}).values()])
         out += [f"{at}: the required field {f} is not one of the fields." for f in s.get("required", []) if f not in s.get("fields", [])]
         out += [f"{at}: {f} cannot be emptied, because it is required." for f in s.get("clear", []) if own.get(f, {}).get("required")]
-        for part, kind in (("at", "datetime"), ("by", "text")):
+        for part, kind in (("at", "datetime"), ("by", "text"), ("note", "text")):
             if (f := s.get("stamp", {}).get(part)) and own.get(f, {}).get("type") != kind:
                 out.append(f"{at}.stamp: {f} must be a {kind}.")
         if o := s.get("opens"):
@@ -293,6 +376,7 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
             owner, last = _follow(entities, n, o["before"])
             if not owner or entities[owner]["fields"].get(last, {}).get("type") != "datetime":
                 out.append(f"{at}.opens: {o['before']!r} is not a time.")
+    out += [f"entities.{n}.own_changes: {r!r} may not change {n}." for r in x.get("own_changes", []) if r not in {*(entities[n].get("access") or {}).get("update", []), *(r for m in moves.values() for r in m["roles"])}]
     out += _twice(f"entities.{n}.checks", [c["key"] for c in x.get("checks", [])])
     for c in x.get("checks", []):
         at, there = f"entities.{n}.checks.{c['key']}", entities.get(c["table"], {}).get("fields")
@@ -301,7 +385,9 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
             continue
         out += [f"{at}: {f!r} is not a field of {c['table']}." for f in [*c["match"], *(c[p] for p in ("latest", "valid_from", "valid_to") if p in c)] if f not in there and f != "id"]
         out += [f"{at}: {p!r} does not lead to a field." for p in [*c["match"].values(), *(c[p] for p in ("from", "to") if p in c)] if not _follow(entities, n, p)[0]]
-        out += _filter_problems(at, c["table"], c.get("where", []), entities)
+        out += _filter_problems(at, c["table"], c.get("where", []), entities, n) + _filter_problems(at, n, c.get("when", []), entities)
+        fields(at, c.get("changed", []))
+        out += [f"{at}.unless_none: {f!r} is not one of the fields of match." for f in c.get("unless_none", []) if f not in c["match"]]
         if any(p in c for p in ("valid_from", "valid_to")) and not ("from" in c and "to" in c):
             out.append(f"{at}: say from when to when the {c['table']} must be valid.")
         out += [f"{at}: {s!r} is not a transition of its workflow." for s in c.get("steps", []) if s not in moves]
@@ -311,15 +397,19 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
         out += [f"{at}: {s!r} is not a transition of the workflow of {above or 'a record above'}." for s in c.get("above_steps", []) if s not in flows.get(above, {}).get("transitions", {})]
     for i, m in enumerate(x.get("moves", []), 1):
         at, link = f"entities.{n}.moves[{i}]", own.get(m["link"], {})
-        if link.get("type") != "reference" or m["action"] not in flows.get(link.get("to"), {}).get("transitions", {}):
+        if "action" not in m:
+            if link.get("type") != "reference" or not m.get("set"):
+                out.append(f"{at}: a move without an action needs values to set in the record above.")
+                continue
+        elif link.get("type") != "reference" or m["action"] not in flows.get(link.get("to"), {}).get("transitions", {}):
             out.append(f"{at}: {m['action']!r} is not a transition of the record that {m['link']!r} refers to.")
             continue
-        if m.get("on", "create") not in {"create", *moves}:
-            out.append(f"{at}: {m['on']!r} is neither create nor a transition of its workflow.")
+        if m.get("on", "create") not in {"create", "update", *moves}:
+            out.append(f"{at}: {m['on']!r} is neither create, update nor a transition of its workflow.")
         out += _filter_problems(at, n, [*m.get("when", []), *m.get("every", [])], entities)
         there = entities[link["to"]]["fields"]
         out += [f"{at}.set: {a} and {b} do not fit together." for a, b in m.get("set", {}).items() if there.get(a, {}).get("type", "-") != own.get(b, {}).get("type")]
-        out += [f"{at}: {s!r} is not a state of {link['to']}." for s in m.get("unless_states", []) if s not in flows[link["to"]]["states"]]
+        out += [f"{at}: {s!r} is not a state of {link['to']}." for s in m.get("unless_states", []) if s not in flows.get(link["to"], {}).get("states", {})]
     return out
 
 
@@ -368,6 +458,10 @@ def _rule_problems(key: str, r: dict, entities: dict, bp: dict) -> list[str]:
     at, own, out = f"business_rules.{key}", entities[r["entity"]]["fields"], []
     sources = r.get("sources", {})
     for name, spec in r["logic"]["inputs"].items():
+        if sources.get(name, "").startswith("settings."):
+            if sources[name][9:] not in bp.get("settings", {}) or spec["type"] != "number":
+                out.append(f"{at}.sources.{name}: {sources[name]!r} must be one of the settings, as a number.")
+            continue
         if name in sources:
             link, _, target = sources[name].partition(".")
             place = entities.get(own.get(link, {}).get("to"), {"fields": {}})["fields"].get(target)

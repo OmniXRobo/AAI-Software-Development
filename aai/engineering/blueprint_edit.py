@@ -262,7 +262,7 @@ def _remove_field(bp: dict, entity: str, name: str, also: list[str]) -> None:
         section["fields"] = [f for f in section["fields"] if f != name]
     kept = []
     for r in bp.get("reports", []):
-        if r["entity"] == entity and name in (r.get("field"), r.get("group_by"), *(c["field"] for c in r.get("where", []))):
+        if r["entity"] == entity and name in (r.get("field"), r.get("group_by"), *(c.get("field") for c in r.get("where", []))):
             also.append(f"The report {r['label'] if r.get('label') else r['key']}")
         else:
             kept.append(r)

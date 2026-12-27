@@ -37,7 +37,7 @@ export function query(values: Record<string, string>): string {
 }
 
 export const asked = (ask: Partial<Ask>): string => query({
-  filter: ask.filter?.length ? JSON.stringify(ask.filter) : '', q: ask.q ?? '', sort: ask.sort ?? '', dir: ask.dir ?? '',
+  filter: ask.filter?.length ? JSON.stringify(ask.filter) : '', behind: ask.behind ? JSON.stringify(ask.behind) : '', q: ask.q ?? '', sort: ask.sort ?? '', dir: ask.dir ?? '',
   page: ask.page ? String(ask.page) : '', size: ask.size ? String(ask.size) : '',
 })
 

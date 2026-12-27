@@ -11,6 +11,7 @@ const TEXTS = {
   add: ['New', 'جديد'], edit: ['Edit', 'تعديل'], remove: ['Delete', 'حذف'], remove_sure: ['Delete this record? This cannot be undone.', 'هل تريد حذف هذا السجل؟ لا يمكن التراجع عن ذلك.'],
   search: ['Search', 'بحث'], filter: ['Filter', 'تصفية'], add_filter: ['Add a condition', 'إضافة شرط'], clear: ['Clear', 'مسح'], columns: ['Columns', 'الأعمدة'], export: ['Export', 'تصدير'], import: ['Import', 'استيراد'],
   views: ['Saved views', 'العروض المحفوظة'], view_name: ['Name of the view', 'اسم العرض'], save_view: ['Save this view', 'حفظ هذا العرض'], print: ['Print', 'طباعة'],
+  alerts: ['Alerts', 'التنبيهات'], dashboards: ['Dashboards', 'لوحات المعلومات'], from: ['From', 'من'], to_day: ['To', 'إلى'], everything: ['All', 'الكل'], not_followed: ['Not filtered by {n}', 'غير مصفّى حسب {n}'], share: ['Share', 'النسبة'], records_of: ['Report: {n}', 'التقرير: {n}'],
   nothing: ['Nothing here yet.', 'لا يوجد شيء بعد.'], nothing_found: ['Nothing fits these conditions.', 'لا يوجد ما يطابق هذه الشروط.'], total: ['{n} in total', 'المجموع {n}'],
   page: ['Page {n} of {m}', 'الصفحة {n} من {m}'], previous: ['Previous', 'السابق'], next: ['Next', 'التالي'], page_size: ['Rows on a page', 'الصفوف في الصفحة'],
   number: ['Number', 'الرقم'], state: ['State', 'الحالة'], changed: ['Changed', 'آخر تعديل'], yes: ['Yes', 'نعم'], no: ['No', 'لا'], choose: ['Choose…', 'اختر…'], none: ['None', 'بدون'], step: ['Step {n} of {m}', 'الخطوة {n} من {m}'], field: ['Field', 'الحقل'],
@@ -113,9 +114,10 @@ export class Text {
   }
 
   refusal(e: Refusal): string {
+    if (e.code === 'check') return this.language === 'ar' && e.arabic ? e.arabic : e.message
     if (e.reasons.length) return e.reasons.map(r => (r === 'duplicate' ? this.say('duplicate') : r)).join(' ')
     if (this.language === 'ar' && e.arabic) return e.arabic
-    if (e.code === 'check' || (this.language === 'en' && ['wrong_code', 'code_locked', 'too_early', 'wrong_state', 'setting', 'too_many', 'number_format'].includes(e.code))) return e.message // it says more than the general text
+    if (this.language === 'en' && ['wrong_code', 'code_locked', 'too_early', 'wrong_state', 'setting', 'too_many', 'number_format'].includes(e.code)) return e.message // it says more than the general text
     const word = { sign_in: 'sign_in_wrong', comment: 'needs_comment' }[e.code] ?? e.code
     if (word === 'booked' && this.language === 'en') return e.message // it names the other record and its time
     return word in TEXTS ? this.say(word as Word) : e.message

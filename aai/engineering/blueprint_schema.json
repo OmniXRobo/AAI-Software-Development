@@ -24,8 +24,10 @@
     },
     "statements": {"type": "array", "maxItems": 5000, "items": {"$ref": "#/$defs/statement"}},
     "condition": {
-      "type": "object", "required": ["field", "op"], "additionalProperties": false,
+      "type": "object", "additionalProperties": false,
       "properties": {
+        "path": {"$ref": "#/$defs/path"}, "of": {"$ref": "#/$defs/name"}, "all": {"$ref": "#/$defs/conditions"}, "none": {"type": "boolean"},
+        "now": {"type": "object", "additionalProperties": false, "properties": {"add": {"type": "integer", "minimum": -5256000, "maximum": 5256000}, "setting": {"$ref": "#/$defs/name"}, "before": {"type": "boolean"}}},
         "field": {"$ref": "#/$defs/path"}, "op": {"enum": ["=", "!=", "<", "<=", ">", ">=", "in", "is_empty", "is_not_empty"]},
         "value": {}, "user": {"enum": ["id", "username", "org"]}, "via": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,29}[.][a-z][a-z0-9_]{0,29}$"}
       }
@@ -36,7 +38,7 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "code": {"type": "boolean"}, "fields": {"$ref": "#/$defs/names"}, "required": {"$ref": "#/$defs/names"}, "clear": {"$ref": "#/$defs/names"},
-        "stamp": {"type": "object", "additionalProperties": false, "properties": {"at": {"$ref": "#/$defs/name"}, "by": {"$ref": "#/$defs/name"}}},
+        "stamp": {"type": "object", "additionalProperties": false, "properties": {"at": {"$ref": "#/$defs/name"}, "by": {"$ref": "#/$defs/name"}, "note": {"$ref": "#/$defs/name"}}},
         "opens": {"type": "object", "required": ["before"], "additionalProperties": false,
                   "properties": {"before": {"$ref": "#/$defs/path"}, "minutes": {"type": "integer", "minimum": 0, "maximum": 525600}, "setting": {"$ref": "#/$defs/name"}}}
       }
@@ -47,14 +49,20 @@
         "key": {"$ref": "#/$defs/name"}, "table": {"$ref": "#/$defs/name"}, "match": {"type": "object", "additionalProperties": {"$ref": "#/$defs/path"}},
         "where": {"$ref": "#/$defs/conditions"}, "latest": {"$ref": "#/$defs/name"}, "valid_from": {"$ref": "#/$defs/name"}, "valid_to": {"$ref": "#/$defs/name"},
         "from": {"$ref": "#/$defs/path"}, "to": {"$ref": "#/$defs/path"}, "steps": {"$ref": "#/$defs/names"}, "above": {"$ref": "#/$defs/name"}, "above_steps": {"$ref": "#/$defs/names"},
-        "message": {"$ref": "#/$defs/text"}, "message_ar": {"$ref": "#/$defs/text"}
+        "message": {"$ref": "#/$defs/text"}, "message_ar": {"$ref": "#/$defs/text"},
+        "when": {"$ref": "#/$defs/conditions"}, "changed": {"$ref": "#/$defs/names"}, "others": {"type": "boolean"}, "only_steps": {"type": "boolean"},
+        "at_least": {"type": "integer", "minimum": 0, "maximum": 1000}, "at_most": {"type": "integer", "minimum": 0, "maximum": 1000}, "unless_none": {"$ref": "#/$defs/names"}
       }
     },
+    "people": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"creator": {"type": "boolean"}, "field": {"$ref": "#/$defs/path"}, "via": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,29}[.][a-z][a-z0-9_]{0,29}$"}}
+    },
     "move": {
-      "type": "object", "required": ["link", "action"], "additionalProperties": false,
+      "type": "object", "required": ["link"], "additionalProperties": false,
       "properties": {
         "on": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "action": {"$ref": "#/$defs/name"}, "when": {"$ref": "#/$defs/conditions"}, "every": {"$ref": "#/$defs/conditions"},
-        "unless_states": {"$ref": "#/$defs/names"}, "set": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}
+        "unless_states": {"$ref": "#/$defs/names"}, "set": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}, "set_filled": {"type": "boolean"}
       }
     }
   },
@@ -115,6 +123,7 @@
           "title": {"$ref": "#/$defs/names"}, "number": {"type": "string", "pattern": "^[A-Z]{1,8}$"},
           "scopes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/scope"}},
           "filters": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/condition"}}},
+          "own_changes": {"$ref": "#/$defs/names"},
           "bookings": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "required": ["resource", "from", "to"], "additionalProperties": false,
             "properties": {"resource": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"},
@@ -150,10 +159,11 @@
             "values": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": false,
                        "properties": {"label": {"type": "string"}, "label_ar": {"type": "string"}}}},
             "compute": {"type": "object", "required": ["op", "fields"], "additionalProperties": false,
-                        "properties": {"op": {"enum": ["multiply", "add", "subtract"]}, "fields": {"$ref": "#/$defs/names"}}},
+                        "properties": {"op": {"enum": ["multiply", "add", "subtract", "minutes"]}, "fields": {"$ref": "#/$defs/names"}}},
             "rollup": {"type": "object", "required": ["entity", "link", "fn"], "additionalProperties": false,
                        "properties": {"entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "field": {"$ref": "#/$defs/name"},
                                       "fn": {"enum": ["sum", "count"]}}},
+            "take": {"type": "object", "required": ["from"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/path"}, "always": {"type": "boolean"}}},
             "format": {"enum": ["currency", "percent", "email", "phone", "url", "multiline"]}
           }
         }
@@ -194,14 +204,26 @@
           "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "entity": {"$ref": "#/$defs/name"},
           "group_by": {"$ref": "#/$defs/name"}, "measure": {"enum": ["count", "sum", "average", "minimum", "maximum"]}, "field": {"$ref": "#/$defs/name"},
           "where": {"type": "array", "items": {"$ref": "#/$defs/condition"}}, "roles": {"$ref": "#/$defs/names"},
-          "chart": {"enum": ["bar", "table", "figure", "list"]}, "columns": {"$ref": "#/$defs/names"}, "sort": {"$ref": "#/$defs/name"}, "descending": {"type": "boolean"}, "dashboard": {"type": "boolean"}
+          "chart": {"enum": ["bar", "table", "figure", "list"]}, "columns": {"$ref": "#/$defs/names"}, "sort": {"$ref": "#/$defs/name"}, "descending": {"type": "boolean"}, "dashboard": {"type": "boolean"},
+          "on": {"$ref": "#/$defs/name"}, "by": {"enum": ["day", "month"]}, "period": {"$ref": "#/$defs/name"}
         }
       }
     },
+    "dashboards": {
+      "type": "array", "maxItems": 20,
+      "items": {"type": "object", "required": ["key", "label"], "additionalProperties": false, "properties": {"key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}}}
+    },
+    "report_filters": {"$ref": "#/$defs/names"},
+    "alerts": {
+      "type": "array", "maxItems": 50,
+      "items": {"type": "object", "required": ["key", "label", "entity", "where", "text"], "additionalProperties": false,
+                "properties": {"key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "entity": {"$ref": "#/$defs/name"}, "where": {"$ref": "#/$defs/conditions"}, "roles": {"$ref": "#/$defs/names"},
+                               "people": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/people"}}, "text": {"$ref": "#/$defs/text"}, "text_ar": {"$ref": "#/$defs/text"}}}
+    },
     "notifications": {
       "type": "array",
-      "items": {"type": "object", "required": ["event", "roles", "text"], "additionalProperties": false,
-                "properties": {"event": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][A-Za-z0-9_]*$"}, "roles": {"$ref": "#/$defs/names"},
+      "items": {"type": "object", "required": ["event", "text"], "additionalProperties": false,
+                "properties": {"event": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][A-Za-z0-9_]*$"}, "roles": {"$ref": "#/$defs/names"}, "people": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/people"}},
                                "text": {"$ref": "#/$defs/text"}, "text_ar": {"$ref": "#/$defs/text"}}}
     },
     "integrations": {

@@ -59,6 +59,10 @@ LIMIT_TABLE: dict[str, Any] = {"description": "Which records of a data limit a p
     "entity": {"type": "text", "length": 60, "required": True}, "record_id": {"type": "integer", "required": True}},
     "unique": [["member", "entity", "record_id"]]}
 
+ALERT_TABLE: dict[str, Any] = {"description": "Things that did not happen in time; an alert is open until it is closed", "fields": {
+    "name": {"type": "text", "length": 60, "required": True}, "record_id": {"type": "integer", "required": True},
+    "opened_at": {"type": "datetime", "required": True}, "closed_at": {"type": "datetime"}}, "unique": [["name", "record_id"]]}
+
 CODE_TABLE: dict[str, Any] = {"description": "Employee number and authentication code of a person; only a hash of the code is kept", "fields": {
     "member": {"type": "reference", "to": "sys_users", "required": True, "unique": True, "on_delete": "cascade"},
     "employee_no": {"type": "text", "length": 20, "required": True, "unique": True}, "code": {"type": "text", "length": 250},
@@ -87,7 +91,8 @@ def _own(entity: str, numbered: bool) -> dict[str, Any]:
 def database(bp: dict[str, Any]) -> dict[str, Any]:
     """The data model with the tables and columns that every generated application has."""
     model = {"entities": copy.deepcopy(SYSTEM_TABLES | ({"sys_limits": LIMIT_TABLE} if bp.get("data_limits") else {})
-                                       | ({"sys_codes": CODE_TABLE} if coded(bp) else {}) | ({"sys_settings": SETTING_TABLE} if bp.get("settings") else {}))}
+                                       | ({"sys_codes": CODE_TABLE} if coded(bp) else {}) | ({"sys_settings": SETTING_TABLE} if bp.get("settings") else {})
+                                       | ({"sys_alerts": ALERT_TABLE} if bp.get("alerts") else {}))}
     for name, e in bp["data_model"]["entities"].items():
         e = copy.deepcopy(e)
         e["fields"] |= _own(name, bool(bp.get("entities", {}).get(name, {}).get("number")))
@@ -135,6 +140,13 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
     if bp.get("settings"):
         out["settings"] = {k: {**_labels(s, k), "help": s.get("help", ""), "help_ar": s.get("help_ar") or s.get("help", ""), "default": s["default"],
                                "minimum": s["minimum"], "maximum": s["maximum"], "second_person": s.get("second_person", False)} for k, s in bp["settings"].items()}
+    if bp.get("dashboards"):
+        out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"])} for d in bp["dashboards"]]
+    if bp.get("report_filters"):
+        out["report_filters"] = bp["report_filters"]
+    if bp.get("alerts"):
+        out["alerts"] = [{"key": a["key"], **_labels(a, a["key"]), "entity": a["entity"], "where": a["where"], "roles": a.get("roles", []), "people": a.get("people", []),
+                          "text": a["text"], "text_ar": a.get("text_ar") or a["text"]} for a in bp["alerts"]]
     placed = {n for m in bp.get("modules", []) for n in m["entities"]}
     out["modules"] = [{"key": m["key"], **_labels(m, m["key"]), "entities": m["entities"]} for m in bp.get("modules", [])]
     if rest := [n for n in entities if n not in placed]:
@@ -151,10 +163,11 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
     out["reports"] = {r["key"]: {**_labels(r, r["key"]), "entity": r["entity"], "group_by": r.get("group_by", ""), "measure": r["measure"],
                                  "field": r.get("field", ""), "where": r.get("where", []), "roles": r.get("roles", ["*"]),
                                  "chart": r.get("chart", "bar" if r.get("group_by") else "figure"), "dashboard": r.get("dashboard", False),
-                                 **({"columns": r["columns"], "sort": r.get("sort", ""), "descending": r.get("descending", False)} if r.get("chart") == "list" else {})}
+                                 **({"columns": r["columns"], "sort": r.get("sort", ""), "descending": r.get("descending", False)} if r.get("chart") == "list" else {}),
+                                 **{k: r[k] for k in ("on", "by", "period") if r.get(k)}}
                       for r in bp.get("reports", [])}
     out["reports"] |= _standard_reports(out)
-    out["notifications"] = [{"event": x["event"], "roles": x["roles"], "text": x["text"], "text_ar": x.get("text_ar") or x["text"]}
+    out["notifications"] = [{"event": x["event"], "roles": x.get("roles", []), **({"people": x["people"]} if x.get("people") else {}), "text": x["text"], "text_ar": x.get("text_ar") or x["text"]}
                             for x in bp.get("notifications", [])]
     for name, (_, w) in flows.items():
         out["notifications"] += [{"event": f"{name}.{t}", "roles": s["notify"], "text": f"{out['entities'][name]['label']}: {blueprint.words(t)}",
@@ -220,8 +233,17 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     if x.get("checks"):
         out["checks"] = [{"where": [], "latest": "", "valid_from": "", "valid_to": "", "from": "", "to": "", "steps": [], "above_steps": [], **c,
                           "message_ar": c.get("message_ar") or c["message"], **dict(zip(("link", "above"), blueprint._above(bp["data_model"]["entities"], name, c), strict=True))} for c in x["checks"]]
+        for c in out["checks"]:
+            c.setdefault("at_least", 0 if "at_most" in c else 1)
+    if x.get("own_changes"):
+        out["own_changes"] = x["own_changes"]
+    for f, t in texts.items():
+        if t.get("take"):
+            fields[f]["take"] = {"from": t["take"]["from"], "always": t["take"].get("always", False)}
+        if paths := _paths(t.get("choices", {}).get("where", [])):  # the choices depend on these values of the form
+            fields[f]["period"] = sorted({*fields[f].get("period", []), *(p.split(".")[0] for p in paths)})
     if x.get("moves"):
-        out["moves"] = [{"on": "create", "when": [], "every": [], "unless_states": [], "set": {}, **m} for m in x["moves"]]
+        out["moves"] = [{"on": "create", "action": "", "when": [], "every": [], "unless_states": [], "set": {}, **m} for m in x["moves"]]
     if x.get("limits"):
         out["limits"] = x["limits"]
     if x.get("bookings"):  # only then, because not every back end knows them
@@ -237,6 +259,10 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             "transitions": {t: {**_word(bp, t), "from": d["from"], "to": d["to"], "roles": d["roles"], "comment": bool(d.get("comment")),
                                 "approvals": bool(d.get("approvals"))} for t, d in w["transitions"].items()}}
     return out
+
+
+def _paths(conditions: list[dict[str, Any]]) -> set[str]:
+    return {c["path"] for c in conditions if "path" in c} | {p for c in conditions for p in _paths(c.get("all", []))}
 
 
 def merged_rules(bp: dict[str, Any], entity: str) -> dict[str, dict[str, Any]]:

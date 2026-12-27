@@ -490,6 +490,180 @@ def journeys() -> dict:
                     {"key": "seats", "label": "Passengers", "entity": "trip", "measure": "sum", "field": "passengers", "group_by": "depot"}]}
 
 
+def watch() -> dict:
+    """Journeys with stops, delays and dashboards: times relative to now, counted lines, choices that look into other tables, alerts, and people who change only their own."""
+    bp = journeys()
+    tables, own = bp["data_model"]["entities"], bp["entities"]
+    planner = {op: ["planner"] for op in ("create", "update", "delete")} | {"read": ["planner", "officer"]}
+    trip, time = {"type": "reference", "to": "trip", "required": True, "on_delete": "cascade"}, {"type": "datetime", "required": True}
+    tables["depot"]["fields"]["phone"] = {"type": "text", "length": 20}
+    tables["trip"]["fields"] |= {"minutes": {"type": "integer"}, "late": {"type": "integer"}, "phone": {"type": "text", "length": 20}, "refused_because": {"type": "text", "length": 20}}
+    tables["trip"]["access"]["update"] = tables["trip"]["access"]["create"] = ["planner", "officer"]
+    tables["stop"] = {"access": planner, "fields": {"trip": trip, "starts": time, "ends": time}}
+    tables["crew"]["fields"]["duty"] = {"type": "text", "length": 10, "required": True, "values": ["first", "trainee"], "default": "first"}
+    tables["event"]["access"]["update"] = ["officer"]
+    tables["town"] = {"access": planner, "fields": {"name": {"type": "text", "length": 60, "required": True}}}
+    tables["depot_town"] = {"access": planner, "fields": {"depot": {"type": "reference", "to": "depot", "required": True}, "town": {"type": "reference", "to": "town", "required": True}}}
+    tables["trip"]["fields"]["town"] = {"type": "reference", "to": "town"}
+    bp["settings"] |= {"late_minutes": {"label": "A trip is late after", "default": 10, "minimum": 0, "maximum": 600}, "longest_minutes": {"label": "Longest trip", "default": 600, "minimum": 1, "maximum": 9999}}
+    bp["fields"]["trip"] |= {"minutes": {"compute": {"op": "minutes", "fields": ["departs", "arrives"]}}, "late": {"compute": {"op": "minutes", "fields": ["departs", "left_at"]}},
+                             "phone": {"take": {"from": "depot.phone"}}, "refused_because": {"read_only": True}}
+    licensed = [{"field": "kind", "op": "=", "path": "trip.kind"}, {"field": "last_day", "op": ">=", "path": "trip.arrives"}]
+    bp["fields"]["crew"] = {"driver": {"choices": {"where": [{"via": "licence.driver", "all": licensed}]}}}
+    own["trip"] |= {"own_changes": ["planner"], "checks": [
+        {"key": "future", "table": "trip", "match": {"id": "id"}, "where": [{"field": "departs", "op": "<", "now": {}}], "at_most": 0, "changed": ["departs"], "message": "{number}: the departure {departs} is in the past."},
+        {"key": "one_first", "table": "crew", "match": {"trip": "id"}, "where": [{"field": "duty", "op": "=", "value": "first"}], "at_least": 1, "at_most": 1, "only_steps": True, "steps": ["release"], "message": "A trip needs exactly one first driver.", "message_ar": "سائق أول واحد"},
+        {"key": "town", "table": "depot_town", "match": {"depot": "depot", "town": "town"}, "unless_none": ["depot"], "message": "{depot} does not go to {town}."}]}
+    own["trip"]["steps"]["send_back"]["stamp"] = {"note": "refused_because"}
+    own["depot"] = {"checks": [{"key": "format_stays", "table": "trip", "match": {"depot": "id"}, "at_most": 0, "changed": ["reference_format"], "message": "The format is used."}]}
+    own["stop"] = {"checks": [{"key": "apart", "table": "stop", "match": {"trip": "trip"}, "others": True, "at_most": 0, "message": "Two stops overlap.",
+                               "where": [{"field": "starts", "op": "<", "path": "ends"}, {"field": "ends", "op": ">", "path": "starts"}]}]}
+    own["crew"]["checks"].append({"key": "alone", "table": "crew", "match": {"trip": "trip"}, "when": [{"field": "duty", "op": "=", "value": "trainee"}], "others": True, "message": "A trainee is never alone."})
+    own["event"]["moves"].append({"on": "update", "link": "trip", "when": [{"field": "kind", "op": "=", "value": "departure"}], "set": {"left_at": "at"}})
+    bp["business_rules"] = {"LONG": {"name": "Longest trip", "entity": "trip", "sources": {"longest": "settings.longest_minutes"}, "logic": {
+        "inputs": {"minutes": {"type": "number", "required": False}, "longest": {"type": "number"}}, "when": {"field": "minutes", "op": ">", "other": "longest"}, "then": {"decision": "deny", "message": "The trip is too long."}}}}
+    late = [{"field": "left_at", "op": "is_empty"}, {"field": "departs", "op": "<", "now": {"setting": "late_minutes", "before": True}}]
+    bp["alerts"] = [{"key": "late", "label": "Late", "label_ar": "متأخر", "entity": "trip", "where": late, "roles": ["planner"], "people": [{"via": "crew.trip", "field": "driver.account"}],
+                     "text": "{number} should have left at {departs}.", "text_ar": "تأخرت الرحلة {number}"}]
+    bp["notifications"] = [{"event": "trip.send_back", "people": [{"creator": True}], "text": "{number} came back: {comment}"}]
+    bp["dashboards"] = [{"key": "today", "label": "Today", "roles": ["planner"]}]
+    bp["report_filters"] = ["depot"]
+    count = {"entity": "trip", "measure": "count", "dashboard": True, "on": "today"}
+    bp["reports"] += [count | {"key": "late_now", "label": "Late trips", "where": late, "period": "departs"}, count | {"key": "by_day", "label": "Trips by day", "group_by": "departs", "by": "day", "period": "departs"},
+                      count | {"key": "by_kind", "label": "By kind", "group_by": "kind"}, {"key": "towns", "label": "Towns", "entity": "town", "measure": "count", "dashboard": True, "on": "today"},
+                      count | {"key": "free_drivers", "label": "Drivers without a trip", "entity": "driver", "where": [{"via": "crew.driver", "all": [{"field": "trip.sys_state", "op": "!=", "value": "under_way"}], "none": True}]}]
+    return bp
+
+
+def test_times_lines_and_people_of_conditions_are_checked():
+    assert not blueprint.problems(watch())
+    for change, said in (
+            (lambda b: b["alerts"][0]["where"].append({"field": "kind", "op": "=", "now": {}}), "is not a date"),
+            (lambda b: b["alerts"][0]["where"][1]["now"].update(setting="nothing"), "not one of the settings"),
+            (lambda b: b["alerts"][0].update(text="{nothing} is late"), "{nothing} does not lead to a field"),
+            (lambda b: b["alerts"][0].update(people=[{"field": "departs"}]), "holds a user name"),
+            (lambda b: b["alerts"][0].update(roles=[], people=[]), "name the roles"),
+            (lambda b: b["alerts"][0]["where"].append({"field": "kind", "op": "=", "path": "kind"}), "does not lead to a field here"),
+            (lambda b: b["alerts"][0]["where"].append({"all": [{"field": "kind", "op": "=", "value": "x"}]}), "needs 'via'"),
+            (lambda b: b["alerts"][0]["where"].append({"field": "kind"}), "needs a field and op"),
+            (lambda b: b["entities"]["trip"]["checks"][2].update(unless_none=["name"]), "not one of the fields of match"),
+            (lambda b: b["entities"]["stop"].update(own_changes=["station"]), "may not change stop"),
+            (lambda b: b["fields"]["trip"]["phone"].update(take={"from": "depot.nothing"}), "of the same kind"),
+            (lambda b: b["fields"]["trip"]["late"].update(compute={"op": "minutes", "fields": ["departs", "kind"]}), "is not a time"),
+            (lambda b: b["business_rules"]["LONG"]["sources"].update(longest="settings.nothing"), "must be one of the settings"),
+            (lambda b: b["reports"][-1].update(on="nothing"), "not one of the dashboards"),
+            (lambda b: b["reports"][-1].update(by="day", group_by="name"), "can be grouped by day"),
+            (lambda b: b["reports"][-1].update(period="name"), "is not a date or a time")):
+        change(bp := watch())
+        assert any(said in p for p in blueprint.problems(bp)), (said, blueprint.problems(bp))
+    for stack in ("laravel", "spring"):
+        with pytest.raises(g.GeneratorError):
+            g.generate(watch(), stack)
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_running_application_watches_the_time(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    refused, equal = conformance.refused, conformance.equal
+    with _aspnet(tmp_path, watch(), "watch-aspnet") as app:
+        w = conformance.World(app.base)
+
+        def account(name, role):
+            status, got = w.admin.ask("POST", "users", {"username": name, "name": name, "password": conformance.PASSWORD, "must_change": False, "org": w.units["A"], "roles": [{"role": role}], "employee_no": name})
+            assert status == 200, got
+            return conformance.Client(app.base, name)
+        paula, peter, olaf, ali, stan = (account(*x) for x in (("paula", "planner"), ("peter", "planner"), ("olaf", "officer"), ("ali", "driver"), ("stan", "station")))
+        now = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
+
+        def at(minutes):
+            return (now + timedelta(minutes=minutes)).isoformat()
+
+        def failed(answer, *said):
+            refused(answer, 422, "check")
+            assert all(s in answer[1]["error"]["message"] for s in said) and len(answer[1]["error"]["reasons"]) == len(said), answer
+        north, south = (paula.new("depot", name=n, reference_format=f"{n[0]}-{{number}}", phone=p)["id"] for n, p in (("North", "111"), ("South", "222")))
+        ajman, hatta = (paula.new("town", name=n)["id"] for n in ("Ajman", "Hatta"))
+        paula.new("depot_town", depot=north, town=ajman)
+
+        def plan(c, start, end, **more):
+            return c.ask("POST", "records/trip", {"values": {"depot": north, "kind": "bus", "departs": at(start), "arrives": at(end)} | more})
+        # Relative to now, a limit from the settings, a table that limits only those it names, and all reasons at once.
+        failed(plan(paula, -5, 60, town=hatta), "N-000001: the departure 20", "North does not go to Hatta.")
+        refused(plan(paula, 5, 606), 422, "rule")
+        trip = plan(paula, 5, 125, town=ajman)[1]
+        equal([trip["values"][n] for n in ("minutes", "phone", "late")], [120, "111", None])
+        equal(plan(paula, 5, 60, depot=south, town=hatta, phone="9")[1]["values"]["phone"], "9")
+        # Each planner changes only the own trips; an officer changes all.
+        mine = peter.get("trip", trip["id"])
+        equal([mine["can"]["update"], mine["can"]["actions"], paula.get("trip", trip["id"])["can"]["update"]], [False, [], True])
+        refused(peter.ask("PUT", f"records/trip/{trip['id']}", {"version": 1, "values": {"note": "x"}}), 403)
+        refused(peter.ask("POST", "records/stop", {"values": {"trip": trip["id"], "starts": at(6), "ends": at(7)}}), 403)
+        refused(peter.act("trip", trip["id"], "release"), 403, "forbidden")
+        equal(olaf.ask("PUT", f"records/trip/{trip['id']}", {"version": 1, "values": {"note": "x"}})[0], 200)
+        # Lines are compared with each other.
+        paula.new("stop", trip=trip["id"], starts=at(20), ends=at(40))
+        paula.new("stop", trip=trip["id"], starts=at(40), ends=at(50))
+        failed(paula.ask("POST", "records/stop", {"values": {"trip": trip["id"], "starts": at(39), "ends": at(45)}}), "Two stops overlap.")
+        # A driver is offered only with a licence for this kind until the end of the trip.
+        good, no_licence = (paula.new("driver", name=n, account=a)["id"] for n, a in (("Ali", "ali"), ("Omar", "omar")))
+        day = (now + timedelta(hours=4)).date()
+        for d in (good, no_licence):
+            paula.new("fitness", driver=d, checked=str(day), result="fit")
+        paula.new("licence", driver=good, kind="bus", first_day=str(day - timedelta(days=1)), last_day=str(day + timedelta(days=1)))
+        paula.new("licence", driver=no_licence, kind="car", first_day=str(day - timedelta(days=1)), last_day=str(day + timedelta(days=1)))
+        equal(w.admin.ask("PUT", "settings/longest_minutes", {"value": 9999})[0], 200)
+        long = plan(paula, 5, 4 * 1440)[1]
+        for t, offered in ((trip, [good]), (long, [])):
+            equal([x["id"] for x in paula.ask("GET", "options/crew/driver", params={"parents": json.dumps({"trip": t["id"]})})[1]], offered)
+        crew = {"trip": trip["id"], "driver": no_licence}
+        failed(paula.ask("POST", "records/crew", {"values": crew | {"duty": "trainee"}}), "Omar has no licence", "A trainee is never alone.")
+        release = {"version": 2, "employee_no": "olaf", "code": "482913", "values": {"bay": "B7"}}
+        equal(olaf.ask("POST", "code", {"old": conformance.PASSWORD, "code": "482913"})[0], 200)
+        failed(olaf.ask("POST", f"records/trip/{trip['id']}/actions/release", release), "A trip needs exactly one first driver.")
+        line = paula.new("crew", trip=trip["id"], driver=good, duty="first")
+        # The reason of a return stays in the record, and only its creator hears of it.
+        equal(olaf.ask("POST", f"records/trip/{trip['id']}/actions/release", release)[0], 200)
+        back = olaf.ask("POST", f"records/trip/{trip['id']}/actions/send_back", {"version": 3, "comment": "The route is not clear at all."})[1]
+        equal(back["values"]["refused_because"], "The route is not cle")
+        equal([[n["message"] for n in c.ask("GET", "notes")[1]] for c in (paula, peter)], [["N-000001 came back: The route is not clear at all."], []])
+        equal(olaf.ask("POST", f"records/trip/{trip['id']}/actions/release", release | {"version": 4})[0], 200)
+        refused(paula.ask("PUT", f"records/depot/{north}", {"version": 1, "values": {"reference_format": "Z-{number}"}}), 422, "check")
+        equal(paula.ask("PUT", f"records/depot/{north}", {"version": 1, "values": {"phone": "333"}})[0], 200)
+        # Late after the minutes of the setting: one alert for each trip, for planners and the driver, until it leaves.
+        equal(ali.act("crew", line["id"], "sign")[0], 200)
+
+        def board(c, **more):
+            return c.ask("GET", "dashboard", params=more)[1]
+
+        def told(c):
+            return [n["message"] for n in c.ask("GET", "notes")[1] if "should have left" in n["message"]]
+        equal([board(paula)["alerts"], told(paula)], [[], []])
+        app.sql("UPDATE trip SET departs = ? WHERE id = ?", at(-11).replace("T", " "), trip["id"])
+        for _ in range(2):  # a second run sends nothing again
+            app.tick()
+        equal([[a["title"] for a in board(paula)["alerts"]], len(told(paula)), len(told(peter)), len(told(ali)), len(told(olaf)), len(told(stan))], [["N-000001 bus"], 1, 1, 1, 0, 0])
+        equal(paula.get("trip", trip["id"])["number"] in told(ali)[0], True)
+        # Figures, groups by day and the records behind them agree; a filter that a report does not know is named.
+        got = {r["key"]: r for r in board(paula, on="today")["reports"]}
+        equal([got["late_now"]["rows"][0]["value"], got["free_drivers"]["rows"][0]["value"], sum(int(r["value"]) for r in got["by_day"]["rows"])], ["1", "1", 3])
+        refused(olaf.ask("GET", "dashboard", params={"on": "today"}), 404)
+        local = str((now + timedelta(minutes=5, hours=4)).date())
+        some = next(r for r in got["by_day"]["rows"] if r["group"] == local)
+        behind = paula.ask("GET", "records/trip", params={"behind": json.dumps({"report": "by_day", "group": local, "scope": {}})})[1]
+        equal(str(behind["total"]), some["value"])
+        got = {r["key"]: r for r in board(paula, on="today", scope=json.dumps({"depot": south, "from": local}))["reports"]}
+        equal([got["by_kind"]["rows"], got["by_kind"]["left"], got["towns"]["left"]], [[{"group": "bus", "label": "bus", "value": "1"}], ["from"], ["depot", "from"]])
+        equal(paula.ask("GET", "records/trip", params={"behind": json.dumps({"report": "by_kind", "group": "bus", "scope": {"depot": south}})})[1]["total"], 1)
+        refused(paula.ask("GET", "reports/by_kind", params={"scope": json.dumps({"town": 1})}), 400, "filter")
+        refused(paula.ask("GET", "records/town", params={"behind": json.dumps({"report": "by_kind"})}), 404)
+        # It leaves: the alert closes by itself, and a corrected time reaches the trip.
+        event = stan.new("event", trip=trip["id"], kind="departure", at=at(3))
+        app.tick()
+        equal([board(paula)["alerts"], paula.get("trip", trip["id"])["values"]["late"]], [[], 14])
+        equal(olaf.ask("PUT", f"records/event/{event['id']}", {"version": 1, "values": {"at": at(-1)}})[0], 200)
+        equal(paula.get("trip", trip["id"])["values"]["late"], 10)
+
+
 def test_steps_checks_and_moves_name_known_things():
     assert not blueprint.problems(journeys())
     bp = journeys()
@@ -557,7 +731,7 @@ def test_the_running_application_proves_checks_and_exports(tmp_path):
             return planner.ask("POST", "records/crew", {"values": {"trip": t["id"], "driver": d}})
         got = crew(first, d1)
         refused(got, 422, "check")
-        assert got[1]["error"]["message"].startswith("Ali has no licence for bus until 20") and got[1]["error"]["message_ar"] == "لا توجد رخصة: Ali", got
+        assert got[1]["error"]["message"].startswith("Ali has no licence for bus until 20") and got[1]["error"]["reasons"][1:] == ["Ali is not eligible."] and got[1]["error"]["message_ar"].startswith("لا توجد رخصة: Ali"), got
         for d in (d1, d2):
             planner.new("licence", driver=d, kind="bus", first_day=str(today - timedelta(days=9)), last_day=str(today + timedelta(days=5)))
         refused(crew(first, d1), 422, "check")
