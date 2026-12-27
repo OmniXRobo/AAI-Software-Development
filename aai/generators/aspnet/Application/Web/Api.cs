@@ -127,7 +127,7 @@ public static class Api
 
         api.MapGet("health", (Database db) =>
         {
-            db.Rows("SELECT id FROM sys_users ORDER BY id" + db.Page(1));
+            db.Rows(new Sql("SELECT id FROM sys_users ORDER BY id").Add(db.Page(1)));
             return Json(new { status = "ok", blueprint = Definition.All.Blueprint[..12] });
         });
         api.MapPost("login", (HttpContext c, Database db, Body body) =>
@@ -209,7 +209,7 @@ public static class Api
             }
             return Json(new { tasks = records.Tasks(), reports, notes = db.Count(new Sql("FROM sys_notes WHERE member = ? AND seen = ?", person.Id, false)) });
         });
-        api.MapGet("notes", (HttpContext c, Database db) => Json(db.Rows("SELECT * FROM sys_notes WHERE member = ? ORDER BY id DESC" + db.Page(100), Of(c, db).Id).Select(n => new
+        api.MapGet("notes", (HttpContext c, Database db) => Json(db.Rows(new Sql("SELECT * FROM sys_notes WHERE member = ? ORDER BY id DESC", Of(c, db).Id).Add(db.Page(100))).Select(n => new
         {
             id = n["id"], at = Definition.Iso(n["at"]), entity = n["entity"], record_id = n["record_id"], message = n["message"], message_ar = n["message_ar"], seen = Person.Yes(n["seen"]),
         }).ToList()));

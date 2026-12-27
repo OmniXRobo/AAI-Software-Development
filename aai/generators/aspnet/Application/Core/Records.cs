@@ -327,7 +327,7 @@ public sealed partial class Records(Database db, Person person)
         {
             if (e.Workflow is null) continue;
             foreach (var r in db.Rows(new Sql($"SELECT * FROM {name} WHERE sys_waiting IS NOT NULL AND ").Add(_access.Waiting()).Add(" AND ").Add(_access.Limit(name, "read"))
-                         .Add(" ORDER BY id" + db.Page(100))))
+                         .Add(" ORDER BY id").Add(db.Page(100))))
             {
                 var p = FlowOf(r)!.Pending!;
                 if (p.By != person.Username) tasks.Add(new { entity = name, id = r["id"], title = Named(name, r), action = p.Action, by = p.By, since = p.At });
@@ -340,7 +340,7 @@ public sealed partial class Records(Database db, Person person)
     {
         Find(entity, id);
         var e = Definition.Of(entity);
-        return db.Rows("SELECT * FROM sys_audit WHERE entity = ? AND record_id = ? ORDER BY id DESC" + db.Page(500), entity, id).Select(a => (object)new
+        return db.Rows(new Sql("SELECT * FROM sys_audit WHERE entity = ? AND record_id = ? ORDER BY id DESC", entity, id).Add(db.Page(500))).Select(a => (object)new
         {
             at = Definition.Iso(a["at"]),
             username = a["username"],
