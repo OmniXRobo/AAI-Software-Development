@@ -102,6 +102,7 @@ function Answer({ reply: r, last, done, onPick, onConfirm }: { reply: Reply; las
       {last && !done && (r.picks.length > 0 || r.proposal || form) && <div className="row">
         {r.proposal && <button className="btn primary" onClick={onConfirm}><Icon name="check" />{text.say('confirm')}</button>}
         {r.picks.map((p, i) => <button key={i} className="btn" onClick={() => onPick(p)}><span dir="auto">{p.label}</span></button>)}
+        {form && <Link className="btn" to={`${form}&watch=1`}><Icon name="edit" />{text.say('guide')}</Link>}
         {form && !r.model_missing && <Link className="btn plain" to={form}>{text.say('open_form')}</Link>}
       </div>}
     </div>
@@ -140,7 +141,7 @@ export function ActionsPage() {
         setAsk({ username: said('username').toLowerCase(), result: said('result'), from: said('from'), until: said('until'), page: 1 })
       }}>
         <Labelled label={text.say('username')}>{tie => <input {...tie} name="username" autoComplete="off" />}</Labelled>
-        <Labelled label={text.say('result')}>{tie => <select {...tie} name="result"><option value="">{text.say('all_results')}</option>{['PROPOSED', 'CONFIRMED', 'REFUSED', 'ANSWERED', 'ASKED', 'UNAVAILABLE'].map(r => <option key={r} value={r}>{text.maybe(`result_${r}`)}</option>)}</select>}</Labelled>
+        <Labelled label={text.say('result')}>{tie => <select {...tie} name="result"><option value="">{text.say('all_results')}</option>{['PROPOSED', 'CONFIRMED', 'REFUSED', 'ANSWERED', 'ASKED', 'UNAVAILABLE', 'FILLED', 'STOPPED'].map(r => <option key={r} value={r}>{text.maybe(`result_${r}`)}</option>)}</select>}</Labelled>
         <Labelled label={text.say('from')}>{tie => <input {...tie} type="date" name="from" />}</Labelled>
         <Labelled label={text.say('until_day')}>{tie => <input {...tie} type="date" name="until" />}</Labelled>
         <button className="btn"><Icon name="filter" />{text.say('filter')}</button>

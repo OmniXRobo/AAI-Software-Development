@@ -14,8 +14,8 @@ export function dependents(e: Entity, changed: string): string[] {
   return found.slice(1)
 }
 
-export function Input({ entity, name, value, label = '', values, error, required, onChange }: {
-  entity: string; name: string; value: Value; label?: string; values: Values; error?: string; required?: boolean; onChange: (value: Value, label?: string) => void
+export function Input({ entity, name, value, label = '', values, error, required, now, onChange }: {
+  entity: string; name: string; value: Value; label?: string; values: Values; error?: string; required?: boolean; now?: boolean; onChange: (value: Value, label?: string) => void
 }) {
   const { meta, text } = useApp()
   const e = meta.entities[entity]!
@@ -23,7 +23,7 @@ export function Input({ entity, name, value, label = '', values, error, required
   const empty = Object.keys(f.filter_by).filter(p => values[p] === null || values[p] === undefined).map(p => (e.fields[p] ? text.label(e.fields[p]) : p))
   const help = [text.language === 'ar' ? f.help_ar : f.help, empty.length ? text.say('first_choose', { n: empty.join(', ') }) : ''].filter(Boolean).join(' ')
   const look = layoutOf(entity).fields[name]
-  const about = { label: text.label(f), help, error: error && text.wrong(error, f), required: required ?? f.required, wide: f.format === 'multiline', width: look?.width }
+  const about = { label: text.label(f), help, error: error && text.wrong(error, f), required: required ?? f.required, wide: f.format === 'multiline', width: look?.width, now }
   if (look && ['radio', 'buttons'].includes(look.widget)) return <Group {...about}><OneOf field={f} value={value} look={look.widget} onChange={onChange} /></Group>
   if (look && ['switch', 'checkbox'].includes(look.widget)) {
     // A tick has no third state: what was never answered shows as not ticked and is saved only when somebody touches it.

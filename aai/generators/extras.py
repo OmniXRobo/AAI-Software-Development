@@ -140,6 +140,8 @@ def openapi(app: dict[str, Any], version: str) -> dict[str, Any]:
     if app.get("assistant"):
         add("post", "/assistant/messages", "assistant", "Say something to the assistant, or choose one of its choices; nothing is saved", {"type": "object"}, obj(text=text, field=text, value=text, draft={"type": "object"}))
         add("post", "/assistant/confirm", "assistant", "Save the summary that the person has seen", obj(entity=text, id=number, number=text), obj(proposal=number), status="201")
+        add("post", "/assistant/fills", "assistant", "A note that the assistant filled in the form in the page, or was stopped; without the values", obj(ok={"type": "boolean"}),
+            obj(entity=text, fields={"type": "array", "items": text}, stopped={"type": "boolean"}), status="201")
         add("get", "/assistant/actions", "assistant", "What the assistant did", {"type": "object"}, query=[{"name": n, "in": "query", "schema": x} for n, x in (("username", text), ("result", text), ("from", text), ("until", text), ("page", number))])
     return {"openapi": "3.1.0", "info": {"title": app["name"], "version": version, "description": "Made by AAI from the approved blueprint. Requests with the cookie also need the header"
                                                                                                   " X-Requested-With: app when they change something."},

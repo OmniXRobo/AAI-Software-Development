@@ -349,6 +349,8 @@ public static class Api
         });
         api.MapPost("assistant/confirm", (HttpContext c, Database db, Speech speech, Body body) =>
             Json(new Assistant(db, Of(c, db), speech).Confirm(long.TryParse(Text(body, "proposal"), out var id) ? id : 0), 201));
+        api.MapPost("assistant/fills", (HttpContext c, Database db, Speech speech, Body body) => Json(new Assistant(db, Of(c, db), speech).Filled(Text(body, "entity"),
+            body.TryGetValue("fields", out var f) && f.ValueKind == JsonValueKind.Array ? f.EnumerateArray().Select(x => x.ToString()).ToList() : [], body.TryGetValue("stopped", out var s) && s.ValueKind == JsonValueKind.True), 201));
         api.MapGet("assistant/actions", (HttpContext c, Database db) =>
         {
             string Asked(string name) => c.Request.Query[name].ToString();

@@ -33,3 +33,4 @@ dialog { inline-size: min(44rem, 94vw); overflow: visible auto; } .limits { disp
 .rights-save { position: sticky; inset-block-end: 0; z-index: 2; box-shadow: 0 -4px 18px rgb(0 0 0 / .12); }
 .steps-list { display: grid; gap: .45rem; padding-inline-start: 1.4rem; margin-block: .5rem; } .lines { white-space: pre-wrap; }
 .ask { flex-wrap: nowrap; }
+.field.now { outline: 3px solid var(--main); outline-offset: .45rem; border-radius: var(--corner); }

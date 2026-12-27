@@ -26,6 +26,9 @@ const TEXTS = {
   assistant_saved: ['Saved: {n}. Nothing is submitted yet.', 'تم الحفظ: {n}. لم يُقدَّم شيء بعد.'], assistant_only: ['only choice', 'الخيار الوحيد'], assistant_assumed: ['assumed', 'مفترض'], assistant_offered: ['suggested', 'مقترح'],
   open_form: ['Open the form with these values', 'فتح النموذج بهذه القيم'], open_record: ['Open the record', 'فتح السجل'], open_list: ['Open the list: {n}', 'فتح القائمة: {n}'], result: ['Result', 'النتيجة'], request: ['Request', 'الطلب'], model: ['Model', 'النموذج'],
   until_day: ['Until', 'حتى'], all_results: ['All results', 'كل النتائج'], result_PROPOSED: ['Proposed, not confirmed', 'مقترح دون تأكيد'], result_CONFIRMED: ['Confirmed', 'مؤكد'], result_REFUSED: ['Refused', 'مرفوض'], result_ANSWERED: ['Answered', 'تمت الإجابة'],
+  guide: ['Watch it fill in the form', 'شاهد المساعد يملأ النموذج'], guide_now: ['The assistant fills in: {n} ({m} of {k})', 'المساعد يملأ: {n} ({m} من {k})'], stop: ['Stop', 'إيقاف'],
+  guide_done: ['The assistant has filled in {n} fields. Check them, then save.', 'ملأ المساعد {n} من الحقول. راجعها ثم احفظ.'], guide_stopped: ['Stopped after {n} of {m} fields. Nothing was saved.', 'توقف بعد {n} من {m} من الحقول. لم يُحفظ شيء.'],
+  result_FILLED: ['Form filled in', 'تم ملء النموذج'], result_STOPPED: ['Stopped by the person', 'أوقفه المستخدم'],
   result_ASKED: ['Asked back', 'سؤال من المساعد'], result_UNAVAILABLE: ['Model not available', 'النموذج غير متاح'],
   solved_in: ['solved in {n} by {m}', 'تم الحل في {n} بواسطة {m}'], defect_open: ['All open', 'كل المفتوحة'], defect_new: ['New', 'جديد'], defect_in_work: ['In work', 'قيد العمل'], defect_solved: ['Solved', 'تم الحل'],
   defect_confirmed: ['Confirmed', 'مؤكد'], severity_critical: ['Critical', 'حرج'], severity_high: ['High', 'مرتفع'], severity_medium: ['Medium', 'متوسط'], severity_low: ['Low', 'منخفض'],
@@ -82,10 +85,10 @@ export class Text {
     return this.language === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB'
   }
 
-  say(word: Word, values: { n?: string | number; m?: string | number } = {}): string {
+  say(word: Word, values: { n?: string | number; m?: string | number; k?: number } = {}): string {
     // In an Arabic sentence a Latin name keeps its own direction, otherwise it mixes with the date beside it.
     const own = (x: string | number = '') => (this.language === 'ar' && typeof x === 'string' && x ? `\u2068${x}\u2069` : String(x))
-    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', own(values.n)).replace('{m}', own(values.m))
+    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', own(values.n)).replace('{m}', own(values.m)).replace('{k}', own(values.k))
   }
 
   /** The word when there is one, otherwise the text itself. */

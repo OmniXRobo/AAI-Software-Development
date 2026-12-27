@@ -879,6 +879,10 @@ def test_the_running_application_watches_the_time(tmp_path):
         seen = olaf.ask("GET", "assistant/actions")[1]
         equal([seen["items"][0]["result"], "482913" in json.dumps(seen), len([x for x in seen["items"] if x["result"] == "CONFIRMED" and x["record_id"] == made["id"]])], ["REFUSED", False, 1])
         equal([paula.ask("GET", "assistant/actions")[0], ali.ask("POST", "assistant/messages", {"text": "hello"})[0]], [403, 403])
+        # What it filled in is noted by the names of the fields.
+        note = {"entity": "trip", "fields": ["depot", "passengers"], "stopped": True}
+        equal([paula.ask("POST", "assistant/fills", note)[0], ali.ask("POST", "assistant/fills", note)[0], paula.ask("POST", "assistant/fills", note | {"fields": ["4 seats"]})[0]], [201, 403, 422])
+        equal([olaf.ask("GET", "assistant/actions")[1]["items"][0][k] for k in ("request", "result")], ["depot, passengers", "STOPPED"])
 
 
 def test_steps_checks_and_moves_name_known_things():

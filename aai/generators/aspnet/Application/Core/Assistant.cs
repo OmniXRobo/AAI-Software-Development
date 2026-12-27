@@ -825,6 +825,16 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         });
     }
 
+    /// <summary>It filled in the form in the page of the person, who saves it or not. Only the names of the fields are kept, not what was in them.</summary>
+    public object Filled(string entity, List<string> fields, bool stopped)
+    {
+        if (!May(person, "use") || !Definition.All.Entities.TryGetValue(entity, out var e) || !person.Has(e.Access["create"])) throw ApiError.Forbidden();
+        if (fields.Any(f => !e.Fields.ContainsKey(f))) throw new ApiError(422, "validation", "The request is not valid.");
+        _request = string.Join(", ", fields.Distinct());
+        Log("fill", stopped ? "STOPPED" : "FILLED", entity, null, "", null);
+        return new { ok = true };
+    }
+
     // --- reasons -------------------------------------------------------------------------------------------------------------
     private Reply NotPossible(Draft d, List<string> say, Attempt tried)
     {

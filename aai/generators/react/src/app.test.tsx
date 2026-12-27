@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readAsk, START, writeAsk } from './grid'
 import { dependents } from './inputs'
@@ -249,4 +249,36 @@ test('a new record is made step by step, and what is not shown is not sent', asy
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Free' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(sent.filter(s => s.address === 'POST records/shop').map(s => s.body)).toEqual([{ values: { name: 'Corner', rent: '5' } }, { values: { name: 'Free' } }]))
+})
+
+test('the assistant fills in the form field by field, can be stopped, and never saves', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const shop: Entity = { ...place, fields: { ...place.fields, seats: { ...place.fields.rent!, type: 'integer', label: 'Seats' }, rooms: { ...place.fields.rent!, type: 'integer', label: 'Rooms' } }, screen: { ...place.screen, sections: [{ title: 'Size', title_ar: 'الحجم', columns: 2, fields: ['seats', 'rooms'] }] } }
+    answers['GET meta'] = [200, { ...meta, entities: { shop }, assistant: { use: true, see: false, entity: 'shop', examples: [] } }]
+    answers['POST assistant/fills'] = [201, { ok: true }]
+    const notes = () => sent.filter(s => s.address === 'POST assistant/fills').map(s => s.body)
+    go('/e/shop/new?seats=4&rooms=9&filled=1&watch=1')
+    const page = render(<App />)
+    await screen.findByText('The assistant fills in: Seats (1 of 2)')
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(() => vi.advanceTimersByTimeAsync(950))
+    expect((screen.getByLabelText('Seats') as HTMLInputElement).value).toBe('4')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect([(screen.getByLabelText('Rooms') as HTMLInputElement).value]).toEqual([''])
+    screen.getByText('Stopped after 1 of 2 fields. Nothing was saved.')
+    expect(notes()).toEqual([{ entity: 'shop', fields: ['seats'], stopped: true }])
+    page.unmount()
+    go('/e/shop/new?seats=4&rooms=9&filled=1&watch=1')
+    render(<App />)
+    await screen.findByText('The assistant fills in: Seats (1 of 2)')
+    await act(() => vi.advanceTimersByTimeAsync(950))
+    await act(() => vi.advanceTimersByTimeAsync(950))
+    screen.getByText('The assistant has filled in 2 fields. Check them, then save.')
+    expect([(screen.getByLabelText('Rooms') as HTMLInputElement).value, notes().at(-1)]).toEqual(['9', { entity: 'shop', fields: ['seats', 'rooms'], stopped: false }])
+    expect(sent.some(s => s.address.startsWith('POST records'))).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
 })

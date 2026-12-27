@@ -24,8 +24,9 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
   const filled = at.searchParams.has('filled')
   const more: Values = !filled ? {} : Object.fromEntries([...at.searchParams].filter(([n, v]) => (known(n, 'integer') && /^\d+$/.test(v)) || (known(n, 'datetime') && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v)))
     .map(([n, v]) => [n, known(n, 'integer') ? Number(v) : v]))
+  const watch = filled && at.searchParams.has('watch') && meta.assistant?.use ? { ...given, ...more } : undefined
   const above = filled ? undefined : Object.entries(given)[0]
-  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, given[n] ?? more[n] ?? f.default ?? (f.required && ['switch', 'checkbox'].includes(layoutOf(entity).fields[n]?.widget ?? '') ? false : null)]))
+  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, (watch ? undefined : given[n] ?? more[n]) ?? f.default ?? (f.required && ['switch', 'checkbox'].includes(layoutOf(entity).fields[n]?.widget ?? '') ? false : null)]))
   const names = useLoaded(async () => Object.fromEntries(await Promise.all(Object.entries(given).map(async ([n, id]) => {
     const to = e.fields[n]!.to
     return [n, recordTitle(meta.entities[to]!, await api<Detail>('GET', `records/${to}/${id}`), text)]
@@ -34,7 +35,7 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
     <>
       <Head title={`${text.say('add')}: ${text.label(e)}`} crumbs={[['/', text.say('home')], [`/e/${entity}`, text.plural(e)]]} />
       <Loaded of={names}>{labels => (
-        <Form entity={entity} fresh start={start} labels={labels} onCancel={() => go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}`)}
+        <Form entity={entity} fresh start={start} labels={labels} watch={watch} onCancel={() => go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}`)}
           save={async (values, key) => {
             const made = await api<Detail>('POST', `records/${entity}`, { values }, key)
             holdPage(null)
@@ -47,13 +48,13 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
 }
 
 /** The form of a record. Of an existing record it sends only what was changed. */
-export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
-  entity: string; id?: number; fresh?: boolean; start: Values; labels: Record<string, string>; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
+export function Form({ entity, id, fresh, start, labels, watch, save, onCancel }: {
+  entity: string; id?: number; fresh?: boolean; start: Values; labels: Record<string, string>; watch?: Values; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
 }) {
   const { meta, text } = useApp()
   const e = meta.entities[entity]!
   const [values, setValues] = useState(start)
-  const [names, setNames] = useState(labels)
+  const [names, setNames] = useState(watch ? {} : labels)
   const [emptied, setEmptied] = useState<string[]>([])
   const [key, setKey] = useState(intention)
   const work = useWork()
@@ -68,6 +69,7 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
     }
   }, [dirty, text])
   const change = (name: string, value: Value, label = '') => {
+    guide.stop() // whoever types takes over
     const gone = dependents(e, name).filter(n => values[n] !== null && values[n] !== undefined)
     setValues({ ...values, [name]: value === '' ? null : value, ...Object.fromEntries(gone.map(n => [n, null])) })
     setNames({ ...names, [name]: label })
@@ -82,6 +84,11 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
   const mode = e.screen.sections.length < 2 || !all.length ? 'page' : plan === 'steps' && !fresh ? 'tabs' : plan
   const [open, setOpen] = useState('')
   const at = Math.max(0, all.findIndex(s => s.at === open))
+  const guide = useGuide(entity, watch, n => setOpen(shown(entity, e, { ...values, ...watch }, true).find(s => s.fields.includes(n))?.at ?? ''), n => {
+    setValues(now => ({ ...now, [n]: watch![n]! }))
+    setNames(now => ({ ...now, [n]: labels[n] ?? '' }))
+    setKey(intention())
+  })
   const title = (s: (typeof all)[number]) => (text.language === 'ar' ? s.title_ar : s.title) || text.say('details')
   const faulty = (s: (typeof all)[number]) => s.fields.some(n => wrong[n])
   useEffect(() => { // the first part with a mistake opens, so nobody has to look for it
@@ -97,6 +104,7 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
   return (
     <form noValidate className="stack" onSubmit={s => {
       s.preventDefault()
+      if (guide.now) return
       if (!last) return forward()
       setMissing({})
       const hidden = hiddenFields(entity, e, values)
@@ -104,13 +112,15 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
       void work.run(() => save(Object.fromEntries(sent.filter(([n, v]) => e.fields[n]?.writable && (fresh ? v !== null : v !== start[n]))), key))
     }}>
       <Wrong error={work.error} entity={e} />
+      {watch && <div className="banner"><Icon name="info" /><div className="row"><p role="status" className="grow">{guide.now ? text.say('guide_now', { n: text.label(e.fields[guide.now]!), m: guide.at + 1, k: guide.of })
+        : text.say(guide.at < guide.of ? 'guide_stopped' : 'guide_done', { n: guide.at, m: guide.of })}</p>{guide.now && <button type="button" className="btn" onClick={guide.stop}>{text.say('stop')}</button>}</div></div>}
       {mode === 'tabs' && <Tabs name="part" now={all[at]!.at} onPick={setOpen} tabs={all.map(s => ({ key: s.at, label: title(s), wrong: faulty(s) }))} />}
       {mode === 'steps' && <><ol className="steps" tabIndex={0} aria-label={text.say('step', { n: at + 1, m: all.length })}>{all.map((s, i) => <li key={s.at} className={i < at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{title(s)}</li>)}</ol>
         <p role="status" className="sr">{text.say('step', { n: at + 1, m: all.length })}: {title(all[at]!)}</p></>}
       {all.map((s, i) => {
         const note = text.language === 'ar' ? s.look?.note_ar : s.look?.note
         const fields = <>{note && <p className="quiet note" dir="auto">{note}</p>}<div className={`fields c${s.columns}`}>{s.fields.map(n => (
-          <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={id ? { ...values, id } : values} error={wrong[n]} onChange={(v, label) => change(n, v, label)} />
+          <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={id ? { ...values, id } : values} error={wrong[n]} now={guide.now === n} onChange={(v, label) => change(n, v, label)} />
         ))}</div></>
         const panel = mode === 'tabs' ? { role: 'tabpanel', id: i === at ? 'part-panel' : undefined, 'aria-labelledby': `part-${s.at}` } : {}
         return (
@@ -124,10 +134,45 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
       <p role="status" className="quiet">{emptied.length > 0 && text.say('emptied', { n: emptied.map(n => text.label(e.fields[n]!)).join(', ') })}</p>
       <div className="card row end stay"><button type="button" className="btn" onClick={onCancel}>{text.say('cancel')}</button>
         {mode === 'steps' && at > 0 && <button type="button" className="btn" onClick={() => setOpen(all[at - 1]!.at)}>{text.say('previous')}</button>}
-        {last ? <button key="save" className="btn primary" aria-busy={work.busy} disabled={work.busy}><Icon name="save" />{text.say('save')}</button> : <button key="next" className="btn primary">{text.say('next')}</button>}</div>
+        {last ? <button key="save" className="btn primary" aria-busy={work.busy} disabled={work.busy || !!guide.now}><Icon name="save" />{text.say('save')}</button> : <button key="next" className="btn primary">{text.say('next')}</button>}</div>
     </form>
   )
 }
+
+/** The assistant fills in the form of the person, one field after the other, until it is done or somebody stops it. It never saves. */
+function useGuide(entity: string, watch: Values | undefined, show: (field: string) => void, fill: (field: string) => void) {
+  const { meta } = useApp()
+  const order = watch ? meta.entities[entity]!.screen.sections.flatMap(s => s.fields).filter(n => n in watch) : []
+  const [at, setAt] = useState(0)
+  const [running, setRunning] = useState(!!order.length)
+  const now = running ? order[at] : undefined
+  const told = (done: number, stopped: boolean) => void api('POST', 'assistant/fills', { entity, fields: order.slice(0, done), stopped }).catch(() => undefined) // only a note
+  useEffect(() => {
+    if (!now) return
+    show(now)
+    const wait = setTimeout(() => {
+      fill(now)
+      setAt(at + 1)
+      if (at + 1 === order.length) {
+        setRunning(false)
+        told(at + 1, false)
+      }
+    }, PACE)
+    const seen = requestAnimationFrame(() => document.querySelector('.field.now')?.scrollIntoView?.({ block: 'center' }))
+    return () => {
+      clearTimeout(wait)
+      cancelAnimationFrame(seen)
+    }
+  }, [now])
+  return {
+    now, at, of: order.length, stop: () => {
+      if (!running) return
+      setRunning(false)
+      told(at, true)
+    },
+  }
+}
+const PACE = 900 // milliseconds for a field: slow enough to follow
 
 /** A part that starts closed. A mistake in it opens it. */
 function Fold({ title, open, children }: { title: string; open: boolean; children: ReactNode }) {
