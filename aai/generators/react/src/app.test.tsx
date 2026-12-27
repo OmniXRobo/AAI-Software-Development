@@ -56,6 +56,11 @@ test('amounts keep every digit, and days and times are those of the time zone of
   const text = new Text('en', 'AED', 'Asia/Dubai')
   expect(text.show(field('decimal', 'x', { scale: 2 }), '12345678901234567.89')).toBe('12,345,678,901,234,567.89')
   expect(text.show(field('date', 'x'), '2026-12-31')).toBe('31 Dec 2026')
+  const day = (years: number, days: number) => { const d = new Date(`${localTime(new Date().toISOString().slice(0, 19), 'Asia/Dubai').slice(0, 10)}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + years); return new Date(d.getTime() + days * 86400000).toISOString().slice(0, 10) }
+  for (const [d, words] of [[day(-37, 0), '(37 years)'], [day(-37, 1), '(36 years)']] as const) expect(text.show(field('date', 'x', { format: 'birthday' }), d)).toContain(words)
+  for (const [d, words] of [[day(0, 0), '(0 days left)'], [day(0, 5), '(5 days left)'], [day(0, -1), '(ended)']] as const) expect(text.show(field('date', 'x', { format: 'expiry' }), d)).toContain(words)
+  expect(text.show(field('integer', 'x', { format: 'duration' }), 300)).toBe('5 h 0 min')
+  expect(text.daysOn('2027-01-20T18:00:00', '2027-01-20T23:00:00')).toBe(' (next day)')
   expect(text.time('2026-12-31T21:30:00')).toMatch(/1 Jan 2027.*01:30/)
   expect(localTime('2026-12-31T21:30:00', 'Asia/Dubai')).toBe('2027-01-01T01:30')
   for (const zone of ['Asia/Dubai', 'Europe/Berlin', 'America/New_York', 'UTC']) {

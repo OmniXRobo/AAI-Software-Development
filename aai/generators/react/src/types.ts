@@ -7,7 +7,7 @@ export interface Choice extends Labels { value: Value }
 export interface Field extends Labels {
   type: 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'reference'
   help: string; help_ar: string; required: boolean; length: number; min: Value; max: Value; precision: number; scale: number
-  values: Choice[]; default: Value; to: string; cascade: boolean; filter_by: Record<string, string>; period?: string[]; format: string; writable: boolean
+  values: Choice[]; default: Value; to: string; cascade: boolean; filter_by: Record<string, string>; period?: string[]; after?: string; format: string; writable: boolean
 }
 export interface Section { title: string; title_ar: string; columns: number; fields: string[] }
 export interface Entity extends Labels {
@@ -42,6 +42,7 @@ export interface Detail extends Row {
   pending: Pending | null
   history: { at: string; actor: string; action: string; from: string; to: string; comment: string }[]
   warnings?: { message: string }[]
+  notices?: { label: string; label_ar: string; title: string; from: string; to: string }[]
   hidden?: boolean
   left_out?: { entity: string; title: string; message: string; message_ar: string }[]
 }

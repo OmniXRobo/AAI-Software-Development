@@ -152,7 +152,9 @@
           "bookings": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "required": ["resource", "from", "to"], "additionalProperties": false,
             "properties": {"resource": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"},
-                           "free_states": {"$ref": "#/$defs/names"}, "draft_states": {"$ref": "#/$defs/names"}, "gap_minutes": {"type": "integer", "minimum": 0, "maximum": 10080}, "gap_setting": {"$ref": "#/$defs/name"}}}},
+                           "free_states": {"$ref": "#/$defs/names"}, "draft_states": {"$ref": "#/$defs/names"}, "gap_minutes": {"type": "integer", "minimum": 0, "maximum": 10080}, "gap_setting": {"$ref": "#/$defs/name"},
+                           "over": {"type": "object", "required": ["label", "text"], "additionalProperties": false, "properties": {
+                             "label": {"type": "string"}, "label_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}, "people": {"type": "array", "items": {"$ref": "#/$defs/people"}}, "text": {"type": "string"}, "text_ar": {"type": "string"}}}}}},
           "number_by": {"type": "object", "required": ["link", "format"], "additionalProperties": false, "properties": {"link": {"$ref": "#/$defs/name"}, "format": {"$ref": "#/$defs/name"}}},
           "steps": {"type": "object", "additionalProperties": {"$ref": "#/$defs/step"}},
           "checks": {"type": "array", "maxItems": 30, "items": {"$ref": "#/$defs/check"}},
@@ -190,7 +192,7 @@
                                       "fn": {"enum": ["sum", "count"]}}},
             "take": {"type": "object", "required": ["from"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/path"}, "always": {"type": "boolean"}}},
             "numbered": {"$ref": "#/$defs/name"},
-            "format": {"enum": ["currency", "percent", "email", "phone", "url", "multiline"]}
+            "format": {"enum": ["currency", "percent", "email", "phone", "url", "multiline", "birthday", "expiry", "duration"]}
           }
         }
       }

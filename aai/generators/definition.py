@@ -290,9 +290,12 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
         out["limits"] = x["limits"]
     if x.get("bookings"):  # only then, because not every back end knows them
         out["bookings"] = [{"resource": b["resource"], "from": b["from"], "to": b["to"], "period_of": b.get("period_of", ""), "free_states": b.get("free_states", []),
-                            "draft_states": b.get("draft_states", []), "gap_minutes": b.get("gap_minutes", 0), **({"gap_setting": b["gap_setting"]} if b.get("gap_setting") else {})} for b in x["bookings"]]
+                            "draft_states": b.get("draft_states", []), "gap_minutes": b.get("gap_minutes", 0), **({"gap_setting": b["gap_setting"]} if b.get("gap_setting") else {}),
+                            **({"over": {"label_ar": b["over"]["label"], "roles": [], "people": [], "text_ar": b["over"]["text"], **b["over"]}} if b.get("over") else {})} for b in x["bookings"]]
         for b in out["bookings"]:  # the form asks again for free ones when these values change
             fields[b["resource"]]["period"] = sorted({*fields[b["resource"]].get("period", []), *([b["period_of"]] if b["period_of"] else [b["from"], b["to"]])})
+            if not b["period_of"]:
+                fields[b["to"]]["after"] = b["from"]
     if flow:
         w = flow[1]
         out["workflow"] = {

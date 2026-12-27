@@ -1,10 +1,14 @@
 # Known limitations
 
-## After version 2.1.0
+## Version 2.2.0
+
+* `install-test-server.ps1` is for a test with ASP.NET Core and SQL Server. HTTPS and access from other computers are set up by a person.
+* Dashboards, alerts, defects, the manual, rights of roles that administrators change, and the assistant are generated only with ASP.NET Core and are written in the blueprint. The Application Designer has no form for them. They were tested on SQLite and SQL Server 2022, not on PostgreSQL.
+* The assistant works without a language model from fixed words. With one, it was tried by hand only (Qwen 3.5 9B without a graphics card: right in English and Arabic, 35 to 40 seconds for a sentence). The first analysis of a defect by that model ran out of time, so the fixed rules answered.
 
 * SQL Server is generated only with ASP.NET Core, and was tested with SQL Server 2022 on Linux and .NET 10. Windows sign-in to SQL Server is written but was not tested.
 * Settings, authentication codes, checks in other tables, steps that move the record above, own number formats, list reports and PDF files are generated only with ASP.NET Core and are written in the blueprint, not in the Application Designer. When a field is renamed there, paths such as `trip.vehicle` do not follow; the check of the blueprint names them.
-* The offline .NET package does not hold the libraries for PDF files (SkiaSharp, HarfBuzz) yet. PDF export was tested on Linux, not on Windows.
+* The offline .NET package does not hold the libraries for PDF files (SkiaSharp, HarfBuzz) yet.
 * Limiting people to chosen records (`data_limits`) is generated only with ASP.NET Core and is written in the blueprint, not in the Application Designer. A substitute gets the roles of the other person, not the data limits. Names of records outside the limits can still be read where a visible record refers to them.
 * Refusing overlapping bookings (`bookings` in the blueprint) is generated only with ASP.NET Core. The Application Designer has no form for it yet; it is written in the blueprint. It was tested on SQLite and SQL Server 2022, not on PostgreSQL.
 * The offline .NET package (`tools/dotnet_packages.lock`) does not hold Microsoft.Data.SqlClient 7.1 and its parts yet, and holds the .NET 8 SDK. A computer without internet cannot build an

@@ -50,8 +50,13 @@ public static class Auth
             if (u is not null && !locked)
             {
                 db.Run("UPDATE sys_users SET failures = failures + 1 WHERE id = ?", u["id"]);
-                db.Run("UPDATE sys_users SET failures = 0, locked_until = ? WHERE id = ? AND failures >= ?", Definition.Stored(Definition.Now(60L * Preferences.Of(db, "sign_in_lock_minutes", 15))), u["id"],
-                    (long)Preferences.Of(db, "sign_in_attempts", 5));
+                var shut = db.Run("UPDATE sys_users SET failures = 0, locked_until = ? WHERE id = ? AND failures >= ?", Definition.Stored(Definition.Now(60L * Preferences.Of(db, "sign_in_lock_minutes", 15))), u["id"],
+                    (long)Preferences.Of(db, "sign_in_attempts", 5)) == 1;
+                foreach (var a in shut ? db.Rows("SELECT id FROM sys_users WHERE admin = ? AND active = ?", true, true) : [])
+                {
+                    db.Run("INSERT INTO sys_notes (member, at, entity, record_id, message, message_ar, seen) VALUES (?, ?, 'sys_users', ?, ?, ?, ?)", a["id"], Definition.Stored(Definition.Now()), u["id"],
+                        $"The account {u["username"]} is locked after wrong passwords.", $"تم قفل الحساب {u["username"]} بعد إدخال كلمات مرور خاطئة.", false);
+                }
             }
             Audited(db, username.Length > 60 ? username[..60] : username, "sign_in_failed");
             throw new ApiError(401, "sign_in", "User name or password is wrong, or the account is locked for some minutes.");

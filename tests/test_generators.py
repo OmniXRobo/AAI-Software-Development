@@ -235,11 +235,13 @@ def fleet() -> dict:
             "vehicle": table(code=text), "driver": table(name=text),
             "trip": table(place=text, vehicle={"type": "reference", "to": "vehicle"}, departs=time, arrives=time),
             "crew": table(trip={"type": "reference", "to": "trip", "required": True, "on_delete": "cascade"}, driver={"type": "reference", "to": "driver", "required": True}),
-            "workshop": table(vehicle={"type": "reference", "to": "vehicle", "required": True}, begins=time, ends=time)}},
+            "workshop": table(vehicle={"type": "reference", "to": "vehicle", "required": True}, begins=time, ends=time),
+            "leave": table(driver={"type": "reference", "to": "driver", "required": True}, begins=time, ends=time, note={"type": "text", "length": 40})}},
         "entities": {
             "trip": {"number": "TRP", "bookings": [{"resource": "vehicle", "from": "departs", "to": "arrives", "free_states": ["cancelled"], "draft_states": ["draft"]}]},
             "crew": {"bookings": [{"resource": "driver", "from": "departs", "to": "arrives", "period_of": "trip", "free_states": ["cancelled"], "draft_states": ["draft"], "gap_minutes": 30}]},
-            "workshop": {"bookings": [{"resource": "vehicle", "from": "begins", "to": "ends"}]}},
+            "workshop": {"bookings": [{"resource": "vehicle", "from": "begins", "to": "ends"}]},
+            "leave": {"bookings": [{"resource": "driver", "from": "begins", "to": "ends", "over": {"label": "Driver not available", "people": [{"creator": True}], "text": "{number}: a driver is away."}}]}},
         "workflows": {"trip_flow": {"entity": "trip", "initial": "draft", "states": {"draft": {}, "planned": {}, "cancelled": {"final": True}}, "transitions": {
             "plan": {"from": ["draft"], "to": "planned", "roles": ["planner"]}, "cancel": {"from": ["draft", "planned"], "to": "cancelled", "roles": ["planner"]}}}}}
 
@@ -285,7 +287,8 @@ def test_the_running_application_gives_a_vehicle_and_a_driver_once(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     with _aspnet(tmp_path, fleet(), "fleet-aspnet") as app:
         refused = conformance.refused
-        c = conformance.World(app.base).person("planner1", "A-SALES", "planner")
+        w = conformance.World(app.base)
+        c = w.person("planner1", "A-SALES", "planner")
         bus, van = (c.new("vehicle", code=x)["id"] for x in ("BUS-1", "VAN-1"))
         ali, omar = (c.new("driver", name=x)["id"] for x in ("Ali", "Omar"))
 
@@ -327,6 +330,18 @@ def test_the_running_application_gives_a_vehicle_and_a_driver_once(tmp_path):
         assert c.act("trip", late, "plan")[0] == 200
         now = c.get("trip", late)
         refused(c.ask("PUT", f"records/trip/{late}", {"version": now["version"], "values": {"departs": "2027-01-20T14:10:00"}}), 409, "booked")
+        # Leave may lie over a planned trip, after a question; its people are told. The other way round it is refused.
+        dana, away = w.person("planner2", "A-SALES", "planner"), {"driver": omar, "begins": "2027-01-20T14:00:00", "ends": "2027-01-20T15:00:00"}
+        got = dana.ask("POST", "records/leave", {"values": away})
+        refused(got, 409, "confirm")
+        assert "TRP-" in got[1]["error"]["message"] and dana.ask("GET", "records/leave")[1]["total"] == 0, got
+        status, made = dana.ask("POST", "records/leave", {"values": away, "confirm": True})
+        assert status == 201 and [n["label"] for n in c.get("trip", late)["notices"]] == ["Driver not available"]
+        assert [n["message"] for n in c.ask("GET", "notes")[1]] == [f"{c.get('trip', late)['number']}: a driver is away."]
+        assert dana.ask("PUT", f"records/leave/{made['id']}", {"version": 1, "values": {"note": "Family"}})[0] == 200, "no question when the time stays"
+        refused(dana.ask("PUT", f"records/leave/{made['id']}", {"version": 2, "values": {"ends": "2027-01-20T15:01:00"}}), 409, "confirm")
+        status, others = c.ask("GET", "options/crew/driver/others", params={"parents": json.dumps({"trip": trip("14:40", "14:50")["id"]})})
+        assert status == 200 and {x["label"]: [t["from"] for t in x["taken"]] for x in others}["Omar"] == ["2027-01-20T14:00:00", "2027-01-20T14:30:00"], others
         # A cancelled trip gives everything back.
         assert c.act("trip", first, "cancel")[0] == 200 and c.act("trip", draft, "plan")[0] == 200
         # Many at the same moment: exactly one gets the vehicle, each time.
@@ -640,7 +655,8 @@ def test_the_running_application_watches_the_time(tmp_path):
         def failed(answer, *said):
             refused(answer, 422, "check")
             assert all(s in answer[1]["error"]["message"] for s in said) and len(answer[1]["error"]["reasons"]) == len(said), answer
-        north, south = (paula.new("depot", name=n, reference_format=f"{n[0]}-{{number}}", phone=p)["id"] for n, p in (("North", "111"), ("South", "222")))
+        year = (now + timedelta(hours=4)).year
+        north, south = (paula.new("depot", name=n, reference_format=f"{n[0]}-{{year}}-{{number}}", phone=p)["id"] for n, p in (("North", "111"), ("South", "222")))
         equal(paula.ask("PUT", f"records/depot/{south}", {"version": 1, "values": {"name_ar": "الجنوب"}})[0], 200)
         ajman, hatta = (paula.new("town", name=n)["id"] for n in ("Ajman", "Hatta"))
         paula.new("depot_town", depot=north, town=ajman)
@@ -648,13 +664,13 @@ def test_the_running_application_watches_the_time(tmp_path):
         def plan(c, start, end, **more):
             return c.ask("POST", "records/trip", {"values": {"depot": north, "kind": "bus", "departs": at(start), "arrives": at(end)} | more})
         # Relative to now, a limit from the settings, a table that limits only those it names, and all reasons at once.
-        failed(plan(paula, -5, 60, town=hatta), "N-000001: the departure 20", "North does not go to Hatta.")
+        failed(plan(paula, -5, 60, town=hatta), f"N-{year}-000001: the departure 20", "North does not go to Hatta.")
         refused(plan(paula, 5, 606), 422, "rule")
         trip = plan(paula, 5, 125, town=ajman)[1]
         equal([trip["values"][n] for n in ("minutes", "phone", "late")], [120, "111", None])
         equal(plan(paula, 5, 60, depot=south, town=hatta, phone="9")[1]["values"]["phone"], "9")
         # A format that could give the same number twice is refused.
-        for form, code in (("N-{number}", "duplicate"), ("X-{year}", "number_format"), ("X-{month}-{number}", "number_format")):
+        for form, code in (("N-{year}-{number}", "duplicate"), ("X-{number}", "number_format"), ("X-{year}", "number_format"), ("X-{month}-{number}", "number_format")):
             refused(paula.ask("PUT", f"records/depot/{south}", {"version": 2, "values": {"reference_format": form}}), 422, "validation", reference_format=code)
         # An administrator gives a right and takes it again: it counts with the next request, conflicting duties need a reason, and the log keeps it.
         rights = lambda role, **more: w.admin.ask("PUT", f"roles/{role}", more)  # noqa: E731
@@ -763,9 +779,9 @@ def test_the_running_application_watches_the_time(tmp_path):
         equal(olaf.ask("POST", f"records/trip/{trip['id']}/actions/release", release)[0], 200)
         back = olaf.ask("POST", f"records/trip/{trip['id']}/actions/send_back", {"version": 3, "comment": "The route is not clear at all."})[1]
         equal(back["values"]["refused_because"], "The route is not cle")
-        equal([[n["message"] for n in c.ask("GET", "notes")[1]] for c in (paula, peter)], [["N-000001 came back: The route is not clear at all."], []])
+        equal([[n["message"] for n in c.ask("GET", "notes")[1]] for c in (paula, peter)], [[f"N-{year}-000001 came back: The route is not clear at all."], []])
         equal(olaf.ask("POST", f"records/trip/{trip['id']}/actions/release", release | {"version": 4})[0], 200)
-        refused(paula.ask("PUT", f"records/depot/{north}", {"version": 1, "values": {"reference_format": "Z-{number}"}}), 422, "check")
+        refused(paula.ask("PUT", f"records/depot/{north}", {"version": 1, "values": {"reference_format": "Z-{year}-{number:4}"}}), 422, "check")
         equal(paula.ask("PUT", f"records/depot/{north}", {"version": 1, "values": {"phone": "333"}})[0], 200)
         # Late after the minutes of the setting: one alert for each trip, for planners and the driver, until it leaves.
         equal(ali.act("crew", line["id"], "sign")[0], 200)
@@ -793,7 +809,7 @@ def test_the_running_application_watches_the_time(tmp_path):
         app.sql("UPDATE trip SET departs = ? WHERE id = ?", at(-11).replace("T", " "), trip["id"])
         for _ in range(2):  # a second run sends nothing again
             app.tick()
-        equal([[a["title"] for a in board(paula)["alerts"]], len(told(paula)), len(told(peter)), len(told(ali)), len(told(olaf)), len(told(stan))], [["N-000001 bus"], 1, 1, 1, 0, 0])
+        equal([[a["title"] for a in board(paula)["alerts"]], len(told(paula)), len(told(peter)), len(told(ali)), len(told(olaf)), len(told(stan))], [[f"N-{year}-000001 bus"], 1, 1, 1, 0, 0])
         equal(paula.get("trip", trip["id"])["number"] in told(ali)[0], True)
         # Figures, groups by day and the records behind them agree; a filter that a report does not know is named.
         got = {r["key"]: r for r in board(paula, on="today")["reports"]}
@@ -815,6 +831,10 @@ def test_the_running_application_watches_the_time(tmp_path):
         refused(paula.ask("GET", "reports/late_now", params={"scope": json.dumps({"at": "noon"})}), 400, "filter")
         for scope, count in (({}, "1"), ({"to": "2001-01-01"}, "0")):
             equal([(x["label"], x["value"]) for x in paula.ask("GET", "reports/by_driver", params={"scope": json.dumps(scope)})[1]["rows"]], [("Ali", count)])
+        with pytest.raises(Exception, match="does not change"):
+            app.sql("UPDATE sys_audit SET at = at")
+        engine = os.environ.get("AAI_REAL_DB", "")
+        app.sql({"sqlsrv": "DROP TRIGGER sys_audit_stays", "pgsql": "DROP TRIGGER sys_audit_stays ON sys_audit"}.get(engine, "DROP TRIGGER sys_audit_stays_update"))
         app.sql("UPDATE sys_audit SET at = ? WHERE entity = 'trip' AND record_id = ? AND action = 'create'", at(-3 * 1440).replace("T", " "), long["id"])
         since = str((now + timedelta(hours=4) - timedelta(days=1)).date())
         mine = [x for x in paula.ask("GET", "reports/days", params={"scope": json.dumps({"from": since})})[1]["rows"] if x["group"] == long["id"]]
@@ -928,7 +948,7 @@ def test_the_running_application_proves_checks_and_exports(tmp_path):
         for c, code in ((officer, "482913"), (planner, "570261")):
             equal(c.ask("POST", "code", {"old": conformance.PASSWORD, "code": code})[0], 200)
         # Numbers by the format of the depot, counted for each depot.
-        hpt, sal = (planner.new("depot", name=n, reference_format=f)["id"] for n, f in (("Heavy", "HPT-{year}-{number}"), ("Saloon", "SAL-{number}")))
+        hpt, sal = (planner.new("depot", name=n, reference_format=f)["id"] for n, f in (("Heavy", "HPT-{year}-{number}"), ("Saloon", "SAL-{year}-{number:4}")))
         refused(planner.ask("POST", "records/depot", {"values": {"name": "Broken", "reference_format": "X"}}), 422, "validation", reference_format="number_format")
         now = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
 
@@ -939,10 +959,10 @@ def test_the_running_application_proves_checks_and_exports(tmp_path):
             return planner.new("trip", depot=depot, kind="bus", departs=at(start), arrives=at(end), **more)
         first, other, third = trip(hpt, 0.5, 3, passengers=40, note="=1+1"), trip(sal, 100, 103, passengers=4), trip(hpt, 200, 203, passengers=30, note="ملاحظة عن HPT 12")
         year = (now + timedelta(hours=4)).year
-        equal([first["number"], other["number"], third["number"]], [f"HPT-{year}-000001", "SAL-000001", f"HPT-{year}-000002"])
+        equal([first["number"], other["number"], third["number"]], [f"HPT-{year}-000001", f"SAL-{year}-0001", f"HPT-{year}-000002"])
         with ThreadPoolExecutor(6) as pool:
             made = [x["number"] for x in pool.map(lambda i: trip(sal, 300 + i, 301 + i), range(6))]
-        equal(sorted(made), [f"SAL-{i:06d}" for i in range(2, 8)], "numbers of trips made at the same moment")
+        equal(sorted(made), [f"SAL-{year}-{i:04d}" for i in range(2, 8)], "numbers of trips made at the same moment")
         # A driver needs a licence for this kind on every day, and the newest fitness must be good.
         d1, d2 = (planner.new("driver", name=n, account=a)["id"] for n, a in (("Ali", "ali"), ("Omar", "omar")))
         today = (now + timedelta(hours=4)).date()

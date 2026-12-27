@@ -303,6 +303,22 @@ public sealed class Database(Settings settings) : IDisposable
             });
         }
         if (settings.Engine == Engine.SqlServer) Quick(true);
+        Keep();
+    }
+
+    /// <summary>The database itself refuses to change or remove an entry of the log, also for the account of the application.</summary>
+    private void Keep()
+    {
+        const string Told = "An entry of the log does not change.";
+        string[] make = settings.Engine switch
+        {
+            Engine.SqlServer => [$"IF OBJECT_ID('sys_audit_stays') IS NULL EXEC('CREATE TRIGGER sys_audit_stays ON sys_audit AFTER UPDATE, DELETE AS IF EXISTS (SELECT 1 FROM deleted) BEGIN; THROW 51000, ''{Told}'', 1; END')"],
+            Engine.Postgres => [$"CREATE OR REPLACE FUNCTION sys_audit_stays() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '{Told}'; END $$",
+                "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'sys_audit_stays' AND tgrelid = 'sys_audit'::regclass) THEN "
+                + "CREATE TRIGGER sys_audit_stays BEFORE UPDATE OR DELETE ON sys_audit FOR EACH ROW EXECUTE FUNCTION sys_audit_stays(); END IF; END $$"],
+            _ => [.. new[] { "UPDATE", "DELETE" }.Select(x => $"CREATE TRIGGER IF NOT EXISTS sys_audit_stays_{x.ToLowerInvariant()} BEFORE {x} ON sys_audit BEGIN SELECT RAISE(ABORT, '{Told}'); END")],
+        };
+        foreach (var text in make) Run(text);
     }
 
     /// <summary>Indexes that keep SQL Server quick with many records: by columns for the tables of the reports, only the waiting records for the tasks of a person,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
@@ -272,7 +273,7 @@ SERVER = {
     "aspnet": """The server needs the ASP.NET Core Runtime (8 or 10, the one that built it) and the folder `backend/out`. Build it on the kind of system it will run on: a Windows server needs a build made on Windows, because of the time zones. It brings its own web server.
 
 - Set the variables below in the environment of the service.
-- Windows: `sc.exe create` with `dotnet Application.dll`, or IIS with the ASP.NET Core Module and the folder `backend/out`. Linux: a systemd service with its own user.
+- Windows: WINDOWS_SERVICE Linux: a systemd service with its own user.
 - The regular job runs inside the program every 15 minutes.""",
 }
 
@@ -307,6 +308,21 @@ The collation compares texts exactly, so `A1` and `a1` are two codes. With snaps
 makes and changes its tables itself. With Windows sign-in, create the login from the service account instead and leave `DB_USERNAME` empty."""
 
 
+def _windows(sqlserver: bool) -> str:
+    if not sqlserver:  # without the package for services, sc.exe would stop the program after 30 seconds
+        return "IIS with the ASP.NET Core Module and the folder `backend/out`, or a task of the Task Scheduler that runs `dotnet Application.dll` at the start of Windows with an account of its own."
+    return ("the program can run as a Windows service, or in IIS with the ASP.NET Core Module. `scripts/install-test-server.ps1` installs a TEST beside other programs: an own SQL Server Express, the database and the service. "
+            "Build for it with `dotnet publish backend/Application -c Release -r win-x64 --self-contained true -o backend/out`, start it with `-Check` first, and read its first lines.")
+
+
+def _test_server(bp: dict[str, Any], slug: str) -> str:
+    from .aspnet import COLLATION
+    short = ("".join(w[0] for w in slug.split("_")) or "app").upper()[:10] + "TEST"
+    title = str(bp["project"]["name"]).translate({ord(c): None for c in "\"`$\r\n"})
+    text = (Path(__file__).parent / "windows_test_server.ps1").read_text(encoding="utf-8")
+    return text.replace("COLLATION", COLLATION).replace("SLUG", slug).replace("TITLE", title).replace("'NAME'", f"'{short}'").replace("C:\\NAME", f"C:\\{short}")
+
+
 def deployment(stack: str, slug: str, sqlserver: bool = False, assistant: bool = False) -> str:
     s = STACKS[stack]
     return f"""# Putting it into use
@@ -319,7 +335,7 @@ The application makes its tables itself at the start and brings them to the pres
 
 ## 2. Program
 
-{SERVER[stack]}
+{SERVER[stack].replace('WINDOWS_SERVICE', _windows(sqlserver))}
 
 ## 3. Settings
 
@@ -501,4 +517,5 @@ def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dic
         "docs/ACCESS.md": access(app, bp), "docs/DATA.md": data(bp), "docs/WORKFLOWS.md": flows(app, bp), "docs/REQUIREMENTS.md": traces(app, bp, stack), "docs/USER_GUIDE.md": guide(app, bp),
         "docs/aai/run.json": json.dumps(run, indent=1) + "\n", "docs/aai/access_matrix.json": json.dumps(rules, indent=1) + "\n",
         "scripts/backup.sh": (_for_sql_server(BACKUP_SH) if sqlserver else BACKUP_SH).replace("SLUG", slug).replace("STORAGE}", storage + "}"), "scripts/backup.ps1": (_for_sql_server(BACKUP_PS1) if sqlserver else BACKUP_PS1).replace("SLUG", slug).replace("'STORAGE'", f"'{storage}'"),
+        **({"scripts/install-test-server.ps1": _test_server(bp, slug)} if sqlserver else {}),
         **{f"tests/load/{k}.jmx": jmx(app, k) for k in LOADS}}
