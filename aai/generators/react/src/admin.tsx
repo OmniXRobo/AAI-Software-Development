@@ -3,7 +3,7 @@ import { api } from './api'
 import { Dialog, Failure, Head, Icon, Labelled, Loaded, useLoaded, useWork } from './parts'
 import { localTime, useApp, utcTime, type Word } from './text'
 
-interface User { id: number; username: string; name: string; active: boolean; admin: boolean; org: number | null; roles: { role: string; until: string | null; granted_by: string }[]; limits?: Record<string, number[]> }
+interface User { id: number; username: string; name: string; active: boolean; admin: boolean; org: number | null; roles: { role: string; until: string | null; granted_by: string }[]; limits?: Record<string, number[]>; employee_no?: string; code?: boolean }
 interface Limit { entity: string; plural: string; plural_ar: string; required: boolean; above: string[]; items: { id: number; label: string; above: Record<string, number | null> }[] }
 interface Unit { id: number; kind: string; code: string; name: string; name_ar: string; parent: number | null }
 
@@ -67,7 +67,7 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
         const body = {
           username: data.get('username'), name: data.get('name'), org: data.get('org') ? Number(data.get('org')) : null, active: data.has('active'), admin: data.has('admin'), password: data.get('password'),
           roles: Object.entries(roles).map(([role, until]) => ({ role, until: until ? utcTime(until, text.timezone) : null })),
-          ...(meta.limited ? { limits } : {}),
+          ...(meta.limited ? { limits } : {}), ...(meta.codes ? { employee_no: data.get('employee_no'), clear_code: data.has('clear_code') } : {}),
         }
         void work.run(async () => onClose(await api<User[]>(user ? 'PUT' : 'POST', user ? `users/${user.id}` : 'users', body)))
       }}>
@@ -77,6 +77,8 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
           <Labelled label={text.say('name')} required error={wrong('name')}>{tie => <input {...tie} name="name" dir="auto" maxLength={120} defaultValue={user?.name} />}</Labelled>
           <Labelled label={text.say('unit')} error={wrong('org')}>{tie => <select {...tie} name="org" defaultValue={user?.org ?? ''}><option value="">–</option>{units.map(u => <option key={u.id} value={u.id}>{named(u)}</option>)}</select>}</Labelled>
           <Labelled label={text.say('password')} required={!user} help={text.say(user ? 'password_optional' : 'password_help')} error={wrong('password')}>{tie => <input {...tie} name="password" type="password" autoComplete="new-password" />}</Labelled>
+          {meta.codes && <Labelled label={text.say('employee_no')} error={wrong('employee_no')}>{tie => <input {...tie} name="employee_no" autoComplete="off" maxLength={20} defaultValue={user?.employee_no} />}</Labelled>}
+          {user?.code && <label className="check"><input type="checkbox" name="clear_code" />{text.say('clear_code')}</label>}
           <label className="check"><input type="checkbox" name="active" defaultChecked={user?.active ?? true} />{text.say('active')}</label>
           <label className="check"><input type="checkbox" name="admin" defaultChecked={user?.admin ?? false} />{text.say('admin')}</label>
           <fieldset className="wide"><legend>{text.say('roles')}</legend>{Object.entries(meta.roles).map(([k, r]) => (
@@ -216,6 +218,7 @@ export function AccountPage() {
     <>
       <Head title={text.say('account')} note={<span dir="auto">{meta.person.name}</span>} crumbs={[['/', text.say('home')]]} />
       <div className="cols"><section className="card stack"><h2>{text.say('change_password')}</h2><PasswordForm onDone={() => tell(text.say('saved'))} /></section>
+      {meta.codes && <CodeForm />}
       <section className="card stack"><h2>{text.say('substitute')}</h2><p>{text.say('substitute_help')}</p>
         <form className="stack" onSubmit={e => {
           e.preventDefault()
@@ -234,5 +237,72 @@ export function AccountPage() {
         </form>
       </section></div>
     </>
+  )
+}
+
+/** Everybody sets the own authentication code. The page never shows one. */
+function CodeForm() {
+  const { meta, text, tell } = useApp()
+  const [has, setHas] = useState(meta.has_code)
+  const work = useWork()
+  return (
+    <section className="card stack"><h2>{text.say('auth_code')}</h2><p>{text.say(has ? 'code_is_set' : 'code_not_set')}</p>
+      <form className="stack" onSubmit={e => {
+        e.preventDefault()
+        const form = e.currentTarget
+        const data = new FormData(form)
+        void work.run(async () => {
+          await api('POST', 'code', { old: data.get('old'), code: data.get('code') })
+          form.reset()
+          setHas(true)
+          tell(text.say('saved'))
+        })
+      }}>
+        <Labelled label={text.say('old_password')} required error={work.error?.fields.old && text.say('invalid')}>{tie => <input {...tie} name="old" type="password" autoComplete="current-password" />}</Labelled>
+        <Labelled label={text.say('auth_code_new')} required help={text.say('auth_code_help')} error={work.error?.fields.code && text.refusal(work.error)}>{tie => <input {...tie} name="code" type="password" inputMode="numeric" autoComplete="off" maxLength={12} />}</Labelled>
+        {!Object.keys(work.error?.fields ?? {}).length && <Failure error={work.error} />}
+        <button className="btn primary" disabled={work.busy}>{text.say('save')}</button>
+      </form>
+    </section>
+  )
+}
+
+interface Setting { name: string; label: string; label_ar: string; help: string; help_ar: string; minimum: number; maximum: number; second_person: boolean; value: number; source: string; wanted: number | null; wanted_source: string; wanted_by: string }
+
+export function SettingsPage() {
+  const { text } = useApp()
+  const all = useLoaded(() => api<Setting[]>('GET', 'settings'), 'settings')
+  return (
+    <>
+      <Head title={text.say('settings')} crumbs={[['/', text.say('home')], ['', text.say('administration')]]} />
+      <Loaded of={all}>{list => <div className="cols">{list.map(s => <SettingCard key={`${s.name} ${s.value} ${s.wanted}`} setting={s} onDone={all.set} />)}</div>}</Loaded>
+    </>
+  )
+}
+
+function SettingCard({ setting: s, onDone }: { setting: Setting; onDone: (all: Setting[]) => void }) {
+  const { meta, text, tell } = useApp()
+  const work = useWork()
+  const send = (method: string, path: string, body: unknown) => work.run(async () => {
+    onDone(await api<Setting[]>(method, path, body))
+    tell(text.say('saved'))
+  })
+  return (
+    <section className="card stack"><h2>{text.label(s)}</h2>
+      {(s.help || s.second_person) && <p className="quiet">{[text.language === 'ar' ? s.help_ar : s.help, s.second_person ? text.say('needs_second') : ''].filter(Boolean).join(' ')}</p>}
+      <form className="stack" onSubmit={e => {
+        e.preventDefault()
+        const data = new FormData(e.currentTarget)
+        void send('PUT', `settings/${s.name}`, { value: Number(data.get('value')), source: data.get('source') ?? '' })
+      }}>
+        <Labelled label={text.say('value')} required help={text.say('range', { n: s.minimum, m: s.maximum })} error={work.error?.fields.value && text.say('setting')}>{tie => <input {...tie} name="value" type="number" min={s.minimum} max={s.maximum} step={1} defaultValue={s.value} />}</Labelled>
+        {s.second_person && <Labelled label={text.say('source')} required error={work.error?.fields.source && text.say('setting_source')}>{tie => <input {...tie} name="source" maxLength={400} dir="auto" defaultValue={s.source} />}</Labelled>}
+        {!Object.keys(work.error?.fields ?? {}).length && <Failure error={work.error} />}
+        <button className="btn" disabled={work.busy}><Icon name="save" />{text.say('save')}</button>
+      </form>
+      {s.wanted !== null && <div className="banner warn"><Icon name="clock" /><div><p>{text.say('waits_second', { n: s.wanted, m: s.wanted_by })}</p><p className="quiet" dir="auto">{s.wanted_source}</p>
+        <div className="row"><button className="btn small primary" disabled={work.busy || s.wanted_by === meta.person.username} onClick={() => void send('POST', `settings/${s.name}/decide`, { yes: true })}>{text.say('confirm')}</button>
+          <button className="btn small" disabled={work.busy} onClick={() => void send('POST', `settings/${s.name}/decide`, { yes: false })}>{text.say('refuse')}</button></div></div></div>}
+    </section>
   )
 }

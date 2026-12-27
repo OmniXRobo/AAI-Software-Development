@@ -26,6 +26,13 @@ const TEXTS = {
   import_fine: ['All {m} lines are valid. Nothing was changed yet.', 'جميع الأسطر ({m}) صحيحة. لم يتغير شيء بعد.'], import_bad: ['Nothing was imported. Correct these lines:', 'لم يتم استيراد شيء. صحّح هذه الأسطر:'], line: ['Line {n}', 'السطر {n}'],
   old_password: ['Present password', 'كلمة المرور الحالية'], new_password: ['New password', 'كلمة المرور الجديدة'], password_help: ['At least 12 characters, without your user name.', '12 حرفاً على الأقل ودون اسم المستخدم.'], change_password: ['Change password', 'تغيير كلمة المرور'],
   must_change: ['Choose a password of your own first.', 'اختر كلمة مرور خاصة بك أولاً.'], substitute: ['Substitute', 'البديل'], substitute_help: ['While you are away, another person gets your roles until the given time.', 'أثناء غيابك يحصل شخص آخر على أدوارك حتى الوقت المحدد.'], until: ['Until', 'حتى'],
+  wrong_code: ['Employee number or code is wrong.', 'الرقم الوظيفي أو الرمز غير صحيح.'], code_locked: ['The code is locked for some time after wrong attempts.', 'الرمز مقفل لبعض الوقت بعد محاولات خاطئة.'], no_code: ['Set your authentication code on the page of your account first.', 'عيّن رمز المصادقة في صفحة حسابك أولاً.'],
+  code_form: ['A code has 6 to 12 digits.', 'يتكون الرمز من 6 إلى 12 رقماً.'], code_simple: ['This code is too simple.', 'هذا الرمز بسيط جداً.'], no_employee_no: ['An administrator must first enter your employee number.', 'يجب أن يُدخل مسؤول النظام رقمك الوظيفي أولاً.'],
+  employee_no: ['Employee number', 'الرقم الوظيفي'], auth_code: ['Authentication code', 'رمز المصادقة'], auth_code_new: ['New authentication code', 'رمز مصادقة جديد'], auth_code_help: ['6 to 12 digits. Nobody else can see it.', 'من 6 إلى 12 رقماً. لا يمكن لأحد غيرك رؤيته.'],
+  code_is_set: ['Your code is set.', 'تم تعيين رمزك.'], code_not_set: ['You have no code yet.', 'ليس لديك رمز بعد.'], clear_code: ['Clear the authentication code', 'مسح رمز المصادقة'], automatic: ['The application does this step itself.', 'يقوم النظام بهذه الخطوة بنفسه.'],
+  too_early: ['This is not possible yet.', 'هذا غير ممكن بعد.'], settings: ['Settings', 'الإعدادات'], setting: ['This value is outside the permitted range.', 'هذه القيمة خارج النطاق المسموح.'], setting_source: ['Name the source of this value, for example the policy and its date.', 'اذكر مصدر هذه القيمة، مثل السياسة وتاريخها.'],
+  source: ['Source', 'المصدر'], range: ['{n} to {m}', 'من {n} إلى {m}'], waits_second: ['{n} waits for a second person (asked by {m}).', 'القيمة {n} بانتظار شخص ثانٍ (طلبها {m}).'], needs_second: ['Counts only after a second administrator has confirmed it.', 'لا تسري إلا بعد تأكيد مسؤول ثانٍ.'],
+  refuse: ['Refuse', 'رفض'], too_many: ['The table has too many rows. Use a filter.', 'عدد الصفوف كبير جداً. استخدم التصفية.'], number_format: ['The number format is not valid.', 'صيغة الرقم غير صالحة.'],
   limited_to: ['Limited to', 'مقيَّد بـ'], all_of: ['All: {n}', 'الكل: {n}'], outside: ['This record is outside the data you may use.', 'هذا السجل خارج البيانات المسموح لك بها.'],
   users: ['People', 'المستخدمون'], units: ['Units', 'الوحدات'], name: ['Name', 'الاسم'], name_ar: ['Arabic name', 'الاسم بالعربية'], unit: ['Unit', 'الوحدة'], roles: ['Roles', 'الأدوار'], active: ['Active', 'نشط'], admin: ['Administrator', 'مسؤول النظام'],
   kind: ['Kind', 'النوع'], company: ['Company', 'شركة'], branch: ['Branch', 'فرع'], department: ['Department', 'قسم'], parent: ['Belongs to', 'يتبع'], code: ['Code', 'الرمز'], own_account: ['Another administrator must change your account.', 'يجب أن يغيّر حسابك مسؤول آخر.'],
@@ -107,6 +114,8 @@ export class Text {
 
   refusal(e: Refusal): string {
     if (e.reasons.length) return e.reasons.map(r => (r === 'duplicate' ? this.say('duplicate') : r)).join(' ')
+    if (this.language === 'ar' && e.arabic) return e.arabic
+    if (e.code === 'check' || (this.language === 'en' && ['wrong_code', 'code_locked', 'too_early', 'wrong_state', 'setting', 'too_many', 'number_format'].includes(e.code))) return e.message // it says more than the general text
     const word = { sign_in: 'sign_in_wrong', comment: 'needs_comment' }[e.code] ?? e.code
     if (word === 'booked' && this.language === 'en') return e.message // it names the other record and its time
     return word in TEXTS ? this.say(word as Word) : e.message

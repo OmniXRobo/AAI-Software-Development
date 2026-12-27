@@ -29,10 +29,10 @@ public sealed class Bookings(Database db)
     }
 
     /// <summary>Others that use the resource in this time. A use that starts in the minute in which another one ends does not overlap.</summary>
-    private static Sql Overlapping(string entity, Booking b, object? from, object? to)
+    private Sql Overlapping(string entity, Booking b, object? from, object? to)
     {
         var part = Owner(entity, b).Part;
-        return Uses(entity, b, false).Add($" AND {part}.{b.From} < ? AND {part}.{b.To} > ?", Definition.Moved(to, b.GapMinutes), Definition.Moved(from, -b.GapMinutes));
+        return Uses(entity, b, false).Add($" AND {part}.{b.From} < ? AND {part}.{b.To} > ?", Definition.Moved(to, Gap(b)), Definition.Moved(from, -Gap(b)));
     }
 
     /// <summary>After a change of this record: refuses it when it, or a record below it, uses something that is taken. Call it inside the transaction of the change.</summary>
@@ -97,4 +97,7 @@ public sealed class Bookings(Database db)
         }
         return free;
     }
+
+    /// <summary>The minutes between two uses: a setting of the business, or the value of the blueprint.</summary>
+    private int Gap(Booking b) => Preferences.Of(db, b.GapSetting, b.GapMinutes);
 }

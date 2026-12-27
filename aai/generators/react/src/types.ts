@@ -18,15 +18,15 @@ export interface Entity extends Labels {
   screen: { columns: string[]; sections: Section[]; sort: string; descending: boolean; hidden: boolean }
   workflow: null | {
     states: Record<string, Labels & { final: boolean; hours: number }>
-    transitions: Record<string, Labels & { comment: boolean; approvals: boolean }>
+    transitions: Record<string, Labels & { comment: boolean; approvals: boolean; code?: boolean; fields?: string[]; required?: string[] }>
   }
 }
-export interface Report extends Labels { entity: string; group_by: string; measure: string; field: string; chart: 'bar' | 'table' | 'figure'; dashboard: boolean }
+export interface Report extends Labels { entity: string; group_by: string; measure: string; field: string; chart: 'bar' | 'table' | 'figure' | 'list'; dashboard: boolean; columns?: string[]; sort?: string; descending?: boolean; where?: Condition[] }
 export interface Person { id: number; username: string; name: string; admin: boolean; must_change: boolean; org: number | null; roles: string[] }
 export interface Meta {
   name: string; name_ar: string; languages: Language[]; currency: string; timezone: string; person: Person
   roles: Record<string, Labels>; modules: (Labels & { key: string; entities: string[] })[]
-  entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean
+  entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean; codes?: boolean; has_code?: boolean; settings?: boolean; exports?: string[]
 }
 export type Language = 'en' | 'ar'
 export type Theme = 'light' | 'dark' | 'premium'

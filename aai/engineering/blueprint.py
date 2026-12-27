@@ -104,6 +104,7 @@ def problems(bp: Any) -> list[str]:
             out += _booking_problems(n, b, entities, flows)
         for kind, places in x.get("limits", {}).items():
             out += _limit_problems(n, kind, places, entities, bp.get("data_limits", {}))
+        out += _work_problems(n, x, entities, flows, bp.get("settings", {}))
     for n, fields in bp.get("fields", {}).items():
         if n in entities:
             known_fields(f"fields.{n}", n, fields)
@@ -135,8 +136,12 @@ def problems(bp: Any) -> list[str]:
         known_roles(where, r.get("roles", []))
         known_fields(where, r["entity"], ({r["group_by"]} - {"sys_state"} if r.get("group_by") else set()) | ({r["field"]} if r.get("field") else set()))
         out += _filter_problems(where, r["entity"], r.get("where", []), entities)
+        known_fields(where, r["entity"], [*r.get("columns", []), *([r["sort"]] if r.get("sort") else [])])
+        if r.get("chart") == "list" and (any("." in c["field"] or "user" in c or "via" in c for c in r.get("where", [])) or not r.get("columns") or r.get("dashboard")):
+            out.append(f"{where}: a list needs columns, has only conditions on its own fields and is not on the dashboard.")
         if r["measure"] != "count" and entities[r["entity"]]["fields"].get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{where}: {r['measure']} needs a field with a number.")
+    out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
     for i, x in enumerate(bp.get("notifications", []), 1):
         entity, _, event = x["event"].partition(".")
         known_roles(f"notifications[{i}]", x["roles"])
@@ -186,6 +191,17 @@ def _circle(needs: dict[str, list[str]]) -> list[str]:
 def _filter_problems(where: str, entity: str, conditions: list[dict], entities: dict) -> list[str]:
     out = []
     for c in conditions:
+        if "via" in c or "." in c["field"]:
+            child, _, link = c.get("via", "").partition(".")
+            if child and entities.get(child, {}).get("fields", {}).get(link, {}).get("to") != entity:
+                out.append(f"{where}: {c['via']!r} is not a reference to {entity}.")
+                continue
+            owner, last = _follow(entities, child or entity, c["field"])
+            if not owner:
+                out.append(f"{where}: {c['field']!r} does not lead to a field.")
+            else:
+                out += _filter_problems(where, owner, [{k: v for k, v in c.items() if k != "via"} | {"field": last}], entities)
+            continue
         spec = entities[entity]["fields"].get(c["field"])
         if spec is None:
             if c["field"] != "sys_state":
@@ -228,6 +244,89 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
         out.append(f"{at}: either compute or rollup, not both.")
     out += [f"{at}.values: {v!r} is not one of its values." for v in x.get("values", {}) if v not in [str(i) for i in spec.get("values", [])]]
     return out
+
+
+def _follow(entities: dict, entity: str, path: str) -> tuple[str, str]:
+    """The table and the field to which a path such as trip.vehicle.category leads, or two empty texts."""
+    *links, last = path.split(".")
+    for link in links:
+        spec = entities[entity]["fields"].get(link, {})
+        if spec.get("type") != "reference":
+            return "", ""
+        entity = spec["to"]
+    return (entity, last) if last in {*entities[entity]["fields"], "id"} else ("", "")
+
+
+def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict) -> list[str]:
+    """Numbers by format, options of workflow steps, checks in other tables, and steps that move the record above."""
+    own, out = entities[n]["fields"], []
+    moves = flows.get(n, {}).get("transitions", {})
+
+    def setting(at: str, name: str | None) -> None:
+        if name and name not in settings:
+            out.append(f"{at}: {name!r} is not one of the settings.")
+
+    def fields(at: str, names: Any) -> None:
+        out.extend(f"{at}: {f!r} is not a field of {n}." for f in names if f not in own)
+    for b in x.get("bookings", []):
+        setting(f"entities.{n}.bookings.{b['resource']}", b.get("gap_setting"))
+    if by := x.get("number_by"):
+        link = own.get(by["link"], {})
+        if len(x.get("number", "")) > 4:
+            out.append(f"entities.{n}.number_by: the letters of the number have at most 4 characters.")
+        if not x.get("number") or link.get("type") != "reference" or not link.get("required"):
+            out.append(f"entities.{n}.number_by: needs a number and a required reference.")
+        elif entities[link["to"]]["fields"].get(by["format"], {}).get("type") != "text":
+            out.append(f"entities.{n}.number_by: {by['format']!r} is not a text of {link['to']}.")
+    for step, s in x.get("steps", {}).items():
+        at = f"entities.{n}.steps.{step}"
+        if step not in moves:
+            out.append(f"{at}: is not a transition of its workflow.")
+        fields(at, [*s.get("fields", []), *s.get("clear", []), *s.get("stamp", {}).values()])
+        out += [f"{at}: the required field {f} is not one of the fields." for f in s.get("required", []) if f not in s.get("fields", [])]
+        out += [f"{at}: {f} cannot be emptied, because it is required." for f in s.get("clear", []) if own.get(f, {}).get("required")]
+        for part, kind in (("at", "datetime"), ("by", "text")):
+            if (f := s.get("stamp", {}).get(part)) and own.get(f, {}).get("type") != kind:
+                out.append(f"{at}.stamp: {f} must be a {kind}.")
+        if o := s.get("opens"):
+            setting(at, o.get("setting"))
+            owner, last = _follow(entities, n, o["before"])
+            if not owner or entities[owner]["fields"].get(last, {}).get("type") != "datetime":
+                out.append(f"{at}.opens: {o['before']!r} is not a time.")
+    out += _twice(f"entities.{n}.checks", [c["key"] for c in x.get("checks", [])])
+    for c in x.get("checks", []):
+        at, there = f"entities.{n}.checks.{c['key']}", entities.get(c["table"], {}).get("fields")
+        if there is None:
+            out.append(f"{at}: {c['table']!r} is not an entity.")
+            continue
+        out += [f"{at}: {f!r} is not a field of {c['table']}." for f in [*c["match"], *(c[p] for p in ("latest", "valid_from", "valid_to") if p in c)] if f not in there and f != "id"]
+        out += [f"{at}: {p!r} does not lead to a field." for p in [*c["match"].values(), *(c[p] for p in ("from", "to") if p in c)] if not _follow(entities, n, p)[0]]
+        out += _filter_problems(at, c["table"], c.get("where", []), entities)
+        if any(p in c for p in ("valid_from", "valid_to")) and not ("from" in c and "to" in c):
+            out.append(f"{at}: say from when to when the {c['table']} must be valid.")
+        out += [f"{at}: {s!r} is not a transition of its workflow." for s in c.get("steps", []) if s not in moves]
+        _, above = _above(entities, n, c)
+        if c.get("above") and not above:
+            out.append(f"{at}: {c['above']!r} is not a reference of {n}.")
+        out += [f"{at}: {s!r} is not a transition of the workflow of {above or 'a record above'}." for s in c.get("above_steps", []) if s not in flows.get(above, {}).get("transitions", {})]
+    for i, m in enumerate(x.get("moves", []), 1):
+        at, link = f"entities.{n}.moves[{i}]", own.get(m["link"], {})
+        if link.get("type") != "reference" or m["action"] not in flows.get(link.get("to"), {}).get("transitions", {}):
+            out.append(f"{at}: {m['action']!r} is not a transition of the record that {m['link']!r} refers to.")
+            continue
+        if m.get("on", "create") not in {"create", *moves}:
+            out.append(f"{at}: {m['on']!r} is neither create nor a transition of its workflow.")
+        out += _filter_problems(at, n, [*m.get("when", []), *m.get("every", [])], entities)
+        there = entities[link["to"]]["fields"]
+        out += [f"{at}.set: {a} and {b} do not fit together." for a, b in m.get("set", {}).items() if there.get(a, {}).get("type", "-") != own.get(b, {}).get("type")]
+        out += [f"{at}: {s!r} is not a state of {link['to']}." for s in m.get("unless_states", []) if s not in flows[link["to"]]["states"]]
+    return out
+
+
+def _above(entities: dict, n: str, check: dict) -> tuple[str, str]:
+    """The record above, whose change can break a check: the reference to it and its table. It is named, or it is the first part of a path."""
+    link = check.get("above") or next((p.split(".")[0] for p in (check.get("from", ""), *check["match"].values()) if "." in p), "")
+    return link, entities[n]["fields"].get(link, {}).get("to", "") if link else ""
 
 
 def _booking_problems(n: str, b: dict, entities: dict, flows: dict) -> list[str]:

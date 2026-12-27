@@ -20,7 +20,7 @@ public static class Auth
         return $"pbkdf2${Rounds}${salt}${Derive(password, salt, Rounds)}";
     }
 
-    private static bool Fits(string password, string stored)
+    public static bool Fits(string password, string stored)
     {
         var p = stored.Split('$');
         return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(p[3]), Encoding.ASCII.GetBytes(Derive(password, p[2], int.Parse(p[1]))));
@@ -50,7 +50,8 @@ public static class Auth
             if (u is not null && !locked)
             {
                 db.Run("UPDATE sys_users SET failures = failures + 1 WHERE id = ?", u["id"]);
-                db.Run("UPDATE sys_users SET failures = 0, locked_until = ? WHERE id = ? AND failures >= 5", Definition.Stored(Definition.Now(900)), u["id"]);
+                db.Run("UPDATE sys_users SET failures = 0, locked_until = ? WHERE id = ? AND failures >= ?", Definition.Stored(Definition.Now(60L * Preferences.Of(db, "sign_in_lock_minutes", 15))), u["id"],
+                    (long)Preferences.Of(db, "sign_in_attempts", 5));
             }
             Audited(db, username.Length > 60 ? username[..60] : username, "sign_in_failed");
             throw new ApiError(401, "sign_in", "User name or password is wrong, or the account is locked for some minutes.");
@@ -67,9 +68,11 @@ public static class Auth
 
     public static void SignOut(Database db, string token) => db.Run("DELETE FROM sys_sessions WHERE token = ?", Digest(token));
 
+    public static bool IsPassword(Database db, Person person, string given) => Fits(given, (string)db.Row("SELECT password FROM sys_users WHERE id = ?", person.Id)!["password"]!);
+
     public static void Change(Database db, Person person, string old, string fresh, string token)
     {
-        if (!Fits(old, (string)db.Row("SELECT password FROM sys_users WHERE id = ?", person.Id)!["password"]!))
+        if (!IsPassword(db, person, old))
         {
             throw new ApiError(422, "password", "The present password is wrong.", new() { ["old"] = "invalid" });
         }

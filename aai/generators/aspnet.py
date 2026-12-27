@@ -13,15 +13,19 @@ from .spring import cases
 PACKAGE = "Application.Rules"
 PUBLIC = "Application/wwwroot"  # where the built user interface goes
 SQL_CLIENT = "7.1.2"
+# They draw PDF files and join Arabic letters. The programs for Linux are packages of their own; those for Windows come with the first two.
+DRAWING = {"SkiaSharp": "4.159.0", "SkiaSharp.HarfBuzz": "4.159.0", "SkiaSharp.NativeAssets.Linux.NoDependencies": "4.159.0", "HarfBuzzSharp.NativeAssets.Linux": "15.0.0.100"}
 COLLATION = "Latin1_General_100_CS_AS_SC"  # compares texts as PostgreSQL and SQLite do: upper and lower case differ
 OWN = ("backend/Application/Custom/Hooks.cs",)
 
 
-def values(database: str) -> dict[str, str]:
+def values(database: str, exports: tuple[str, ...] = ()) -> dict[str, str]:
     """What differs in the templates with SQL Server. Its driver is only in applications that use it, and it needs the language data of the system."""
-    chosen = database == "sqlserver"
+    chosen, pdf = database == "sqlserver", "pdf" in exports
     return {"CONNECTION": "sqlsrv" if chosen else "pgsql", "CONNECTIONS": "sqlsrv, pgsql or sqlite" if chosen else "pgsql or sqlite", "INVARIANT": str(not chosen).lower(),
-            "DEFINE": "    <DefineConstants>$(DefineConstants);SQLSERVER</DefineConstants>\n" if chosen else "",
+            "DEFINE": f"    <DefineConstants>$(DefineConstants){';SQLSERVER' * chosen}{';PDF' * pdf}</DefineConstants>\n" if chosen or pdf else "",
+            "PDF": "".join(f'    <PackageReference Include="{n}" Version="{v}" />\n' for n, v in DRAWING.items()) if pdf else "",
+            "FONTS": '    <Content Include="Fonts/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />\n' if pdf else "",
             "DRIVER": f'    <PackageReference Include="Microsoft.Data.SqlClient" Version="{SQL_CLIENT}" />\n' if chosen else ""}
 
 

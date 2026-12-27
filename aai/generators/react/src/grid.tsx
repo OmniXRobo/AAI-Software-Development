@@ -39,7 +39,7 @@ export function Cell({ entity, name, row }: { entity: string; name: string; row:
 }
 
 /** The table of one entity. The server pages, sorts, filters and searches. `fixed` limits it to the lines of one record. */
-export function Grid({ entity, ask, onAsk, fixed }: { entity: string; ask: Ask; onAsk: (ask: Ask) => void; fixed?: { field: string; id: number; open: boolean } }) {
+export function Grid({ entity, ask, onAsk, fixed, report }: { entity: string; ask: Ask; onAsk: (ask: Ask) => void; report?: string; fixed?: { field: string; id: number; open: boolean } }) {
   const { meta, text } = useApp()
   const e = meta.entities[entity]!
   const [importing, setImporting] = useState(false)
@@ -67,8 +67,9 @@ export function Grid({ entity, ask, onAsk, fixed }: { entity: string; ask: Ask; 
           </fieldset>
         </Menu>
         {!fixed && <Views entity={entity} ask={ask} onAsk={onAsk} />}
-        <a className="btn plain" href={`/api/records/${entity}/export${asked({ ...full, page: 0, size: 0 })}`} download><Icon name="download" />{text.say('export')}</a>
-        {e.can.create && !fixed && <button className="btn plain" onClick={() => setImporting(true)}><Icon name="upload" />{text.say('import')}</button>}
+        <Files address={`records/${entity}/export`} given={{ ...Object.fromEntries(new URLSearchParams(asked({ ...full, sort: sorted, dir: falling ? 'desc' : 'asc', page: 0, size: 0 }))), columns: columns.join(','), report: report ?? '' }}
+          plain={`/api/records/${entity}/export${asked({ ...full, page: 0, size: 0 })}`} />
+        {e.can.create && !fixed && !report && <button className="btn plain" onClick={() => setImporting(true)}><Icon name="upload" />{text.say('import')}</button>}
         {e.can.create && fixed?.open && <Link className="btn primary" to={fresh}><Icon name="plus" />{text.say('add')}</Link>}
       </div>
       <Loaded of={list}>{page => (
@@ -101,6 +102,21 @@ export function Grid({ entity, ask, onAsk, fixed }: { entity: string; ask: Ask; 
         if (done) void list.again()
       }} />}
     </section>
+  )
+}
+
+const KINDS: Record<string, string> = { xlsx: 'Excel', pdf: 'PDF' }
+
+/** What is on the screen as a file: the same rows, columns and order. */
+export function Files({ address, given = {}, plain }: { address: string; given?: Record<string, string>; plain?: string }) {
+  const { meta, text } = useApp()
+  const kinds = meta.exports ?? []
+  if (!kinds.length) return plain ? <a className="btn plain" href={plain} download><Icon name="download" />{text.say('export')}</a> : null
+  return (
+    <Menu look="btn plain" wide={false} label={<><Icon name="download" />{text.say('export')}</>}>
+      {kinds.map(k => <a key={k} className="item" href={`/api/${address}${query({ ...given, format: k, language: text.language })}`} download><Icon name="report" />{KINDS[k] ?? k}</a>)}
+      {plain && <a className="item" href={plain} download><Icon name="download" />CSV</a>}
+    </Menu>
   )
 }
 

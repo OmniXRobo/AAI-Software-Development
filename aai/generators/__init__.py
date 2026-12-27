@@ -26,6 +26,7 @@ MORE = {"aspnet": ("sqlserver",)}  # and with these back ends also
 
 
 BOOKINGS = ("aspnet",)  # back ends that refuse overlapping bookings
+WORK = ("aspnet",)  # back ends with settings, authentication codes, checks in other tables, steps that move the record above, and list reports
 LIMITS = ("aspnet",)  # back ends that keep each person inside chosen records, such as branches or vehicle groups
 
 
@@ -37,13 +38,24 @@ def _script(statements: list[str]) -> str:
     return ";\n\n".join(statements) + ";\n\n"
 
 
+def _only_here(bp: dict[str, Any]) -> list[str]:
+    """Parts of the blueprint that only the newest generator can turn into a program."""
+    found = {k for k in ("settings", "exports") if bp.get(k)}
+    found |= {f"entities.{n}.{k}" for n, x in bp.get("entities", {}).items() for k in ("number_by", "steps", "checks", "moves") if x.get(k)}
+    found |= {f"reports.{r['key']}" for r in bp.get("reports", []) if r.get("chart") == "list"}
+    asked = {f"entities.{n}.filters": [c for cs in x.get("filters", {}).values() for c in cs] for n, x in bp.get("entities", {}).items()}
+    asked |= {f"fields.{n}.{f}.choices": x.get("choices", {}).get("where", []) for n, fs in bp.get("fields", {}).items() for f, x in fs.items()}
+    asked |= {f"reports.{r['key']}.where": r.get("where", []) for r in bp.get("reports", [])}
+    return sorted(found | {at for at, cs in asked.items() if any("via" in c or "." in c["field"] for c in cs)})
+
+
 def _template(folder: str, values: dict[str, str]) -> dict[str, bytes]:
     out, base = {}, HERE / folder
     for path in sorted(base.rglob("*")):
         if not path.is_file():
             continue
         name, data = path.relative_to(base).as_posix(), path.read_bytes()
-        if b"{{" in data:
+        if b"{{" in data and path.suffix != ".ttf":
             text = data.decode("utf-8")
             for k, v in values.items():
                 text = text.replace("{{" + k + "}}", v)
@@ -99,17 +111,19 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
         raise GeneratorError(f"The generator for {stack} cannot refuse overlapping bookings ({', '.join(booked)}). {', '.join(BOOKINGS)} can.")
     if stack not in LIMITS and bp.get("data_limits"):
         raise GeneratorError(f"The generator for {stack} cannot limit people to chosen records (data_limits). {', '.join(LIMITS)} can.")
+    if stack not in WORK and (found := _only_here(bp)):
+        raise GeneratorError(f"The generator for {stack} does not know {', '.join(found[:5])}. {', '.join(WORK)} does.")
     app = definition.define(bp)
     kinds = dialects(bp, stack)
     database, loses = steps(bp, old, before or [], kinds)
     slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
     values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
     s = look(bp)
-    values |= BACKENDS[stack].values(kinds[-1]) if hasattr(BACKENDS[stack], "values") else {}
+    values |= BACKENDS[stack].values(kinds[-1], tuple(bp.get("exports", []))) if stack == "aspnet" else {}
     values |= {"SCREENS": json.dumps(screen_layout.layout(app, bp), ensure_ascii=False, indent=2), "LOOK": json.dumps({"navigation": s["navigation"], "theme": s["theme"], "icon": s["icon"], "name_ar": app["name_ar"]}, ensure_ascii=False),
                "TONES": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.TONES),
                "ICONS": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.ICONS)}
-    files = {f"backend/{n}": d for n, d in _template(stack, values).items()}
+    files = {f"backend/{n}": d for n, d in _template(stack, values).items() if "/Fonts/" not in n or "pdf" in bp.get("exports", [])}
     files |= {f"frontend/{n}": d for n, d in _template("react", values | {"PUBLIC": f"../backend/{BACKENDS[stack].PUBLIC}", "EMPTY": str(stack != "laravel").lower()}).items()}
     files |= {f"frontend/src/{n}": d for n, d in ui_kit.files(s, script=False).items()} | {"docs/DESIGN_SYSTEM.md": design.document(s).encode()}
     files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}

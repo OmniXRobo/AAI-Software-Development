@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AccountPage, AuditPage, PasswordForm, PeoplePage } from './admin'
+import { AccountPage, AuditPage, PasswordForm, PeoplePage, SettingsPage } from './admin'
 import { api, onExpired, query, Refusal } from './api'
 import { pages } from './custom'
 import { ListPage, START, writeAsk } from './grid'
@@ -143,7 +143,7 @@ function useParts(): Part[] {
     })),
     // A single figure of the first page needs no page of its own in the menu.
     { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
-    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }, { path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [] },
+    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }, ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), { path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [] },
   ]
   return parts.filter(p => p.entries.length > 0)
 }
@@ -259,6 +259,7 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   if (first === 'notes') return <NotesPage onSeen={onSeen} />
   if (first === 'account') return <AccountPage />
   if (first === 'people' && meta.person.admin) return <PeoplePage />
+  if (first === 'settings' && meta.settings) return <SettingsPage />
   if (first === 'audit' && meta.person.admin) return <AuditPage />
   return <><h1>404</h1><p>{text.say('missing')}</p></>
 }

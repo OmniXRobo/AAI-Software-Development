@@ -34,7 +34,23 @@ public sealed class Access(Database db, Person person)
         return value is null ? new Sql("1 = 0") : new Sql($"{field} {sign} ?", value);
     }
 
-    public Sql Where(Condition c) => Where(c.Field, c.Op, c.User switch
+    /// <summary>A condition of the blueprint on records of an entity, or on records they refer to or that refer to them.</summary>
+    public Sql Where(string entity, Condition c)
+    {
+        if (!string.IsNullOrEmpty(c.Via))
+        {
+            var (child, link) = (c.Via.Split('.')[0], c.Via.Split('.')[1]);
+            return new Sql($"id IN (SELECT {link} FROM {child} WHERE ").Add(Where(child, c with { Via = null })).Add(")");
+        }
+        if (c.Field.IndexOf('.') is var dot and > 0)
+        {
+            var to = Definition.Of(entity).Fields[c.Field[..dot]].To;
+            return new Sql($"{c.Field[..dot]} IN (SELECT id FROM {to} WHERE ").Add(Where(to, c with { Field = c.Field[(dot + 1)..] })).Add(")");
+        }
+        return Where(c);
+    }
+
+    private Sql Where(Condition c) => Where(c.Field, c.Op, c.User switch
     {
         null => Number(Definition.Plain(c.Value), c),
         "id" => person.Id,
@@ -62,7 +78,7 @@ public sealed class Access(Database db, Person person)
             var scope = e.Scopes.GetValueOrDefault(role, "all");
             if (scope == "own") any.Add(" AND sys_owner = ?", person.Id);
             else if (scope != "all") any.Add(" AND ").Add(In("sys_org", person.Units(db, scope)));
-            foreach (var c in e.Filters.GetValueOrDefault(role, [])) any.Add(" AND ").Add(Where(c));
+            foreach (var c in e.Filters.GetValueOrDefault(role, [])) any.Add(" AND ").Add(Where(entity, c));
             any.Add(")");
         }
         if (operation == "read" && e.Workflow is not null)  // whoever decides for somebody else must see what about

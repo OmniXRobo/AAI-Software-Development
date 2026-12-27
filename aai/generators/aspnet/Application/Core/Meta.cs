@@ -14,10 +14,12 @@ public static class Meta
             person = new { person.Id, person.Username, person.Name, person.Admin, person.MustChange, person.Org, person.Roles },
             roles = person.Admin ? all.Roles.ToDictionary(r => r.Key, r => (object)new { r.Value.Label, r.Value.LabelAr }) : [],
             modules = all.Modules.Select(m => m with { Entities = m.Entities.Where(entities.ContainsKey).ToList() }).Where(m => m.Entities.Count > 0).ToList(),
-            entities, limited = all.DataLimits is not null,
+            entities, limited = all.DataLimits is not null, codes = all.Codes == true, has_code = Codes.Has(db, person), settings = person.Admin && all.Settings is not null,
+            exports = new[] { "xlsx" }.Concat(all.Exports ?? []).ToList(),
             reports = all.Reports.Where(r => person.Has(r.Value.Roles) && entities.ContainsKey(r.Value.Entity)).ToDictionary(r => r.Key, r => (object)new
             {
-                r.Value.Label, r.Value.LabelAr, r.Value.Entity, r.Value.GroupBy, r.Value.Measure, r.Value.Field, r.Value.Chart, r.Value.Dashboard,
+                r.Value.Label, r.Value.LabelAr, r.Value.Entity, r.Value.GroupBy, r.Value.Measure, r.Value.Field, r.Value.Chart, r.Value.Dashboard, columns = r.Value.Columns ?? [], r.Value.Sort, r.Value.Descending,
+                where = r.Value.Chart == "list" ? r.Value.Where.Select(c => new { c.Field, c.Op, c.Value }).ToList() : [],
             }),
         };
     }
@@ -37,7 +39,11 @@ public static class Meta
             screen = e.Screen with { Columns = Seen(e.Screen.Columns), Sections = e.Screen.Sections.Select(s => s with { Fields = Seen(s.Fields) }).Where(s => s.Fields.Count > 0).ToList() },
             workflow = e.Workflow is null ? null : new
             {
-                e.Workflow.States, transitions = e.Workflow.Transitions.ToDictionary(t => t.Key, t => (object)new { t.Value.Label, t.Value.LabelAr, t.Value.Comment, t.Value.Approvals }),
+                e.Workflow.States, transitions = e.Workflow.Transitions.ToDictionary(t => t.Key, t => (object)new
+                {
+                    t.Value.Label, t.Value.LabelAr, t.Value.Comment, t.Value.Approvals, code = e.Steps?.GetValueOrDefault(t.Key)?.Code == true,
+                    fields = Seen(e.Steps?.GetValueOrDefault(t.Key)?.Fields ?? []), required = e.Steps?.GetValueOrDefault(t.Key)?.Required ?? [],
+                }),
             },
         };
     }

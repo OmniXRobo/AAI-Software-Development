@@ -16,9 +16,9 @@
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="8.0.6" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
-{{DRIVER}}  </ItemGroup>
+{{DRIVER}}{{PDF}}  </ItemGroup>
   <ItemGroup>
-    <Content Update="definition.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+{{FONTS}}    <Content Update="definition.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="database/*.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

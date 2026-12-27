@@ -12,8 +12,11 @@ import re
 import shutil
 import subprocess
 from contextlib import contextmanager
+from pathlib import Path
 
+import httpx
 import pytest
+from openpyxl import load_workbook
 
 from aai import generators as g
 from aai.engineering import blueprint, blueprint_edit
@@ -430,3 +433,225 @@ def test_the_running_application_keeps_people_inside_their_data(tmp_path):
         equal(row["limits"], {"category": [big], "city": [dubai], "fleet_group": [bus]})
         equal(w.admin.ask("PUT", f"users/{row['id']}", {"name": "Carla", "roles": [{"role": "planner"}], "limits": {"fleet_group": [van]}})[0], 200)
         equal(names(c, "trip"), ["van"])
+
+
+def journeys() -> dict:
+    """Trips that need a valid licence, an authentication code and a sign-in of every driver; a station lets them go."""
+    planner = {op: ["planner"] for op in ("read", "create", "update", "delete")}
+
+    def table(access=planner, **fields):
+        return {"access": access, "fields": fields}
+
+    def to(entity, required=True, **more):
+        return {"type": "reference", "to": entity, "required": required} | more
+    text, time = {"type": "text", "length": 60, "required": True}, {"type": "datetime", "required": True}
+    seen = {op: ["planner", "driver", "station"] for op in ("read",)}
+    return {
+        "format": 1, "project": {"name": "Journeys", "name_ar": "الرحلات"}, "localization": {"languages": ["en", "ar"]},
+        "roles": [{"key": r, "label": r.title()} for r in ("planner", "officer", "driver", "station")],
+        "data_model": {"entities": {
+            "depot": table(planner | {"read": ["planner", "officer", "driver", "station"]}, name=text, reference_format=text),
+            "driver": table(planner | {"read": ["planner", "officer", "driver"]}, name=text, account={"type": "text", "length": 60}),
+            "licence": table(driver=to("driver"), kind={"type": "text", "length": 10, "required": True}, first_day={"type": "date", "required": True}, last_day={"type": "date", "required": True}),
+            "fitness": table(driver=to("driver"), checked={"type": "date", "required": True}, result={"type": "text", "length": 10, "required": True, "values": ["fit", "unfit"]}),
+            "trip": table(planner | {"read": ["planner", "officer", "driver", "station"]}, depot=to("depot"), kind={"type": "text", "length": 10, "required": True}, note={"type": "text", "length": 200},
+                          passengers={"type": "integer"}, departs=time, arrives=time, left_at={"type": "datetime"}, bay={"type": "text", "length": 10},
+                          released_by={"type": "text", "length": 60}, released_at={"type": "datetime"}),
+            "crew": table(planner | seen, trip=to("trip", on_delete="cascade"), driver=to("driver")),
+            "event": table(seen | {"create": ["station"], "update": [], "delete": []}, trip=to("trip"), kind={"type": "text", "length": 10, "required": True, "values": ["departure", "arrival"]}, at=time)}},
+        "settings": {"code_attempts": {"label": "Wrong codes", "default": 3, "minimum": 1, "maximum": 10}, "code_lock_minutes": {"label": "Lock of a code", "default": 15, "minimum": 1, "maximum": 1440},
+                     "sign_in_minutes": {"label": "Sign-in opens before departure", "default": 60, "minimum": 0, "maximum": 1440},
+                     "rest_minutes": {"label": "Rest between trips", "default": 0, "minimum": 0, "maximum": 2880, "second_person": True}},
+        "exports": ["pdf"],
+        "entities": {
+            "trip": {"label": "Trip", "label_ar": "رحلة", "plural": "Trips", "plural_ar": "الرحلات", "number": "TRP", "number_by": {"link": "depot", "format": "reference_format"},
+                     "filters": {"driver": [{"via": "crew.trip", "field": "driver.account", "op": "=", "user": "username"}]},
+                     "steps": {"release": {"code": True, "fields": ["bay"], "required": ["bay"], "stamp": {"at": "released_at", "by": "released_by"}},
+                               "send_back": {"clear": ["bay", "released_by", "released_at"]}}},
+            "crew": {"filters": {"driver": [{"field": "driver.account", "op": "=", "user": "username"}]},
+                     "bookings": [{"resource": "driver", "from": "departs", "to": "arrives", "period_of": "trip", "gap_setting": "rest_minutes"}],
+                     "steps": {"sign": {"opens": {"before": "trip.departs", "setting": "sign_in_minutes"}}},
+                     "checks": [{"key": "licence", "table": "licence", "match": {"driver": "driver", "kind": "trip.kind"}, "valid_from": "first_day", "valid_to": "last_day",
+                                 "from": "trip.departs", "to": "trip.arrives", "above_steps": ["release"], "message": "{driver} has no licence for {trip.kind} until {trip.arrives}.", "message_ar": "لا توجد رخصة: {driver}"},
+                                {"key": "fit", "table": "fitness", "match": {"driver": "driver"}, "latest": "checked", "above": "trip", "where": [{"field": "result", "op": "=", "value": "fit"}],
+                                 "above_steps": ["release"], "steps": ["sign"], "message": "{driver} is not eligible."}],
+                     "moves": [{"on": "sign", "link": "trip", "action": "crew_ready", "every": [{"field": "sys_state", "op": "=", "value": "signed"}]}]},
+            "event": {"moves": [{"link": "trip", "action": "depart", "when": [{"field": "kind", "op": "=", "value": "departure"}], "unless_states": ["under_way"], "set": {"left_at": "at"}}]}},
+        "fields": {"trip": {f: {"read_only": True} for f in ("left_at", "bay", "released_by", "released_at")} | {"note": {"label": "Note", "label_ar": "ملاحظة"}}},
+        "workflows": {
+            "trip_flow": {"entity": "trip", "initial": "planned", "states": {"planned": {}, "released": {}, "ready": {}, "under_way": {"final": True}}, "transitions": {
+                "release": {"from": ["planned"], "to": "released", "roles": ["officer", "planner"], "not_by": ["start"]},
+                "send_back": {"from": ["released"], "to": "planned", "roles": ["officer"], "comment": True},
+                "crew_ready": {"from": ["released"], "to": "ready", "roles": ["driver"]}, "depart": {"from": ["ready"], "to": "under_way", "roles": ["station"]}}},
+            "crew_flow": {"entity": "crew", "initial": "waiting", "states": {"waiting": {}, "signed": {"final": True}}, "transitions": {"sign": {"from": ["waiting"], "to": "signed", "roles": ["driver"]}}}},
+        "screens": {"trip": {"columns": ["depot", "kind", "passengers", "departs", "note"]}},
+        "reports": [{"key": "long_trips", "label": "Large trips", "label_ar": "الرحلات الكبيرة", "entity": "trip", "measure": "count", "chart": "list", "columns": ["depot", "passengers", "departs", "note"],
+                     "where": [{"field": "passengers", "op": ">", "value": 10}], "sort": "departs"},
+                    {"key": "seats", "label": "Passengers", "entity": "trip", "measure": "sum", "field": "passengers", "group_by": "depot"}]}
+
+
+def test_steps_checks_and_moves_name_known_things():
+    assert not blueprint.problems(journeys())
+    bp = journeys()
+    e = bp["entities"]
+    e["trip"]["steps"] = {"fly": {}, "release": {"fields": ["bay"], "required": ["note"], "stamp": {"at": "bay"}, "clear": ["departs"], "opens": {"before": "depot.name", "setting": "never"}}}
+    e["trip"]["number_by"]["format"] = "colour"
+    e["crew"]["checks"][0] |= {"match": {"driver": "driver.nothing"}, "above_steps": ["jump"]}
+    e["event"]["moves"][0] |= {"action": "land"}
+    e["trip"]["filters"]["driver"][0]["via"] = "crew.driver"
+    said = " ".join(blueprint.problems(bp))
+    for part in ("steps.fly: is not a transition", "field note is not one of", "bay must be a datetime", "departs cannot be emptied", "'never' is not one of the settings", "'depot.name' is not a time",
+                 "'colour' is not a text", "'driver.nothing' does not lead", "'land' is not a transition", "'crew.driver' is not a reference to trip"):
+        assert part in said, f"{part} // {said}"
+    del (plain := journeys())["entities"]["crew"]["bookings"]
+    for other in set(g.BACKENDS) - set(g.WORK):
+        with pytest.raises(g.GeneratorError, match="does not know"):
+            g.generate(plain, other)
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_running_application_proves_checks_and_exports(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timedelta, timezone
+    from zipfile import ZipFile
+    refused, equal = conformance.refused, conformance.equal
+    with _aspnet(tmp_path, journeys(), "journeys-aspnet") as app:
+        w = conformance.World(app.base)
+
+        def account(name, role, number, admin=False):
+            status, got = w.admin.ask("POST", "users", {"username": name, "name": name, "password": conformance.PASSWORD, "must_change": False, "org": w.units["A"], "admin": admin,
+                                                        "roles": [{"role": role}], "employee_no": number})
+            assert status == 200, got
+            return conformance.Client(app.base, name)
+        planner, officer, station = account("paula", "planner", "E-1"), account("olaf", "officer", "E-2"), account("stan", "station", "E-3")
+        ali, omar, second = account("ali", "driver", "E-4"), account("omar", "driver", "E-5"), account("sofia", "officer", "E-6", admin=True)
+        refused(w.admin.ask("POST", "users", {"username": "twin", "name": "Twin", "password": conformance.PASSWORD, "roles": [], "employee_no": "e-2"}), 422, employee_no="duplicate")
+        # A code is set with the own password, is never simple and never readable.
+        refused(officer.ask("POST", "code", {"old": "wrong", "code": "482913"}), 422, "password")
+        for simple in ("111111", "123456", "987654", "121212"):
+            refused(officer.ask("POST", "code", {"old": conformance.PASSWORD, "code": simple}), 422, "code_simple")
+        for c, code in ((officer, "482913"), (planner, "570261")):
+            equal(c.ask("POST", "code", {"old": conformance.PASSWORD, "code": code})[0], 200)
+        # Numbers by the format of the depot, counted for each depot.
+        hpt, sal = (planner.new("depot", name=n, reference_format=f)["id"] for n, f in (("Heavy", "HPT-{year}-{number}"), ("Saloon", "SAL-{number}")))
+        broken = planner.new("depot", name="Broken", reference_format="X")["id"]
+        now = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
+
+        def at(hours):
+            return (now + timedelta(hours=hours)).isoformat()
+
+        def trip(depot, start, end, **more):
+            return planner.new("trip", depot=depot, kind="bus", departs=at(start), arrives=at(end), **more)
+        first, other, third = trip(hpt, 0.5, 3, passengers=40, note="=1+1"), trip(sal, 100, 103, passengers=4), trip(hpt, 200, 203, passengers=30, note="ملاحظة عن HPT 12")
+        year = (now + timedelta(hours=4)).year
+        equal([first["number"], other["number"], third["number"]], [f"HPT-{year}-000001", "SAL-000001", f"HPT-{year}-000002"])
+        refused(planner.ask("POST", "records/trip", {"values": {"depot": broken, "kind": "bus", "departs": at(1), "arrives": at(2)}}), 422, "number_format")
+        with ThreadPoolExecutor(6) as pool:
+            made = [x["number"] for x in pool.map(lambda i: trip(sal, 300 + i, 301 + i), range(6))]
+        equal(sorted(made), [f"SAL-{i:06d}" for i in range(2, 8)], "numbers of trips made at the same moment")
+        # A driver needs a licence for this kind on every day, and the newest fitness must be good.
+        d1, d2 = (planner.new("driver", name=n, account=a)["id"] for n, a in (("Ali", "ali"), ("Omar", "omar")))
+        today = (now + timedelta(hours=4)).date()
+
+        def crew(t, d):
+            return planner.ask("POST", "records/crew", {"values": {"trip": t["id"], "driver": d}})
+        got = crew(first, d1)
+        refused(got, 422, "check")
+        assert got[1]["error"]["message"].startswith("Ali has no licence for bus until 20") and got[1]["error"]["message_ar"] == "لا توجد رخصة: Ali", got
+        for d in (d1, d2):
+            planner.new("licence", driver=d, kind="bus", first_day=str(today - timedelta(days=9)), last_day=str(today + timedelta(days=5)))
+        refused(crew(first, d1), 422, "check")
+        old = planner.new("fitness", driver=d1, checked=str(today - timedelta(days=30)), result="fit")
+        planner.new("fitness", driver=d2, checked=str(today - timedelta(days=30)), result="fit")
+        lines = [crew(first, d) for d in (d1, d2)]
+        equal([x[0] for x in lines], [201, 201])
+        refused(crew(third, d1), 422, "check")
+        # The release needs another person, employee number and code. What is not possible anyway counts no attempt.
+        def release(c, number, code, values=None, t=first, key=""):
+            return c.ask("POST", f"records/trip/{t['id']}/actions/release", {"version": 1, "employee_no": number, "code": code, "values": {"bay": "B7"} if values is None else values},
+                         **({"headers": {"Idempotency-Key": key}} if key else {}))
+        refused(release(planner, "E-1", "570261"), 403, "same_person")
+        refused(release(station, "E-3", "482913"), 403, "not_permitted")
+        refused(release(second, "E-6", "482913"), 422, "no_code")
+        refused(release(officer, "E-2", ""), 422, "wrong_code")
+        refused(release(officer, "E-1", "570261"), 422, "wrong_code")
+        # The newest fitness decides, also after the crew was chosen.
+        bad = planner.new("fitness", driver=d1, checked=str(today), result="unfit")
+        refused(release(officer, "E-2", "482913"), 422, "check")
+        equal(planner.ask("DELETE", f"records/fitness/{bad['id']}?version=1")[0], 200)
+        refused(release(officer, "E-2", "482913", {}), 422, bay="required")
+        refused(release(officer, "E-2", "482913", {"bay": "B7", "note": "x"}), 422, note="not_permitted")
+        with ThreadPoolExecutor(8) as pool:
+            tries = list(pool.map(lambda i: release(officer, "E-2", f"00000{i}")[1]["error"]["code"], range(8)))
+        assert tries.count("wrong_code") <= 2 and "code_locked" in tries, tries
+        equal([a["action"] for a in w.admin.ask("GET", "audit")[1]["items"]].count("code_refused"), 2 + 3, "wrong codes that were looked at: two before, and three until the lock")
+        got = release(officer, "E-2", "482913")
+        refused(got, 422, "code_locked")
+        assert any("olaf" in n["message"] for n in w.admin.ask("GET", "notes")[1]), "administrators hear of the lock"
+        person = next(u for u in w.admin.ask("GET", "users")[1] if u["username"] == "olaf")
+        change = {"name": "olaf", "roles": [{"role": "officer"}], "org": w.units["A"], "employee_no": "E-2"}
+        equal((person["employee_no"], person["code"]), ("E-2", True))
+        equal(w.admin.ask("PUT", f"users/{person['id']}", change | {"clear_code": True})[0], 200)
+        refused(release(officer, "E-2", "482913"), 422, "no_code")
+        equal(officer.ask("POST", "code", {"old": conformance.PASSWORD, "code": "482913"})[0], 200)
+        status, done = release(officer, "e-2", "482913", key="once")
+        equal((status, done["state"], done["values"]["bay"], done["values"]["released_by"]), (200, "released", "B7", "olaf"), str(done))
+        equal(release(officer, "e-2", "482913", key="once")[0], 200, "the same request again")
+        trail = w.admin.ask("GET", "audit")[1]["items"]
+        assert {"code_accepted", "code_refused", "code_locked", "code_set"} <= {a["action"] for a in trail}
+        everything = json.dumps([w.admin.ask("GET", "users")[1], trail, officer.ask("GET", f"records/trip/{first['id']}")[1]]) + (tmp_path / "server.log").read_text()
+        assert "482913" not in everything and "570261" not in everything, "a code is readable"
+        # Steps that belong to other records cannot be chosen. Drivers see and sign only for themselves, inside the time.
+        equal(officer.get("trip", first["id"])["can"]["actions"], ["send_back"])
+        refused(ali.act("trip", first["id"], "crew_ready"), 409, "automatic")
+        refused(station.ask("POST", "records/event", {"values": {"trip": first["id"], "kind": "departure", "at": at(0)}}), 409, "wrong_state")
+        equal(ali.ids("trip"), [first["id"]])
+        equal(ali.ids("crew"), [lines[0][1]["id"]])
+        equal(w.admin.ask("PUT", "settings/sign_in_minutes", {"value": 5})[0], 200)
+        refused(ali.act("crew", lines[0][1]["id"], "sign"), 409, "too_early")
+        equal(w.admin.ask("PUT", "settings/sign_in_minutes", {"value": 60})[0], 200)
+        refused(omar.act("crew", lines[0][1]["id"], "sign"), 404)
+        equal(ali.act("crew", lines[0][1]["id"], "sign")[0], 200)
+        equal(officer.get("trip", first["id"])["state"], "released")
+        equal(omar.act("crew", lines[1][1]["id"], "sign")[0], 200)
+        equal(officer.get("trip", first["id"])["state"], "ready")
+        station.new("event", trip=first["id"], kind="departure", at=at(0))
+        gone = officer.get("trip", first["id"])
+        equal((gone["state"], gone["values"]["left_at"]), ("under_way", at(0)))
+        station.new("event", trip=first["id"], kind="departure", at=at(1))
+        # A setting that needs a second person counts only after it.
+        refused(w.admin.ask("PUT", "settings/rest_minutes", {"value": 9999, "source": "Policy 1"}), 422, "setting")
+        refused(w.admin.ask("PUT", "settings/rest_minutes", {"value": 600}), 422, "setting_source")
+        refused(planner.ask("GET", "settings"), 403)
+        near = trip(hpt, 4, 6)
+        equal(w.admin.ask("PUT", "settings/rest_minutes", {"value": 600, "source": "Policy 1 of 2027"})[0], 200)
+        refused(w.admin.ask("POST", "settings/rest_minutes/decide", {"yes": True}), 403, "same_person")
+        equal(crew(near, d1)[0], 201, "the value waits and does not count yet")
+        equal(second.ask("POST", "settings/rest_minutes/decide", {"yes": True})[0], 200)
+        refused(crew(near, d2), 409, "booked")
+        assert old["id"]
+        # Files hold the rows, columns and limits of the screen.
+        ask = {"format": "xlsx", "filter": json.dumps([{"field": "passengers", "op": ">", "value": 10}]), "columns": "depot,passengers,departs,note", "report": "long_trips", "sort": "departs", "dir": "asc"}
+
+        def load(c, path, **params):
+            return httpx.get(f"{app.base}/api/{path}", params=params, headers={"Authorization": f"Bearer {c.token}"}, trust_env=False, timeout=60)
+        got = load(planner, "records/trip/export", **ask)
+        assert got.status_code == 200, got.text
+        (tmp_path / "x.xlsx").write_bytes(got.content)
+        with ZipFile(tmp_path / "x.xlsx") as z:
+            assert z.testzip() is None
+        sheet = load_workbook(tmp_path / "x.xlsx").active
+        rows = [[c.value for c in r] for r in sheet.iter_rows()]
+        head = next(i for i, r in enumerate(rows) if r[0] == "Number")
+        equal(rows[head], ["Number", "Depot", "Passengers", "Departs", "Note", "State"])
+        equal([(r[0], r[2], r[4]) for r in rows[head + 1:]], [(first["number"], 40, "=1+1"), (third["number"], 30, "ملاحظة عن HPT 12")])
+        assert sheet.cell(head + 2, 5).data_type == "s" and rows[head + 1][3] == now.replace(second=0) + timedelta(hours=4.5) or abs((rows[head + 1][3] - now - timedelta(hours=4.5)).total_seconds()) < 1
+        equal(load(ali, "records/trip/export", **(ask | {"columns": "depot"})).status_code, 200)
+        refused((lambda r: (r.status_code, r.json()))(load(planner, "records/trip/export", **(ask | {"format": "exe"}))), 400, "format")
+        for path, params in (("records/trip/export", ask | {"format": "pdf", "language": "ar"}), ("records/trip/export", {"format": "pdf"}), ("reports/seats/export", {"format": "pdf"})):
+            got = load(planner, path, **params)
+            assert got.status_code == 200 and got.content.startswith(b"%PDF-"), got.text[:300]
+            if keep := os.environ.get("AAI_KEEP_FILES"):
+                (Path(keep) / f"{len(params)}-{path.split('/')[1]}.pdf").write_bytes(got.content)
+        assert load(planner, "reports/seats/export", format="xlsx").content.startswith(b"PK")
+        assert any(a["action"] == "export" for a in w.admin.ask("GET", "audit")[1]["items"])

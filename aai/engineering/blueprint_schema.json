@@ -26,8 +26,35 @@
     "condition": {
       "type": "object", "required": ["field", "op"], "additionalProperties": false,
       "properties": {
-        "field": {"$ref": "#/$defs/name"}, "op": {"enum": ["=", "!=", "<", "<=", ">", ">=", "in", "is_empty", "is_not_empty"]},
-        "value": {}, "user": {"enum": ["id", "username", "org"]}
+        "field": {"$ref": "#/$defs/path"}, "op": {"enum": ["=", "!=", "<", "<=", ">", ">=", "in", "is_empty", "is_not_empty"]},
+        "value": {}, "user": {"enum": ["id", "username", "org"]}, "via": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,29}[.][a-z][a-z0-9_]{0,29}$"}
+      }
+    },
+    "path": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,29}([.][a-z][a-z0-9_]{0,29}){0,3}$"},
+    "conditions": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/condition"}},
+    "step": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "code": {"type": "boolean"}, "fields": {"$ref": "#/$defs/names"}, "required": {"$ref": "#/$defs/names"}, "clear": {"$ref": "#/$defs/names"},
+        "stamp": {"type": "object", "additionalProperties": false, "properties": {"at": {"$ref": "#/$defs/name"}, "by": {"$ref": "#/$defs/name"}}},
+        "opens": {"type": "object", "required": ["before"], "additionalProperties": false,
+                  "properties": {"before": {"$ref": "#/$defs/path"}, "minutes": {"type": "integer", "minimum": 0, "maximum": 525600}, "setting": {"$ref": "#/$defs/name"}}}
+      }
+    },
+    "check": {
+      "type": "object", "required": ["key", "table", "match", "message"], "additionalProperties": false,
+      "properties": {
+        "key": {"$ref": "#/$defs/name"}, "table": {"$ref": "#/$defs/name"}, "match": {"type": "object", "additionalProperties": {"$ref": "#/$defs/path"}},
+        "where": {"$ref": "#/$defs/conditions"}, "latest": {"$ref": "#/$defs/name"}, "valid_from": {"$ref": "#/$defs/name"}, "valid_to": {"$ref": "#/$defs/name"},
+        "from": {"$ref": "#/$defs/path"}, "to": {"$ref": "#/$defs/path"}, "steps": {"$ref": "#/$defs/names"}, "above": {"$ref": "#/$defs/name"}, "above_steps": {"$ref": "#/$defs/names"},
+        "message": {"$ref": "#/$defs/text"}, "message_ar": {"$ref": "#/$defs/text"}
+      }
+    },
+    "move": {
+      "type": "object", "required": ["link", "action"], "additionalProperties": false,
+      "properties": {
+        "on": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "action": {"$ref": "#/$defs/name"}, "when": {"$ref": "#/$defs/conditions"}, "every": {"$ref": "#/$defs/conditions"},
+        "unless_states": {"$ref": "#/$defs/names"}, "set": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}
       }
     }
   },
@@ -72,6 +99,11 @@
                                "inherits": {"$ref": "#/$defs/names"}, "description": {"$ref": "#/$defs/text"}}}
     },
     "data_model": {"type": "object", "required": ["entities"], "properties": {"entities": {"type": "object"}}},
+    "settings": {"type": "object", "additionalProperties": {
+      "type": "object", "required": ["label", "default", "minimum", "maximum"], "additionalProperties": false,
+      "properties": {"label": {"type": "string"}, "label_ar": {"type": "string"}, "help": {"$ref": "#/$defs/text"}, "help_ar": {"$ref": "#/$defs/text"}, "default": {"type": "integer"},
+                     "minimum": {"type": "integer"}, "maximum": {"type": "integer"}, "second_person": {"type": "boolean"}}}},
+    "exports": {"type": "array", "items": {"enum": ["pdf"]}},
     "data_limits": {"type": "object", "additionalProperties": {
       "type": "object", "additionalProperties": false, "properties": {"required": {"type": "boolean"}}}},
     "entities": {
@@ -86,7 +118,11 @@
           "bookings": {"type": "array", "maxItems": 10, "items": {
             "type": "object", "required": ["resource", "from", "to"], "additionalProperties": false,
             "properties": {"resource": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"},
-                           "free_states": {"$ref": "#/$defs/names"}, "draft_states": {"$ref": "#/$defs/names"}, "gap_minutes": {"type": "integer", "minimum": 0, "maximum": 10080}}}},
+                           "free_states": {"$ref": "#/$defs/names"}, "draft_states": {"$ref": "#/$defs/names"}, "gap_minutes": {"type": "integer", "minimum": 0, "maximum": 10080}, "gap_setting": {"$ref": "#/$defs/name"}}}},
+          "number_by": {"type": "object", "required": ["link", "format"], "additionalProperties": false, "properties": {"link": {"$ref": "#/$defs/name"}, "format": {"$ref": "#/$defs/name"}}},
+          "steps": {"type": "object", "additionalProperties": {"$ref": "#/$defs/step"}},
+          "checks": {"type": "array", "maxItems": 30, "items": {"$ref": "#/$defs/check"}},
+          "moves": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/move"}},
           "limits": {"type": "object", "additionalProperties": {
             "type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$"}}},
           "workflow": {"$ref": "#/$defs/key"}, "locked_states": {"$ref": "#/$defs/names"}, "attachments": {"type": "boolean"},
@@ -158,7 +194,7 @@
           "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "entity": {"$ref": "#/$defs/name"},
           "group_by": {"$ref": "#/$defs/name"}, "measure": {"enum": ["count", "sum", "average", "minimum", "maximum"]}, "field": {"$ref": "#/$defs/name"},
           "where": {"type": "array", "items": {"$ref": "#/$defs/condition"}}, "roles": {"$ref": "#/$defs/names"},
-          "chart": {"enum": ["bar", "table", "figure"]}, "dashboard": {"type": "boolean"}
+          "chart": {"enum": ["bar", "table", "figure", "list"]}, "columns": {"$ref": "#/$defs/names"}, "sort": {"$ref": "#/$defs/name"}, "descending": {"type": "boolean"}, "dashboard": {"type": "boolean"}
         }
       }
     },

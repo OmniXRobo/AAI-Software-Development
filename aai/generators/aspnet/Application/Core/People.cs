@@ -11,6 +11,9 @@ public sealed partial class People(Database db, Person person)
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{1,59}\z")]
     private static partial Regex Name();
 
+    [GeneratedRegex(@"\A[A-Z0-9][A-Z0-9-]{0,19}\z")]
+    private static partial Regex EmployeeNo();
+
     private void Admin()
     {
         if (!person.Admin) throw ApiError.Forbidden();
@@ -44,10 +47,12 @@ public sealed partial class People(Database db, Person person)
         Admin();
         var roles = db.Rows("SELECT * FROM sys_user_roles ORDER BY id").ToLookup(r => (long)r["member"]!);
         var limits = (Definition.All.DataLimits is null ? [] : db.Rows("SELECT * FROM sys_limits ORDER BY record_id")).ToLookup(r => (long)r["member"]!);
+        var codes = (Definition.All.Codes == true ? db.Rows("SELECT * FROM sys_codes") : []).ToDictionary(r => (long)r["member"]!);
         return db.Rows("SELECT * FROM sys_users ORDER BY username").Select(u => (object)new
         {
             id = u["id"], username = u["username"], name = u["name"], active = Person.Yes(u["active"]), admin = Person.Yes(u["admin"]), org = u["org"],
             roles = roles[(long)u["id"]!].Select(r => new { role = r["role"], until = Definition.Iso(r["valid_until"]), granted_by = r["granted_by"] }).ToList(),
+            employee_no = codes.GetValueOrDefault((long)u["id"]!)?["employee_no"] ?? "", code = codes.GetValueOrDefault((long)u["id"]!)?["code"] is not null,
             limits = limits[(long)u["id"]!].GroupBy(r => (string)r["entity"]!).ToDictionary(g => g.Key, g => g.Select(r => r["record_id"]).ToList()),
         }).ToList();
     }
@@ -120,10 +125,15 @@ public sealed partial class People(Database db, Person person)
             else roles[Text(one, "role")] = until;
         }
         var limits = Definition.All.DataLimits is null ? null : Chosen(body, roles.Count > 0, errors);
+        var number = Definition.All.Codes == true ? Text(body, "employee_no").ToUpperInvariant() : "";
+        if (number != "" && !EmployeeNo().IsMatch(number)) errors["employee_no"] = "invalid";
+        else if (number != "" && db.Row("SELECT id FROM sys_codes WHERE employee_no = ? AND member <> ?", number, id ?? 0) is not null) errors["employee_no"] = "duplicate";
         if (errors.Count > 0) throw ApiError.Invalid(errors);
         var row = new Row { ["name"] = name, ["org"] = org, ["active"] = Flag(body, "active", true), ["admin"] = Flag(body, "admin", false) };
         var told = new Row(row) { ["roles"] = roles };
         if (limits is not null) told["limits"] = limits;
+        if (Definition.All.Codes == true) told["employee_no"] = number;
+        if (Flag(body, "clear_code", false)) told["clear_code"] = true;
         var password = body.TryGetValue("password", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
         if (id is null || password != "")
         {
@@ -147,6 +157,13 @@ public sealed partial class People(Database db, Person person)
                 if (row.ContainsKey("password") || row["active"] is false) db.Run("DELETE FROM sys_sessions WHERE member = ?", id);
             }
             foreach (var (role, until) in roles) Grant(member, role, until);
+            if (Definition.All.Codes == true)
+            {
+                // Without an employee number, or on request, the old code no longer counts.
+                if (number == "") db.Run("DELETE FROM sys_codes WHERE member = ?", member);
+                else if (db.Run("UPDATE sys_codes SET employee_no = ? WHERE member = ?", number, member) != 1) db.Insert("sys_codes", new() { ["member"] = member, ["employee_no"] = number, ["failures"] = 0L });
+                if (Flag(body, "clear_code", false)) db.Run("UPDATE sys_codes SET code = NULL, failures = 0, locked_until = NULL WHERE member = ?", member);
+            }
             if (limits is not null) db.Run("DELETE FROM sys_limits WHERE member = ?", member);
             foreach (var (kind, ids) in limits ?? [])
             {

@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { api } from './api'
+import { Files as FileMenu, Grid, START } from './grid'
 import { iconOf } from './look'
 import { Empty, Head, Icon, Link, Loaded, useLoaded, useWork } from './parts'
 import { useApp } from './text'
-import type { ReportRows, Value } from './types'
+import type { Ask, ReportRows, Value } from './types'
 
 interface Task { entity: string; id: number; title: string; action: string; by: string; since: string }
 interface Board { tasks: Task[]; reports: ReportRows[]; notes: number }
@@ -89,12 +90,30 @@ export function Chart({ data, table = false }: { data: ReportRows; table?: boole
 }
 
 export function ReportPage({ report }: { report: string }) {
+  const { meta } = useApp()
+  return meta.reports[report]!.chart === 'list' ? <ListReport report={report} /> : <Figures report={report} />
+}
+
+/** A report that lists records. Its own conditions stand in the filter, where everybody can see them and add more. */
+function ListReport({ report }: { report: string }) {
+  const { meta, text } = useApp()
+  const r = meta.reports[report]!
+  const [ask, setAsk] = useState<Ask>({ ...START, filter: r.where ?? [], columns: r.columns ?? [], sort: r.sort ?? '', dir: r.sort ? (r.descending ? 'desc' : 'asc') : '' })
+  return (
+    <>
+      <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]} />
+      <Grid entity={r.entity} ask={ask} onAsk={setAsk} report={report} />
+    </>
+  )
+}
+
+function Figures({ report }: { report: string }) {
   const { meta, text } = useApp()
   const r = meta.reports[report]!
   const data = useLoaded(() => api<ReportRows>('GET', `reports/${report}`), report)
   return (
     <>
-      <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]}><button className="btn" onClick={() => window.print()}><Icon name="print" />{text.say('print')}</button></Head>
+      <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]}><FileMenu address={`reports/${report}/export`} /><button className="btn" onClick={() => window.print()}><Icon name="print" />{text.say('print')}</button></Head>
       <section className="card"><Loaded of={data}>{d => (r.chart === 'figure' ? <p className="kpi"><strong><Amount report={report} value={d.rows[0]?.value ?? '0'} /></strong></p> : <Chart key={report} data={d} />)}</Loaded></section>
     </>
   )

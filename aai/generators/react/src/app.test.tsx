@@ -161,6 +161,33 @@ test('the limits of a person follow each other, and only what is left is saved',
   expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(1)
 })
 
+test('a step asks for its fields, employee number and code, and a list report shows its conditions and files', async () => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true }
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false }
+  const words = { label: 'Release', label_ar: 'إطلاق' }
+  const flow = { states: { open: { label: 'Open', label_ar: 'مفتوح', final: false, hours: 0 } }, transitions: { release: { ...words, comment: false, approvals: false, code: true, fields: ['name'], required: ['name'] } } }
+  answers['GET meta'] = [200, { ...meta, exports: ['xlsx', 'pdf'], entities: { shop: { ...place, workflow: flow } },
+    reports: { dear: { label: 'Dear shops', label_ar: 'متاجر', entity: 'shop', group_by: '', measure: 'count', field: '', chart: 'list', dashboard: false, columns: ['rent'], sort: 'rent', descending: true, where: [{ field: 'rent', op: '>', value: 100 }] } } }]
+  answers['GET records/shop/7'] = [200, { ...record, state: 'open', can: { ...record.can, actions: ['release'] } }]
+  answers['POST records/shop/7/actions/release'] = [422, { error: { code: 'wrong_code', message: 'Employee number or code is wrong. Attempts left: 2.', fields: { code: 'invalid' } } }]
+  go('/e/shop/7')
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Release' }))
+  fireEvent.change(screen.getByLabelText(/Employee number/), { target: { value: 'E-2' } })
+  fireEvent.change(screen.getByLabelText(/Authentication code/), { target: { value: '482913' } })
+  expect((screen.getByLabelText(/Authentication code/) as HTMLInputElement).type).toBe('password')
+  fireEvent.submit(screen.getByLabelText(/Employee number/).closest('form')!)
+  await screen.findByText('Employee number or code is wrong. Attempts left: 2.')
+  expect(sent.find(s => s.address === 'POST records/shop/7/actions/release')!.body).toEqual({ version: 3, comment: '', to: '', values: { name: 'Corner' }, employee_no: 'E-2', code: '482913' })
+  answers['GET records/shop'] = [200, { items: [], total: 0, page: 1, size: 25 }]
+  go('/r/dear')
+  await screen.findByRole('heading', { name: 'Dear shops' })
+  const asked = new URLSearchParams(sent.filter(s => s.address.startsWith('GET records/shop?')).at(-1)!.address.split('?')[1])
+  expect([asked.get('filter'), asked.get('sort'), asked.get('dir')]).toEqual(['[{"field":"rent","op":">","value":100}]', 'rent', 'desc'])
+  const file = new URL((await screen.findByText('PDF')).closest('a')!.href)
+  expect([file.pathname, file.searchParams.get('columns'), file.searchParams.get('report'), file.searchParams.get('format')]).toEqual(['/api/records/shop/export', 'rent', 'dear', 'pdf'])
+})
+
 test('another country empties city and area and says it', async () => {
   go('/e/shop/7')
   answers['GET options/shop/country'] = [200, [{ id: 9, label: 'Oman' }]]

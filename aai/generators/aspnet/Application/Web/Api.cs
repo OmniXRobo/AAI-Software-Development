@@ -156,7 +156,19 @@ public static class Api
             var person = Of(c, db);
             return Once(c, db, body, person, 201, () => new Records(db, person).Create(entity, Values(body)));
         });
-        api.MapGet("records/{entity}/export", (HttpContext c, Database db, string entity) =>
+        IResult File(HttpContext c, string name, Func<bool, Table> table)
+        {
+            var kind = c.Request.Query["format"].ToString();
+            if (kind == "xlsx") return Results.File(Xlsx.Write(table(c.Request.Query["language"] == "ar")), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{name}.xlsx");
+#if PDF
+            if (kind == "pdf") return Results.File(Pdf.Write(table(c.Request.Query["language"] == "ar")), "application/pdf", $"{name}.pdf");
+#endif
+            throw new ApiError(400, "format", "This file format is not known.");
+        }
+        api.MapGet("reports/{key}/export", (HttpContext c, Database db, string key) => File(c, key, arabic => Records(c, db).TableOf(key, arabic)));
+        api.MapGet("records/{entity}/export", (HttpContext c, Database db, string entity) => c.Request.Query["format"].ToString() is not ("" or "csv")
+            ? File(c, entity, arabic => Records(c, db).TableOf(entity, Asked(c), [.. c.Request.Query["columns"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)], arabic, c.Request.Query["report"].ToString()))
+            :
             Results.File(Encoding.UTF8.GetBytes("\uFEFF" + Records(c, db).Export(entity, Asked(c))), "text/csv; charset=UTF-8", $"{entity}.csv"));
         api.MapPost("records/{entity}/import", (HttpContext c, Database db, string entity, Body body) =>
             Json(Records(c, db).Import(entity, Text(body, "csv"), body.TryGetValue("try", out var t) && t.ValueKind == JsonValueKind.True)));
@@ -171,7 +183,11 @@ public static class Api
         api.MapPost("records/{entity}/{id:long}/actions/{action}", (HttpContext c, Database db, string entity, long id, string action, Body body) =>
         {
             var person = Of(c, db);
-            return Once(c, db, body, person, 200, () => new Records(db, person).Act(entity, id, action, Version(body), Comment(body), Text(body, "to")));
+            var proven = new Records(db, person).Prove(entity, id, action, Version(body), Comment(body), Text(body, "employee_no"), Text(body, "code"));
+            body.Remove("code");  // from here on nothing knows the code, also not the digest of the request
+            body.Remove("employee_no");
+            var values = body.TryGetValue("values", out var v) && v.ValueKind == JsonValueKind.Object ? Values(body) : [];
+            return Once(c, db, body, person, 200, () => new Records(db, person).Act(entity, id, action, Version(body), new Records.StepInput(Comment(body), Text(body, "to"), values, proven)));
         });
         api.MapPost("records/{entity}/{id:long}/reverse", (HttpContext c, Database db, string entity, long id, Body body) =>
         {
@@ -245,6 +261,14 @@ public static class Api
         api.MapGet("users", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Users()));
         api.MapPost("users", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).Save(null, body)));
         api.MapPut("users/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).Save(id, body)));
+        api.MapPost("code", (HttpContext c, Database db, Body body) =>
+        {
+            Codes.Choose(db, Of(c, db), Text(body, "old"), Text(body, "code"));
+            return Json(Done);
+        });
+        api.MapGet("settings", (HttpContext c, Database db) => Json(new Preferences(db, Of(c, db)).All()));
+        api.MapPut("settings/{name}", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Save(name, Text(body, "value"), Text(body, "source"))));
+        api.MapPost("settings/{name}/decide", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Decide(name, Text(body, "yes") == "True")));
         api.MapGet("limits", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Limits()));
         api.MapGet("units", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Units()));
         api.MapPost("units", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).SaveUnit(null, body)));

@@ -167,8 +167,8 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
   }
   const flow = e.workflow
   const nameOf = (a: string) => (flow?.transitions[a] ? text.label(flow.transitions[a]) : text.maybe(a))
-  const act = (r: Detail, a: string, comment = '', to = '') => work.run(async () =>
-    done(await api('POST', a === 'reverse' ? `records/${entity}/${id}/reverse` : `records/${entity}/${id}/actions/${a}`, { version: r.version, comment, to }, `${entity}-${id}-${r.version}-${a}`)))
+  const act = (r: Detail, a: string, comment = '', to = '', more: StepValues = {}) => work.run(async () =>
+    done(await api('POST', a === 'reverse' ? `records/${entity}/${id}/reverse` : `records/${entity}/${id}/actions/${a}`, { version: r.version, comment, to, ...more }, more.values || more.code ? intention() : `${entity}-${id}-${r.version}-${a}`)))
   return (
     <Loaded of={record}>{r => {
       const children = e.children.filter(c => meta.entities[c.entity])
@@ -190,7 +190,7 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
               {r.can.actions.map((a, i) => (
                 <button key={a} className={`btn${i || a === 'withdraw' ? '' : ' primary'}${tone(a) === 'bad' ? ' danger' : ''}`} disabled={work.busy} onClick={() => {
                   work.forget()
-                  if (flow?.transitions[a]?.comment || ['approve', 'reject', 'delegate'].includes(a)) setAction(a)
+                  if (flow?.transitions[a]?.comment || flow?.transitions[a]?.code || flow?.transitions[a]?.fields?.length || ['approve', 'reject', 'delegate'].includes(a)) setAction(a)
                   else void act(r, a)
                 }}>{nameOf(a)}</button>
               ))}
@@ -237,25 +237,43 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
             })}>{text.say('remove')}</button></footer>
           </Dialog>}
           {action && action !== 'delete' && <Decide title={nameOf(action)} needsComment={action === 'reverse' || Boolean(flow?.transitions[action]?.comment)} person={action === 'delegate'}
-            error={work.error} busy={work.busy} onClose={() => setAction('')} onDone={(comment, to) => void act(r, action, comment, to)} />}
+            entity={entity} record={r} step={flow?.transitions[action]} error={work.error} busy={work.busy} onClose={() => setAction('')} onDone={(comment, to, more) => void act(r, action, comment, to, more)} />}
         </>
       )
     }}</Loaded>
   )
 }
 
-function Decide({ title, needsComment, person, error, busy, onClose, onDone }: {
-  title: string; needsComment: boolean; person: boolean; error: Refusal | null; busy: boolean; onClose: () => void; onDone: (comment: string, to: string) => void
+interface StepValues { values?: Values; employee_no?: string; code?: string }
+
+function Decide({ title, needsComment, person, entity, record, step, error, busy, onClose, onDone }: {
+  title: string; needsComment: boolean; person: boolean; entity: string; record: Detail; step?: { code?: boolean; fields?: string[]; required?: string[] }; error: Refusal | null; busy: boolean
+  onClose: () => void; onDone: (comment: string, to: string, more: StepValues) => void
 }) {
-  const { text } = useApp()
+  const { meta, text } = useApp()
+  const e = meta.entities[entity]!
+  const fields = step?.fields ?? []
+  const [values, setValues] = useState<Values>(record.values)
+  const [names, setNames] = useState(record.labels)
   return (
     <Dialog title={title} onClose={onClose}>
       <form className="stack" onSubmit={e => {
         e.preventDefault()
         const data = new FormData(e.currentTarget)
-        onDone(String(data.get('comment') ?? '').trim(), String(data.get('to') ?? '').trim().toLowerCase())
+        onDone(String(data.get('comment') ?? '').trim(), String(data.get('to') ?? '').trim().toLowerCase(), {
+          ...(fields.length ? { values: Object.fromEntries(fields.map(n => [n, values[n] ?? null])) } : {}),
+          ...(step?.code ? { employee_no: String(data.get('employee_no') ?? '').trim(), code: String(data.get('code') ?? '') } : {}),
+        })
       }}>
         {person && <Labelled label={text.say('person')} required>{tie => <input {...tie} name="to" autoComplete="off" />}</Labelled>}
+        {fields.map(n => <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={{ ...values, id: record.id }} required={step?.required?.includes(n)} error={error?.fields[n]} onChange={(v, label) => {
+          setValues({ ...values, [n]: v === '' ? null : v, ...Object.fromEntries(dependents(e, n).filter(d => fields.includes(d)).map(d => [d, null])) })
+          setNames({ ...names, [n]: label ?? '' })
+        }} />)}
+        {step?.code && <div className="fields c2">
+          <Labelled label={text.say('employee_no')} required>{tie => <input {...tie} name="employee_no" autoComplete="off" maxLength={20} />}</Labelled>
+          <Labelled label={text.say('auth_code')} required error={error?.fields.code && text.say('invalid')}>{tie => <input {...tie} name="code" type="password" inputMode="numeric" autoComplete="off" maxLength={12} />}</Labelled>
+        </div>}
         <Labelled label={text.say('comment')} required={needsComment}>{tie => <textarea {...tie} name="comment" rows={3} maxLength={2000} dir="auto" />}</Labelled>
         <Failure error={error} />
         <footer className="row end"><button type="button" className="btn" onClick={onClose}>{text.say('cancel')}</button><button className="btn primary" disabled={busy}>{title}</button></footer>
