@@ -784,7 +784,10 @@ public final class Records {
             Definition.all().entities().forEach((name, e) -> {
                 if (e.workflow() == null) return;
                 WorkflowEngine workflow = RuleBook.workflow(name);
-                for (Map<String, Object> one : db.rows(new Sql("SELECT id FROM ").name(name).add(" WHERE sys_flow IS NOT NULL ORDER BY id"))) {
+                // Only a record that waits for a decision or stands in a state with a time limit can move by itself.
+                Sql moving = new Sql("SELECT id FROM ").name(name).add(" WHERE (sys_waiting IS NOT NULL");
+                e.workflow().states().forEach((state, s) -> { if (s.hours() > 0) moving.add(" OR sys_state = ?", state); });
+                for (Map<String, Object> one : db.rows(moving.add(") ORDER BY id"))) {
                     count[0] += db.transaction(() -> {
                         Map<String, Object> r = db.row(new Sql("SELECT * FROM ").name(name).add(" WHERE id = ?", one.get("id")).add(db.lock()));
                         if (r == null) return 0;

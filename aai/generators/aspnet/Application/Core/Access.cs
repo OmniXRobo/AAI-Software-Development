@@ -14,8 +14,9 @@ public sealed class Access(Database db, Person person)
 
     public bool Writable(Field f) => !f.Given && person.Has(f.WriteRoles) && Readable(f);
 
-    public static Sql Contains(string column, string text) =>
-        new($"lower({column}) LIKE ? ESCAPE '!'", "%" + text.ToLowerInvariant().Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![") + "%");
+    public Sql Contains(string column, string text) => new($"{db.Lowered(column)} LIKE ? ESCAPE '!'", "%" + Literally(text.ToLowerInvariant()) + "%");
+
+    public static string Literally(string text) => text.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![");
 
     public static Sql In(string column, List<object?> values) =>
         values.Count == 0 ? new Sql("1 = 0") : new Sql($"{column} IN ({string.Join(", ", values.Select(_ => "?"))})", [.. values]);
@@ -100,6 +101,10 @@ public sealed class Access(Database db, Person person)
         if (operation == "read")  // a role that inherits the right to read can have a wider scope of its own
         {
             roles.AddRange(person.Roles.Where(r => e.Scopes.ContainsKey(r) && !roles.Contains(r) && Definition.All.Roles[r].Includes.Any(e.Access["read"].Contains)).ToList());
+        }
+        if (roles.Any(r => e.Scopes.GetValueOrDefault(r, "all") == "all" && e.Filters.GetValueOrDefault(r, []).Count == 0 && !(operation is "update" or "delete" && e.OwnChanges?.Contains(r) == true)))
+        {
+            return new Sql("(1 = 1)").Add(Inside(entity)); // one role with every record is enough, and the database need not look at the others
         }
         var any = new Sql("(1 = 0");
         foreach (var role in roles)

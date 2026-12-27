@@ -46,6 +46,7 @@ sealed class Regular(IServiceScopeFactory scopes, ILogger<Regular> log) : Backgr
                 var db = scope.ServiceProvider.GetRequiredService<Database>();
                 Records.Watch(db);
                 if (minute % 15 == 0) Records.Tick(db);
+                if (minute % 1440 == 0) db.Tidy();
             }
             catch (System.Data.Common.DbException e)
             {

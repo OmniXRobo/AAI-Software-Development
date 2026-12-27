@@ -778,7 +778,9 @@ final class Records
             if (!$e['workflow']) {
                 continue;
             }
-            foreach (self::model($name)->whereNotNull('sys_flow')->orderBy('id')->pluck('id') as $id) {
+            // Only a record that waits for a decision or stands in a state with a time limit can move by itself.
+            $limited = array_keys(array_filter($e['workflow']['states'], fn (array $s): bool => $s['hours'] > 0));
+            foreach (self::model($name)->where(fn ($q) => $q->whereNotNull('sys_waiting')->orWhereIn('sys_state', $limited))->orderBy('id')->pluck('id') as $id) {
                 $count += Definition::transaction(function () use ($name, $id, $now): int {
                     $row = self::model($name)->where('id', $id)->lockForUpdate()->first();
                     if (!$row) {

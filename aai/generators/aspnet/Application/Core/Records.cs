@@ -87,10 +87,10 @@ public sealed partial class Records(Database db, Person person)
     private static object? Stored(Field f, object? v) => f.Type == "datetime" ? Definition.Stored((string?)v) : f.Type == "decimal" && v is string number ? new Amount(number) : v;
 
     // --- reading -----------------------------------------------------------------------------------------------------------
-    private Sql Visible(string entity, string operation)
+    private Sql Visible(string entity, string operation, bool wide = false)
     {
         _access.Require(Definition.Of(entity).Access[operation]);
-        return new Sql($" FROM {entity} WHERE ").Add(_access.Limit(entity, operation));
+        return new Sql($" FROM {(wide ? db.ByColumns(entity) : entity)} WHERE ").Add(_access.Limit(entity, operation));
     }
 
     private Row? Plainly(string entity, long id, bool locking = false) => db.Row($"SELECT * FROM {(locking ? db.Locked(entity) : entity)} WHERE id = ?{(locking ? db.Lock : "")}", id);
@@ -130,7 +130,7 @@ public sealed partial class Records(Database db, Person person)
             JsonElement? value = c.TryGetProperty("value", out var v) ? v : null;
             if (op == "contains")
             {
-                all.Add(" AND ").Add(Access.Contains(name, Definition.Plain(value)?.ToString() ?? ""));
+                all.Add(" AND ").Add(_access.Contains(name, Definition.Plain(value)?.ToString() ?? ""));
                 continue;
             }
             object? One(JsonElement? x) => f is null ? Definition.Plain(x)?.ToString() : Stored(f, Given(f, x));
@@ -147,10 +147,15 @@ public sealed partial class Records(Database db, Person person)
         return all;
     }
 
-    private Sql Asked(string entity, Ask ask)
+    private Sql Asked(string entity, Ask ask, bool wide = true)
     {
         var e = Definition.Of(entity);
-        var q = Visible(entity, "read").Add(Filter(entity, ask.Filter));
+        var text = ask.Text.Trim();
+        // Who types the beginning of a number wants these records. The index of the numbers finds them without reading the table.
+        var numbered = new Sql(" AND sys_number LIKE ? ESCAPE '!'", Access.Literally(text.ToUpperInvariant()) + "%");
+        var direct = Definition.Of(entity).Number != "" && text.Length >= 5
+            && db.Rows(new Sql("SELECT id").Add(Visible(entity, "read")).Add(numbered).Add(" ORDER BY sys_number" + db.Page(1))).Count > 0;
+        var q = Visible(entity, "read", wide && !direct).Add(Filter(entity, ask.Filter));
         if (ask.Behind is { } behind)
         {
             var r = Known(behind.Report);
@@ -169,11 +174,17 @@ public sealed partial class Records(Database db, Person person)
                 }
             }
         }
-        var text = ask.Text.Trim();
         if (text == "") return q;
+        if (direct) return q.Add(numbered);
+        if (db.Anywhere(entity, "%" + Access.Literally(text.ToLowerInvariant()) + "%") is Sql anywhere)
+        {
+            q.Add(anywhere);
+            // Who may read every text needs no second look. For everyone else the fields decide, so that a hidden text cannot be guessed by a search.
+            if (!text.Contains('\u001f') && e.Fields.Values.All(f => f.Type != "text" || _access.Readable(f))) return q;
+        }
         q.Add(" AND (1 = 0");
-        foreach (var (n, f) in e.Fields) if (f.Type == "text" && _access.Readable(f)) q.Add(" OR ").Add(Access.Contains(n, text));
-        if (e.Number != "") q.Add(" OR ").Add(Access.Contains("sys_number", text));
+        foreach (var (n, f) in e.Fields) if (f.Type == "text" && _access.Readable(f)) q.Add(" OR ").Add(_access.Contains(n, text));
+        if (e.Number != "") q.Add(" OR ").Add(_access.Contains("sys_number", text));
         return q.Add(")");
     }
 
@@ -193,8 +204,15 @@ public sealed partial class Records(Database db, Person person)
     {
         var (page, size) = (Math.Max(1, ask.Page), Math.Clamp(ask.Size, 1, 200));
         var from = Asked(entity, ask);
-        var rows = db.Rows(new Sql("SELECT *").Add(from).Add(Order(entity, ask)).Add(db.Page(size, (long)(page - 1) * size)));
-        return new { items = Shown(entity, rows), total = db.Count(from), page, size };
+        var before = (long)(page - 1) * size;
+        // First the places in the list, then only the records of this page. The total needs a second look only when there are more pages.
+        // Without a question the index of the order gives them at once; with one the whole table counts.
+        var plain = ask.Text.Trim() == "" && ask.Filter.Count == 0 && ask.Behind is null;
+        var places = new Sql("SELECT id").Add(plain ? Asked(entity, ask, false) : from).Add(Order(entity, ask)).Add(plain ? new Sql(db.Page(size, before)) : db.Part(size, before));
+        var found = (plain ? db.Rows(places) : db.Wide(places)).Select(r => r["id"]).ToList();
+        var total = found.Count > 0 && found.Count < size ? before + found.Count : found.Count == 0 && page == 1 ? 0 : Convert.ToInt64(db.Wide(new Sql("SELECT count(*) AS n").Add(from))[0]["n"]);
+        var rows = found.Count == 0 ? [] : db.Rows(new Sql($"SELECT * FROM {entity} WHERE ").Add(Access.In("id", found)).Add(Order(entity, ask)));
+        return new { items = Shown(entity, rows), total, page, size };
     }
 
     private List<Row> Shown(string entity, List<Row> rows)
@@ -318,7 +336,7 @@ public sealed partial class Records(Database db, Person person)
         if (text.Trim() != "")
         {
             q.Add(" AND (1 = 0");
-            foreach (var n in to.Title.Concat(to.TitleAr ?? [])) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(Access.Contains(n, text.Trim()));
+            foreach (var n in to.Title.Concat(to.TitleAr ?? [])) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(_access.Contains(n, text.Trim()));
             q.Add(")");
         }
         return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
@@ -365,7 +383,7 @@ public sealed partial class Records(Database db, Person person)
                     continue;
                 }
                 if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", out _)) throw new ApiError(400, "filter", "The value of this filter is not valid.");
-                all.Add($" AND {db.Day(r.Period, e.Fields[r.Period].Type == "date" ? 0 : Definition.Ahead(), 10)} {(name == "from" ? ">=" : "<=")} ?", value);
+                all.Add($" AND {db.Dated(r.Period, e.Fields[r.Period].Type == "date" ? 0 : Definition.Ahead(), 10)} {(name == "from" ? ">=" : "<=")} ?", value);
                 continue;
             }
             if (Definition.All.ReportFilters?.Contains(name) != true || !Whole().IsMatch(value)) throw new ApiError(400, "filter", "This filter is not known.");
@@ -392,11 +410,12 @@ public sealed partial class Records(Database db, Person person)
         var r = Known(key);
         var e = Definition.Of(r.Entity);
         if (new[] { r.GroupBy, r.Field }.Any(n => n is not ("" or "sys_state") && !_access.Readable(e.Fields[n]))) throw ApiError.Forbidden("You may not see a field of this report.");
-        var from = Visible(r.Entity, "read").Add(Counted(r, scope ?? [], out var left));
+        var from = Visible(r.Entity, "read", true).Add(Counted(r, scope ?? [], out var left));
         var what = r.Measure switch { "average" => "avg", "minimum" => "min", "maximum" => "max", var m => m };
         what = (what == "avg" ? db.Average(r.Field) : $"{what}({(r.Field == "" ? "*" : r.Field)})") + " AS amount";
-        if (r.GroupBy == "") return new { key, left, rows = new[] { new { group = (object?)null, label = "", value = Amount(db.Rows(new Sql($"SELECT {what}").Add(from))[0]["amount"]) } } };
-        var rows = db.Rows(new Sql($"SELECT {Part(r)} AS part, {what}").Add(from).Add($" GROUP BY {Part(r)} ORDER BY {Part(r)}{db.Page(500)}"));
+        if (r.GroupBy == "") return new { key, left, rows = new[] { new { group = (object?)null, label = "", value = Amount(db.Wide(new Sql($"SELECT {what}").Add(from))[0]["amount"]) } } };
+        var by = r.By is null ? r.GroupBy : db.Dated(r.GroupBy, e.Fields[r.GroupBy].Type == "date" ? 0 : Definition.Ahead(), r.By == "month" ? 7 : 10);
+        var rows = db.Wide(new Sql($"SELECT {by} AS part, {what}").Add(from).Add($" GROUP BY {by} ORDER BY {by}{db.Page(500)}"));
         var f = r.By is null ? e.Fields.GetValueOrDefault(r.GroupBy) : null;
         if (f?.Type == "reference") Title(f.To, rows.Select(x => x["part"]));
         return new
@@ -405,7 +424,7 @@ public sealed partial class Records(Database db, Person person)
             left,
             rows = rows.Select(x =>
             {
-                var part = f is null ? x["part"] : Value(f, x["part"]);
+                var part = f is not null ? Value(f, x["part"]) : r.By == "month" && x["part"] is string month ? month[..7] : x["part"];
                 return new { group = part, label = part is null ? "" : f?.Type == "reference" ? _titles[f.To].GetValueOrDefault((long)part, "") : part.ToString(), value = Amount(x["amount"]) };
             }).ToList(),
         };
@@ -889,6 +908,15 @@ public sealed partial class Records(Database db, Person person)
         return After(entity, other);
     });
 
+    /// <summary>Only a record that waits for a decision or stands in a state with a time limit can move by itself. All others, such as the archive, stay untouched.</summary>
+    private static List<Row> Moving(Database db, string entity, Flow flow)
+    {
+        var limited = flow.States.Where(s => s.Value.Hours > 0).Select(s => (object?)s.Key).ToList();
+        var waiting = db.Rows($"SELECT id FROM {entity} WHERE sys_waiting IS NOT NULL ORDER BY id");
+        return limited.Count == 0 ? waiting
+            : [.. waiting, .. db.Rows(new Sql($"SELECT id FROM {entity} WHERE sys_waiting IS NULL AND ").Add(Access.In("sys_state", limited)).Add(" ORDER BY id"))];
+    }
+
     /// <summary>What happens when nobody acts in time: escalations, time limits, old sessions. Runs regularly.</summary>
     public static int Tick(Database db)
     {
@@ -897,7 +925,7 @@ public sealed partial class Records(Database db, Person person)
         {
             if (e.Workflow is null) continue;
             var workflow = RuleBook.Workflow(name)!;
-            foreach (var one in db.Rows($"SELECT id FROM {name} WHERE sys_flow IS NOT NULL ORDER BY id"))
+            foreach (var one in Moving(db, name, e.Workflow))
             {
                 count += db.Transaction(() =>
                 {
@@ -1065,7 +1093,7 @@ public sealed partial class Records(Database db, Person person)
         var names = e.Fields.Where(f => _access.Readable(f.Value)).Select(f => f.Key).ToList();
         IEnumerable<object?> Start(object? id, object? number, object? state) => new[] { (true, id), (e.Number != "", number), (e.Workflow is not null, state) }.Where(x => x.Item1).Select(x => x.Item2);
         var text = new System.Text.StringBuilder(Csv.Line(Start("id", "number", "state").Concat(names)));
-        foreach (var part in db.Rows(new Sql("SELECT *").Add(Asked(entity, ask)).Add(Order(entity, ask)).Add(db.Page(50000))).Chunk(500))
+        foreach (var part in db.Rows(new Sql("SELECT *").Add(Asked(entity, ask, false)).Add(Order(entity, ask)).Add(db.Page(50000))).Chunk(500))
         {
             foreach (var r in Shown(entity, [.. part]))
             {
@@ -1083,7 +1111,7 @@ public sealed partial class Records(Database db, Person person)
     public Table TableOf(string entity, Ask ask, List<string> columns, bool arabic, string report)
     {
         var e = Definition.Of(entity);
-        var from = Asked(entity, ask);
+        var from = Asked(entity, ask, false);
         var total = db.Count(from);
         if (total > Most) throw new ApiError(422, "too_many", $"The table has more than {Most} rows. Use a filter.");
         var names = columns.Count > 0 ? columns.Distinct().ToList() : e.Screen.Columns.Where(n => _access.Readable(e.Fields[n])).ToList();
