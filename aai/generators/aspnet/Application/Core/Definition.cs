@@ -28,7 +28,8 @@ public record Condition(string Field = "", string Op = "", JsonElement? Value = 
 public record Taken(string From, bool Always);
 public record Field(string Type, string Label, string LabelAr, string Help, string HelpAr, bool Required, int Length, JsonElement? Min, JsonElement? Max, int Precision, int Scale,
     List<Choice> Values, JsonElement? Default, bool Unique, string To, bool Cascade, List<string> ReadRoles, List<string> WriteRoles, Dictionary<string, string> FilterBy,
-    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null, Taken? Take = null, bool OfferOnly = false);
+    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null, Taken? Take = null, bool OfferOnly = false,
+    string? Numbered = null);
 public record Section(string Title, string TitleAr, int Columns, List<string> Fields);
 public record Screen(List<string> Columns, List<Section> Sections, string Sort, bool Descending, bool Hidden);
 public record State(string Label, string LabelAr, bool Final, int Hours);
@@ -63,7 +64,14 @@ public record Entity(string Label, string LabelAr, string Plural, string PluralA
     List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null,
     Copying? Copies = null);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,
-    List<string>? Columns = null, string Sort = "", bool Descending = false, string? On = null, string? By = null, string? Period = null);
+    List<string>? Columns = null, string Sort = "", bool Descending = false, string? On = null, string? By = null, string? Period = null,
+    List<Condition>? Every = null)
+{
+    /// <summary>Does the report look at what is true now? Then people can ask for another moment.</summary>
+    public bool Momentary { get; } = Where.Any(Now);
+
+    private static bool Now(Condition c) => c.Now is not null || c.All?.Any(Now) == true;
+}
 /// <summary>Somebody who gets a message besides the roles: the creator, or the user name in a field of the record or of its lines.</summary>
 public record Who(bool Creator = false, string Field = "", string? Via = null);
 public record Note(string Event, List<string> Roles, string Text, string TextAr, List<Who>? People = null);
@@ -119,6 +127,10 @@ public record Definition(string Name, string NameAr, string Blueprint, List<stri
 
     /// <summary>A stored time on the clock of the people who use the application, for a message.</summary>
     public static string Clock(object? stored) => TimeZoneInfo.ConvertTimeFromUtc(Moment(stored), TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>The stored time for a time on that clock, or null when the text is no time.</summary>
+    public static string? FromClock(string text) => DateTime.TryParseExact(text, ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm", Seconds], CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)
+        ? Stored(TimeZoneInfo.ConvertTimeToUtc(t, TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString(Seconds, CultureInfo.InvariantCulture)) : null;
 
     /// <summary>How many minutes the clock of the people who use the application is ahead of UTC now.</summary>
     public static int Ahead() => (int)TimeZoneInfo.FindSystemTimeZoneById(All.Timezone).GetUtcOffset(DateTime.UtcNow).TotalMinutes;

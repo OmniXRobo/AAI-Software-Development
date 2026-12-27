@@ -180,6 +180,7 @@
                        "properties": {"entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "field": {"$ref": "#/$defs/name"},
                                       "fn": {"enum": ["sum", "count"]}}},
             "take": {"type": "object", "required": ["from"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/path"}, "always": {"type": "boolean"}}},
+            "numbered": {"$ref": "#/$defs/name"},
             "format": {"enum": ["currency", "percent", "email", "phone", "url", "multiline"]}
           }
         }
@@ -218,10 +219,10 @@
         "type": "object", "required": ["key", "label", "entity", "measure"], "additionalProperties": false,
         "properties": {
           "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "entity": {"$ref": "#/$defs/name"},
-          "group_by": {"$ref": "#/$defs/name"}, "measure": {"enum": ["count", "sum", "average", "minimum", "maximum"]}, "field": {"$ref": "#/$defs/name"},
+          "group_by": {"$ref": "#/$defs/name"}, "measure": {"enum": ["count", "sum", "average", "minimum", "maximum", "days"]}, "field": {"$ref": "#/$defs/name"},
           "where": {"type": "array", "items": {"$ref": "#/$defs/condition"}}, "roles": {"$ref": "#/$defs/names"},
           "chart": {"enum": ["bar", "table", "figure", "list"]}, "columns": {"$ref": "#/$defs/names"}, "sort": {"$ref": "#/$defs/name"}, "descending": {"type": "boolean"}, "dashboard": {"type": "boolean"},
-          "on": {"$ref": "#/$defs/name"}, "by": {"enum": ["day", "month"]}, "period": {"$ref": "#/$defs/name"}
+          "on": {"$ref": "#/$defs/name"}, "by": {"enum": ["day", "month"]}, "period": {"$ref": "#/$defs/path"}, "every": {"type": "array", "items": {"$ref": "#/$defs/condition"}}
         }
       }
     },

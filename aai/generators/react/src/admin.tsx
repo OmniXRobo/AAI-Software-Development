@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { api } from './api'
+import { api, query } from './api'
+import { Files } from './grid'
 import { Dialog, Empty, Failure, Head, Icon, Labelled, Loaded, useLoaded, useWork } from './parts'
 import { localTime, useApp, utcTime, type Word } from './text'
 
@@ -167,20 +168,30 @@ function UnitForm({ unit, units, named, onClose }: { unit: Unit | null; units: U
   )
 }
 
-interface Log { total: number; items: { id: number; at: string; username: string; entity: string; record_id: number | null; action: string }[] }
+interface Log { total: number; items: { id: number; at: string; username: string; entity: string; record_id: number | null; action: string; request: string }[] }
 
 export function AuditPage() {
   const { meta, text } = useApp()
   const [page, setPage] = useState(1)
-  const log = useLoaded(() => api<Log>('GET', `audit?page=${page}`), String(page))
+  const [only, setOnly] = useState({ username: '', action: '', from: '', to: '' })
+  const set = (change: Partial<typeof only>) => {
+    setPage(1)
+    setOnly({ ...only, ...change })
+  }
+  const log = useLoaded(() => api<Log>('GET', `audit${query({ ...only, page: String(page) })}`), JSON.stringify([only, page]))
   return (
     <>
-      <Head title={text.say('audit_all')} crumbs={[['/', text.say('home')], ['', text.say('administration')]]} />
+      <Head title={text.say('audit_all')} crumbs={[['/', text.say('home')], ['', text.say('administration')]]}><Files address="audit/export" given={only} /></Head>
+      <div className="toolbar scope" role="group" aria-label={text.say('filter')}>
+        <Labelled label={text.say('username')}>{tie => <input {...tie} dir="ltr" autoCapitalize="none" defaultValue={only.username} onBlur={e => e.target.value !== only.username && set({ username: e.target.value })} onKeyDown={e => e.key === 'Enter' && set({ username: e.currentTarget.value })} />}</Labelled>
+        {(['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'to_day' : 'from')}>{tie => <input {...tie} type="date" value={only[n]} onChange={e => set({ [n]: e.target.value })} />}</Labelled>)}
+        <label className="check"><input type="checkbox" checked={only.action !== ''} onChange={e => set({ action: e.target.checked ? 'refused' : '' })} />{text.say('refused_only')}</label>
+      </div>
       <Loaded of={log}>{l => (
         <section className="card flush">
           <div className="scroll" tabIndex={0} role="region" aria-label={text.say('audit_all')}><table className="cards">
-            <thead><tr>{(['time', 'username', 'action', 'record'] as Word[]).map(w => <th key={w} scope="col">{text.say(w)}</th>)}</tr></thead>
-            <tbody>{l.items.map(a => <tr key={a.id}><td data-label={text.say('time')}>{text.time(a.at)}</td><td data-label={text.say('username')}>{a.username}</td><td data-label={text.say('action')}>{text.maybe(a.action)}</td><td data-label={text.say('record')}>{meta.entities[a.entity] ? text.label(meta.entities[a.entity]!) : a.entity} {a.record_id}</td></tr>)}</tbody>
+            <thead><tr>{(['time', 'username', 'action', 'record', 'address'] as Word[]).map(w => <th key={w} scope="col">{text.say(w)}</th>)}</tr></thead>
+            <tbody>{l.items.map(a => <tr key={a.id}><td data-label={text.say('time')}>{text.time(a.at)}</td><td data-label={text.say('username')}>{a.username}</td><td data-label={text.say('action')}>{text.maybe(a.action)}</td><td data-label={text.say('record')}>{meta.entities[a.entity] ? text.label(meta.entities[a.entity]!) : a.entity} {a.record_id}</td><td data-label={text.say('address')}><bdi dir="ltr">{a.request}</bdi></td></tr>)}</tbody>
           </table></div>
           <nav className="pager" aria-label={text.say('audit_all')}><span role="status">{text.say('total', { n: text.amount(l.total) })}</span>
             <span className="row"><button className="btn small" disabled={page === 1} onClick={() => setPage(page - 1)}><Icon name="back" turn />{text.say('previous')}</button><button className="btn small" disabled={page * 100 >= l.total} onClick={() => setPage(page + 1)}>{text.say('next')}<Icon name="next" turn /></button></span></nav>

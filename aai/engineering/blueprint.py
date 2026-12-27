@@ -141,13 +141,25 @@ def problems(bp: Any) -> list[str]:
             out.append(f"{where}.on: {r['on']!r} is not one of the dashboards.")
         if r.get("by") and spec.get(r.get("group_by", ""), {}).get("type") not in ("date", "datetime"):
             out.append(f"{where}.by: only a date or a time can be grouped by {r['by']}.")
-        if r.get("period") and spec.get(r["period"], {}).get("type") not in ("date", "datetime"):
+        above, _, under = r.get("period", "").rpartition(".")
+        timed = entities.get(spec.get(above, {}).get("to", ""), {}).get("fields", {}) if above else spec
+        if r.get("period") and timed.get(under, {}).get("type") not in ("date", "datetime"):
             out.append(f"{where}.period: {r['period']!r} is not a date or a time of {r['entity']}.")
         known_fields(where, r["entity"], ({r["group_by"]} - {"sys_state"} if r.get("group_by") else set()) | ({r["field"]} if r.get("field") else set()))
         out += _filter_problems(where, r["entity"], r.get("where", []), entities)
         known_fields(where, r["entity"], [*r.get("columns", []), *([r["sort"]] if r.get("sort") else [])])
         if r.get("chart") == "list" and (not r.get("columns") or r.get("dashboard")):
             out.append(f"{where}: a list needs columns and is not on the dashboard.")
+        if r["measure"] == "days":
+            if r["entity"] not in {w.get("entity") for w in bp.get("workflows", {}).values()} or r.get("group_by") or r.get("field") or r.get("period") or r.get("dashboard") or r.get("chart") != "table":
+                out.append(f"{where}: days in each state need a table with a workflow, chart table, and neither group_by, field, period nor dashboard.")
+            continue
+        if "every" in r:
+            to = spec.get(r.get("group_by", ""), {}).get("to", "")
+            if to not in entities or r["measure"] not in ("count", "sum"):
+                out.append(f"{where}.every: only a count or a sum by a reference can list those without a record.")
+            else:
+                out += _filter_problems(f"{where}.every", to, r["every"], entities)
         if r["measure"] != "count" and entities[r["entity"]]["fields"].get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{where}: {r['measure']} needs a field with a number.")
     out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
@@ -378,6 +390,9 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
             out.append(f"{at}.rollup: needs a number field of {r['entity']}.")
         if spec["type"] not in ("integer", "decimal"):
             out.append(f"{at}.rollup: {f} must be a number.")
+    if link := x.get("numbered"):
+        if spec["type"] != "integer" or own.get(link, {}).get("type") != "reference" or own[link].get("on_delete") != "cascade":
+            out.append(f"{at}.numbered: a whole number counts the lines of a record, and {link!r} must be the link to it.")
     if t := x.get("take"):
         owner, last = _follow(entities, n, t["from"])
         if "." not in t["from"] or entities.get(owner, {"fields": {}})["fields"].get(last, {}).get("type") != spec["type"]:

@@ -23,7 +23,7 @@ public static class Meta
             reports = all.Reports.Where(r => person.Has(r.Value.Roles) && entities.ContainsKey(r.Value.Entity)).ToDictionary(r => r.Key, r => (object)new
             {
                 r.Value.Label, r.Value.LabelAr, r.Value.Entity, r.Value.GroupBy, r.Value.Measure, r.Value.Field, r.Value.Chart, r.Value.Dashboard, columns = r.Value.Columns ?? [], r.Value.Sort, r.Value.Descending,
-                r.Value.On, r.Value.By, r.Value.Period,
+                r.Value.On, r.Value.By, r.Value.Period, r.Value.Momentary,
             }),
         };
     }

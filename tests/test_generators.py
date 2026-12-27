@@ -500,7 +500,8 @@ def watch() -> dict:
     tables["depot"]["fields"]["phone"] = {"type": "text", "length": 20}
     tables["trip"]["fields"] |= {"minutes": {"type": "integer"}, "late": {"type": "integer"}, "phone": {"type": "text", "length": 20}, "refused_because": {"type": "text", "length": 20}}
     tables["trip"]["access"]["update"] = tables["trip"]["access"]["create"] = ["planner", "officer"]
-    tables["stop"] = {"access": planner, "fields": {"trip": trip, "starts": time, "ends": time}}
+    tables["stop"] = {"access": planner, "fields": {"trip": trip, "place_no": {"type": "integer", "required": True}, "starts": time, "ends": time}}
+    bp["fields"]["stop"] = {"place_no": {"numbered": "trip"}}
     tables["crew"]["fields"]["duty"] = {"type": "text", "length": 10, "required": True, "values": ["first", "trainee"], "default": "first"}
     tables["event"]["access"]["update"] = ["officer"]
     tables["town"] = {"access": planner, "fields": {"name": {"type": "text", "length": 60, "required": True}}}
@@ -545,6 +546,8 @@ def watch() -> dict:
     bp["dashboards"] = [{"key": "today", "label": "Today", "roles": ["planner"]}]
     bp["report_filters"] = ["depot"]
     count = {"entity": "trip", "measure": "count", "dashboard": True, "on": "today"}
+    bp["reports"] += [{"key": "days", "label": "Days in each state", "entity": "trip", "measure": "days", "chart": "table"},
+                      {"key": "by_driver", "label": "Trips by driver", "entity": "crew", "measure": "count", "group_by": "driver", "chart": "table", "period": "trip.departs", "every": [{"field": "name", "op": "!=", "value": "Omar"}]}]
     bp["reports"] += [count | {"key": "late_now", "label": "Late trips", "where": late, "period": "departs"}, count | {"key": "by_day", "label": "Trips by day", "group_by": "departs", "by": "day", "period": "departs"},
                       count | {"key": "by_kind", "label": "By kind", "group_by": "kind"}, {"key": "towns", "label": "Towns", "entity": "town", "measure": "count", "dashboard": True, "on": "today"},
                       count | {"key": "free_drivers", "label": "Drivers without a trip", "entity": "driver", "where": [{"via": "crew.driver", "all": [{"field": "trip.sys_state", "op": "!=", "value": "under_way"}], "none": True}]}]
@@ -584,7 +587,11 @@ def test_times_lines_and_people_of_conditions_are_checked():
             (lambda b: b["business_rules"]["LONG"]["sources"].update(longest="settings.nothing"), "must be one of the settings"),
             (lambda b: b["reports"][-1].update(on="nothing"), "not one of the dashboards"),
             (lambda b: b["reports"][-1].update(by="day", group_by="name"), "can be grouped by day"),
-            (lambda b: b["reports"][-1].update(period="name"), "is not a date or a time")):
+            (lambda b: b["reports"][-1].update(period="name"), "is not a date or a time"),
+            (lambda b: b["reports"][-1].update(period="name.departs"), "is not a date or a time"),
+            (lambda b: b["reports"][-1].update(measure="days"), "days in each state need"),
+            (lambda b: b["reports"][-1].update(every=[]), "by a reference can list"),
+            (lambda b: b["fields"]["stop"]["place_no"].update(numbered="starts"), "must be the link to it")):
         change(bp := watch())
         assert any(said in p for p in blueprint.problems(bp)), (said, blueprint.problems(bp))
     for stack in ("laravel", "spring"):
@@ -676,6 +683,12 @@ def test_the_running_application_watches_the_time(tmp_path):
         paula.new("stop", trip=trip["id"], starts=at(20), ends=at(40))
         paula.new("stop", trip=trip["id"], starts=at(40), ends=at(50))
         failed(paula.ask("POST", "records/stop", {"values": {"trip": trip["id"], "starts": at(39), "ends": at(45)}}), "Two stops overlap.")
+        # Lines number themselves, and close the gap when one goes.
+        extra = [paula.new("stop", trip=trip["id"], starts=at(60 + n), ends=at(61 + n)) for n in (0, 5)]
+        equal([x["values"]["place_no"] for x in extra], [3, 4])
+        equal(paula.ask("DELETE", f"records/stop/{extra[0]['id']}?version=1")[0], 200)
+        last = paula.get("stop", extra[1]["id"])
+        equal([last["values"]["place_no"], paula.ask("DELETE", f"records/stop/{last['id']}?version={last['version']}")[0]], [3, 200])
         # A copy takes the lines along and moves every time; the number is new, and nothing of the way of the first one stays.
         status, copy = paula.ask("POST", f"records/trip/{trip['id']}/copy", {"start": at(1445)})
         equal([status, copy["left_out"], copy["values"]["arrives"], copy["values"]["minutes"], copy["state"], copy["number"] != trip["number"]], [201, [], at(1565), 120, trip["state"], True])
@@ -750,6 +763,25 @@ def test_the_running_application_watches_the_time(tmp_path):
         equal([got["by_kind"]["rows"], got["by_kind"]["left"], got["towns"]["left"]], [[{"group": "bus", "label": "bus", "value": "1"}], ["from"], ["depot", "from"]])
         equal(paula.ask("GET", "records/trip", params={"behind": json.dumps({"report": "by_kind", "group": "bus", "scope": {"depot": south}})})[1]["total"], 1)
         refused(paula.ask("GET", "reports/by_kind", params={"scope": json.dumps({"town": 1})}), 400, "filter")
+        # The same figures at another moment; who has nothing to count is listed with 0; and how long each trip was in its state.
+        clock = lambda minutes: (now + timedelta(minutes=minutes, hours=4)).strftime("%Y-%m-%dT%H:%M")  # noqa: E731
+        got = {r["key"]: r for r in board(paula, on="today", scope=json.dumps({"at": clock(-10)}))["reports"]}
+        equal([got["late_now"]["rows"][0]["value"], got["late_now"]["left"], got["by_kind"]["left"]], ["0", [], ["at"]])
+        equal(paula.ask("GET", "records/trip", params={"behind": json.dumps({"report": "late_now", "group": "", "scope": {"at": clock(-10)}})})[1]["total"], 0)
+        refused(paula.ask("GET", "reports/late_now", params={"scope": json.dumps({"at": "noon"})}), 400, "filter")
+        for scope, count in (({}, "1"), ({"to": "2001-01-01"}, "0")):
+            equal([(x["label"], x["value"]) for x in paula.ask("GET", "reports/by_driver", params={"scope": json.dumps(scope)})[1]["rows"]], [("Ali", count)])
+        app.sql("UPDATE sys_audit SET at = ? WHERE entity = 'trip' AND record_id = ? AND action = 'create'", at(-3 * 1440).replace("T", " "), long["id"])
+        since = str((now + timedelta(hours=4) - timedelta(days=1)).date())
+        mine = [x for x in paula.ask("GET", "reports/days", params={"scope": json.dumps({"from": since})})[1]["rows"] if x["group"] == long["id"]]
+        equal([(x["state"], x["value"]) for x in mine], [("planned", "2")])
+        # The log says who tried what without permission, and nothing about a record that never was.
+        refused(ali.ask("GET", f"records/trip/{long['id']}"), 404)
+        ali.ask("GET", "records/trip/987654")
+        tried = w.admin.ask("GET", "audit", params={"username": "ali", "action": "refused"})[1]
+        equal([tried["items"][0][n] for n in ("username", "request", "record_id")], ["ali", f"GET /api/records/trip/{long['id']}", long["id"]])
+        equal([w.admin.ask("GET", "audit", params={"username": "ali", "to": "2001-01-01"})[1]["total"], ali.ask("GET", "audit/export", params={"format": "xlsx"})[0]], [0, 403])
+        assert w.admin.ask("GET", "audit/export", params={"format": "xlsx", "action": "refused"})[1][:2] == b"PK"
         refused(paula.ask("GET", "records/town", params={"behind": json.dumps({"report": "by_kind"})}), 404)
         # It leaves: the alert closes by itself, and a corrected time reaches the trip.
         refused(olaf.ask("POST", "records/event", {"values": {"trip": trip["id"], "kind": "departure", "at": at(3)}}), 403)

@@ -111,6 +111,16 @@ public static class Api
         await c.Response.WriteAsJsonAsync(e.Body(), Definition.Json);
     }
 
+    /// <summary>An attempt without permission goes into the log: a refusal, or a record that exists but is not shown to this person.</summary>
+    private static void Noted(HttpContext c, ApiError e)
+    {
+        var db = c.RequestServices.GetRequiredService<Database>();
+        var name = c.Request.RouteValues.GetValueOrDefault("entity")?.ToString() ?? "";
+        long? id = Definition.All.Entities.ContainsKey(name) && long.TryParse(c.Request.RouteValues.GetValueOrDefault("id")?.ToString(), out var n) && db.Count(new Sql($"FROM {name} WHERE id = ?", n)) > 0 ? n : null;
+        if (e.Code != "forbidden" && !(e.Status == 404 && id is not null)) return;
+        if (Auth.Of(db, Token(c)) is { } person) People.Refused(db, person, c.Request.Method, c.Request.Path, Definition.All.Entities.ContainsKey(name) ? name : "", id);
+    }
+
     public static void Map(WebApplication app)
     {
         app.Use(async (c, next) =>
@@ -127,6 +137,7 @@ public static class Api
             }
             catch (ApiError e)
             {
+                if (e.Status is 403 or 404) Noted(c, e);
                 await Refused(c, e);
             }
             catch (BadHttpRequestException e) when (e.StatusCode is >= 400 and < 500)
@@ -335,7 +346,8 @@ public static class Api
         api.MapPost("units", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).SaveUnit(null, body)));
         api.MapPut("units/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).SaveUnit(id, body)));
         api.MapPost("substitute", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).Substitute(Text(body, "username"), Text(body, "until"))));
-        api.MapGet("audit", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Audit(Number(c.Request.Query["page"], 1))));
+        api.MapGet("audit", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Audit(Number(c.Request.Query["page"], 1), c.Request.Query["username"].ToString(), c.Request.Query["action"].ToString(), c.Request.Query["from"].ToString(), c.Request.Query["to"].ToString())));
+        api.MapGet("audit/export", (HttpContext c, Database db) => File(c, "audit", arabic => new People(db, Of(c, db)).AuditTable(arabic, c.Request.Query["username"].ToString(), c.Request.Query["action"].ToString(), c.Request.Query["from"].ToString(), c.Request.Query["to"].ToString())));
 
         // The user interface is one page; it reads the address itself.
         app.MapFallback("/api/{**rest}", () => Json(ApiError.NotFound().Body(), 404));

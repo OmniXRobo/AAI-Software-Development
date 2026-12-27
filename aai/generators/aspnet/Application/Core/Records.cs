@@ -410,21 +410,35 @@ public sealed partial class Records(Database db, Person person)
     private Sql Counted(Report r, Dictionary<string, JsonElement> scope, out List<string> left)
     {
         var e = Definition.Of(r.Entity);
-        var all = new Sql(" AND ").Add(_access.Where(r.Entity, r.Where));
         left = [];
+        if (r.Momentary && Definition.Plain(scope.TryGetValue("at", out var asked) ? asked : null)?.ToString() is { Length: > 0 } moment)
+        {
+            _access.At = Definition.FromClock(moment) ?? throw new ApiError(400, "filter", "The value of this filter is not valid.");
+        }
+        var all = new Sql(" AND ").Add(_access.Where(r.Entity, r.Where));
+        _access.At = null;
         foreach (var (name, v) in scope)
         {
             var value = Definition.Plain(v)?.ToString() ?? "";
             if (value == "") continue;
+            if (name == "at")
+            {
+                if (!r.Momentary) left.Add(name);
+                continue;
+            }
             if (name is "from" or "to")
             {
-                if (r.Period is null)
+                if (r.Period is null && r.Measure != "days")
                 {
                     left.Add(name);
                     continue;
                 }
                 if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", out _)) throw new ApiError(400, "filter", "The value of this filter is not valid.");
-                all.Add($" AND {db.Dated(r.Period, e.Fields[r.Period].Type == "date" ? 0 : Definition.Ahead(), 10)} {(name == "from" ? ">=" : "<=")} ?", value);
+                if (r.Period is null) continue;  // the days in each state use them as the first and the last day
+                var (above, period) = r.Period.Split('.') is [var up, var under] ? (up, under) : (null, r.Period);  // trip.planned_departure: a time of the record above
+                var of = above is null ? e : Definition.Of(e.Fields[above].To);
+                var day = $"{db.Dated(period, of.Fields[period].Type == "date" ? 0 : Definition.Ahead(), 10)} {(name == "from" ? ">=" : "<=")} ?";
+                all.Add(above is null ? $" AND {day}" : $" AND {above} IN (SELECT id FROM {e.Fields[above].To} WHERE {day})", value);
                 continue;
             }
             if (Definition.All.ReportFilters?.Contains(name) != true || !Whole().IsMatch(value)) throw new ApiError(400, "filter", "This filter is not known.");
@@ -452,12 +466,20 @@ public sealed partial class Records(Database db, Person person)
         var e = Definition.Of(r.Entity);
         if (new[] { r.GroupBy, r.Field }.Any(n => n is not ("" or "sys_state") && !_access.Readable(e.Fields[n]))) throw ApiError.Forbidden("You may not see a field of this report.");
         var from = Visible(r.Entity, "read", true).Add(Counted(r, scope ?? [], out var left));
+        if (r.Measure == "days") return new { key, left, rows = Days(r, from, scope ?? []) };
         var what = r.Measure switch { "average" => "avg", "minimum" => "min", "maximum" => "max", var m => m };
         what = (what == "avg" ? db.Average(r.Field) : $"{what}({(r.Field == "" ? "*" : r.Field)})") + " AS amount";
         if (r.GroupBy == "") return new { key, left, rows = new[] { new { group = (object?)null, label = "", value = Amount(db.Wide(new Sql($"SELECT {what}").Add(from))[0]["amount"]) } } };
         var by = r.By is null ? r.GroupBy : db.Dated(r.GroupBy, e.Fields[r.GroupBy].Type == "date" ? 0 : Definition.Ahead(), r.By == "month" ? 7 : 10);
         var rows = db.Wide(new Sql($"SELECT {by} AS part, {what}").Add(from).Add($" GROUP BY {by} ORDER BY {by}{db.Page(500)}"));
         var f = r.By is null ? e.Fields.GetValueOrDefault(r.GroupBy) : null;
+        if (r.Every is { } every && f?.Type == "reference" && person.Has(Definition.Of(f.To).Access["read"]))
+        {
+            // Whoever has nothing to count is listed with 0: drivers without a trip are a result too.
+            var there = rows.Select(x => x["part"]).ToHashSet();
+            var all = db.Rows(new Sql("SELECT id").Add(Visible(f.To, "read", true)).Add(Counted(new Report("", "", f.To, "", "count", "", every, [], "table", false), scope ?? [], out _)).Add($" ORDER BY id{db.Page(500)}"));
+            rows.AddRange(all.Where(x => !there.Contains(x["id"])).Select(x => new Row { ["part"] = x["id"], ["amount"] = 0L }));
+        }
         if (f?.Type == "reference") Title(f.To, rows.Select(x => x["part"]));
         return new
         {
@@ -469,6 +491,37 @@ public sealed partial class Records(Database db, Person person)
                 return new { group = part, label = part is null ? "" : f?.Type == "reference" ? _titles[f.To].GetValueOrDefault((long)part, "") : part.ToString(), value = Amount(x["amount"]) };
             }).ToList(),
         };
+    }
+
+    /// <summary>How many days each record was in each state, from the log. A day counts for the state that the record had for most of it. Without dates: this month until today.</summary>
+    private List<object> Days(Report r, Sql from, Dictionary<string, JsonElement> scope)
+    {
+        DateOnly Day(string name, DateOnly other) => DateOnly.TryParseExact(Definition.Plain(scope.TryGetValue(name, out var v) ? v : null)?.ToString(), "yyyy-MM-dd", out var day) ? day : other;
+        var today = DateOnly.ParseExact(Definition.Today(), "yyyy-MM-dd");
+        var last = Day("to", today) is var to && to > today ? today : to;
+        var first = Day("from", new DateOnly(last.Year, last.Month, 1));
+        if (last.DayNumber - first.DayNumber > 366) throw new ApiError(400, "filter", "Choose at most one year.");
+        var records = db.Rows(new Sql("SELECT *").Add(from).Add($" ORDER BY id{db.Page(500)}"));
+        Title(r.Entity, records.Select(x => x["id"]));
+        var log = db.Rows(new Sql("SELECT record_id, at, changes FROM sys_audit WHERE entity = ? AND changes LIKE ? AND record_id IN (SELECT id", r.Entity, "%\"sys_state\"%").Add(from).Add(") ORDER BY id")).ToLookup(x => (long)x["record_id"]!);
+        var (ahead, now) = (Definition.Ahead(), Definition.Moment(Definition.Now()));
+        var rows = new List<object>();
+        foreach (var record in records)
+        {
+            var steps = log[(long)record["id"]!].Select(x => (At: Definition.Moment(x["at"]), State: JsonSerializer.Deserialize<JsonElement>((string)x["changes"]!).GetProperty("sys_state")[1].GetString()))
+                .Where(x => x.State is not null).ToList();
+            var days = new Dictionary<string, int>();
+            for (var day = first; day <= last; day = day.AddDays(1))
+            {
+                var start = day.ToDateTime(TimeOnly.MinValue).AddMinutes(-ahead);
+                var end = start.AddDays(1) < now ? start.AddDays(1) : now;
+                var spent = steps.Select((x, i) => (x.State, Time: (i + 1 < steps.Count && steps[i + 1].At < end ? steps[i + 1].At : end) - (x.At > start ? x.At : start))).Where(x => x.Time > TimeSpan.Zero)
+                    .GroupBy(x => x.State!).Select(g => (State: g.Key, Time: g.Sum(x => x.Time.Ticks))).ToList();
+                if (spent.Count > 0) days[spent.MaxBy(x => x.Time).State] = days.GetValueOrDefault(spent.MaxBy(x => x.Time).State) + 1;
+            }
+            rows.AddRange(days.OrderByDescending(d => d.Value).Select(d => (object)new { group = record["id"], label = _titles[r.Entity].GetValueOrDefault((long)record["id"]!, ""), state = d.Key, value = d.Value.ToString() }));
+        }
+        return rows;
     }
 
     /// <summary>Records that wait for a decision of this person.</summary>
@@ -632,6 +685,16 @@ public sealed partial class Records(Database db, Person person)
         }
         db.Run($"DELETE FROM {entity} WHERE id = ?", id);
         Done(entity, id, "delete", before, []);
+        foreach (var (n, f) in Definition.Of(entity).Fields)
+        {
+            if (f.Numbered is not { } link || before[link] is not { } whole) continue;
+            foreach (var (line, i) in db.Rows($"SELECT id, sys_version, {n} FROM {entity} WHERE {link} = ? ORDER BY {n}, id", whole).Select((x, i) => (x, i + 1L)))
+            {
+                if (Equals(line[n], i)) continue;
+                Write(db, entity, (long)line["id"]!, new Row { [n] = i, ["sys_version"] = (long)line["sys_version"]! + 1, ["sys_updated_at"] = Definition.Stored(Definition.Now()), ["sys_updated_by"] = person.Username }, (long)line["sys_version"]!);
+                Audited(entity, (long)line["id"]!, "update", new() { [n] = new object?[] { line[n], i } });
+            }
+        }
         return 0;
     });
 
@@ -696,12 +759,16 @@ public sealed partial class Records(Database db, Person person)
             }
         }
         if (errors.Count > 0) throw ApiError.Invalid(errors);
+        foreach (var (n, f) in e.Fields)
+        {
+            if (f.Numbered is { } link && row[n] is null) row[n] = before[n] ?? (row[link] is long whole ? (long)db.Rows($"SELECT coalesce(max({n}), 0) + 1 AS v FROM {entity} WHERE {link} = ?", whole)[0]["v"]! : null);
+        }
         row = new Row(Hooks.BeforeSave(entity, Worked(entity, Taken(entity, row, before, id is null)), person));
         var changed = e.Fields.Keys.Any(n => !Equals(row[n], before[n]));
         foreach (var (n, f) in e.Fields)
         {
             var code = Wrong(f, row[n]);
-            if (code == "" && f.Type == "reference" && row[n] is not null && (id is null || changed)) code = Choice(f, row, n, id is not null && Equals(row[n], before[n]));
+            if (code == "" && f.Type == "reference" && row[n] is not null && f.Take?.Always != true && (id is null || changed)) code = Choice(f, row, n, id is not null && Equals(row[n], before[n]));
             if (code != "") errors[n] = code;
         }
         foreach (var group in errors.Count > 0 ? [] : e.Unique.Concat(e.Fields.Where(f => f.Value.Unique).Select(f => new List<string> { f.Key })))
@@ -1262,7 +1329,14 @@ public sealed partial class Records(Database db, Person person)
         var e = Definition.Of(r.Entity);
         string Label(string english, string other) => arabic && other != "" ? other : english;
         var f = r.By is null ? e.Fields.GetValueOrDefault(r.GroupBy) : null;
-        var scale = r.Measure == "count" ? 0 : r.Measure == "average" ? 2 : e.Fields[r.Field].Scale;
+        var scale = r.Measure is "count" or "days" ? 0 : r.Measure == "average" ? 2 : e.Fields[r.Field].Scale;
+        if (r.Measure == "days")
+        {
+            var states = e.Workflow!.States;
+            var days = got.Select(x => new object?[] { x.GetProperty("label").GetString(), states.TryGetValue(x.GetProperty("state").GetString()!, out var s) ? Label(s.Label, s.LabelAr) : x.GetProperty("state").GetString(), x.GetProperty("value").GetString() }).ToList();
+            Audited(r.Entity, null, "export", new() { ["report"] = new object?[] { null, key }, ["rows"] = new object?[] { null, days.Count } });
+            return Made(Label(r.Label, r.LabelAr), [], days.Count, arabic, [new Column(Label(e.Label, e.LabelAr), "text"), new Column(Label("State", "الحالة"), "text"), new Column(Label("Days", "الأيام"), "number")], days);
+        }
         object? Group(JsonElement x)
         {
             var group = Definition.Plain(x.GetProperty("group"));

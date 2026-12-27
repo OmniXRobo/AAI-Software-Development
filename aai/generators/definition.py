@@ -184,7 +184,7 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
                                  "field": r.get("field", ""), "where": r.get("where", []), "roles": r.get("roles", ["*"]),
                                  "chart": r.get("chart", "bar" if r.get("group_by") else "figure"), "dashboard": r.get("dashboard", False),
                                  **({"columns": r["columns"], "sort": r.get("sort", ""), "descending": r.get("descending", False)} if r.get("chart") == "list" else {}),
-                                 **{k: r[k] for k in ("on", "by", "period") if r.get(k)}}
+                                 **{k: r[k] for k in ("on", "by", "period") if r.get(k)}, **({"every": r["every"]} if "every" in r else {})}
                       for r in bp.get("reports", [])}
     out["reports"] |= _standard_reports(out)
     out["notifications"] = [{"event": x["event"], "roles": x.get("roles", []), **({"people": x["people"]} if x.get("people") else {}), "text": x["text"], "text_ar": x.get("text_ar") or x["text"]}
@@ -229,6 +229,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             "choices": t.get("choices", {}).get("where", []), "sort": t.get("choices", {}).get("sort", ""), "descending": t.get("choices", {}).get("descending", False),
             "compute": t.get("compute"), "rollup": t.get("rollup"), "format": t.get("format", ""),
             "given": blueprint._given(bp, name, f)}
+        if t.get("numbered"):
+            fields[f] |= {"numbered": t["numbered"], "required": False}  # an empty number is the next one
     texted = [f for f, s in fields.items() if s["type"] == "text" and not s["values"]]
     title = x.get("title") or texted[:1] or list(fields)[:1]
     access = e.get("access") or {}

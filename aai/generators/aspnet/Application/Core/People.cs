@@ -225,11 +225,57 @@ public sealed partial class People(Database db, Person person)
         return Units();
     }
 
-    public object Audit(int page)
+    public object Audit(int page, string username = "", string action = "", string from = "", string to = "")
     {
         Admin();
-        var rows = db.Rows(new Sql("SELECT id, at, username, entity, record_id, action FROM sys_audit ORDER BY id DESC").Add(db.Page(100, (Math.Max(1, page) - 1) * 100L)));
-        foreach (var r in rows) r["at"] = Definition.Iso(r["at"]);
-        return new { total = db.Count(new Sql("FROM sys_audit")), items = rows };
+        var asked = Asked(username, action, from, to);
+        return new { total = db.Count(asked), items = Lines(asked, 100, (Math.Max(1, page) - 1) * 100L) };
     }
+
+    /// <summary>The same lines as a table for a file.</summary>
+    public Table AuditTable(bool arabic, string username, string action, string from, string to)
+    {
+        Admin();
+        string Label(string english, string other) => arabic ? other : english;
+        var rows = Lines(Asked(username, action, from, to), 50000, 0).Select(r => new object?[]
+        {
+            TimeZoneInfo.ConvertTimeFromUtc(Definition.Moment(r["at"]), TimeZoneInfo.FindSystemTimeZoneById(Definition.All.Timezone)), r["username"], r["action"],
+            (Definition.All.Entities.TryGetValue((string)r["entity"]!, out var e) ? Label(e.Label, e.LabelAr) : r["entity"]) + (r["record_id"] is { } id ? $" {id}" : ""), r["request"],
+        }).ToList();
+        Audited("sys_audit", 0, "export", new { rows = rows.Count });
+        var about = new[] { username, action, from, to }.Where(x => x != "").ToList();
+        return new Table(Label("User activity", "نشاط المستخدمين"), [Label("Made: ", "أُنشئ: ") + $"{Definition.Clock(Definition.Now())} · {person.Name}", .. about.Count > 0 ? [Label("Filter: ", "التصفية: ") + string.Join("; ", about)] : Array.Empty<string>()],
+            [new Column(Label("Time", "الوقت"), "datetime"), new Column(Label("User", "المستخدم"), "text"), new Column(Label("Action", "الإجراء"), "text"), new Column(Label("Record", "السجل"), "text"), new Column(Label("Address", "العنوان"), "text")], rows, arabic);
+    }
+
+    private Sql Asked(string username, string action, string from, string to)
+    {
+        var q = new Sql("FROM sys_audit WHERE 1 = 1");
+        if (username != "") q.Add(" AND username = ?", username.Trim().ToLowerInvariant());
+        if (action != "") q.Add(" AND action = ?", action);
+        foreach (var (day, later, sign) in new[] { (from, 0, ">="), (to, 1, "<") })
+        {
+            if (day == "") continue;
+            if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", out var d)) throw new ApiError(400, "filter", "The value of this filter is not valid.");
+            q.Add($" AND at {sign} ?", Definition.FromClock(d.AddDays(later).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + " 00:00"));
+        }
+        return q;
+    }
+
+    private List<Row> Lines(Sql asked, int size, long skip)
+    {
+        var rows = db.Rows(new Sql("SELECT id, at, username, entity, record_id, action, changes ").Add(asked).Add(" ORDER BY id DESC" + db.Page(size, skip)));
+        foreach (var r in rows)
+        {
+            r["at"] = Definition.Iso(r["at"]);
+            r["request"] = (string)r["action"]! == "refused" ? JsonSerializer.Deserialize<JsonElement>((string)r["changes"]!).GetProperty("request").GetString() : "";
+            r.Remove("changes");  // the values stand with their record, where the rights to its fields count
+        }
+        return rows;
+    }
+
+    /// <summary>Somebody asked for what the own role or data does not permit. Only the address is kept, never what was sent.</summary>
+    public static void Refused(Database db, Person person, string method, string path, string entity, long? id) =>
+        db.Run("INSERT INTO sys_audit (at, username, entity, record_id, action, changes) VALUES (?, ?, ?, ?, 'refused', ?)", Definition.Stored(Definition.Now()), person.Username, entity, id,
+            JsonSerializer.Serialize(new { request = $"{method} {(path.Length > 200 ? path[..200] : path)}" }));
 }

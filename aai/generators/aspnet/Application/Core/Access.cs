@@ -5,6 +5,9 @@ public sealed class Access(Database db, Person person)
 {
     private static readonly string[] Signs = ["=", "<>", "<", "<=", ">", ">="];
 
+    /// <summary>The moment that conditions with the present time look at; null: now.</summary>
+    public string? At { get; set; }
+
     public void Require(IEnumerable<string> roles)
     {
         if (!person.Has(roles)) throw ApiError.Forbidden();
@@ -73,8 +76,8 @@ public sealed class Access(Database db, Person person)
     {
         var add = now.Add + (now.Before ? -1 : 1) * Preferences.Of(db, now.Setting, 0);
         return f.Type == "date"
-            ? DateOnly.ParseExact(Definition.Today(), "yyyy-MM-dd").AddDays(add).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
-            : Definition.Moved(Definition.Now(), add);
+            ? DateOnly.ParseExact(At is null ? Definition.Today() : Definition.Clock(At)[..10], "yyyy-MM-dd").AddDays(add).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            : Definition.Moved(At ?? Definition.Now(), add);
     }
 
     /// <summary>A time as the other table keeps it: the day in the time zone of the application, or the time itself.</summary>

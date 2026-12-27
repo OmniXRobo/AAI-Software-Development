@@ -21,7 +21,7 @@ export interface Entity extends Labels {
     transitions: Record<string, Labels & { comment: boolean; approvals: boolean; code?: boolean; fields?: string[]; required?: string[] }>
   }
 }
-export interface Report extends Labels { entity: string; group_by: string; measure: string; field: string; chart: 'bar' | 'table' | 'figure' | 'list'; dashboard: boolean; columns?: string[]; sort?: string; descending?: boolean; on?: string | null; by?: 'day' | 'month' | null; period?: string | null }
+export interface Report extends Labels { entity: string; group_by: string; measure: string; field: string; chart: 'bar' | 'table' | 'figure' | 'list'; dashboard: boolean; columns?: string[]; sort?: string; descending?: boolean; on?: string | null; by?: 'day' | 'month' | null; period?: string | null; momentary?: boolean }
 export interface Person { id: number; username: string; name: string; admin: boolean; must_change: boolean; org: number | null; roles: string[] }
 export interface Meta {
   name: string; name_ar: string; languages: Language[]; currency: string; timezone: string; person: Person
@@ -47,10 +47,10 @@ export interface Detail extends Row {
 }
 export interface Page { items: Row[]; total: number; page: number; size: number }
 export interface Condition { field: string; op: string; value?: Value | Value[] }
-/** The filters above a report: a record of another table by its name, and from, to. */
+/** The filters above a report: a record of another table by its name, the days from and to, and the moment at. */
 export type Scope = Record<string, string>
 /** The records behind a report, or behind one of its groups. */
 export interface Behind { report: string; group?: string; scope: Scope }
 export interface Ask { behind?: Behind; filter: Condition[]; q: string; sort: string; dir: '' | 'asc' | 'desc'; page: number; size: number; columns: string[] }
-export interface ReportRows { key: string; left?: string[]; rows: { group: Value; label: string; value: string }[] }
+export interface ReportRows { key: string; left?: string[]; rows: { group: Value; label: string; state?: string; value: string }[] }
 export interface Option { id: number; label: string }

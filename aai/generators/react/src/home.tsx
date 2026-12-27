@@ -5,7 +5,7 @@ import { iconOf } from './look'
 import { Empty, Head, Icon, Labelled, Link, Loaded, useLoaded, useWork } from './parts'
 import { go } from './route'
 import { useApp } from './text'
-import type { Ask, Behind, Labels, Page, ReportRows, Scope, Value } from './types'
+import type { Ask, Behind, Labels, Page, Report, ReportRows, Scope, Value } from './types'
 
 interface Task { entity: string; id: number; title: string; action: string; by: string; since: string }
 interface OpenAlert extends Labels { key: string; entity: string; id: number; title: string; since: string }
@@ -13,9 +13,10 @@ interface Board { alerts?: OpenAlert[]; tasks: Task[]; reports: ReportRows[]; no
 export interface Note { id: number; at: string; entity: string; record_id: number; message: string; message_ar: string; seen: boolean }
 
 /** The filters above reports: a record of the tables that the blueprint names, and the days from and to. They stay in the address. */
-function ScopeBar({ scope, onScope }: { scope: Scope; onScope: (scope: Scope) => void }) {
+function ScopeBar({ scope, onScope, of }: { of: Report[]; scope: Scope; onScope: (scope: Scope) => void }) {
   const { meta, text } = useApp()
   const names = meta.report_filters ?? []
+  const momentary = of.some(r => r.momentary)
   const lists = useLoaded(() => Promise.all(names.map(n => api<Page>('GET', `records/${n}${asked({ size: 200 })}`))), names.join())
   if (!names.length) return null
   const set = (name: string, value: string) => onScope(Object.fromEntries(Object.entries({ ...scope, [name]: value }).filter(([, v]) => v !== '')))
@@ -28,6 +29,7 @@ function ScopeBar({ scope, onScope }: { scope: Scope; onScope: (scope: Scope) =>
               {all[i]!.items.map(r => <option key={r.id} value={r.id}>{recordTitle(meta.entities[n]!, r, text)}</option>)}</select>
           )}</Labelled>
         ))}
+        {momentary && <Labelled label={text.say('at_moment')}>{tie => <input {...tie} type="datetime-local" value={scope.at ?? ''} onChange={e => set('at', e.target.value)} />}</Labelled>}
         {(['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'to_day' : 'from')}>{tie => <input {...tie} type="date" value={scope[n] ?? ''} onChange={e => set(n, e.target.value)} />}</Labelled>)}
         {Object.keys(scope).length > 0 && <button className="btn plain" onClick={() => onScope({})}><Icon name="close" />{text.say('clear')}</button>}
       </div>
@@ -52,7 +54,7 @@ const behindOf = (entity: string, behind: Behind) => `/e/${entity}${query({ tabl
 function Left({ of }: { of: ReportRows }) {
   const { meta, text } = useApp()
   if (!of.left?.length) return null
-  return <small className="quiet">{text.say('not_followed', { n: of.left.map(n => (n === 'from' ? text.say('from') : n === 'to' ? text.say('to_day') : meta.entities[n] ? text.label(meta.entities[n]!) : n)).join(', ') })}</small>
+  return <small className="quiet">{text.say('not_followed', { n: of.left.map(n => (n === 'from' ? text.say('from') : n === 'to' ? text.say('to_day') : n === 'at' ? text.say('at_moment') : meta.entities[n] ? text.label(meta.entities[n]!) : n)).join(', ') })}</small>
 }
 
 /** The first page, or one of the dashboards: what waits for this person, alerts, figures and charts. Everything comes from the records this person may see. */
@@ -77,7 +79,7 @@ export function HomePage({ at, on = '' }: { at: URL; on?: string }) {
         : <Head title={text.say('hello', { n: meta.person.name })} note={text.language === 'ar' ? meta.name_ar : meta.name}>
           {flows.slice(0, 3).map(([n, e], i) => <Link key={n} to={`/e/${n}/new`} className={`btn${i ? '' : ' primary'}`}><Icon name="plus" />{text.say('add')}: {text.label(e)}</Link>)}
         </Head>}
-      <ScopeBar scope={scope} onScope={next => go(`${at.pathname}${query({ scope: inAddress(next) })}`, true)} />
+      <ScopeBar of={Object.values(meta.reports).filter(r => r.dashboard && (r.on ?? '') === on)} scope={scope} onScope={next => go(`${at.pathname}${query({ scope: inAddress(next) })}`, true)} />
       <Loaded of={board}>{b => {
         const known = b.reports.filter(r => meta.reports[r.key])
         const figures = known.filter(r => meta.reports[r.key]!.chart === 'figure')
@@ -142,6 +144,10 @@ export function Chart({ data, scope = {}, table = false }: { data: ReportRows; s
   const most = Math.max(0, ...rows.map(x => Math.abs(x.size)))
   const total = ['count', 'sum'].includes(r.measure) && rows.every(x => x.size >= 0) ? rows.reduce((sum, x) => sum + x.size, 0) : 0
   if (!rows.length) return <p className="quiet">{text.say('nothing')}</p>
+  if (r.measure === 'days') return (
+    <table><thead><tr><th scope="col">{text.label(e)}</th><th scope="col">{text.say('state')}</th><th scope="col" className="end">{text.say('days')}</th></tr></thead>
+      <tbody>{data.rows.map(x => <tr key={`${x.group} ${x.state}`}><td dir="auto"><Link to={`/e/${r.entity}/${x.group}`}>{x.label}</Link></td><td>{e.workflow?.states[x.state ?? ''] ? text.label(e.workflow.states[x.state!]!) : x.state}</td><td className="end">{text.amount(x.value)}</td></tr>)}</tbody></table>
+  )
   return (
     <>
       {asTable
@@ -168,7 +174,7 @@ function ListReport({ report }: { report: string }) {
   return (
     <>
       <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]} />
-      <ScopeBar scope={ask.behind!.scope} onScope={scope => setAsk({ ...ask, page: 1, behind: { report, scope } })} />
+      <ScopeBar of={[r]} scope={ask.behind!.scope} onScope={scope => setAsk({ ...ask, page: 1, behind: { report, scope } })} />
       <Grid entity={r.entity} ask={ask} onAsk={next => setAsk({ ...next, behind: next.behind ?? ask.behind! })} report={report} />
     </>
   )
@@ -183,7 +189,7 @@ function Figures({ report, at }: { report: string; at: URL }) {
   return (
     <>
       <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]}><FileMenu address={`reports/${report}/export`} given={given} /><button className="btn" onClick={() => window.print()}><Icon name="print" />{text.say('print')}</button></Head>
-      <ScopeBar scope={scope} onScope={next => go(`${at.pathname}${query({ scope: inAddress(next) })}`, true)} />
+      <ScopeBar of={[r]} scope={scope} onScope={next => go(`${at.pathname}${query({ scope: inAddress(next) })}`, true)} />
       <section className="card"><Loaded of={data}>{d => <>{r.chart === 'figure' ? <p className="kpi"><strong><Amount report={report} value={d.rows[0]?.value ?? '0'} /></strong></p> : <Chart key={report} data={d} scope={scope} />}<Left of={d} /></>}</Loaded></section>
     </>
   )
