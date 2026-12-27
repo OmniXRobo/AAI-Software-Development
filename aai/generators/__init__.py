@@ -25,6 +25,9 @@ DATABASES = ("postgresql", "sqlite")  # on which the generated applications real
 MORE = {"aspnet": ("sqlserver",)}  # and with these back ends also
 
 
+BOOKINGS = ("aspnet",)  # back ends that refuse overlapping bookings
+
+
 class GeneratorError(Exception):
     """The application cannot be generated; the message says what to change."""
 
@@ -91,6 +94,8 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
         raise GeneratorError(f"There is no generator for {stack}. There are: {', '.join(BACKENDS)}.")
     if wrong := blueprint.problems(bp):
         raise GeneratorError("The blueprint is not complete: " + " ".join(wrong[:5]))
+    if stack not in BOOKINGS and (booked := [n for n, x in bp.get("entities", {}).items() if x.get("bookings")]):
+        raise GeneratorError(f"The generator for {stack} cannot refuse overlapping bookings ({', '.join(booked)}). {', '.join(BOOKINGS)} can.")
     app = definition.define(bp)
     kinds = dialects(bp, stack)
     database, loses = steps(bp, old, before or [], kinds)

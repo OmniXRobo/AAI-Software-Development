@@ -19,6 +19,7 @@ checking or generating.
 | `assumptions`, `risks`, `security_requirements` | The same two marks |
 | `roles`, `personas` | Roles with inheritance |
 | `data_model`, `entities`, `fields` | Tables, relationships, limits, labels, dependent lists, who may read and write a field, organization level, attachments |
+| `entities.<table>.bookings` | What a record uses for a time, such as the vehicle of a trip: `resource`, `from`, `to`; `period_of` when the time is in the record above; `free_states` use nothing, `draft_states` are checked but block nobody; `gap_minutes` between two uses. An overlapping use is refused with 409 `booked`, and lists offer only what is free. ASP.NET Core only |
 | `workflows` | States, transitions, approvals, delegation, time limits, reversal ([DATA_MODEL_AND_WORKFLOWS.md](DATA_MODEL_AND_WORKFLOWS.md)) |
 | `business_rules` | Checked logic, no program code ([BUSINESS_RULES_ENGINE.md](BUSINESS_RULES_ENGINE.md)) |
 | `modules`, `screens`, `reports`, `notifications`, `integrations` | Menu, forms, dashboard, reports, messages |

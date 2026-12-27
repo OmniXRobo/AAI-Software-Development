@@ -205,3 +205,112 @@ def test_the_running_application_behaves_as_described(tmp_path, ref, stack):
     bad = [x for x in got if x["result"] not in ("passed", "not_applicable")]
     assert not bad, f"{bad}\n{(tmp_path / 'server.log').read_text(encoding='utf-8', errors='replace')[-4000:]}"
     assert len(got) >= 19
+
+
+# --- bookings: a resource is used once at a time ---------------------------------------------------------------------------------
+def fleet() -> dict:
+    """Trips with a vehicle of their own and drivers in a table below; the workshop also takes vehicles."""
+    everybody = {op: ["planner"] for op in ("read", "create", "update", "delete")}
+
+    def table(**fields):
+        return {"access": everybody, "fields": fields}
+    text, time = {"type": "text", "length": 40, "required": True}, {"type": "datetime", "required": True}
+    return {
+        "format": 1, "project": {"name": "Fleet"}, "roles": [{"key": "planner", "label": "Planner"}],
+        "data_model": {"entities": {
+            "vehicle": table(code=text), "driver": table(name=text),
+            "trip": table(place=text, vehicle={"type": "reference", "to": "vehicle"}, departs=time, arrives=time),
+            "crew": table(trip={"type": "reference", "to": "trip", "required": True, "on_delete": "cascade"}, driver={"type": "reference", "to": "driver", "required": True}),
+            "workshop": table(vehicle={"type": "reference", "to": "vehicle", "required": True}, begins=time, ends=time)}},
+        "entities": {
+            "trip": {"number": "TRP", "bookings": [{"resource": "vehicle", "from": "departs", "to": "arrives", "free_states": ["cancelled"], "draft_states": ["draft"]}]},
+            "crew": {"bookings": [{"resource": "driver", "from": "departs", "to": "arrives", "period_of": "trip", "free_states": ["cancelled"], "draft_states": ["draft"], "gap_minutes": 30}]},
+            "workshop": {"bookings": [{"resource": "vehicle", "from": "begins", "to": "ends"}]}},
+        "workflows": {"trip_flow": {"entity": "trip", "initial": "draft", "states": {"draft": {}, "planned": {}, "cancelled": {"final": True}}, "transitions": {
+            "plan": {"from": ["draft"], "to": "planned", "roles": ["planner"]}, "cancel": {"from": ["draft", "planned"], "to": "cancelled", "roles": ["planner"]}}}}}
+
+
+def test_bookings_need_a_time_a_reference_and_known_states():
+    assert not blueprint.problems(fleet())
+    bp = fleet()
+    bp["entities"]["trip"]["bookings"][0] |= {"resource": "place", "to": "vehicle", "free_states": ["gone"]}
+    bp["entities"]["crew"]["bookings"][0]["period_of"] = "driver_name"
+    said = " ".join(blueprint.problems(bp))
+    for part in ("resource must be a reference", "'vehicle' must be a date with time", "'gone' is not a state", "must be a required reference"):
+        assert part in said, said
+
+
+def test_only_a_back_end_that_refuses_double_bookings_takes_them():
+    made = g.generate(fleet(), "aspnet")
+    assert made["definition"]["entities"]["crew"]["fields"]["driver"]["period"] == ["trip"] and "bookings" not in made["definition"]["entities"]["vehicle"]
+    for other in set(g.BACKENDS) - set(g.BOOKINGS):
+        with pytest.raises(g.GeneratorError, match="overlapping bookings"):
+            g.generate(fleet(), other)
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_running_application_gives_a_vehicle_and_a_driver_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    s, bp = stacks.STACKS["aspnet"], fleet()
+    if ONLY and "fleet-aspnet" not in ONLY:
+        pytest.skip("not chosen")
+    if missing := [t for t in s.tools if not shutil.which(t)]:
+        pytest.skip(f"missing on this computer: {', '.join(missing)}")
+    if os.environ.get("AAI_REAL_DB") == "sqlsrv":
+        bp["stack"] = {"framework": "aspnet", "database": "sqlserver"}
+    g.into(tmp_path, bp, "aspnet")
+    for argv in [*s.install, *s.build]:
+        done = subprocess.run([shutil.which(argv[0]) or argv[0], *argv[1:]], cwd=tmp_path, capture_output=True, text=True, timeout=900)
+        assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+    with serve.running(tmp_path, "aspnet", _database("fleet-aspnet", tmp_path), tmp_path / "server.log") as app:
+        refused = conformance.refused
+        c = conformance.World(app.base).person("planner1", "A-SALES", "planner")
+        bus, van = (c.new("vehicle", code=x)["id"] for x in ("BUS-1", "VAN-1"))
+        ali, omar = (c.new("driver", name=x)["id"] for x in ("Ali", "Omar"))
+
+        def trip(departs, arrives, vehicle=bus):
+            return c.new("trip", place="Al Ain", vehicle=vehicle, departs=f"2027-01-20T{departs}:00", arrives=f"2027-01-20T{arrives}:00")
+
+        def offered(entity, field, **parents):
+            status, got = c.ask("GET", f"options/{entity}/{field}", params={"parents": json.dumps(parents)})
+            assert status == 200, got
+            return {x["id"] for x in got}
+        first, draft = trip("08:00", "12:00")["id"], trip("09:00", "10:00")["id"]
+        assert c.act("trip", first, "plan")[0] == 200, "two drafts can want the same vehicle"
+        got = c.act("trip", draft, "plan")
+        refused(got, 409, "booked", vehicle="booked")
+        said = got[1]["error"]["message"]
+        assert "BUS-1" in said and "TRP-" in said and "2027-01-20 12:00 to 2027-01-20 16:00" in said, f"names vehicle, trip and the time in Dubai: {said}"
+        assert c.get("trip", draft)["state"] == "draft"
+        refused(c.ask("POST", "records/trip", {"values": {"place": "Hatta", "vehicle": bus, "departs": "2027-01-20T11:59:00", "arrives": "2027-01-20T13:00:00"}}), 409, "booked")
+        after = trip("12:00", "14:00")["id"]
+        assert c.act("trip", after, "plan")[0] == 200, "a trip can start in the minute in which another one ends"
+        # Moving a planned trip over another one is refused as well, and so is the workshop.
+        now = c.get("trip", after)
+        refused(c.ask("PUT", f"records/trip/{after}", {"version": now["version"], "values": {"departs": "2027-01-20T11:00:00"}}), 409, "booked")
+        refused(c.ask("POST", "records/workshop", {"values": {"vehicle": bus, "begins": "2027-01-20T07:00:00", "ends": "2027-01-20T09:00:00"}}), 409, "booked")
+        c.new("workshop", vehicle=van, begins="2027-01-20T07:00:00", ends="2027-01-20T09:00:00")
+        times = {"departs": "2027-01-20T08:30:00", "arrives": "2027-01-20T09:30:00"}
+        assert offered("trip", "vehicle") == {bus, van} and offered("trip", "vehicle", **times) == set() and offered("trip", "vehicle", id=first, **times) == {bus}
+        # Drivers are in the table below and need 30 minutes between two trips.
+        c.new("crew", trip=first, driver=ali)
+        refused(c.ask("POST", "records/crew", {"values": {"trip": after, "driver": ali}}), 409, "booked", driver="booked")
+        assert offered("crew", "driver", trip=after) == {omar}
+        c.new("crew", trip=after, driver=omar)
+        late = trip("14:29", "15:00", van)["id"]
+        refused(c.ask("POST", "records/crew", {"values": {"trip": late, "driver": omar}}), 409, "booked")
+        now = c.get("trip", late)
+        assert c.ask("PUT", f"records/trip/{late}", {"version": now["version"], "values": {"departs": "2027-01-20T14:30:00"}})[0] == 200
+        c.new("crew", trip=late, driver=omar)
+        # The change of the trip above moves its drivers with it.
+        assert c.act("trip", late, "plan")[0] == 200
+        now = c.get("trip", late)
+        refused(c.ask("PUT", f"records/trip/{late}", {"version": now["version"], "values": {"departs": "2027-01-20T14:10:00"}}), 409, "booked")
+        # A cancelled trip gives everything back.
+        assert c.act("trip", first, "cancel")[0] == 200 and c.act("trip", draft, "plan")[0] == 200
+        # Many at the same moment: exactly one gets the vehicle, each time.
+        for hour in (16, 18, 20):
+            wanted = [trip(f"{hour}:00", f"{hour + 1}:00", van)["id"] for _ in range(6)]
+            with ThreadPoolExecutor(6) as pool:
+                answers = [x[0] for x in pool.map(lambda i: c.act("trip", i, "plan"), wanted)]
+            assert sorted(answers) == [200, *[409] * 5], answers

@@ -42,6 +42,7 @@ const TEXTS = {
   validation: ['Some values are not valid.', 'بعض القيم غير صحيحة.'], conflict: ['Somebody else has changed this record. Open it again.', 'قام شخص آخر بتغيير هذا السجل. افتحه من جديد.'], locked: ['This record is closed for changes.', 'هذا السجل مغلق أمام التغيير.'],
   forbidden: ['Your role does not permit this.', 'دورك لا يسمح بذلك.'], offline: ['The server does not answer. Try again in a moment.', 'الخادم لا يستجيب. أعد المحاولة بعد قليل.'], server: ['The server could not do this. The reason is in its log.', 'تعذر على الخادم تنفيذ ذلك. السبب في سجله.'],
   wrong_state: ['Not possible in this state.', 'غير ممكن في هذه الحالة.'], same_person: ['Another person must do this.', 'يجب أن يقوم بذلك شخص آخر.'], in_use: ['Other records need this one, so it stays.', 'سجلات أخرى تحتاج إليه، لذلك يبقى.'], waiting: ['The record waits for an approval.', 'السجل بانتظار الموافقة.'],
+  booked: ['This is already used at this time.', 'محجوز في هذا الوقت.'],
   not_reversible: ['This record cannot be reversed, or it is reversed already.', 'لا يمكن عكس هذا السجل أو أنه معكوس مسبقاً.'], already: ['You have already approved.', 'لقد وافقت مسبقاً.'], needs_comment: ['Write a comment.', 'اكتب تعليقاً.'], sign_in_wrong: ['User name or password is wrong, or the account is locked for some minutes.', 'اسم المستخدم أو كلمة المرور غير صحيحة، أو أن الحساب مقفل لبضع دقائق.'],
   op_eq: ['is', 'يساوي'], op_ne: ['is not', 'لا يساوي'], op_lt: ['less than', 'أقل من'], op_le: ['at most', 'لا يزيد عن'], op_gt: ['more than', 'أكبر من'], op_ge: ['at least', 'لا يقل عن'], op_contains: ['contains', 'يحتوي على'], op_empty: ['is empty', 'فارغ'], op_filled: ['is not empty', 'غير فارغ'],
 } satisfies Record<string, [string, string]>
@@ -106,6 +107,7 @@ export class Text {
   refusal(e: Refusal): string {
     if (e.reasons.length) return e.reasons.map(r => (r === 'duplicate' ? this.say('duplicate') : r)).join(' ')
     const word = { sign_in: 'sign_in_wrong', comment: 'needs_comment' }[e.code] ?? e.code
+    if (word === 'booked' && this.language === 'en') return e.message // it names the other record and its time
     return word in TEXTS ? this.say(word as Word) : e.message
   }
 

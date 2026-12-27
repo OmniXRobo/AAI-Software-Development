@@ -13,7 +13,7 @@ public record Rollup(string Entity, string Link, string? Field, string Fn);
 public record Condition(string Field, string Op, JsonElement? Value, string? User);
 public record Field(string Type, string Label, string LabelAr, string Help, string HelpAr, bool Required, int Length, JsonElement? Min, JsonElement? Max, int Precision, int Scale,
     List<Choice> Values, JsonElement? Default, bool Unique, string To, bool Cascade, List<string> ReadRoles, List<string> WriteRoles, Dictionary<string, string> FilterBy,
-    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given);
+    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null);
 public record Section(string Title, string TitleAr, int Columns, List<string> Fields);
 public record Screen(List<string> Columns, List<Section> Sections, string Sort, bool Descending, bool Hidden);
 public record State(string Label, string LabelAr, bool Final, int Hours);
@@ -21,10 +21,12 @@ public record Step(string Label, string LabelAr, List<string> From, string To, L
 public record Flow(string Key, Dictionary<string, State> States, Dictionary<string, Step> Transitions);
 public record Reversal(List<string> States, List<string> Roles, List<string> Negate);
 public record Total(string Entity, string Field, string Link);
+/// <summary>A resource, such as a vehicle, that two records cannot use at the same time. <see cref="PeriodOf"/>: the period is in the record above.</summary>
+public record Booking(string Resource, string From, string To, string PeriodOf, List<string> FreeStates, List<string> DraftStates, int GapMinutes);
 public record Child(string Entity, string Field);
 public record Entity(string Label, string LabelAr, string Plural, string PluralAr, List<string> Title, string Number, Dictionary<string, Field> Fields, List<List<string>> Unique,
     Dictionary<string, List<string>> Access, Dictionary<string, string> Scopes, Dictionary<string, List<Condition>> Filters, List<string> LockedStates, bool Attachments,
-    Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow);
+    Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard);
 public record Note(string Event, List<string> Roles, string Text, string TextAr);
 
@@ -53,6 +55,14 @@ public record Definition(string Name, string NameAr, string Blueprint, List<stri
     public static string? Stored(string? moment) => moment?.Replace('T', ' ');
 
     public static string? Iso(object? v) => v?.ToString()?.Replace(' ', 'T');
+
+    /// <summary>A stored time on the clock of the people who use the application, for a message.</summary>
+    public static string Clock(object? stored) => TimeZoneInfo.ConvertTimeFromUtc(Moment(stored), TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>A stored time, moved by some minutes.</summary>
+    public static string Moved(object? stored, int minutes) => Stored(Moment(stored).AddMinutes(minutes).ToString(Seconds, CultureInfo.InvariantCulture))!;
+
+    private static DateTime Moment(object? stored) => DateTime.ParseExact(Iso(stored)![..19], Seconds, CultureInfo.InvariantCulture);
 
     /// <summary>The day of the people who use the application.</summary>
     public static string Today() => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

@@ -81,6 +81,10 @@
           "title": {"$ref": "#/$defs/names"}, "number": {"type": "string", "pattern": "^[A-Z]{1,8}$"},
           "scopes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/scope"}},
           "filters": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/condition"}}},
+          "bookings": {"type": "array", "maxItems": 10, "items": {
+            "type": "object", "required": ["resource", "from", "to"], "additionalProperties": false,
+            "properties": {"resource": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"},
+                           "free_states": {"$ref": "#/$defs/names"}, "draft_states": {"$ref": "#/$defs/names"}, "gap_minutes": {"type": "integer", "minimum": 0, "maximum": 10080}}}},
           "workflow": {"$ref": "#/$defs/key"}, "locked_states": {"$ref": "#/$defs/names"}, "attachments": {"type": "boolean"},
           "reversal": {"type": "object", "required": ["states", "roles", "negate"], "additionalProperties": false,
                        "properties": {"states": {"$ref": "#/$defs/names"}, "roles": {"$ref": "#/$defs/names"}, "negate": {"$ref": "#/$defs/names"}}}

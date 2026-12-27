@@ -273,6 +273,18 @@ public sealed partial class Records(Database db, Person person)
             q.Add($" AND {target} = ?", long.Parse(id));
         }
         foreach (var c in f.Choices) q.Add(" AND ").Add(_access.Where(c));
+        string? Typed(string name)
+        {
+            try
+            {
+                return parents.TryGetValue(name, out var v) && e.Fields.TryGetValue(name, out var known) ? Stored(known, Given(known, v))?.ToString() : null;
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+        q.Add(new Bookings(db).Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
         if (text.Trim() != "")
         {
             q.Add(" AND (1 = 0");
@@ -675,6 +687,7 @@ public sealed partial class Records(Database db, Person person)
             var (old, now) = (before.GetValueOrDefault(n), after.GetValueOrDefault(n));
             if (!Equals(old, now)) changes[n] = new[] { old, now };
         }
+        if (action is not ("delete" or "total")) new Bookings(db).Check(entity, id, (n, i) => Plainly(n, i) is { } r ? Named(n, r) : $"#{i}", (n, i) => May(n, i, "read"));
         Audited(entity, id, action, changes);
         foreach (var t in e.Totals)
         {
