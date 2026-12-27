@@ -153,7 +153,7 @@ public sealed partial class People(Database db, Person person)
     public object Audit(int page)
     {
         Admin();
-        var rows = db.Rows("SELECT id, at, username, entity, record_id, action FROM sys_audit ORDER BY id DESC LIMIT 100 OFFSET ?", (Math.Max(1, page) - 1) * 100L);
+        var rows = db.Rows("SELECT id, at, username, entity, record_id, action FROM sys_audit ORDER BY id DESC" + db.Page(100, (Math.Max(1, page) - 1) * 100L));
         foreach (var r in rows) r["at"] = Definition.Iso(r["at"]);
         return new { total = db.Count(new Sql("FROM sys_audit")), items = rows };
     }

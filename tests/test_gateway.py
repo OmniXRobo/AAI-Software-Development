@@ -35,6 +35,16 @@ def test_ollama_adapter_wire_format():
     assert server.requests[2]["body"]["options"]["num_ctx"] == 32768
 
 
+def test_ollama_thinking_is_sent_only_when_the_model_says_so():
+    server = FakeModelServer(["a", "b"])
+    cfg = llm_config(endpoints=[{"id": "ep1", "kind": "ollama", "base_url": "http://127.0.0.1:11434"}])
+    Gateway(cfg, transports={"ep1": server.transport()}).chat("default", req())
+    assert "think" not in server.requests[0]["body"]
+    cfg["models"] = [{**m, "thinking": False} for m in cfg["models"]]
+    Gateway(cfg, transports={"ep1": server.transport()}).chat("default", req())
+    assert server.requests[1]["body"]["think"] is False
+
+
 def test_retry_then_success():
     server = FakeModelServer(["ok"], fail_times=2)
     gw = Gateway(llm_config(), transports={"ep1": server.transport()})

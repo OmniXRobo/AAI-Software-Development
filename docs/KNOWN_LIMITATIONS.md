@@ -1,5 +1,12 @@
 # Known limitations
 
+## After version 2.1.0
+
+* SQL Server is generated only with ASP.NET Core, and was tested with SQL Server 2022 on Linux and .NET 10. Windows sign-in to SQL Server is written but was not tested.
+* The offline .NET package (`tools/dotnet_packages.lock`) does not hold Microsoft.Data.SqlClient 7.1 and its parts yet, and holds the .NET 8 SDK. A computer without internet cannot build an
+  application for SQL Server until that package is made again.
+* A reasoning model in Ollama writes its thoughts first, which can use up the whole answer. Set `"thinking": false` on the model in `config/aai.json`; the page for models has no field for it yet.
+
 Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 2.0.0
 (25 December 2026).
 

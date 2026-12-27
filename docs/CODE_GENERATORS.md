@@ -41,6 +41,8 @@ reports and the change record.
 | Procurement, 22 checks | passed | passed | passed |
 | Visa CRM, 19 checks | passed | passed | passed |
 
+ASP.NET Core passes the same checks with SQL Server 2022 (`AAI_REAL_DB=sqlsrv`).
+
 Run them yourself: `AAI_REAL_APPS=1 python -m pytest tests/test_generators.py -k running` (about four minutes).
 
 ## Adding a back end

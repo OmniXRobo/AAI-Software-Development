@@ -22,6 +22,7 @@ BACKENDS: dict[str, ModuleType] = {"laravel": laravel, "spring": spring, "aspnet
 FRONT_OWN = ("frontend/src/custom.tsx",)
 PROJECT_OWN = (".gitignore",)  # a project can have one before
 DATABASES = ("postgresql", "sqlite")  # on which the generated applications really run in the tests
+MORE = {"aspnet": ("sqlserver",)}  # and with these back ends also
 
 
 class GeneratorError(Exception):
@@ -47,15 +48,30 @@ def _template(folder: str, values: dict[str, str]) -> dict[str, bytes]:
     return out
 
 
-def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str, str]]) -> tuple[list[dict[str, str]], list[str]]:
+def dialects(bp: dict[str, Any], stack: str) -> tuple[str, ...]:
+    """PostgreSQL and SQLite are in every application; another database only when the technology asks for it."""
+    asked = (bp.get("stack") or {}).get("database")
+    if asked in (None, *DATABASES):
+        return DATABASES
+    if asked not in MORE.get(stack, ()):
+        raise GeneratorError(f"There is no generator for {stack} with the database {asked}.")
+    return (*DATABASES, asked)
+
+
+def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str, str]], wanted: tuple[str, ...] = DATABASES) -> tuple[list[dict[str, str]], list[str]]:
     """Every step of the database from the first version on, and the data that the last step would delete."""
     new = definition.database(bp)
     if not old or not before:
-        return [{d: _script(datamodel.create(new, d)) for d in DATABASES}], []
+        return [{d: _script(datamodel.create(new, d)) for d in wanted}], []
+    if lacking := [d for d in wanted if any(d not in s for s in before)]:
+        if len(before) > 1:
+            raise GeneratorError(f"This application has {len(before)} database steps, and the earlier ones were not made for {', '.join(lacking)}. Generate it in a new project.")
+        first = definition.database(old)
+        before = [{**before[0], **{d: _script(datamodel.create(first, d)) for d in lacking}}]
     was = definition.database(old)
     if was["entities"] == new["entities"]:
         return before, []
-    plans = {d: datamodel.migration(was, new, d) for d in DATABASES}
+    plans = {d: datamodel.migration(was, new, d) for d in wanted}
     if blocked := plans["postgresql"]["blocked"]:
         raise GeneratorError("The database cannot follow this change by itself: " + " ".join(blocked))
     if not any(p["statements"] for p in plans.values()):
@@ -76,10 +92,12 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     if wrong := blueprint.problems(bp):
         raise GeneratorError("The blueprint is not complete: " + " ".join(wrong[:5]))
     app = definition.define(bp)
-    database, loses = steps(bp, old, before or [])
+    kinds = dialects(bp, stack)
+    database, loses = steps(bp, old, before or [], kinds)
     slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
     values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
     s = look(bp)
+    values |= BACKENDS[stack].values(kinds[-1]) if hasattr(BACKENDS[stack], "values") else {}
     values |= {"SCREENS": json.dumps(screen_layout.layout(app, bp), ensure_ascii=False, indent=2), "LOOK": json.dumps({"navigation": s["navigation"], "theme": s["theme"], "icon": s["icon"], "name_ar": app["name_ar"]}, ensure_ascii=False),
                "TONES": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.TONES),
                "ICONS": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.ICONS)}

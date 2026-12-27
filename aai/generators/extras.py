@@ -199,7 +199,7 @@ def readme(bp: dict[str, Any], stack: str, slug: str) -> str:
 
 {bp['project'].get('summary', '')}
 
-Made by AAI from the approved blueprint in `.aai/blueprint.json`: {s.language} with {s.framework}, {s.orm}, PostgreSQL or SQLite, and a user interface in React and TypeScript.
+Made by AAI from the approved blueprint in `.aai/blueprint.json`: {s.language} with {s.framework}, {s.orm}, {_engine(bp)} or SQLite, and a user interface in React and TypeScript.
 
 ## Try it on one computer
 
@@ -255,19 +255,43 @@ SERVER = {
 }
 
 
-def deployment(stack: str, slug: str) -> str:
-    s = STACKS[stack]
-    return f"""# Putting it into use
+def _engine(bp: dict[str, Any]) -> str:
+    return "Microsoft SQL Server, PostgreSQL" if (bp.get("stack") or {}).get("database") == "sqlserver" else "PostgreSQL"
 
-## 1. Database
 
-PostgreSQL 14 or newer. An administrator creates one role and one database for the application:
+def _database(slug: str, sqlserver: bool) -> str:
+    if not sqlserver:
+        return f"""PostgreSQL 14 or newer. An administrator creates one role and one database for the application:
 
 ```
 CREATE ROLE {slug} LOGIN;
 \\password {slug}
 CREATE DATABASE {slug} OWNER {slug} ENCODING 'UTF8';
+```"""
+    from .aspnet import COLLATION
+    return f"""Microsoft SQL Server 2019 or newer (tested with 2022). The Developer edition is free for development and tests and not permitted in production; there use Express, Standard or
+Enterprise. An administrator creates one login and one database for the application:
+
 ```
+CREATE DATABASE {slug} COLLATE {COLLATION};
+ALTER DATABASE {slug} SET READ_COMMITTED_SNAPSHOT ON;
+CREATE LOGIN {slug} WITH PASSWORD = '<a long password>', DEFAULT_DATABASE = {slug};
+USE {slug};
+CREATE USER {slug} FOR LOGIN {slug};
+ALTER ROLE db_owner ADD MEMBER {slug};
+```
+
+The collation compares texts exactly, so `A1` and `a1` are two codes. With snapshot reading, a long report does not stop people who save. The application is owner of its own database only, because it
+makes and changes its tables itself. With Windows sign-in, create the login from the service account instead and leave `DB_USERNAME` empty."""
+
+
+def deployment(stack: str, slug: str, sqlserver: bool = False) -> str:
+    s = STACKS[stack]
+    return f"""# Putting it into use
+
+## 1. Database
+
+{_database(slug, sqlserver)}
 
 The application makes its tables itself at the start and brings them to the present version. Make a backup before every new version.
 
@@ -277,8 +301,8 @@ The application makes its tables itself at the start and brings them to the pres
 
 ## 3. Settings
 
-{_table(['Variable', 'Meaning'], [['DB_CONNECTION', 'pgsql, or sqlite for a trial'], ['DB_HOST, DB_PORT, DB_DATABASE', 'Where the database is'], ['DB_USERNAME, DB_PASSWORD', 'The role of the application'],
-                                  ['DB_SSLMODE', 'require when the database is on another computer'], ['APP_ADMIN_PASSWORD', 'Password of the first account, used once; remove it afterwards'],
+{_table(['Variable', 'Meaning'], [['DB_CONNECTION', 'sqlsrv, pgsql, or sqlite for a trial' if sqlserver else 'pgsql, or sqlite for a trial'], ['DB_HOST, DB_PORT, DB_DATABASE', 'Where the database is'], ['DB_USERNAME, DB_PASSWORD', 'The role of the application'],
+                                  ['DB_SSLMODE', 'SQL Server: the connection is always encrypted; require also accepts a certificate that nobody signed, for tests only' if sqlserver else 'require when the database is on another computer'], ['APP_ADMIN_PASSWORD', 'Password of the first account, used once; remove it afterwards'],
                                   ['APP_STORAGE', 'Folder of the attached files, outside the program'],
                                   *([['HOST, PORT', 'Where it listens: 127.0.0.1 and 8000 when not given']] if stack != 'laravel' else [['APP_URL', 'The address people use']])])}
 ## 4. HTTPS
@@ -413,7 +437,31 @@ Write-Output "Saved in $folder"
 """
 
 
+def _for_sql_server(script: str) -> str:
+    """The same script with BACKUP DATABASE. SQL Server itself writes that file, so the folder is one of the computer it runs on."""
+    note = ("# SQL Server writes its file itself: DB_BACKUP_FOLDER is a folder on the computer of SQL Server into which its service may write.\n"
+            "# sqlcmd takes the password from SQLCMDPASSWORD; without DB_USERNAME the Windows account signs in.\n")
+    query = "BACKUP DATABASE [{0}] TO DISK = N'{1}' WITH CHECKSUM, INIT"
+    if script is BACKUP_SH:
+        old = script[script.index("  pg_dump"):script.index("fi\nif [ -d")]
+        new = ('  if [ -n "${DB_USERNAME:-}" ]; then who="-U $DB_USERNAME"; else who=-E; fi\n  file="${DB_BACKUP_FOLDER:?}/SLUG-$(date +%Y%m%d-%H%M%S).bak"\n'
+               '  # shellcheck disable=SC2086\n  sqlcmd -b -S "${DB_HOST:-127.0.0.1},${DB_PORT:-1433}" $who -Q "' + query.format("${DB_DATABASE:-SLUG}", "$file") + '"\n'
+               '  echo "SQL Server wrote $file" | tee "$target/database.txt"\n')
+        script = script.replace(old, new).replace(":-pgsql}", ":-sqlsrv}")
+    else:
+        old = script[script.index("& pg_dump"):script.index("if ($LASTEXITCODE")]
+        new = ("$who = if ($env:DB_USERNAME) { @('-U', $env:DB_USERNAME) } else { @('-E') }\n"
+               "if (-not $env:DB_BACKUP_FOLDER) { throw 'Set DB_BACKUP_FOLDER.' }\n$file = Join-Path $env:DB_BACKUP_FOLDER \"SLUG-$(Get-Date -Format 'yyyyMMdd-HHmmss').bak\"\n"
+               '& sqlcmd -b -S "$(Setting DB_HOST 127.0.0.1),$(Setting DB_PORT 1433)" @who -Q "' + query.format("$(Setting DB_DATABASE SLUG)", "$file") + '"\n')
+        script = script.replace(old, new).replace("throw 'The database was not saved.' }", "throw 'The database was not saved.' }\n\"SQL Server wrote $file\" | Set-Content (Join-Path $folder 'database.txt')")
+    lines = [x for x in script.split("\n") if not x.startswith("# The password comes from")]
+    lines = [x.replace("pg_restore --no-owner -d DATABASE database.dump", "RESTORE DATABASE in SQL Server from the .bak file") if x.startswith("# Restore") else x for x in lines]
+    at = next(i for i, x in enumerate(lines) if x.startswith("# Saves")) + 1
+    return "\n".join([*lines[:at], note.rstrip("\n"), *lines[at:]])
+
+
 def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dict[str, str]:
+    sqlserver = (bp.get("stack") or {}).get("database") == "sqlserver"
     s = STACKS[stack]
     storage = "backend/storage/app" if stack == "laravel" else "storage"
     password = "Trial-only-Password-1"  # nosec B105 - for the trial that AAI starts with an empty database
@@ -424,8 +472,8 @@ def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dic
            "users": [{"role": "administrator", "username": "admin", "password": password}]}
     rules = [{"id": f"{a['method']} {a['entity']}.{a['operation']}", "method": a["method"], "path": a["path"], "roles": a["roles"]} for a in blueprint.derived(bp)["api"]]
     return {
-        ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug),
+        ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug, sqlserver),
         "docs/ACCESS.md": access(app, bp), "docs/DATA.md": data(bp), "docs/WORKFLOWS.md": flows(app, bp), "docs/REQUIREMENTS.md": traces(app, bp, stack), "docs/USER_GUIDE.md": guide(app, bp),
         "docs/aai/run.json": json.dumps(run, indent=1) + "\n", "docs/aai/access_matrix.json": json.dumps(rules, indent=1) + "\n",
-        "scripts/backup.sh": BACKUP_SH.replace("SLUG", slug).replace("STORAGE}", storage + "}"), "scripts/backup.ps1": BACKUP_PS1.replace("SLUG", slug).replace("'STORAGE'", f"'{storage}'"),
+        "scripts/backup.sh": (_for_sql_server(BACKUP_SH) if sqlserver else BACKUP_SH).replace("SLUG", slug).replace("STORAGE}", storage + "}"), "scripts/backup.ps1": (_for_sql_server(BACKUP_PS1) if sqlserver else BACKUP_PS1).replace("SLUG", slug).replace("'STORAGE'", f"'{storage}'"),
         **{f"tests/load/{k}.jmx": jmx(app, k) for k in LOADS}}

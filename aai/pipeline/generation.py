@@ -19,11 +19,11 @@ from .artifacts import ARTIFACTS
 STACK_OF = {"php": "laravel", "java": "spring", "dotnet": "aspnet"}
 # What a generated application is. Another choice needs the development agent.
 FITS: dict[str, dict[str, tuple[str, ...]]] = {
-    "version": {"laravel": ("PHP 8.3",), "spring": ("Java 17 (LTS)", "Java 21 (LTS)"), "aspnet": (".NET 8 (LTS)",)},
+    "version": {"laravel": ("PHP 8.3",), "spring": ("Java 17 (LTS)", "Java 21 (LTS)"), "aspnet": (".NET 10 (LTS)", ".NET 8 (LTS)")},
     "build_tool": {"spring": ("Maven",)},
     "data_access": {"spring": ("JDBC templates",), "aspnet": ("ADO.NET",)},
     "architecture": dict.fromkeys(stacks.STACKS, ("Layered (controllers, services, repositories)", "Modular monolith (one module per business area)")),
-    "database": dict.fromkeys(stacks.STACKS, ("PostgreSQL", "SQLite (demonstration only)")),
+    "database": dict.fromkeys(stacks.STACKS, ("PostgreSQL", "SQLite (demonstration only)")) | {"aspnet": ("PostgreSQL", "Microsoft SQL Server", "SQLite (demonstration only)")},
     "authentication": dict.fromkeys(stacks.STACKS, ("Application accounts (hashed passwords)",)),
 }
 OWN_INTEGRATION = ("REST API with OpenAPI documentation", "No external integration", "File exchange (CSV / XML)")  # CSV is in every table
@@ -60,7 +60,9 @@ def conflicts(stack: str, details: dict[str, Any]) -> list[str]:
 
 
 def choice_of(stack: str, details: dict[str, Any]) -> dict[str, str]:
-    return {**stacks.STANDARD, "framework": stack, **({"database": "sqlite"} if str(details.get("database") or "").startswith("SQLite") else {})}
+    asked = str(details.get("database") or "")
+    kind = "sqlite" if asked.startswith("SQLite") else "sqlserver" if stack == "aspnet" and asked == "Microsoft SQL Server" else stacks.STANDARD["database"]
+    return {**stacks.STANDARD, "framework": stack, "database": kind}
 
 
 class Generation:

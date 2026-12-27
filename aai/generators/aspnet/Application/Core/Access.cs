@@ -15,7 +15,7 @@ public sealed class Access(Database db, Person person)
     public bool Writable(Field f) => !f.Given && person.Has(f.WriteRoles) && Readable(f);
 
     public static Sql Contains(string column, string text) =>
-        new($"lower({column}) LIKE ? ESCAPE '!'", "%" + text.ToLowerInvariant().Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%");
+        new($"lower({column}) LIKE ? ESCAPE '!'", "%" + text.ToLowerInvariant().Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![") + "%");
 
     public static Sql In(string column, List<object?> values) =>
         values.Count == 0 ? new Sql("1 = 0") : new Sql($"{column} IN ({string.Join(", ", values.Select(_ => "?"))})", [.. values]);

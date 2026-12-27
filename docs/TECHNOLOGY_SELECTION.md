@@ -8,11 +8,14 @@ Page **Application Designer**, tab **Technology**. The choice is made before cod
 |---|---|---|---|
 | Back end | PHP, Laravel 13 | Java, Spring Boot 4.2 · C#, ASP.NET Core 8 or 10 | |
 | Front end | React + TypeScript | | Angular, Vue, pages made by the server |
-| Database | PostgreSQL | SQLite (small or trial installations) | SQL Server, MySQL/MariaDB |
+| Database | PostgreSQL | SQLite (small or trial installations) · Microsoft SQL Server, only with ASP.NET Core | MySQL/MariaDB |
 | Deployment | Windows Server | Linux | |
 
 The other fields follow from these four and are shown: language, ORM, API (REST with OpenAPI), UI tests (Playwright), unit tests, load tests (JMeter),
 package manager and build tool.
+
+SQL Server is written only when it is chosen: the application then also holds the steps `*.sqlsrv.sql`, the driver Microsoft.Data.SqlClient, and `docs/DEPLOYMENT.md` and the
+backup scripts for it. The three reference applications pass all checks with SQL Server 2022. The licence of SQL Server is yours to accept.
 
 A technology in the last column is shown with the note that no generator has passed the conformance checks. AAI does not generate it and does not replace it
 silently by another. The development agent can still write such an application with the local model; its quality then depends on the model.

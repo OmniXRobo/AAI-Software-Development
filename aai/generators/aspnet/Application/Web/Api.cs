@@ -75,8 +75,8 @@ public static class Api
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(c.Request.Method + c.Request.Path + Json(body)))).ToLowerInvariant();
         return db.Transaction(() =>
         {
-            if (db.Run("INSERT INTO sys_requests (member, request_key, digest, at, status, answer) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT DO NOTHING", person.Id, key, digest,
-                    Definition.Stored(Definition.Now())) == 0)
+            if (!db.InsertNew("sys_requests", new() { ["member"] = person.Id, ["request_key"] = key, ["digest"] = digest, ["at"] = Definition.Stored(Definition.Now()), ["status"] = 0L, ["answer"] = "" },
+                    "member", "request_key"))
             {
                 var old = db.Row("SELECT * FROM sys_requests WHERE member = ? AND request_key = ?", person.Id, key)!;
                 return (string)old["digest"]! == digest ? Answer((int)(long)old["status"]!, (string)old["answer"]!) : throw new ApiError(422, "idempotency", "This key belongs to another request.");
@@ -127,7 +127,7 @@ public static class Api
 
         api.MapGet("health", (Database db) =>
         {
-            db.Rows("SELECT id FROM sys_users LIMIT 1");
+            db.Rows("SELECT id FROM sys_users ORDER BY id" + db.Page(1));
             return Json(new { status = "ok", blueprint = Definition.All.Blueprint[..12] });
         });
         api.MapPost("login", (HttpContext c, Database db, Body body) =>
@@ -209,7 +209,7 @@ public static class Api
             }
             return Json(new { tasks = records.Tasks(), reports, notes = db.Count(new Sql("FROM sys_notes WHERE member = ? AND seen = ?", person.Id, false)) });
         });
-        api.MapGet("notes", (HttpContext c, Database db) => Json(db.Rows("SELECT * FROM sys_notes WHERE member = ? ORDER BY id DESC LIMIT 100", Of(c, db).Id).Select(n => new
+        api.MapGet("notes", (HttpContext c, Database db) => Json(db.Rows("SELECT * FROM sys_notes WHERE member = ? ORDER BY id DESC" + db.Page(100), Of(c, db).Id).Select(n => new
         {
             id = n["id"], at = Definition.Iso(n["at"]), entity = n["entity"], record_id = n["record_id"], message = n["message"], message_ar = n["message_ar"], seen = Person.Yes(n["seen"]),
         }).ToList()));
@@ -229,8 +229,10 @@ public static class Api
             var name = Text(body, "name").Trim();
             var settings = body.TryGetValue("settings", out var s) ? s.GetRawText() : "{}";
             if (name.Length is 0 or > 80 || settings.Length > 20000) throw new ApiError(422, "validation", "A view needs a name of at most 80 characters.", new() { ["name"] = "invalid" });
-            db.Run("INSERT INTO sys_views (member, entity, name, settings) VALUES (?, ?, ?, ?) ON CONFLICT (member, entity, name) DO UPDATE SET settings = excluded.settings",
-                person.Id, entity, name, settings);
+            if (!db.InsertNew("sys_views", new() { ["member"] = person.Id, ["entity"] = entity, ["name"] = name, ["settings"] = settings }, "member", "entity", "name"))
+            {
+                db.Run("UPDATE sys_views SET settings = ? WHERE member = ? AND entity = ? AND name = ?", settings, person.Id, entity, name);
+            }
             return Views(db, person, entity);
         });
         api.MapDelete("views/{entity}", (HttpContext c, Database db, string entity) =>

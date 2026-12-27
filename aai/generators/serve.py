@@ -33,6 +33,12 @@ def free_port() -> int:
 Resolve = Callable[[dict[str, str], list[str]], tuple[dict[str, str], list[str]]]
 
 
+def sql_server(env: dict[str, str], database: str | None = None) -> Any:
+    """A connection of the checks to SQL Server."""
+    import pytds
+    return pytds.connect(server=env["DB_HOST"], port=int(env["DB_PORT"]), user=env["DB_USERNAME"], password=env["DB_PASSWORD"], database=database or env["DB_DATABASE"], autocommit=True)
+
+
 class Running:
     def __init__(self, root: Path, stack: str, env: dict[str, str], port: int, log: Path, resolve: Resolve | None = None) -> None:
         self.root, self.stack, self.env, self.port, self.log = root, STACKS[stack], env, port, log
@@ -82,6 +88,10 @@ class Running:
                 rows = db.execute(text, values).fetchall()
             db.close()
             return rows
+        if self.env["DB_CONNECTION"] == "sqlsrv":
+            with sql_server(self.env) as ms, ms.cursor() as c:
+                c.execute(text.replace("?", "%s"), values)
+                return c.fetchall() if c.description else []
         import psycopg
         with psycopg.connect(host=self.env["DB_HOST"], port=self.env["DB_PORT"], dbname=self.env["DB_DATABASE"], user=self.env["DB_USERNAME"],
                              password=self.env["DB_PASSWORD"]) as pg:

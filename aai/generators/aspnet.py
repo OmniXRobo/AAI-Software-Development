@@ -12,7 +12,17 @@ from .spring import cases
 
 PACKAGE = "Application.Rules"
 PUBLIC = "Application/wwwroot"  # where the built user interface goes
+SQL_CLIENT = "7.1.2"
+COLLATION = "Latin1_General_100_CS_AS_SC"  # compares texts as PostgreSQL and SQLite do: upper and lower case differ
 OWN = ("backend/Application/Custom/Hooks.cs",)
+
+
+def values(database: str) -> dict[str, str]:
+    """What differs in the templates with SQL Server. Its driver is only in applications that use it, and it needs the language data of the system."""
+    chosen = database == "sqlserver"
+    return {"CONNECTION": "sqlsrv" if chosen else "pgsql", "CONNECTIONS": "sqlsrv, pgsql or sqlite" if chosen else "pgsql or sqlite", "INVARIANT": str(not chosen).lower(),
+            "DEFINE": "    <DefineConstants>$(DefineConstants);SQLSERVER</DefineConstants>\n" if chosen else "",
+            "DRIVER": f'    <PackageReference Include="Microsoft.Data.SqlClient" Version="{SQL_CLIENT}" />\n' if chosen else ""}
 
 
 def _book(entities: list[str], flows: dict[str, str]) -> str:
@@ -51,6 +61,8 @@ def files(bp: dict[str, Any], app: dict[str, Any], steps: list[dict[str, str]]) 
     out |= {f"Application/Rules/{camel(k)}Workflow.cs": workflow_code.csharp_flow(f"{camel(k)}Workflow", w, PACKAGE) for k, w in flows.items()}
     for i, step in enumerate(steps, 1):
         out[f"Application/database/{i:04d}.pgsql.sql"], out[f"Application/database/{i:04d}.sqlite.sql"] = step["postgresql"], step["sqlite"]
+        if "sqlserver" in step:
+            out[f"Application/database/{i:04d}.sqlsrv.sql"] = step["sqlserver"]
     out["Application/definition.json"] = json.dumps(app, ensure_ascii=False, indent=1) + "\n"
     out[".gitignore"] = "bin/\nobj/\nout/\nstorage/\n*.sqlite\n*.sqlite-*\nApplication/wwwroot/\n"
     return out
