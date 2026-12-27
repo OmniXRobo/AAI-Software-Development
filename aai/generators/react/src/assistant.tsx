@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, query, Refusal } from './api'
 import { START, writeAsk } from './grid'
+import { Steps, type ManualPart } from './help'
 import { Empty, Failure, Head, Icon, Labelled, Link, Loaded, useLoaded, useWork } from './parts'
 import { go } from './route'
 import { useApp } from './text'
@@ -11,7 +12,7 @@ interface Pick { label: string; field: string; value: string }
 interface Shown { entity: string; item: Row; notes: Record<string, string>; fields: string[] }
 interface Reply {
   say: string; result: string; draft: object | null; picks: Pick[]; summary: Shown[]; proposal: number | null; record: Shown | null; reasons: { title: string; error: { error: Said } }[]
-  links: { entity: string; id: number | null; label: string; filter: Condition[] | null }[]; model: string; model_missing: boolean; form: Record<string, Value> | null
+  links: { entity: string; id: number | null; label: string; filter: Condition[] | null }[]; model: string; model_missing: boolean; manual?: ManualPart[]; form: Record<string, Value> | null
 }
 type Line = { mine: string } | { reply: Reply; done?: { id: number; entity: string; number: string } }
 
@@ -93,6 +94,7 @@ function Answer({ reply: r, last, done, onPick, onConfirm }: { reply: Reply; las
       {r.model_missing && <div className="banner warn"><Icon name="warn" /><div>{text.say('assistant_missing')} {form && <Link to={form}>{text.say('open_form')}</Link>}</div></div>}
       <p dir="auto">{r.say}</p>
       {r.reasons.length > 0 && <ul>{r.reasons.map((x, i) => <li key={i}>{x.title && <><b dir="auto">{x.title}</b>: </>}<span dir="auto">{why(x.error.error)}</span></li>)}</ul>}
+      {r.manual?.map(p => <div key={p.key}><h2><Link to={`/help/${p.key}`}>{text.language === 'ar' ? p.title_ar : p.title}</Link></h2><Steps part={p} /></div>)}
       {r.summary.map((s, i) => <Facts key={i} shown={s} />)}
       {r.record && <Facts shown={r.record} />}
       {r.links.length > 0 && <ul className="row">{r.links.map((l, i) => <li key={i}><Link className="btn" to={l.id ? `/e/${l.entity}/${l.id}` : `/e/${l.entity}${query({ table: writeAsk({ ...START, filter: l.filter ?? [] }) })}`}>{l.id ? l.label : text.say('open_list', { n: l.label })}</Link></li>)}</ul>}

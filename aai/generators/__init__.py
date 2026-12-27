@@ -40,7 +40,7 @@ def _script(statements: list[str]) -> str:
 
 def _only_here(bp: dict[str, Any]) -> list[str]:
     """Parts of the blueprint that only the newest generator can turn into a program."""
-    found = {k for k in ("settings", "exports", "alerts", "dashboards", "report_filters", "settings_access") if bp.get(k)} | {k for k in ("defects", "assistant", "rights") if k in bp}
+    found = {k for k in ("settings", "exports", "alerts", "dashboards", "report_filters", "settings_access", "manual") if bp.get(k)} | {k for k in ("defects", "assistant", "rights") if k in bp}
     found |= {f"entities.{n}.{k}" for n, x in bp.get("entities", {}).items() for k in ("number_by", "steps", "checks", "moves", "own_changes", "creates", "copies", "title_ar", "attachment_roles") if x.get(k)}
     found |= {f"entities.{n}.available" for n, x in bp.get("entities", {}).items() if "available" in x}
     found |= {f"reports.{r['key']}" for r in bp.get("reports", []) if r.get("chart") == "list" or any(r.get(k) for k in ("on", "by", "period")) or "every" in r or r["measure"] == "days"}
@@ -78,8 +78,9 @@ def dialects(bp: dict[str, Any], stack: str) -> tuple[str, ...]:
     return (*DATABASES, asked)
 
 
-def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str, str]], wanted: tuple[str, ...] = DATABASES) -> tuple[list[dict[str, str]], list[str]]:
-    """Every step of the database from the first version on, and the data that the last step would delete."""
+def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str, str]], wanted: tuple[str, ...] = DATABASES, system: dict[str, Any] | None = None) -> tuple[list[dict[str, str]], list[str]]:
+    """Every step of the database from the first version on, and the data that the last step would delete. ``system`` holds the tables of the
+    application itself as the generator of that time made them: a newer generator may give them more columns although the blueprint stayed."""
     new = definition.database(bp)
     if not old or not before:
         return [{d: _script(datamodel.create(new, d)) for d in wanted}], []
@@ -89,6 +90,7 @@ def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str,
         first = definition.database(old)
         before = [{**before[0], **{d: _script(datamodel.create(first, d)) for d in lacking}}]
     was = definition.database(old)
+    was["entities"] |= {n: e for n, e in (system or {}).items() if n in was["entities"]}
     if was["entities"] == new["entities"]:
         return before, []
     plans = {d: datamodel.migration(was, new, d) for d in wanted}
@@ -105,7 +107,8 @@ def look(bp: dict[str, Any]) -> dict[str, Any]:
     return design.system(bp["project"]["name"], wish.get("domain") or design.choose(design.describe(bp)), wish)
 
 
-def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = None, before: list[dict[str, str]] | None = None) -> dict[str, Any]:
+def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = None, before: list[dict[str, str]] | None = None,
+             system: dict[str, Any] | None = None) -> dict[str, Any]:
     """All files of the application: ``files`` (path -> bytes), ``own`` (written once), ``steps`` and ``loses``."""
     if stack not in BACKENDS:
         raise GeneratorError(f"There is no generator for {stack}. There are: {', '.join(BACKENDS)}.")
@@ -119,7 +122,7 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
         raise GeneratorError(f"The generator for {stack} does not know {', '.join(found[:5])}. {', '.join(WORK)} does.")
     app = definition.define(bp)
     kinds = dialects(bp, stack)
-    database, loses = steps(bp, old, before or [], kinds)
+    database, loses = steps(bp, old, before or [], kinds, system)
     slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
     values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
     s = look(bp)
@@ -142,10 +145,11 @@ def into(root: Path, bp: dict[str, Any], stack: str, *, preview: bool = False, a
     other = bool(was) and was.get("stack") != stack
     if other and not (preview or change_stack):
         raise GeneratorError(f"This project holds an application for {was.get('stack')}. Changing the technology replaces its server part: confirm it first.")
-    made = generate(bp, stack, old=old if was else None, before=(was or {}).get("steps"))
+    made = generate(bp, stack, old=old if was else None, before=(was or {}).get("steps"), system=(was or {}).get("system"))
     if preview:
         return {"files": output.plan(root, made["files"], made["own"]), "loses": made["loses"], "stack_changed": other, "from_stack": (was or {}).get("stack")}
     if made["loses"] and not accept_loss:
         raise GeneratorError("This change deletes data: " + "; ".join(made["loses"]) + ". Confirm it first.")
-    facts = {"generator": VERSION, "stack": stack, "blueprint": blueprint.digest(bp), "steps": made["steps"]}
+    facts = {"generator": VERSION, "stack": stack, "blueprint": blueprint.digest(bp), "steps": made["steps"],
+             "system": {n: e for n, e in definition.database(bp)["entities"].items() if n.startswith("sys_")}}
     return {"files": output.write(root, made["files"], made["own"], facts, bp), "loses": made["loses"], "stack_changed": other}

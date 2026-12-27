@@ -81,6 +81,8 @@ public record Note(string Event, List<string> Roles, string Text, string TextAr,
 public record Alert(string Key, string Label, string LabelAr, string Entity, List<Condition> Where, List<string> Roles, List<Who> People, string Text, string TextAr);
 /// <summary>Roles that see, change and confirm settings besides the administrators.</summary>
 public record SettingsAccess(List<string> Read, List<string> Change, List<string> Confirm);
+/// <summary>One part of the manual: what somebody wants to do, and its steps in both languages.</summary>
+public record Part(string Key, string Title, string TitleAr, List<string> Steps, List<string> StepsAr, List<string> Words, List<string> Roles);
 /// <summary>Administrators change the rights of roles. Conflicts: rights that one role should not have together.</summary>
 public record RightsPage(List<Conflict> Conflicts);
 public record Conflict(List<string> Rights, string Message, string MessageAr);
@@ -101,7 +103,7 @@ public record Dashboard(string Key, string Label, string LabelAr, List<string> R
 public record Definition(string Name, string NameAr, string Blueprint, List<string> Languages, string Currency, string Timezone, Dictionary<string, Role> Roles,
     Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications, List<DataLimit>? DataLimits = null,
     bool? Codes = null, List<string>? Exports = null, Dictionary<string, Setting>? Settings = null, List<Alert>? Alerts = null, List<Dashboard>? Dashboards = null,
-    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null, RightsPage? Rights = null)
+    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null, RightsPage? Rights = null, List<Part>? Manual = null)
 {
     public static readonly JsonSerializerOptions Json = new()
     {

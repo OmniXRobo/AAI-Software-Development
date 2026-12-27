@@ -317,6 +317,9 @@ public static class Api
             Codes.Choose(db, Of(c, db), Text(body, "old"), Text(body, "code"));
             return Json(Done);
         });
+        api.MapGet("help", (HttpContext c, Database db) => Json(Manual.All(Of(c, db))));
+        api.MapPost("help/questions", (HttpContext c, Database db, Body body) => Json(Manual.Ask(Text(body, "text"), Of(c, db))));
+        api.MapPost("defects/{id:long}/analysis", (HttpContext c, Database db, Speech speech, long id) => Json(new Defects(db, Of(c, db)).Analyse(id, speech)));
         api.MapGet("roles", (HttpContext c, Database db) => Json(new Rights(db, Of(c, db)).All()));
         api.MapPut("roles/{role}", (HttpContext c, Database db, string role, Body body) =>
         {

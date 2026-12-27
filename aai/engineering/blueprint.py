@@ -164,6 +164,11 @@ def problems(bp: Any) -> list[str]:
             out.append(f"{where}: {r['measure']} needs a field with a number.")
     out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
     known_roles("defects", {r for rs in bp.get("defects", {}).values() for r in rs})
+    out += [f"manual: {k} stands there twice." for k in _doubles([m["key"] for m in bp.get("manual", [])])]
+    for m in bp.get("manual", []):
+        known_roles(f"manual.{m['key']}", m.get("roles", []))
+        if m.get("steps_ar") and len(m["steps_ar"]) != len(m["steps"]):
+            out.append(f"manual.{m['key']}: both languages need the same number of steps.")
     for x in bp.get("rights", {}).get("conflicts", []):
         for right in x["rights"]:
             n, operation, *step = right.split(":")

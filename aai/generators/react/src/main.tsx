@@ -1,5 +1,6 @@
 import { StrictMode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { HelpPage } from './help'
 import { AccountPage, AuditPage, DefectsPage, PasswordForm, PeoplePage, RolesPage, SettingsPage } from './admin'
 import { api, onExpired, onRights, query, Refusal } from './api'
 import { ActionsPage, AssistantPage } from './assistant'
@@ -138,7 +139,7 @@ interface Part { key: string; label: string; icon: string; entries: Entry[] }
 function useParts(): Part[] {
   const { meta, text } = useApp()
   const parts: Part[] = [
-    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...(meta.assistant?.use ? [{ path: '/assistant', label: text.say('assistant'), icon: 'star' }] : []), ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
+    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...(meta.assistant?.use ? [{ path: '/assistant', label: text.say('assistant'), icon: 'star' }] : []), ...(meta.manual ? [{ path: '/help', label: text.say('help'), icon: 'info' }] : []), ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
     { key: '_dashboards', label: text.say('dashboards'), icon: 'dashboard', entries: (meta.dashboards ?? []).map(d => ({ path: `/d/${d.key}`, label: text.label(d), icon: iconOf(d.label) })) },
     ...meta.modules.map(m => ({
       key: m.key, label: text.label(m), icon: iconOf(m.label),
@@ -278,6 +279,7 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   if (first === 'e' && e && /^\d{1,18}$/.test(id)) return <RecordPage key={at.pathname} entity={name} id={Number(id)} />
   if (first === 'r' && Object.hasOwn(meta.reports, name)) return <ReportPage key={name} report={name} at={at} />
   if (first === 'notes') return <NotesPage onSeen={onSeen} />
+  if (first === 'help' && meta.manual) return <HelpPage key={name} part={name} />
   if (first === 'account') return <AccountPage />
   if (first === 'people' && meta.person.admin) return <PeoplePage />
   if (first === 'roles' && meta.rights) return <RolesPage />

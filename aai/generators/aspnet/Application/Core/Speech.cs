@@ -32,7 +32,8 @@ public sealed class Speech(IConfiguration c)
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(_seconds));
         try
         {
-            return Send(body, limit.Token).GetAwaiter().GetResult();
+            using var said = JsonDocument.Parse(Send(body, limit.Token).GetAwaiter().GetResult());
+            return said.RootElement.EnumerateObject().Where(x => x.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number).ToDictionary(x => x.Name, x => x.Value.ToString());
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException)
         {
@@ -40,7 +41,22 @@ public sealed class Speech(IConfiguration c)
         }
     }
 
-    private async Task<Dictionary<string, string>> Send(string body, CancellationToken stop)
+    /// <summary>A short text about these facts, or null when the model did not answer. A text takes longer than sorting words, so it has more time.</summary>
+    public string? Write(string order, string facts)
+    {
+        var body = JsonSerializer.Serialize(new { model = Name, temperature = 0, stream = false, max_tokens = 900, messages = new object[] { new { role = "system", content = order }, new { role = "user", content = facts } } }, Definition.Json);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(_seconds, 60)));
+        try
+        {
+            return Send(body, limit.Token).GetAwaiter().GetResult().Trim();
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<string> Send(string body, CancellationToken stop)
     {
         await Turn.WaitAsync(stop);
         try
@@ -50,8 +66,7 @@ public sealed class Speech(IConfiguration c)
             using var answer = await Http.SendAsync(ask, stop);
             answer.EnsureSuccessStatusCode();
             using var read = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(stop));
-            using var said = JsonDocument.Parse(read.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "{}");
-            return said.RootElement.EnumerateObject().Where(x => x.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number).ToDictionary(x => x.Name, x => x.Value.ToString());
+            return read.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "{}";
         }
         finally
         {

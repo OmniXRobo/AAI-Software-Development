@@ -26,7 +26,7 @@ export interface Person { id: number; username: string; name: string; admin: boo
 export interface Meta {
   name: string; name_ar: string; languages: Language[]; currency: string; timezone: string; person: Person
   roles: Record<string, Labels & { closed?: boolean }>; modules: (Labels & { key: string; entities: string[] })[]
-  entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean; codes?: boolean; has_code?: boolean; settings?: boolean; rights?: boolean; defects?: { see: boolean } | null; assistant?: { entity: string; use: boolean; see: boolean; examples: { text: string; text_ar: string }[] } | null; exports?: string[]
+  entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean; codes?: boolean; has_code?: boolean; settings?: boolean; rights?: boolean; manual?: boolean; defects?: { see: boolean } | null; assistant?: { entity: string; use: boolean; see: boolean; examples: { text: string; text_ar: string }[] } | null; exports?: string[]
   alerts?: boolean; report_filters?: string[]; dashboards?: (Labels & { key: string })[]
 }
 export type Language = 'en' | 'ar'

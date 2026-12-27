@@ -279,7 +279,7 @@ function CodeForm() {
   )
 }
 
-interface Defect { id: number; number: string; kind: string; severity: string; state: string; place: string; title: string; detail: string; times: number; first_at: string; last_at: string
+interface Defect { analysis: string | null; analysis_by: string | null; analysis_at: string | null; id: number; number: string; kind: string; severity: string; state: string; place: string; title: string; detail: string; times: number; first_at: string; last_at: string
   told_by: string; program: string; solved_in: string | null; solved_by: string | null; note: string | null; next: string[] }
 
 /** Errors of the application, each once with its number of times. */
@@ -314,6 +314,11 @@ function DefectCard({ defect: d, work: may, onDone }: { defect: Defect; work: bo
       <p className="quiet">{[severity(d.severity), text.maybe(`defect_${d.state}`), text.say('times', { n: d.times }), text.say('last_seen', { n: text.time(d.last_at) }), d.told_by, d.solved_in && text.say('solved_in', { n: d.solved_in, m: d.solved_by ?? '' })].filter(Boolean).join(' · ')}</p>
       {d.note && <p dir="auto">{d.note}</p>}
       <details><summary>{text.say('details')}</summary><pre dir="ltr" tabIndex={0}>{d.place}{'\n'}{d.detail}{'\n'}{d.program}</pre></details>
+      {d.analysis && <div className="banner info"><Icon name="info" /><div><p><b>{text.say('analysis')}</b> <span className="quiet">({d.analysis_by === 'rules' ? text.say('by_rules') : d.analysis_by}, {text.time(d.analysis_at!)})</span></p><p dir="auto" className="lines">{d.analysis}</p></div></div>}
+      {may && <div className="row"><button className="btn small" disabled={work.busy} onClick={() => void work.run(async () => {
+        await api('POST', `defects/${d.id}/analysis`)
+        onDone()
+      })}><Icon name="search" />{text.say(d.analysis ? 'analyse_again' : 'analyse')}</button></div>}
       {may && d.state !== 'confirmed' && <form className="stack" onSubmit={e => {
         e.preventDefault()
         const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter)

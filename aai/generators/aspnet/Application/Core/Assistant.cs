@@ -49,6 +49,8 @@ public sealed class Reply
     public Shown? Record { get; set; }
     public List<Because> Reasons { get; set; } = [];
     public List<Leads> Links { get; set; } = [];
+    /// <summary>Parts of the manual that answer the question.</summary>
+    public List<Part> Manual { get; set; } = [];
     public string Model { get; set; } = "";
     public bool ModelMissing { get; set; }
     /// <summary>The values found so far, for the normal form.</summary>
@@ -64,6 +66,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     private const string Rules = "rules";
     private static readonly string[] Decides = ["approve", "authorize", "authorise", "reject", "refuse", "archive", "cancel", "submit", "release", "اعتمد", "وافق", "ارفض", "الغ", "صادق"];
     private static readonly string[] Why = ["why", "reason", "reasons", "لماذا", "سبب"];
+    private static readonly string[] How = ["how", "كيف"];
     private static readonly string[] Again = ["start again", "start over", "forget it", "reset", "ابدا من جديد", "من جديد"];
     private static readonly string[] Ends = ["until", "till", "by", "arrive", "arriving", "arrives", "arrival", "end", "ends", "back", "حتي", "وصول", "تصل", "يصل", "نصل"];
 
@@ -112,6 +115,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         if (words.All.Count == 0) return Help(draft);
         if (Again.Any(a => words.Has(a)) && words.All.Count < 6) return Told("prepare", "ANSWERED", T("I have forgotten the draft. What shall I prepare?", "تم مسح المسودة. ماذا أُحضّر؟"), new Draft());
         var record = Numbered(words);
+        if (record is null && Manual.On && How.Any(h => words.Has(h)) && !words.Has("how many")) return FromManual(clean, draft);
         if (words.All.Any(w => Decides.Any(d => w.Plain == Words.Simple(d))) && (record is not null || Decides.Any(d => words.All[0].Plain == Words.Simple(d))) || (words.Has("sign in") && !words.Has("how many")))
         {
             return Refused(record);
@@ -122,6 +126,14 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         var asks = words.Has("how many") || words.Has("كم") || words.Has("عدد") || new[] { "which", "show", "list", "what", "اعرض", "ما", "اي" }.Contains(words.All[0].Plain);
         if (asks && draft.Asked == "" && Question(words) is { } answer) return answer;
         return Prepare(words, draft, clean);
+    }
+
+    private Reply FromManual(string question, Draft draft)
+    {
+        var parts = Manual.Find(question, person);
+        var reply = Told("manual", "ANSWERED", parts.Count > 0 ? T("The manual says:", "يقول الدليل:") : T("The manual has no answer to this. Please ask your administrator.", "لا توجد إجابة عن هذا في الدليل. يرجى سؤال المسؤول."), draft);
+        reply.Manual = parts;
+        return reply;
     }
 
     /// <summary>What a click on a choice says, for the list of actions.</summary>

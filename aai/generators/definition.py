@@ -72,7 +72,7 @@ DEFECT_TABLE: dict[str, Any] = {"description": "Errors of the application; the s
     "state": {"type": "text", "length": 20, "required": True}, "place": {"type": "text", "length": 200}, "title": {"type": "text", "length": 200, "required": True}, "detail": {"type": "text"},
     "times": {"type": "integer", "required": True, "default": 1}, "first_at": {"type": "datetime", "required": True}, "last_at": {"type": "datetime", "required": True},
     "told_by": {"type": "text", "length": 60}, "program": {"type": "text", "length": 20}, "solved_in": {"type": "text", "length": 60}, "solved_by": {"type": "text", "length": 60},
-    "note": {"type": "text", "length": 400}}}
+    "note": {"type": "text", "length": 400}, "analysis": {"type": "text"}, "analysis_by": {"type": "text", "length": 80}, "analysis_at": {"type": "datetime"}}}
 ASSISTANT_TABLE: dict[str, Any] = {"description": "What the assistant did: request without codes, result, and the summary that waited for a confirmation", "fields": {
     "at": {"type": "datetime", "required": True}, "username": {"type": "text", "length": 60, "required": True}, "model": {"type": "text", "length": 80}, "request": {"type": "text", "length": 500},
     "action": {"type": "text", "length": 20, "required": True}, "result": {"type": "text", "length": 20, "required": True}, "entity": {"type": "text", "length": 60}, "record_id": {"type": "integer"},
@@ -158,6 +158,9 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
         out["settings_access"] = {"read": [], "change": [], "confirm": [], **bp["settings_access"]}
     if "defects" in bp:
         out["defects"] = {"see": [], "work": [], **bp["defects"]}
+    if bp.get("manual"):
+        out["manual"] = [{"key": m["key"], "title": m["title"], "title_ar": m.get("title_ar") or m["title"], "steps": m["steps"], "steps_ar": m.get("steps_ar") or m["steps"], "words": m.get("words", []), "roles": m.get("roles", [])}
+                         for m in bp["manual"]]
     if "rights" in bp:
         out["rights"] = {"conflicts": [{"rights": x["rights"], "message": x["message"], "message_ar": x.get("message_ar") or x["message"]} for x in bp["rights"].get("conflicts", [])]}
     if a := bp.get("assistant"):

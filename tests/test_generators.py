@@ -53,6 +53,16 @@ def test_sql_server_only_with_the_back_end_that_was_tested_with_it():
         g.generate(bp, "laravel")
 
 
+def test_a_newer_generator_brings_its_own_new_columns():
+    bp = watch()
+    had = {n: copy.deepcopy(e) for n, e in definition.database(bp)["entities"].items() if n.startswith("sys_")}
+    had["sys_defects"]["fields"].pop("analysis")
+    first = g.steps(bp, None, [])[0]
+    assert g.steps(bp, bp, first)[0] == first
+    after, loses = g.steps(bp, bp, first, system=had)
+    assert [len(after), loses, "ALTER TABLE sys_defects ADD" in after[1]["postgresql"]] == [2, [], True]
+
+
 def test_an_application_moves_to_sql_server_with_its_first_step(tmp_path):
     bp = REFERENCES["visa"]()
     g.into(tmp_path, bp, "aspnet")
@@ -535,6 +545,8 @@ def watch() -> dict:
     own["trip"]["steps"]["other_bay"] = {"fields": ["bay"], "required": ["bay"], "below": {"crew": "again"}}
     bp["settings_access"] = {"change": ["officer"], "confirm": ["planner"]}
     bp["defects"] = {"see": ["planner"], "work": ["officer"]}
+    bp["manual"] = [{"key": "sign", "title": "Sign in to a trip", "title_ar": "تسجيل الحضور للرحلة", "roles": ["driver"], "steps": ["Open your trip.", "Choose Sign."], "steps_ar": ["افتح رحلتك.", "اختر تسجيل."]},
+                    {"key": "release", "title": "Release a trip", "steps": ["Open the trip and choose Release."], "words": ["let it go"]}]
     bp["rights"] = {"conflicts": [{"rights": ["trip:create", "trip:step:release"], "message": "One role would plan and release.", "message_ar": "دور واحد"}]}
     tables["trip"]["fields"]["kind"]["default"] = "bus"
     bp["assistant"] = {"roles": ["planner"], "see": ["officer"], "words": {"trip.planned": ["not released"]}, "examples": [{"text": "Trip from North tomorrow at 9"}], "prepare": {"entity": "trip", "ready": "release", "fields": [
@@ -572,6 +584,8 @@ def test_times_lines_and_people_of_conditions_are_checked():
             (lambda b: b["entities"]["trip"]["steps"]["other_bay"].update(below={"stop": "again"}), "not a transition of lines"),
             (lambda b: b["settings_access"].update(confirm=["nobody"]), "not one of the roles"),
             (lambda b: b["entities"]["stop"].update(own_changes=["station"]), "may not change stop"),
+            (lambda b: b["manual"][0]["steps_ar"].pop(), "the same number of steps"),
+            (lambda b: b["manual"].append(b["manual"][0]), "stands there twice"),
             (lambda b: b["rights"]["conflicts"][0]["rights"].append("trip:step:fly"), "not a right of this application"),
             (lambda b: b["assistant"]["roles"].append("nobody"), "not one of the roles"),
             (lambda b: b["assistant"]["prepare"].update(entity="nothing"), "is not an entity"),
@@ -662,6 +676,14 @@ def test_the_running_application_watches_the_time(tmp_path):
         equal(["Hidden" in json.dumps(found), "SELECT" in errors[0]["message"], ali.ask("GET", "defects")[0], paula.ask("POST", f"defects/{found[0]['id']}/status", {"state": "in_work"})[0]], [False, False, 403, 403])
         equal(len([n for n in olaf.ask("GET", "notes")[1] if n["entity"] == "sys_defects"]), 1)
         equal("Hidden" in app.log.read_text(encoding="utf-8", errors="replace"), False)
+
+        # A first analysis is only a text. The manual answers with its own steps, or says that it has no answer.
+        equal(paula.ask("POST", f"defects/{found[0]['id']}/analysis")[0], 403)
+        analysed = olaf.ask("POST", f"defects/{found[0]['id']}/analysis")[1]
+        equal([analysed["analysis_by"], analysed["state"], "Hidden" in analysed["analysis"], "Proposal" in analysed["analysis"]], ["rules", "new", False, True])
+        ask = lambda text: [p["key"] for p in ali.ask("POST", "help/questions", {"text": text})[1]["parts"]]  # noqa: E731
+        equal([ask("How do I sign in to my trip?"), ask("كيف أسجل حضوري"), ask("How do I order a fuel card?"), ask("the")], [["sign"], ["sign"], [], []])
+        equal([p["own"] for p in ali.ask("GET", "help")[1]["parts"]], [True, True])
 
         def move(c, state, **more):
             return c.ask("POST", f"defects/{found[0]['id']}/status", {"state": state} | more)
