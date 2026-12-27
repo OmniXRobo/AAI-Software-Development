@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, intention, type Refusal } from './api'
+import { api, intention, query, type Refusal } from './api'
 import { Grid, recordTitle, START } from './grid'
 import { dependents, Input } from './inputs'
 import { hiddenFields, layoutOf, sectionLook } from './layout'
 import { tone } from './look'
 import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, Tabs, useLoaded, useWork } from './parts'
 import { go, holdPage } from './route'
-import { useApp } from './text'
+import { localTime, useApp, utcTime } from './text'
 import type { Ask, Detail, Entity, Value, Values } from './types'
 
 /** The sections with the fields that are there for these values, and how the designer arranged them. */
@@ -179,6 +179,7 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
       const children = e.children.filter(c => meta.entities[c.entity])
       const tabs: [string, string, () => ReactNode][] = [
         ...children.map((c): [string, string, () => ReactNode] => [`${c.entity}.${c.field}`, text.plural(meta.entities[c.entity]!), () => <Lines key={c.entity} entity={c.entity} field={c.field} id={id} open={r.can.update} />]),
+        ...(e.calendar ? [['calendar', text.say('calendar'), () => <Calendar entity={entity} id={id} />] as [string, string, () => ReactNode]] : []),
         ...(e.attachments ? [['files', text.say('files'), () => <Files entity={entity} id={id} may={e.can.update} />] as [string, string, () => ReactNode]] : []),
         ['changes', text.say('changes'), () => <Changes entity={entity} record={r} />],
       ]
@@ -361,6 +362,66 @@ function History({ entity, record }: { entity: string; record: Detail }) {
         {h.from !== h.to && <div>{h.from && `${state(h.from)} ${text.language === 'ar' ? '←' : '→'} `}{state(h.to)}</div>}
         {h.comment && <blockquote dir="auto">{h.comment}</blockquote>}</li>
     ))}</ol>
+  )
+}
+
+interface Use { entity: string; id: number | null; title: string; label: string; label_ar: string; from: string; to: string }
+interface Uses { uses: Use[]; taken: Use[]; missing: { message: string; message_ar: string }[] }
+
+/** A week of a vehicle, a driver or whatever else is booked, and every reason against a period. A use over midnight stands on both days, each with its own part. */
+function Calendar({ entity, id }: { entity: string; id: number }) {
+  const { text } = useApp()
+  const later = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+  const today = localTime(new Date().toISOString().slice(0, 19), text.timezone).slice(0, 10)
+  const [first, setFirst] = useState(today)
+  const [period, setPeriod] = useState({ from: '', to: '' })
+  const midnight = (day: string) => utcTime(`${day}T00:00`, text.timezone)
+  const address = (from: string, to: string) => `records/${entity}/${id}/calendar${query({ from, to })}`
+  const week = useLoaded(() => api<Uses>('GET', address(midnight(first), midnight(later(first, 7)))), first)
+  const [answer, setAnswer] = useState<Uses | null>(null)
+  const work = useWork()
+  const clock = (utc: string, day: string) => (utc >= midnight(later(day, 1)) ? '24:00' : localTime(utc, text.timezone).slice(11))
+  const named = (u: Use) => [text.label(u), u.title].filter(Boolean).join(' ')
+  const change = (part: Partial<typeof period>) => {
+    setPeriod({ ...period, ...part })
+    setAnswer(null)
+  }
+  return (
+    <div className="stack">
+      <form className="toolbar scope" onSubmit={e => {
+        e.preventDefault()
+        void work.run(async () => setAnswer(await api<Uses>('GET', address(utcTime(period.from, text.timezone), utcTime(period.to, text.timezone)))))
+      }}>
+        {(['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'until' : 'from')} required>{tie => <input {...tie} type="datetime-local" required value={period[n]} onChange={e => change({ [n]: e.target.value })} />}</Labelled>)}
+        <button className="btn" disabled={work.busy}><Icon name="search" />{text.say('check_period')}</button>
+      </form>
+      <Failure error={work.error} />
+      <div role="status">{answer && (answer.taken.length + answer.missing.length === 0
+        ? <p className="banner good"><Icon name="done" />{text.say('available')}</p>
+        : <div className="banner warn"><Icon name="warn" /><div><p>{text.say('not_available')}</p><ul>
+            {answer.taken.map((u, i) => <li key={`u${i}`} dir="auto">{named(u)}: {text.time(u.from)} – {text.time(u.to)}</li>)}
+            {answer.missing.map(m => <li key={m.message} dir="auto">{text.language === 'ar' ? m.message_ar : m.message}</li>)}
+          </ul></div></div>)}</div>
+      <nav className="pager" aria-label={text.say('calendar')}><span role="status">{text.date(first)} – {text.date(later(first, 6))}</span><span className="row">
+        <button className="btn small" onClick={() => setFirst(later(first, -7))}><Icon name="back" turn />{text.say('previous')}</button>
+        <button className="btn small" onClick={() => setFirst(later(first, 7))}>{text.say('next')}<Icon name="next" turn /></button></span></nav>
+      <Loaded of={week}>{w => (
+        <ul className="days">{[0, 1, 2, 3, 4, 5, 6].map(n => {
+          const day = later(first, n)
+          const [start, end] = [midnight(day), midnight(later(day, 1))]
+          const here = w.uses.filter(u => u.from < end && u.to > start).map(u => ({ ...u, from: u.from > start ? u.from : start, to: u.to < end ? u.to : end }))
+          const part = (utc: string) => ((Date.parse(`${utc}Z`) - Date.parse(`${start}Z`)) / (Date.parse(`${end}Z`) - Date.parse(`${start}Z`))) * 100
+          return (
+            <li key={day}><b>{text.date(day)}</b>
+              <span className="track" aria-hidden="true">{here.map((u, i) => <i key={i} style={{ insetInlineStart: `${part(u.from)}%`, inlineSize: `${part(u.to) - part(u.from)}%` }} />)}</span>
+              {here.length === 0 ? <span className="quiet">{text.say('free_day')}</span> : <ul>{here.map((u, i) => (
+                <li key={i}><bdi dir="ltr">{clock(u.from, day)}–{clock(u.to, day)}</bdi> {u.id ? <Link to={`/e/${u.entity}/${u.id}`}>{named(u)}</Link> : named(u)}</li>
+              ))}</ul>}
+            </li>
+          )
+        })}</ul>
+      )}</Loaded>
+    </div>
   )
 }
 

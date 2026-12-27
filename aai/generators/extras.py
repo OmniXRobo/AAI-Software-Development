@@ -100,6 +100,8 @@ def openapi(app: dict[str, Any], version: str) -> dict[str, Any]:
             add("post", base + "/{id}/reverse", name, "Correct a posted record by a second one", _ref(title), obj(comment=text), status="201", once=True)
         if e.get("copies"):
             add("post", base + "/{id}/copy", name, "A copy at another time, with its lines", _ref(title), obj(start=text), status="201", once=True)
+        if "available" in e:
+            add("get", base + "/{id}/calendar", name, "When it is used, and why it is not available", {"type": "object"}, query=[{"name": n, "in": "query", "required": True, "schema": text} for n in ("from", "to")])
         if e["attachments"]:
             add("get", base + "/{id}/files", name, "Attached files", {"type": "array"})
             add("post", base + "/{id}/files", name, "Attach a file; the same name makes the next version", {"type": "array"},

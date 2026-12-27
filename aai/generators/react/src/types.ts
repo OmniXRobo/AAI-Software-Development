@@ -12,7 +12,7 @@ export interface Field extends Labels {
 export interface Section { title: string; title_ar: string; columns: number; fields: string[] }
 export interface Entity extends Labels {
   plural: string; plural_ar: string; number: string; attachments: boolean; title: string[]; title_ar?: string[] | null
-  children: { entity: string; field: string }[]; copies?: { from: string } | null
+  children: { entity: string; field: string }[]; copies?: { from: string } | null; calendar?: boolean
   fields: Record<string, Field>
   can: Record<'create' | 'read' | 'update' | 'delete', boolean>
   screen: { columns: string[]; sections: Section[]; sort: string; descending: boolean; hidden: boolean }

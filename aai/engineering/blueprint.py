@@ -173,6 +173,11 @@ def problems(bp: Any) -> list[str]:
             if role not in (entities[n].get("access") or {}).get("create", []):
                 out.append(f"entities.{n}.creates: {role!r} may not create {n}.")
             out += _filter_problems(f"entities.{n}.creates", n, conditions, entities, n)
+        if n in entities and "available" in x:
+            if not any(entities[o]["fields"].get(b["resource"], {}).get("to") == n for o, y in bp["entities"].items() if o in entities for b in y.get("bookings", [])):
+                out.append(f"entities.{n}.available: nothing books {n}, so it has no calendar.")
+            for a in x["available"]:
+                out += _filter_problems(f"entities.{n}.available", n, a["where"], entities) + _text_problems(f"entities.{n}.available", n, {"text": a["message"], "text_ar": a.get("message_ar", "")}, entities)
         if n in entities and (c := x.get("copies")):
             fields = entities[n]["fields"]
             if fields.get(c["from"], {}).get("type") not in ("date", "datetime") or _given(bp, n, c["from"]):

@@ -38,7 +38,7 @@ public static class Meta
         List<string> Seen(List<string> names) => names.Where(fields.ContainsKey).ToList();
         return new
         {
-            e.Label, e.LabelAr, e.Plural, e.PluralAr, e.Number, attachments = e.Attachments && (e.AttachmentRoles is null || person.Has(e.AttachmentRoles)), e.Children, e.Copies, title = Seen(e.Title), title_ar = e.TitleAr is { } arabic ? Seen(arabic) : null, fields,
+            e.Label, e.LabelAr, e.Plural, e.PluralAr, e.Number, attachments = e.Attachments && (e.AttachmentRoles is null || person.Has(e.AttachmentRoles)), e.Children, e.Copies, calendar = e.Available is not null, title = Seen(e.Title), title_ar = e.TitleAr is { } arabic ? Seen(arabic) : null, fields,
             can = e.Access.ToDictionary(a => a.Key, a => person.Has(a.Value)),
             screen = e.Screen with { Columns = Seen(e.Screen.Columns), Sections = e.Screen.Sections.Select(s => s with { Fields = Seen(s.Fields) }).Where(s => s.Fields.Count > 0).ToList() },
             workflow = e.Workflow is null ? null : new

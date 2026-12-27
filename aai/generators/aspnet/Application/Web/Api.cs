@@ -240,6 +240,8 @@ public static class Api
             return Once(c, db, body, person, 201, () => new Records(db, person).Copy(entity, id, Text(body, "start")));
         });
         api.MapGet("records/{entity}/{id:long}/audit", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Audit(entity, id)));
+        api.MapGet("records/{entity}/{id:long}/calendar", (HttpContext c, Database db, string entity, long id) =>
+            Json(Records(c, db).Calendar(entity, id, c.Request.Query["from"].ToString(), c.Request.Query["to"].ToString())));
         api.MapGet("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Files(entity, id)));
         api.MapPost("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id, Body body) =>
             Json(Records(c, db).Attach(entity, id, Text(body, "name"), body.TryGetValue("content", out var v) && v.ValueKind == JsonValueKind.String && v.TryGetBytesFromBase64(out var b) ? b : []), 201));

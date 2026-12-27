@@ -72,6 +72,23 @@ public sealed class Bookings(Database db)
         }
     }
 
+    /// <summary>The uses of one resource in a time, the earliest first: the record that holds the period, and its first and last minute. <paramref name="gap"/>: also those that end or start
+    /// so near that the time between two uses is missing.</summary>
+    public List<(string Entity, long Id, object From, object To)> Of(string resource, long id, string from, string to, bool gap)
+    {
+        var found = new List<(string Entity, long Id, object From, object To)>();
+        foreach (var (name, e) in Definition.All.Entities)
+        {
+            foreach (var b in (e.Bookings ?? []).Where(b => e.Fields[b.Resource].To == resource))
+            {
+                var near = gap ? Gap(b) : 0;
+                var q = Overlapping(name, b, Definition.Moved(from, Gap(b) - near), Definition.Moved(to, near - Gap(b))).Add($" AND u.{b.Resource} = ?", id);
+                found.AddRange(db.Rows(q).Select(r => (Owner(name, b).Entity, (long)r["owner"]!, r["starts"]!, r["ends"]!)));
+            }
+        }
+        return [.. found.Distinct().OrderBy(x => x.From.ToString(), StringComparer.Ordinal)];
+    }
+
     /// <summary>The part of a query for choices that leaves out what is taken in the period of the form. Nothing when the form has no period yet.</summary>
     public Sql Free(string entity, string field, Func<string, string?> given, long? self)
     {

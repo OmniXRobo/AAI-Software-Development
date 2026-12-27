@@ -289,6 +289,41 @@ public sealed partial class Records(Database db, Person person)
         return item;
     }
 
+    /// <summary>When a resource, such as a vehicle or a driver, is used between two times, and every reason why it is not available for all of that time.</summary>
+    public object Calendar(string entity, long id, string from, string to)
+    {
+        var r = Find(entity, id);
+        if (Definition.Of(entity).Available is not { } fits) throw ApiError.NotFound();
+        static DateTime? Read(string x) => DateTime.TryParseExact(x, ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t) ? t : null;
+        if (Read(from) is not { } first || Read(to) is not { } last || last <= first || last - first > TimeSpan.FromDays(62)) throw new ApiError(400, "filter", "The value of this filter is not valid.");
+        var (start, end) = (first.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), last.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture));
+        var bookings = new Bookings(db);
+        // Whoever may not see the other record learns only that the time is taken.
+        object Use((string Entity, long Id, object From, object To) x)
+        {
+            var (e, seen) = (Definition.Of(x.Entity), May(x.Entity, x.Id, "read"));
+            return new { x.Entity, id = seen ? x.Id : (long?)null, title = seen ? Named(x.Entity, Plainly(x.Entity, x.Id)!) : "", e.Label, e.LabelAr, from = Definition.Iso(x.From), to = Definition.Iso(x.To) };
+        }
+        var (checks, missing) = (new Checks(db, _access, Name), new List<object>());
+        foreach (var fit in fits)
+        {
+            bool Good(string at)
+            {
+                _access.At = at;
+                try
+                {
+                    return db.Count(new Sql($"FROM {entity} WHERE id = ? AND ", id).Add(_access.Where(entity, fit.Where))) > 0;
+                }
+                finally
+                {
+                    _access.At = null;
+                }
+            }
+            if (!Good(start) || !Good(end)) missing.Add(new { message = checks.Said(entity, r, fit.Message), message_ar = checks.Said(entity, r, fit.MessageAr, "", true) });
+        }
+        return new { uses = bookings.Of(entity, id, start, end, false).Select(Use).ToList(), taken = bookings.Of(entity, id, start, end, true).Select(Use).ToList(), missing };
+    }
+
     /// <summary>The record after an own change. Whoever may not see it any more, such as a substitute after the decision, learns only its state.</summary>
     private Row After(string entity, long id, IEnumerable<Reason>? warnings = null)
     {

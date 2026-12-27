@@ -62,7 +62,9 @@ public record Entity(string Label, string LabelAr, string Plural, string PluralA
     Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
     Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
     List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null,
-    Copying? Copies = null);
+    Copying? Copies = null, List<Fit>? Available = null);
+/// <summary>What must be true of a resource, such as a driver, at the first and at the last minute of a period. Otherwise the message says why it is not available.</summary>
+public record Fit(List<Condition> Where, string Message, string MessageAr);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,
     List<string>? Columns = null, string Sort = "", bool Descending = false, string? On = null, string? By = null, string? Period = null,
     List<Condition>? Every = null)

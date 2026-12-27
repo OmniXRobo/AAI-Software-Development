@@ -521,6 +521,7 @@ def watch() -> dict:
     own["depot"] = {"title": ["name"], "title_ar": ["name_ar"], "checks": [{"key": "format_stays", "table": "trip", "match": {"depot": "id"}, "at_most": 0, "changed": ["reference_format"], "message": "The format is used."}]}
     own["stop"] = {"checks": [{"key": "apart", "table": "stop", "match": {"trip": "trip"}, "others": True, "at_most": 0, "message": "Two stops overlap.",
                                "where": [{"field": "starts", "op": "<", "path": "ends"}, {"field": "ends", "op": ">", "path": "starts"}]}]}
+    own["driver"] = own.get("driver", {}) | {"available": [{"where": [{"via": "licence.driver", "all": [{"field": "last_day", "op": ">=", "now": {}}]}], "message": "{name} has no licence."}]}
     own["trip"]["copies"] = {"from": "departs", "lines": ["stop", "crew"]}
     own["crew"]["checks"].append({"key": "alone", "table": "crew", "match": {"trip": "trip"}, "when": [{"field": "duty", "op": "=", "value": "trainee"}], "others": True, "message": "A trainee is never alone."})
     own["event"]["moves"].append({"on": "update", "link": "trip", "when": [{"field": "kind", "op": "=", "value": "departure"}, {"field": "trip.left_at", "op": "!=", "path": "at"}], "set": {"left_at": "at"}})
@@ -585,6 +586,8 @@ def test_times_lines_and_people_of_conditions_are_checked():
             (lambda b: b["fields"]["trip"]["phone"].update(take={"from": "depot.nothing"}), "of the same kind"),
             (lambda b: b["fields"]["trip"]["late"].update(compute={"op": "minutes", "fields": ["departs", "kind"]}), "is not a time"),
             (lambda b: b["business_rules"]["LONG"]["sources"].update(longest="settings.nothing"), "must be one of the settings"),
+            (lambda b: b["entities"]["town"].update(available=[]) if "town" in b["entities"] else b["entities"].update(town={"available": []}), "nothing books town"),
+            (lambda b: b["entities"]["driver"]["available"][0].update(message="{nothing}"), "does not lead to a field"),
             (lambda b: b["reports"][-1].update(on="nothing"), "not one of the dashboards"),
             (lambda b: b["reports"][-1].update(by="day", group_by="name"), "can be grouped by day"),
             (lambda b: b["reports"][-1].update(period="name"), "is not a date or a time"),
@@ -775,6 +778,13 @@ def test_the_running_application_watches_the_time(tmp_path):
         since = str((now + timedelta(hours=4) - timedelta(days=1)).date())
         mine = [x for x in paula.ask("GET", "reports/days", params={"scope": json.dumps({"from": since})})[1]["rows"] if x["group"] == long["id"]]
         equal([(x["state"], x["value"]) for x in mine], [("planned", "2")])
+        # The calendar of a driver: the trip, and every reason against a period.
+        period = lambda first, last: paula.ask("GET", f"records/driver/{good}/calendar", params={"from": at(first), "to": at(last)})  # noqa: E731
+        got = period(-60, 60)[1]
+        equal([[(x["id"], x["from"]) for x in got["uses"]], got["missing"]], [[(trip["id"], at(-11))], []])
+        equal([[x["id"] for x in period(5 * 1440, 6 * 1440)[1][n]] for n in ("uses", "taken")], [[], []])
+        equal([m["message"] for m in period(5 * 1440, 6 * 1440)[1]["missing"]], ["Ali has no licence."])
+        equal([period(60, 0)[0], period(0, 90 * 1440)[0], paula.ask("GET", "records/town/1/calendar", params={"from": at(0), "to": at(1)})[0]], [400, 400, 404])
         # The log says who tried what without permission, and nothing about a record that never was.
         refused(ali.ask("GET", f"records/trip/{long['id']}"), 404)
         ali.ask("GET", "records/trip/987654")
