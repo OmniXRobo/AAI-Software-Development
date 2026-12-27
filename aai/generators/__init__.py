@@ -41,9 +41,9 @@ def _script(statements: list[str]) -> str:
 def _only_here(bp: dict[str, Any]) -> list[str]:
     """Parts of the blueprint that only the newest generator can turn into a program."""
     found = {k for k in ("settings", "exports", "alerts", "dashboards", "report_filters", "settings_access") if bp.get(k)}
-    found |= {f"entities.{n}.{k}" for n, x in bp.get("entities", {}).items() for k in ("number_by", "steps", "checks", "moves", "own_changes", "creates", "title_ar") if x.get(k)}
+    found |= {f"entities.{n}.{k}" for n, x in bp.get("entities", {}).items() for k in ("number_by", "steps", "checks", "moves", "own_changes", "creates", "title_ar", "attachment_roles") if x.get(k)}
     found |= {f"reports.{r['key']}" for r in bp.get("reports", []) if r.get("chart") == "list" or any(r.get(k) for k in ("on", "by", "period"))}
-    found |= {f"fields.{n}.{f}" for n, fs in bp.get("fields", {}).items() for f, x in fs.items() if x.get("take") or x.get("compute", {}).get("op") == "minutes"}
+    found |= {f"fields.{n}.{f}" for n, fs in bp.get("fields", {}).items() for f, x in fs.items() if x.get("take") or x.get("choices", {}).get("offer_only") or x.get("compute", {}).get("op") == "minutes"}
     found |= {f"business_rules.{k}" for k, r in bp.get("business_rules", {}).items() if any(s.startswith("settings.") for s in r.get("sources", {}).values())}
     found |= {f"notifications.{x['event']}" for x in bp.get("notifications", []) if x.get("people") or "{" in x["text"]}
     asked = {f"entities.{n}.filters": [c for cs in x.get("filters", {}).values() for c in cs] for n, x in bp.get("entities", {}).items()}

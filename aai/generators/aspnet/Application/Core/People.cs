@@ -51,6 +51,7 @@ public sealed partial class People(Database db, Person person)
         return db.Rows("SELECT * FROM sys_users ORDER BY username").Select(u => (object)new
         {
             id = u["id"], username = u["username"], name = u["name"], active = Person.Yes(u["active"]), admin = Person.Yes(u["admin"]), org = u["org"],
+            locked = Definition.Iso(u["locked_until"]) is { } until && string.CompareOrdinal(until, Definition.Now()) > 0,
             roles = roles[(long)u["id"]!].Select(r => new { role = r["role"], until = Definition.Iso(r["valid_until"]), granted_by = r["granted_by"] }).ToList(),
             employee_no = codes.GetValueOrDefault((long)u["id"]!)?["employee_no"] ?? "", code = codes.GetValueOrDefault((long)u["id"]!)?["code"] is not null,
             limits = limits[(long)u["id"]!].GroupBy(r => (string)r["entity"]!).ToDictionary(g => g.Key, g => g.Select(r => r["record_id"]).ToList()),
@@ -142,6 +143,7 @@ public sealed partial class People(Database db, Person person)
             row["password"] = Auth.Hash(password);
             row["must_change"] = Flag(body, "must_change", true);
         }
+        if (id is not null && (password != "" || Flag(body, "unlock", false))) (row["failures"], row["locked_until"], told["unlock"]) = (0L, null, true);
         db.Transaction(() =>
         {
             var member = id ?? 0;

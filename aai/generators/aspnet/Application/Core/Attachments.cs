@@ -18,7 +18,18 @@ public static partial class Attachments
             throw new ApiError(422, "file", $"Permitted are files of the types {string.Join(", ", Types)}.");
         }
         if (content.Length is 0 or > 10 * 1024 * 1024) throw new ApiError(422, "file", "A file has at most 10 MB and is not empty.");
+        if (!Fits(Path.GetExtension(name).ToLowerInvariant(), content)) throw new ApiError(415, "file", "The content of the file does not fit its type.");
     }
+
+    /// <summary>Whether a file begins as its type does, so a renamed program is not stored as a document.</summary>
+    private static bool Fits(string type, ReadOnlySpan<byte> content) => type switch
+    {
+        ".pdf" => content[..Math.Min(1024, content.Length)].IndexOf("%PDF-"u8) >= 0,
+        ".png" => content.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47]),
+        ".jpg" or ".jpeg" => content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]),
+        ".docx" or ".xlsx" => content.StartsWith("PK"u8),
+        _ => content.IndexOf((byte)0) < 0, // plain text
+    };
 
     public static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
 

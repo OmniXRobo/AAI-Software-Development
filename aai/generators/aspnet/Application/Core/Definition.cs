@@ -28,7 +28,7 @@ public record Condition(string Field = "", string Op = "", JsonElement? Value = 
 public record Taken(string From, bool Always);
 public record Field(string Type, string Label, string LabelAr, string Help, string HelpAr, bool Required, int Length, JsonElement? Min, JsonElement? Max, int Precision, int Scale,
     List<Choice> Values, JsonElement? Default, bool Unique, string To, bool Cascade, List<string> ReadRoles, List<string> WriteRoles, Dictionary<string, string> FilterBy,
-    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null, Taken? Take = null);
+    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null, Taken? Take = null, bool OfferOnly = false);
 public record Section(string Title, string TitleAr, int Columns, List<string> Fields);
 public record Screen(List<string> Columns, List<Section> Sections, string Sort, bool Descending, bool Hidden);
 public record State(string Label, string LabelAr, bool Final, int Hours);
@@ -58,7 +58,7 @@ public record Entity(string Label, string LabelAr, string Plural, string PluralA
     Dictionary<string, List<string>> Access, Dictionary<string, string> Scopes, Dictionary<string, List<Condition>> Filters, List<string> LockedStates, bool Attachments,
     Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
     Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
-    List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null);
+    List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,
     List<string>? Columns = null, string Sort = "", bool Descending = false, string? On = null, string? By = null, string? Period = null);
 /// <summary>Somebody who gets a message besides the roles: the creator, or the user name in a field of the record or of its lines.</summary>

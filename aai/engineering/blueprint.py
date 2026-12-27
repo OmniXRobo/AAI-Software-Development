@@ -88,6 +88,7 @@ def problems(bp: Any) -> list[str]:
     for n, x in bp.get("entities", {}).items():
         if n not in entities:
             continue
+        known_roles(f"entities.{n}.attachment_roles", x.get("attachment_roles", []))
         known_fields(f"entities.{n}.title", n, [*x.get("title", []), *x.get("title_ar", [])])
         known_roles(f"entities.{n}.scopes", x.get("scopes", {}))
         known_roles(f"entities.{n}.filters", x.get("filters", {}))

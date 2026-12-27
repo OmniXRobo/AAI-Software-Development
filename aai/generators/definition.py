@@ -237,6 +237,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
                           "message_ar": c.get("message_ar") or c["message"], **dict(zip(("link", "above"), blueprint._above(bp["data_model"]["entities"], name, c), strict=True))} for c in x["checks"]]
         for c in out["checks"]:
             c.setdefault("at_least", 0 if "at_most" in c else 1)
+    if x.get("attachment_roles"):
+        out["attachment_roles"] = x["attachment_roles"]
     if x.get("title_ar"):
         out["title_ar"] = x["title_ar"]
     if x.get("creates"):
@@ -246,6 +248,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     for f, t in texts.items():
         if t.get("take"):
             fields[f]["take"] = {"from": t["take"]["from"], "always": t["take"].get("always", False)}
+        if t.get("choices", {}).get("offer_only"):
+            fields[f]["offer_only"] = True
         if paths := _paths(t.get("choices", {}).get("where", [])):  # the choices depend on these values of the form
             fields[f]["period"] = sorted({*fields[f].get("period", []), *(p.split(".")[0] for p in paths)})
     if x.get("moves"):

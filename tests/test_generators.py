@@ -510,11 +510,12 @@ def watch() -> dict:
     bp["fields"]["trip"] |= {"minutes": {"compute": {"op": "minutes", "fields": ["departs", "arrives"]}}, "late": {"compute": {"op": "minutes", "fields": ["departs", "left_at"]}},
                              "phone": {"take": {"from": "depot.phone"}}, "refused_because": {"read_only": True}}
     licensed = [{"field": "kind", "op": "=", "path": "trip.kind"}, {"field": "last_day", "op": ">=", "path": "trip.arrives"}]
-    bp["fields"]["crew"] = {"driver": {"choices": {"where": [{"via": "licence.driver", "all": licensed}]}}}
+    bp["fields"]["crew"] = {"driver": {"choices": {"offer_only": True, "where": [{"via": "licence.driver", "all": licensed}]}}}
     own["trip"] |= {"own_changes": ["planner"], "checks": [
         {"key": "future", "table": "trip", "match": {"id": "id"}, "where": [{"field": "departs", "op": "<", "now": {}}], "at_most": 0, "changed": ["departs"], "message": "{number}: the departure {departs} is in the past."},
         {"key": "one_first", "table": "crew", "match": {"trip": "id"}, "where": [{"field": "duty", "op": "=", "value": "first"}], "at_least": 1, "at_most": 1, "only_steps": True, "steps": ["release"], "message": "A trip needs exactly one first driver.", "message_ar": "سائق أول واحد"},
         {"key": "town", "table": "depot_town", "match": {"depot": "depot", "town": "town"}, "unless_none": ["depot"], "message": "{depot} does not go to {town}."}]}
+    own["trip"] |= {"attachments": True, "attachment_roles": ["planner", "driver"]}
     own["trip"]["steps"]["send_back"]["stamp"] = {"note": "refused_because"}
     own["depot"] = {"title": ["name"], "title_ar": ["name_ar"], "checks": [{"key": "format_stays", "table": "trip", "match": {"depot": "id"}, "at_most": 0, "changed": ["reference_format"], "message": "The format is used."}]}
     own["stop"] = {"checks": [{"key": "apart", "table": "stop", "match": {"trip": "trip"}, "others": True, "at_most": 0, "message": "Two stops overlap.",
@@ -607,6 +608,21 @@ def test_the_running_application_watches_the_time(tmp_path):
         trip = plan(paula, 5, 125, town=ajman)[1]
         equal([trip["values"][n] for n in ("minutes", "phone", "late")], [120, "111", None])
         equal(plan(paula, 5, 60, depot=south, town=hatta, phone="9")[1]["values"]["phone"], "9")
+        # A format that could give the same number twice is refused.
+        for form, code in (("N-{number}", "duplicate"), ("X-{year}", "number_format"), ("X-{month}-{number}", "number_format")):
+            refused(paula.ask("PUT", f"records/depot/{south}", {"version": 2, "values": {"reference_format": form}}), 422, "validation", reference_format=code)
+        # Files are for fewer people than the record, and a renamed program is no document.
+        address, paper = f"records/trip/{trip['id']}/files", conformance.base64.b64encode(b"%PDF-1.4 list").decode()
+        equal([paula.ask("POST", address, {"name": "list.pdf", "content": paper})[0], peter.ask("GET", address)[0], olaf.ask("GET", address)[0]], [201, 200, 403])
+        refused(paula.ask("POST", address, {"name": "run.pdf", "content": conformance.base64.b64encode(b"MZ" + bytes(90)).decode()}), 415, "file")
+        # Somebody locked out is let in again by an administrator.
+        for _ in range(6):
+            conformance.Client(app.base, "stan", "wrong")
+        equal(conformance.Client(app.base, "stan").token, "")
+        one = next(u for u in w.admin.ask("GET", "users")[1] if u["username"] == "stan")
+        equal(one["locked"], True)
+        equal(w.admin.ask("PUT", f"users/{one['id']}", {"name": "Stan", "org": one["org"], "roles": [{"role": "station"}], "employee_no": "stan", "unlock": True})[0], 200)
+        assert conformance.Client(app.base, "stan").token
         # Who reads Arabic sees the Arabic names, and the other name where there is none.
         equal([sorted(x["label"] for x in paula.ask("GET", "options/trip/depot", headers=h)[1]) for h in ({}, {"X-Language": "ar"})], [["North", "South"], ["North", "الجنوب"]])
         # Each planner changes only the own trips; an officer changes all.
@@ -739,7 +755,7 @@ def test_the_running_application_proves_checks_and_exports(tmp_path):
             equal(c.ask("POST", "code", {"old": conformance.PASSWORD, "code": code})[0], 200)
         # Numbers by the format of the depot, counted for each depot.
         hpt, sal = (planner.new("depot", name=n, reference_format=f)["id"] for n, f in (("Heavy", "HPT-{year}-{number}"), ("Saloon", "SAL-{number}")))
-        broken = planner.new("depot", name="Broken", reference_format="X")["id"]
+        refused(planner.ask("POST", "records/depot", {"values": {"name": "Broken", "reference_format": "X"}}), 422, "validation", reference_format="number_format")
         now = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
 
         def at(hours):
@@ -750,7 +766,6 @@ def test_the_running_application_proves_checks_and_exports(tmp_path):
         first, other, third = trip(hpt, 0.5, 3, passengers=40, note="=1+1"), trip(sal, 100, 103, passengers=4), trip(hpt, 200, 203, passengers=30, note="ملاحظة عن HPT 12")
         year = (now + timedelta(hours=4)).year
         equal([first["number"], other["number"], third["number"]], [f"HPT-{year}-000001", "SAL-000001", f"HPT-{year}-000002"])
-        refused(planner.ask("POST", "records/trip", {"values": {"depot": broken, "kind": "bus", "departs": at(1), "arrives": at(2)}}), 422, "number_format")
         with ThreadPoolExecutor(6) as pool:
             made = [x["number"] for x in pool.map(lambda i: trip(sal, 300 + i, 301 + i), range(6))]
         equal(sorted(made), [f"SAL-{i:06d}" for i in range(2, 8)], "numbers of trips made at the same moment")

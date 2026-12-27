@@ -3,7 +3,7 @@ import { api } from './api'
 import { Dialog, Failure, Head, Icon, Labelled, Loaded, useLoaded, useWork } from './parts'
 import { localTime, useApp, utcTime, type Word } from './text'
 
-interface User { id: number; username: string; name: string; active: boolean; admin: boolean; org: number | null; roles: { role: string; until: string | null; granted_by: string }[]; limits?: Record<string, number[]>; employee_no?: string; code?: boolean }
+interface User { id: number; username: string; name: string; active: boolean; admin: boolean; org: number | null; roles: { role: string; until: string | null; granted_by: string }[]; limits?: Record<string, number[]>; employee_no?: string; code?: boolean; locked?: boolean }
 interface Limit { entity: string; plural: string; plural_ar: string; required: boolean; above: string[]; items: { id: number; label: string; above: Record<string, number | null> }[] }
 interface Unit { id: number; kind: string; code: string; name: string; name_ar: string; parent: number | null }
 
@@ -65,7 +65,7 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
         e.preventDefault()
         const data = new FormData(e.currentTarget)
         const body = {
-          username: data.get('username'), name: data.get('name'), org: data.get('org') ? Number(data.get('org')) : null, active: data.has('active'), admin: data.has('admin'), password: data.get('password'),
+          username: data.get('username'), name: data.get('name'), org: data.get('org') ? Number(data.get('org')) : null, active: data.has('active'), admin: data.has('admin'), password: data.get('password'), ...(user?.locked ? { unlock: data.has('unlock') } : {}),
           roles: Object.entries(roles).map(([role, until]) => ({ role, until: until ? utcTime(until, text.timezone) : null })),
           ...(meta.limited ? { limits } : {}), ...(meta.codes ? { employee_no: data.get('employee_no'), clear_code: data.has('clear_code') } : {}),
         }
@@ -79,6 +79,7 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
           <Labelled label={text.say('password')} required={!user} help={text.say(user ? 'password_optional' : 'password_help')} error={wrong('password')}>{tie => <input {...tie} name="password" type="password" autoComplete="new-password" />}</Labelled>
           {meta.codes && <Labelled label={text.say('employee_no')} error={wrong('employee_no')}>{tie => <input {...tie} name="employee_no" autoComplete="off" maxLength={20} defaultValue={user?.employee_no} />}</Labelled>}
           {user?.code && <label className="check"><input type="checkbox" name="clear_code" />{text.say('clear_code')}</label>}
+          {user?.locked && <label className="check"><input type="checkbox" name="unlock" />{text.say('unlock')}</label>}
           <label className="check"><input type="checkbox" name="active" defaultChecked={user?.active ?? true} />{text.say('active')}</label>
           <label className="check"><input type="checkbox" name="admin" defaultChecked={user?.admin ?? false} />{text.say('admin')}</label>
           <fieldset className="wide"><legend>{text.say('roles')}</legend>{Object.entries(meta.roles).map(([k, r]) => (

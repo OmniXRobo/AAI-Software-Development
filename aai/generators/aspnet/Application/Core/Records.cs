@@ -589,6 +589,13 @@ public sealed partial class Records(Database db, Person person)
             foreach (var n in group) q.Add($" AND {n} = ?", Stored(e.Fields[n], row[n]));
             if (db.Count(q) > 0) errors[group[^1]] = "duplicate";
         }
+        foreach (var by in Definition.All.Entities.Values.Where(x => x.NumberBy is not null && x.Fields[x.NumberBy.Link].To == entity).Select(x => x.NumberBy!.Format).Distinct())
+        {
+            // Two numbers must never be the same: not without the counter, not when it begins again each month without the year, and not with the format of another record.
+            if (row[by] is not string format || (id is not null && Equals(format, before[by]))) continue;
+            if (!NumberFormat().IsMatch(format) || !format.Contains("{number}") || (format.Contains("{month}") && !format.Contains("{year}")) || format.Length > 30) errors[by] = "number_format";
+            else if (db.Count(new Sql($"FROM {entity} WHERE id <> ? AND {by} = ?", id ?? 0, format)) > 0) errors[by] = "duplicate";
+        }
         if (errors.Count > 0) throw ApiError.Invalid(errors);
         var said = Judge(entity, row, trigger);
         foreach (var (n, v) in said?.Values ?? []) row[n] = Value(e.Fields[n], v);
@@ -601,7 +608,8 @@ public sealed partial class Records(Database db, Person person)
     private string Choice(Field f, Row row, string name, bool same)
     {
         var q = same ? new Sql($"SELECT * FROM {f.To} WHERE 1 = 1") : new Sql("SELECT *").Add(Visible(f.To, "read"));
-        if (!same) foreach (var c in f.Choices.Where(c => !c.Compares())) q.Add(" AND ").Add(_access.Where(f.To, c)); // a choice of earlier stays valid until it is changed; checks say in words what does not fit together
+        // With offer_only the choices only shorten the list that is offered: checks refuse the others and say why.
+        if (!same && !f.OfferOnly) foreach (var c in f.Choices.Where(c => !c.Compares())) q.Add(" AND ").Add(_access.Where(f.To, c)); // a choice of earlier stays valid until it is changed; checks say in words what does not fit together
         var target = db.Rows(q.Add(" AND id = ?", row[name])).FirstOrDefault();
         return target is null ? "not_found" : f.FilterBy.Any(x => !Equals(target[x.Value], row[x.Key])) ? "dependent" : "";
     }
@@ -1114,7 +1122,8 @@ public sealed partial class Records(Database db, Person person)
     /// <summary>A worked-out report as a table for a file.</summary>
     public Table TableOf(string key, bool arabic, Dictionary<string, JsonElement> scope)
     {
-        var r = Definition.All.Reports.GetValueOrDefault(key) ?? throw ApiError.NotFound();
+        var r = Known(key);
+        if (r.Chart == "list") return TableOf(r.Entity, new Ask([], "", r.Sort ?? "", r.Descending ? "desc" : "asc", 0, 0, new Behind(key, "", scope)), r.Columns ?? [], arabic, key);
         var got = JsonSerializer.SerializeToElement(Report(key, scope), Definition.Json).GetProperty("rows").EnumerateArray().ToList();
         var e = Definition.Of(r.Entity);
         string Label(string english, string other) => arabic && other != "" ? other : english;
@@ -1214,10 +1223,17 @@ public sealed partial class Records(Database db, Person person)
     public List<object> Files(string entity, long id)
     {
         Find(entity, id);
+        MayFiles(entity);
         return db.Rows("SELECT * FROM sys_files WHERE entity = ? AND record_id = ? ORDER BY name, version DESC", entity, id).Select(f => (object)new
         {
             id = f["id"], name = f["name"], version = f["version"], bytes = f["bytes"], sha256 = f["sha256"], username = f["username"], at = Definition.Iso(f["at"]),
         }).ToList();
+    }
+
+    /// <summary>The files of a record can be for fewer people than the record itself.</summary>
+    private void MayFiles(string entity)
+    {
+        if (Definition.Of(entity).AttachmentRoles is { } roles) _access.Require(roles);
     }
 
     /// <summary>A file with the same name becomes the next version; the earlier ones stay.</summary>
@@ -1225,6 +1241,7 @@ public sealed partial class Records(Database db, Person person)
     {
         Find(entity, id, "update", true);
         if (!Definition.Of(entity).Attachments) throw ApiError.NotFound();
+        MayFiles(entity);
         Attachments.Check(name, content);
         var hash = Attachments.Keep(db.Settings, content);
         var version = 1 + (long)(db.Row("SELECT max(version) AS v FROM sys_files WHERE entity = ? AND record_id = ? AND name = ?", entity, id, name)!["v"] ?? 0L);
@@ -1237,6 +1254,7 @@ public sealed partial class Records(Database db, Person person)
     public (string Name, byte[] Content) FileOf(string entity, long id, long file)
     {
         Find(entity, id);
+        MayFiles(entity);
         var f = db.Row("SELECT * FROM sys_files WHERE id = ? AND entity = ? AND record_id = ?", file, entity, id) ?? throw ApiError.NotFound();
         return ((string)f["name"]!, Attachments.Read(db.Settings, (string)f["sha256"]!));
     }
