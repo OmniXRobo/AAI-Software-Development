@@ -328,10 +328,10 @@ def hrms(w: World, set_back: Callable[[str, int, int], None]) -> list[Check]:
     def files() -> None:
         i = hr.ids("employee")[0]
         put = lambda name, text: hr.ask("POST", f"records/employee/{i}/files", {"name": name, "content": base64.b64encode(text).decode()})  # noqa: E731
-        put("contract.pdf", b"%PDF one")
-        got = put("contract.pdf", b"%PDF two")[1]
+        put("contract.pdf", b"%PDF-1.4 one")
+        got = put("contract.pdf", b"%PDF-1.4 two")[1]
         equal([f["version"] for f in got], [2, 1], "versions")
-        equal(hr.ask("GET", f"records/employee/{i}/files/{got[1]['id']}")[1], b"%PDF one")
+        equal(hr.ask("GET", f"records/employee/{i}/files/{got[1]['id']}")[1], b"%PDF-1.4 one")
         for name in ("run.exe", "../x.pdf", "a/b.pdf", ".pdf"):
             refused(put(name, b"x"), 422, "file")
         refused(foreign.ask("GET", f"records/employee/{i}/files/{got[0]['id']}"), 404)
