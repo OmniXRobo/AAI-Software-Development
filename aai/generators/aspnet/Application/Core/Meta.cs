@@ -14,7 +14,7 @@ public static class Meta
             person = new { person.Id, person.Username, person.Name, person.Admin, person.MustChange, person.Org, person.Roles },
             roles = person.Admin ? all.Roles.ToDictionary(r => r.Key, r => (object)new { r.Value.Label, r.Value.LabelAr }) : [],
             modules = all.Modules.Select(m => m with { Entities = m.Entities.Where(entities.ContainsKey).ToList() }).Where(m => m.Entities.Count > 0).ToList(),
-            entities,
+            entities, limited = all.DataLimits is not null,
             reports = all.Reports.Where(r => person.Has(r.Value.Roles) && entities.ContainsKey(r.Value.Entity)).ToDictionary(r => r.Key, r => (object)new
             {
                 r.Value.Label, r.Value.LabelAr, r.Value.Entity, r.Value.GroupBy, r.Value.Measure, r.Value.Field, r.Value.Chart, r.Value.Dashboard,

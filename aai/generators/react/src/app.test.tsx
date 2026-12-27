@@ -140,6 +140,27 @@ test('the list of a resource that is used once at a time asks with the values of
   expect(JSON.parse(new URLSearchParams(asked.split('?')[1]).get('parents')!)).toEqual({ rent: '1250.50', id: 7 })
 })
 
+test('the limits of a person follow each other, and only what is left is saved', async () => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true } // jsdom has none
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false }
+  go('/people')
+  const item = (id: number, label: string, above = {}) => ({ id, label, above })
+  answers['GET meta'] = [200, { ...meta, limited: true, person: { ...meta.person, admin: true }, roles: { owner: { label: 'Owner', label_ar: 'مالك' } } }]
+  answers['GET units'] = [200, []]
+  answers['GET users'] = [200, [{ id: 2, username: 'omar', name: 'Omar', active: true, admin: false, org: null, roles: [], limits: { group: [1, 2], kind: [11, 21] } }]]
+  answers['GET limits'] = [200, [
+    { entity: 'group', plural: 'Groups', plural_ar: 'المجموعات', required: true, above: [], items: [item(1, 'Bus'), item(2, 'Van')] },
+    { entity: 'kind', plural: 'Kinds', plural_ar: 'الأنواع', required: false, above: ['group'], items: [item(11, 'Big', { group: 1 }), item(21, 'Box', { group: 2 })] }]]
+  answers['PUT users/2'] = [422, { error: { code: 'validation', message: 'x', fields: { 'limits.group': 'required' } } }]
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'omar' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Van' }))
+  expect(screen.queryByRole('checkbox', { name: 'Box' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect((sent.find(s => s.address === 'PUT users/2')!.body as { limits: unknown }).limits).toEqual({ group: [1], kind: [11] }))
+  expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(1)
+})
+
 test('another country empties city and area and says it', async () => {
   go('/e/shop/7')
   answers['GET options/shop/country'] = [200, [{ id: 9, label: 'Oman' }]]

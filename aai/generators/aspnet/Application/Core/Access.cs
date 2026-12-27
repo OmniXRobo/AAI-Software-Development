@@ -69,7 +69,26 @@ public sealed class Access(Database db, Person person)
         {
             any.Add(" OR ").Add(Contains("sys_waiting", $"|user:{person.Username}|"));
         }
-        return any.Add(")");
+        return any.Add(")").Add(Inside(entity));
+    }
+
+    /// <summary>The data limits of this person. They count for every operation and every role, also for a delegated decision.</summary>
+    public Sql Inside(string entity)
+    {
+        var all = new Sql("");
+        foreach (var (kind, places) in Definition.Of(entity).Limits ?? [])
+        {
+            if (!person.Limited.Contains(kind)) continue;
+            all.Add(" AND (1 = 0");
+            foreach (var place in places)
+            {
+                var chosen = new Sql("IN (SELECT record_id FROM sys_limits WHERE member = ? AND entity = ?)", person.Id, kind);
+                if (place.Split('.') is [var link, var field]) all.Add($" OR {link} IN (SELECT id FROM {Definition.Of(entity).Fields[link].To} WHERE {field} ").Add(chosen).Add(")");
+                else all.Add($" OR {place} ").Add(chosen);
+            }
+            all.Add(")");
+        }
+        return all;
     }
 
     /// <summary>Records that wait for a decision of this person.</summary>

@@ -54,6 +54,11 @@ SYSTEM_TABLES: dict[str, Any] = {
         "series": {"type": "text", "length": 20, "required": True, "unique": True}, "last_number": {"type": "integer", "required": True, "default": 0}}},
 }
 
+LIMIT_TABLE: dict[str, Any] = {"description": "Which records of a data limit a person may use; 0 is all of them", "fields": {
+    "member": {"type": "reference", "to": "sys_users", "required": True, "on_delete": "cascade"},
+    "entity": {"type": "text", "length": 60, "required": True}, "record_id": {"type": "integer", "required": True}},
+    "unique": [["member", "entity", "record_id"]]}
+
 
 def _own(entity: str, numbered: bool) -> dict[str, Any]:
     out: dict[str, Any] = {
@@ -69,7 +74,7 @@ def _own(entity: str, numbered: bool) -> dict[str, Any]:
 
 def database(bp: dict[str, Any]) -> dict[str, Any]:
     """The data model with the tables and columns that every generated application has."""
-    model = {"entities": copy.deepcopy(SYSTEM_TABLES)}
+    model = {"entities": copy.deepcopy(SYSTEM_TABLES | ({"sys_limits": LIMIT_TABLE} if bp.get("data_limits") else {}))}
     for name, e in bp["data_model"]["entities"].items():
         e = copy.deepcopy(e)
         e["fields"] |= _own(name, bool(bp.get("entities", {}).get(name, {}).get("number")))
@@ -108,6 +113,8 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
         "name": bp["project"]["name"], "name_ar": bp["project"].get("name_ar") or bp["project"]["name"], "blueprint": blueprint.digest(bp),
         "languages": places.get("languages", ["en"]), "currency": places.get("currency", "AED"), "timezone": places.get("timezone", "Asia/Dubai"),
         "roles": {r["key"]: {**_labels(r, r["key"]), "includes": where[r["key"]]} for r in bp["roles"]}, "entities": {}}
+    if bp.get("data_limits"):  # only then, because not every back end knows them
+        out["data_limits"] = [{"entity": n, "required": x.get("required", False)} for n, x in bp["data_limits"].items()]
     placed = {n for m in bp.get("modules", []) for n in m["entities"]}
     out["modules"] = [{"key": m["key"], **_labels(m, m["key"]), "entities": m["entities"]} for m in bp.get("modules", [])]
     if rest := [n for n in entities if n not in placed]:
@@ -184,6 +191,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
         "screen": {"columns": columns, "sections": sections, "sort": screen.get("sort", ""), "descending": screen.get("descending", not screen.get("sort")),
                    "hidden": screen.get("hidden", False)},
         "totals": [], "children": [], "workflow": None}
+    if x.get("limits"):
+        out["limits"] = x["limits"]
     if x.get("bookings"):  # only then, because not every back end knows them
         out["bookings"] = [{"resource": b["resource"], "from": b["from"], "to": b["to"], "period_of": b.get("period_of", ""), "free_states": b.get("free_states", []),
                             "draft_states": b.get("draft_states", []), "gap_minutes": b.get("gap_minutes", 0)} for b in x["bookings"]]

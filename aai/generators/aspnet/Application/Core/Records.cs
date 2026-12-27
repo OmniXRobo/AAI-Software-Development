@@ -103,6 +103,12 @@ public sealed partial class Records(Database db, Person person)
         throw operation != "read" && May(entity, id, "read") ? ApiError.Forbidden("You may see this record but not change it.") : ApiError.NotFound();
     }
 
+    /// <summary>A record that was written must lie inside the data limits of the person who wrote it.</summary>
+    private void Inside(string entity, long id)
+    {
+        if (db.Count(new Sql($"FROM {entity} WHERE id = ?", id).Add(_access.Inside(entity))) == 0) throw new ApiError(403, "outside", "This record is outside the data you may use.");
+    }
+
     private Sql Filter(string entity, List<JsonElement> conditions)
     {
         var e = Definition.Of(entity);
@@ -687,6 +693,7 @@ public sealed partial class Records(Database db, Person person)
             var (old, now) = (before.GetValueOrDefault(n), after.GetValueOrDefault(n));
             if (!Equals(old, now)) changes[n] = new[] { old, now };
         }
+        if (action is not ("delete" or "total")) Inside(entity, id);
         if (action is not ("delete" or "total")) new Bookings(db).Check(entity, id, (n, i) => Plainly(n, i) is { } r ? Named(n, r) : $"#{i}", (n, i) => May(n, i, "read"));
         Audited(entity, id, action, changes);
         foreach (var t in e.Totals)

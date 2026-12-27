@@ -26,6 +26,7 @@ MORE = {"aspnet": ("sqlserver",)}  # and with these back ends also
 
 
 BOOKINGS = ("aspnet",)  # back ends that refuse overlapping bookings
+LIMITS = ("aspnet",)  # back ends that keep each person inside chosen records, such as branches or vehicle groups
 
 
 class GeneratorError(Exception):
@@ -96,6 +97,8 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
         raise GeneratorError("The blueprint is not complete: " + " ".join(wrong[:5]))
     if stack not in BOOKINGS and (booked := [n for n, x in bp.get("entities", {}).items() if x.get("bookings")]):
         raise GeneratorError(f"The generator for {stack} cannot refuse overlapping bookings ({', '.join(booked)}). {', '.join(BOOKINGS)} can.")
+    if stack not in LIMITS and bp.get("data_limits"):
+        raise GeneratorError(f"The generator for {stack} cannot limit people to chosen records (data_limits). {', '.join(LIMITS)} can.")
     app = definition.define(bp)
     kinds = dialects(bp, stack)
     database, loses = steps(bp, old, before or [], kinds)

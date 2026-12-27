@@ -26,7 +26,7 @@ export interface Person { id: number; username: string; name: string; admin: boo
 export interface Meta {
   name: string; name_ar: string; languages: Language[]; currency: string; timezone: string; person: Person
   roles: Record<string, Labels>; modules: (Labels & { key: string; entities: string[] })[]
-  entities: Record<string, Entity>; reports: Record<string, Report>
+  entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean
 }
 export type Language = 'en' | 'ar'
 export type Theme = 'light' | 'dark' | 'premium'

@@ -3,7 +3,8 @@ import { api } from './api'
 import { Dialog, Failure, Head, Icon, Labelled, Loaded, useLoaded, useWork } from './parts'
 import { localTime, useApp, utcTime, type Word } from './text'
 
-interface User { id: number; username: string; name: string; active: boolean; admin: boolean; org: number | null; roles: { role: string; until: string | null; granted_by: string }[] }
+interface User { id: number; username: string; name: string; active: boolean; admin: boolean; org: number | null; roles: { role: string; until: string | null; granted_by: string }[]; limits?: Record<string, number[]> }
+interface Limit { entity: string; plural: string; plural_ar: string; required: boolean; above: string[]; items: { id: number; label: string; above: Record<string, number | null> }[] }
 interface Unit { id: number; kind: string; code: string; name: string; name_ar: string; parent: number | null }
 
 export function PeoplePage() {
@@ -54,6 +55,8 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
   const { meta, text } = useApp()
   const own = user?.id === meta.person.id
   const [roles, setRoles] = useState<Record<string, string>>(Object.fromEntries((user?.roles ?? []).map(r => [r.role, r.until ? localTime(r.until, text.timezone) : ''])))
+  const kinds = useLoaded(() => (meta.limited ? api<Limit[]>('GET', 'limits') : Promise.resolve([])), 'limits')
+  const [limits, setLimits] = useState<Record<string, number[]>>(user?.limits ?? {})
   const work = useWork()
   const wrong = (n: string) => work.error?.fields[n] && text.wrong(work.error.fields[n])
   return (
@@ -64,6 +67,7 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
         const body = {
           username: data.get('username'), name: data.get('name'), org: data.get('org') ? Number(data.get('org')) : null, active: data.has('active'), admin: data.has('admin'), password: data.get('password'),
           roles: Object.entries(roles).map(([role, until]) => ({ role, until: until ? utcTime(until, text.timezone) : null })),
+          ...(meta.limited ? { limits } : {}),
         }
         void work.run(async () => onClose(await api<User[]>(user ? 'PUT' : 'POST', user ? `users/${user.id}` : 'users', body)))
       }}>
@@ -79,11 +83,54 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
             <div key={k} className="role"><label className="check"><input type="checkbox" checked={k in roles} onChange={() => setRoles(k in roles ? Object.fromEntries(Object.entries(roles).filter(([n]) => n !== k)) : { ...roles, [k]: '' })} />{text.label(r)}</label>
               {k in roles && <input type="datetime-local" aria-label={`${text.label(r)}: ${text.say('until')}`} value={roles[k]} className="input" onChange={e => setRoles({ ...roles, [k]: e.target.value })} />}</div>
           ))}</fieldset>
+          <Loaded of={kinds}>{list => <>{list.map(k => <LimitChoice key={k.entity} kind={k} chosen={limits} error={wrong(`limits.${k.entity}`) || undefined} onChange={ids => setLimits(narrowed(list, { ...limits, [k.entity]: ids }))} />)}</>}</Loaded>
         </fieldset>
         <Failure error={work.error} />
         <footer className="row end"><button type="button" className="btn" onClick={() => onClose()}>{text.say('cancel')}</button><button className="btn primary" disabled={own || work.busy}>{text.say('save')}</button></footer>
       </form>
     </Dialog>
+  )
+}
+
+/** The choices that lie below what is chosen of the kind above them, such as the areas of the chosen cities. */
+function below(kind: Limit, chosen: Record<string, number[]>) {
+  return kind.items.filter(i => kind.above.every(a => {
+    const up = i.above[a]
+    return up == null || !chosen[a]?.length || chosen[a].includes(0) || chosen[a].includes(up)
+  }))
+}
+
+/** After a change, choices that no longer lie below a chosen one go away. */
+export function narrowed(kinds: Limit[], chosen: Record<string, number[]>) {
+  let next = chosen
+  for (let i = 0; i < kinds.length; i++) {
+    next = Object.fromEntries(Object.entries(next).map(([n, ids]) => {
+      const kind = kinds.find(k => k.entity === n)
+      const open = kind ? new Set(below(kind, next).map(x => x.id)) : new Set<number>()
+      return [n, ids.filter(id => id === 0 || open.has(id))]
+    }))
+  }
+  return next
+}
+
+function LimitChoice({ kind, chosen, error, onChange }: { kind: Limit; chosen: Record<string, number[]>; error?: string; onChange: (ids: number[]) => void }) {
+  const { text } = useApp()
+  const [find, setFind] = useState('')
+  const ids = chosen[kind.entity] ?? []
+  const all = ids.includes(0) || (!kind.required && ids.length === 0)
+  const open = below(kind, chosen)
+  const name = text.language === 'ar' ? kind.plural_ar : kind.plural
+  const seen = open.filter(i => i.label.toLowerCase().includes(find.trim().toLowerCase()))
+  return (
+    <fieldset className="wide limit"><legend>{text.say('limited_to')}: {name}</legend>
+      <label className="check"><input type="checkbox" checked={all} onChange={() => onChange(all ? [] : [0])} disabled={all && !kind.required && ids.length === 0} />{text.say('all_of', { n: name })}</label>
+      {!ids.includes(0) && <>
+        {open.length > 8 && <input className="input" type="search" value={find} aria-label={`${text.say('search')}: ${name}`} placeholder={text.say('search')} onChange={e => setFind(e.target.value)} />}
+        <div className="limits">{seen.map(i => (
+          <label key={i.id} className="check"><input type="checkbox" checked={ids.includes(i.id)} onChange={() => onChange(ids.includes(i.id) ? ids.filter(x => x !== i.id) : [...ids, i.id])} /><span dir="auto">{i.label}</span></label>
+        ))}</div></>}
+      {error && <small className="wrong" role="alert"><Icon name="warn" />{error}</small>}
+    </fieldset>
   )
 }
 

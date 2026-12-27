@@ -245,6 +245,7 @@ public static class Api
         api.MapGet("users", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Users()));
         api.MapPost("users", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).Save(null, body)));
         api.MapPut("users/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).Save(id, body)));
+        api.MapGet("limits", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Limits()));
         api.MapGet("units", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Units()));
         api.MapPost("units", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).SaveUnit(null, body)));
         api.MapPut("units/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).SaveUnit(id, body)));

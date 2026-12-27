@@ -20,6 +20,8 @@ checking or generating.
 | `roles`, `personas` | Roles with inheritance |
 | `data_model`, `entities`, `fields` | Tables, relationships, limits, labels, dependent lists, who may read and write a field, organization level, attachments |
 | `entities.<table>.bookings` | What a record uses for a time, such as the vehicle of a trip: `resource`, `from`, `to`; `period_of` when the time is in the record above; `free_states` use nothing, `draft_states` are checked but block nobody; `gap_minutes` between two uses. An overlapping use is refused with 409 `booked`, and lists offer only what is free. ASP.NET Core only |
+| `data_limits` | Tables to whose records an administrator can limit each person, such as branches or vehicle groups. `required: true`: whoever has no choice sees nothing; otherwise no choice means all. ASP.NET Core only |
+| `entities.<table>.limits` | Where a record names its limits: `{"city": ["from_city", "to_city"], "group": ["trip.group"]}`. One matching place is enough; an empty one does not match. `id` is the record itself; `trip.group` reads the record above through a required reference. Lists, choices, reports, exports, steps and messages follow the limits, and nothing can be written outside them (403 `outside`) |
 | `workflows` | States, transitions, approvals, delegation, time limits, reversal ([DATA_MODEL_AND_WORKFLOWS.md](DATA_MODEL_AND_WORKFLOWS.md)) |
 | `business_rules` | Checked logic, no program code ([BUSINESS_RULES_ENGINE.md](BUSINESS_RULES_ENGINE.md)) |
 | `modules`, `screens`, `reports`, `notifications`, `integrations` | Menu, forms, dashboard, reports, messages |

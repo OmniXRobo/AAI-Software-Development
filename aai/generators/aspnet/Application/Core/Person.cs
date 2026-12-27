@@ -1,7 +1,7 @@
 namespace Application.Core;
 
 /// <summary>Who is signed in, with every role that counts now. Own: roles without a time limit.</summary>
-public sealed record Person(long Id, string Username, string Name, bool Admin, bool MustChange, long? Org, List<string> Roles, List<string> Own)
+public sealed record Person(long Id, string Username, string Name, bool Admin, bool MustChange, long? Org, List<string> Roles, List<string> Own, HashSet<string> Limited)
 {
     public static bool Yes(object? v) => v is bool b ? b : v is not null && Convert.ToInt64(v) != 0;
 
@@ -19,7 +19,15 @@ public sealed record Person(long Id, string Username, string Name, bool Admin, b
             all.AddRange(known.Includes);
             if (until is null) own.Add(role);
         }
-        return new Person(id, (string)u["username"]!, (string)u["name"]!, Yes(u["admin"]), Yes(u["must_change"]), (long?)u["org"], all.Distinct().ToList(), own);
+        return new Person(id, (string)u["username"]!, (string)u["name"]!, Yes(u["admin"]), Yes(u["must_change"]), (long?)u["org"], all.Distinct().ToList(), own, Limits(db, id));
+    }
+
+    /// <summary>The kinds of records to which this person is limited. A kind with the choice "all" (0) does not limit.</summary>
+    private static HashSet<string> Limits(Database db, long id)
+    {
+        if (Definition.All.DataLimits is not { } kinds) return [];
+        var chosen = db.Rows("SELECT entity, MIN(record_id) AS lowest FROM sys_limits WHERE member = ? GROUP BY entity", id).ToDictionary(r => (string)r["entity"]!, r => Convert.ToInt64(r["lowest"]));
+        return kinds.Where(k => chosen.TryGetValue(k.Entity, out var lowest) ? lowest != 0 : k.Required).Select(k => k.Entity).ToHashSet();
     }
 
     public bool Has(IEnumerable<string> permitted) => permitted.Any(p => p == "*" || Roles.Contains(p));

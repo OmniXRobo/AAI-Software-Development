@@ -56,7 +56,7 @@ def problems(bp: Any) -> list[str]:
     placed = [n for m in bp.get("modules", []) for n in m["entities"]]
     out += [f"modules: {n!r} is not an entity." for n in sorted(set(placed) - set(entities))] + _twice("modules.entities", placed)
     out += [f"personas: {p['role']!r} is not one of the roles." for p in bp.get("personas", []) if p["role"] not in roles]
-    for part in ("entities", "fields", "screens"):
+    for part in ("data_limits", "entities", "fields", "screens"):
         out += [f"{part}.{n}: is not an entity." for n in bp.get(part, {}) if n not in entities]
     for key, flow in bp.get("workflows", {}).items():
         wrong = workflow.problems(flow)
@@ -102,6 +102,8 @@ def problems(bp: Any) -> list[str]:
                     if entities[n]["fields"].get(f, {}).get("type") not in (None, "integer", "decimal")]
         for b in x.get("bookings", []):
             out += _booking_problems(n, b, entities, flows)
+        for kind, places in x.get("limits", {}).items():
+            out += _limit_problems(n, kind, places, entities, bp.get("data_limits", {}))
     for n, fields in bp.get("fields", {}).items():
         if n in entities:
             known_fields(f"fields.{n}", n, fields)
@@ -239,6 +241,28 @@ def _booking_problems(n: str, b: dict, entities: dict, flows: dict) -> list[str]
     out += [f"{at}: {f!r} must be a date with time of {owner}." for f in (b["from"], b["to"]) if entities[owner]["fields"].get(f, {}).get("type") != "datetime"]
     states = flows.get(owner, {}).get("states", {})
     return out + [f"{at}: {s!r} is not a state of the workflow of {owner}." for s in [*b.get("free_states", []), *b.get("draft_states", [])] if s not in states]
+
+
+def _limit_problems(n: str, kind: str, places: list[str], entities: dict, limits: dict) -> list[str]:
+    at = f"entities.{n}.limits.{kind}"
+    if kind not in limits:
+        return [f"{at}: {kind!r} is not one of the data_limits."]
+    out = []
+    for place in places:
+        *link, field = place.split(".")
+        owner = n
+        if link:
+            above = entities[n]["fields"].get(link[0], {})
+            if above.get("type") != "reference" or not above.get("required"):
+                out.append(f"{at}: {link[0]!r} must be a required reference of {n}.")
+                continue
+            owner = above["to"]
+        if field == "id" and owner == kind:
+            continue
+        x = entities[owner]["fields"].get(field, {})
+        if x.get("type") != "reference" or x.get("to") != kind:
+            out.append(f"{at}: {place!r} does not refer to {kind}.")
+    return out
 
 
 def _rule_problems(key: str, r: dict, entities: dict, bp: dict) -> list[str]:

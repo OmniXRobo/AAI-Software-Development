@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 
 import pytest
 
@@ -248,21 +249,28 @@ def test_only_a_back_end_that_refuses_double_bookings_takes_them():
             g.generate(fleet(), other)
 
 
-@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
-def test_the_running_application_gives_a_vehicle_and_a_driver_once(tmp_path):
-    from concurrent.futures import ThreadPoolExecutor
-    s, bp = stacks.STACKS["aspnet"], fleet()
-    if ONLY and "fleet-aspnet" not in ONLY:
+@contextmanager
+def _aspnet(root, bp: dict, name: str):
+    """A blueprint of this file as a running application."""
+    s = stacks.STACKS["aspnet"]
+    if ONLY and name not in ONLY:
         pytest.skip("not chosen")
     if missing := [t for t in s.tools if not shutil.which(t)]:
         pytest.skip(f"missing on this computer: {', '.join(missing)}")
     if os.environ.get("AAI_REAL_DB") == "sqlsrv":
         bp["stack"] = {"framework": "aspnet", "database": "sqlserver"}
-    g.into(tmp_path, bp, "aspnet")
+    g.into(root, bp, "aspnet")
     for argv in [*s.install, *s.build]:
-        done = subprocess.run([shutil.which(argv[0]) or argv[0], *argv[1:]], cwd=tmp_path, capture_output=True, text=True, timeout=900)
+        done = subprocess.run([shutil.which(argv[0]) or argv[0], *argv[1:]], cwd=root, capture_output=True, text=True, timeout=900)
         assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
-    with serve.running(tmp_path, "aspnet", _database("fleet-aspnet", tmp_path), tmp_path / "server.log") as app:
+    with serve.running(root, "aspnet", _database(name, root), root / "server.log") as app:
+        yield app
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_running_application_gives_a_vehicle_and_a_driver_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    with _aspnet(tmp_path, fleet(), "fleet-aspnet") as app:
         refused = conformance.refused
         c = conformance.World(app.base).person("planner1", "A-SALES", "planner")
         bus, van = (c.new("vehicle", code=x)["id"] for x in ("BUS-1", "VAN-1"))
@@ -314,3 +322,111 @@ def test_the_running_application_gives_a_vehicle_and_a_driver_once(tmp_path):
             with ThreadPoolExecutor(6) as pool:
                 answers = [x[0] for x in pool.map(lambda i: c.act("trip", i, "plan"), wanted)]
             assert sorted(answers) == [200, *[409] * 5], answers
+
+
+def depots() -> dict:
+    """Trips of vehicle groups between cities. People are limited to groups, categories and cities."""
+    everybody = {op: ["planner"] for op in ("read", "create", "update", "delete")}
+
+    def table(**fields):
+        return {"access": everybody, "fields": {"name": {"type": "text", "length": 40, "required": True}} | fields}
+
+    def to(entity, required=True, **more):
+        return {"type": "reference", "to": entity, "required": required} | more
+    return {
+        "format": 1, "project": {"name": "Depots"}, "roles": [{"key": "planner", "label": "Planner"}],
+        "data_model": {"entities": {
+            "fleet_group": table(), "category": table(fleet_group=to("fleet_group")), "city": table(),
+            "vehicle": table(fleet_group=to("fleet_group"), category=to("category")),
+            "trip": table(fleet_group=to("fleet_group"), vehicle=to("vehicle", False), from_city=to("city"), to_city=to("city")),
+            "stop": table(trip=to("trip", on_delete="cascade"))}},
+        "data_limits": {"fleet_group": {"required": True}, "category": {}, "city": {}},
+        "entities": {
+            "fleet_group": {"limits": {"fleet_group": ["id"]}}, "category": {"limits": {"fleet_group": ["fleet_group"], "category": ["id"]}},
+            "vehicle": {"limits": {"fleet_group": ["fleet_group"], "category": ["category"]}},
+            "trip": {"limits": {"fleet_group": ["fleet_group"], "city": ["from_city", "to_city"]}},
+            "stop": {"limits": {"fleet_group": ["trip.fleet_group"], "city": ["trip.from_city", "trip.to_city"]}}},
+        "workflows": {"trip_flow": {"entity": "trip", "initial": "draft", "states": {"draft": {}, "planned": {"final": True}}, "transitions": {
+            "plan": {"from": ["draft"], "to": "planned", "roles": ["planner"], "notify": ["planner"]}}}},
+        "reports": [{"key": "trips", "label": "Trips", "entity": "trip", "measure": "count"}]}
+
+
+def test_data_limits_name_known_kinds_and_references():
+    assert not blueprint.problems(depots())
+    bp = depots()
+    bp["data_limits"]["nothing"] = {}
+    assert blueprint.problems(bp) == ["data_limits.nothing: is not an entity."]
+    del bp["data_limits"]["nothing"]
+    bp["entities"]["trip"]["limits"] = {"fleet_group": ["from_city"], "depot": ["name"], "category": ["vehicle.category"]}
+    bp["entities"]["vehicle"]["limits"] = {"fleet_group": ["id"]}
+    said = " ".join(blueprint.problems(bp))
+    for part in ("'from_city' does not refer to fleet_group", "'depot' is not one of the data_limits", "'vehicle' must be a required reference", "'id' does not refer"):
+        assert part in said, said
+    for other in set(g.BACKENDS) - set(g.LIMITS):
+        with pytest.raises(g.GeneratorError, match="data_limits"):
+            g.generate(depots(), other)
+    assert "sys_limits" not in definition.database(fleet())["entities"] and "sys_limits" in definition.database(depots())["entities"]
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_running_application_keeps_people_inside_their_data(tmp_path):
+    refused, equal = conformance.refused, conformance.equal
+    with _aspnet(tmp_path, depots(), "depots-aspnet") as app:
+        w = conformance.World(app.base)
+
+        def account(name, limits):
+            return w.admin.ask("POST", "users", {"username": name, "name": name, "password": conformance.PASSWORD, "must_change": False,
+                                                 "org": w.units["A"], "roles": [{"role": "planner"}], "limits": limits})
+
+        def person(name, **limits):
+            status, got = account(name, limits)
+            assert status == 200, got
+            return conformance.Client(app.base, name)
+
+        def names(c, entity):
+            return sorted(r["values"]["name"] for r in c.ask("GET", f"records/{entity}")[1]["items"])
+        refused(account("lost", {}), 422, **{"limits.fleet_group": "required"})
+        boss = person("boss", fleet_group=[0])
+        bus, van = (boss.new("fleet_group", name=x)["id"] for x in ("Bus", "Van"))
+        big, small, box = (boss.new("category", name=n, fleet_group=x)["id"] for n, x in (("Big", bus), ("Small", bus), ("Box", van)))
+        dubai, hatta, ajman = (boss.new("city", name=x)["id"] for x in ("Dubai", "Hatta", "Ajman"))
+        b1, b2, v1 = (boss.new("vehicle", name=n, fleet_group=x, category=k)["id"] for n, x, k in (("B1", bus, big), ("B2", bus, small), ("V1", van, box)))
+        trips = {n: boss.new("trip", name=n, fleet_group=x, from_city=a, to_city=b)["id"]
+                 for n, x, a, b in (("bus-out", bus, dubai, hatta), ("bus-in", bus, ajman, dubai), ("bus-far", bus, ajman, hatta), ("van", van, dubai, hatta))}
+        for n, t in trips.items():
+            boss.new("stop", name=f"stop {n}", trip=t)
+        # An impossible choice is refused, and the page of the administrator gets the kinds with what is above them.
+        refused(account("wrong", {"fleet_group": [bus], "category": [box]}), 422, **{"limits.category": "dependent"})
+        refused(account("wrong", {"fleet_group": [999]}), 422, **{"limits.fleet_group": "not_found"})
+        refused(account("wrong", {"fleet_group": ["x"], "city": [1], "sys_users": [1]}), 422, **{"limits.fleet_group": "invalid", "limits.sys_users": "invalid"})
+        kinds = {k["entity"]: k for k in w.admin.ask("GET", "limits")[1]}
+        equal([kinds["fleet_group"]["required"], kinds["category"]["above"], kinds["category"]["items"][0]], [True, ["fleet_group"], {"id": big, "label": "Big", "above": {"fleet_group": bus}}])
+        # Lists, single records, choices, tables below, reports and the search know the limits.
+        c = person("carla", fleet_group=[bus], category=[big], city=[dubai])
+        refused(c.ask("GET", "limits"), 403)
+        equal([names(c, n) for n in ("fleet_group", "category", "vehicle", "trip", "stop", "city")],
+              [["Bus"], ["Big"], ["B1"], ["bus-in", "bus-out"], ["stop bus-in", "stop bus-out"], ["Ajman", "Dubai", "Hatta"]])
+        equal(names(boss, "trip"), ["bus-far", "bus-in", "bus-out", "van"])
+        equal([x["id"] for x in c.ask("GET", "options/trip/vehicle")[1]], [b1])
+        equal(c.ask("GET", "reports/trips")[1]["rows"][0]["value"], "2")
+        for far in ("bus-far", "van"):
+            refused(c.ask("GET", f"records/trip/{trips[far]}"), 404)
+            refused(c.act("trip", trips[far], "plan"), 404)
+        # Nothing is written outside, and nothing is moved outside.
+        base = {"name": "new", "fleet_group": bus, "from_city": dubai, "to_city": hatta}
+        refused(c.ask("POST", "records/trip", {"values": base | {"fleet_group": van}}), 422, fleet_group="not_found")
+        refused(c.ask("POST", "records/trip", {"values": base | {"vehicle": b2}}), 422, vehicle="not_found")
+        refused(c.ask("POST", "records/trip", {"values": base | {"from_city": ajman}}), 403, "outside")
+        refused(c.ask("POST", "records/stop", {"values": {"name": "x", "trip": trips["van"]}}), 422, trip="not_found")
+        mine = c.new("trip", **base)
+        refused(c.ask("PUT", f"records/trip/{mine['id']}", {"version": mine["version"], "values": {"from_city": ajman}}), 403, "outside")
+        equal(c.get("trip", mine["id"])["values"]["from_city"], dubai)
+        # A message goes only to people who may see the record.
+        d = person("dan", fleet_group=[van])
+        equal(c.act("trip", mine["id"], "plan")[0], 200)
+        equal([len(x.ask("GET", "notes")[1]) for x in (boss, d)], [1, 0])
+        # A change of the limits counts from the next request, and the audit names it.
+        row = next(u for u in w.admin.ask("GET", "users")[1] if u["username"] == "carla")
+        equal(row["limits"], {"category": [big], "city": [dubai], "fleet_group": [bus]})
+        equal(w.admin.ask("PUT", f"users/{row['id']}", {"name": "Carla", "roles": [{"role": "planner"}], "limits": {"fleet_group": [van]}})[0], 200)
+        equal(names(c, "trip"), ["van"])

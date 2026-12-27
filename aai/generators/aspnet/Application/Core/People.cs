@@ -43,11 +43,60 @@ public sealed partial class People(Database db, Person person)
     {
         Admin();
         var roles = db.Rows("SELECT * FROM sys_user_roles ORDER BY id").ToLookup(r => (long)r["member"]!);
+        var limits = (Definition.All.DataLimits is null ? [] : db.Rows("SELECT * FROM sys_limits ORDER BY record_id")).ToLookup(r => (long)r["member"]!);
         return db.Rows("SELECT * FROM sys_users ORDER BY username").Select(u => (object)new
         {
             id = u["id"], username = u["username"], name = u["name"], active = Person.Yes(u["active"]), admin = Person.Yes(u["admin"]), org = u["org"],
             roles = roles[(long)u["id"]!].Select(r => new { role = r["role"], until = Definition.Iso(r["valid_until"]), granted_by = r["granted_by"] }).ToList(),
+            limits = limits[(long)u["id"]!].GroupBy(r => (string)r["entity"]!).ToDictionary(g => g.Key, g => g.Select(r => r["record_id"]).ToList()),
         }).ToList();
+    }
+
+    /// <summary>The records to which a person can be limited, with those above them, such as the city of an area.</summary>
+    public List<object> Limits()
+    {
+        Admin();
+        var kinds = Definition.All.DataLimits ?? [];
+        return kinds.Select(k =>
+        {
+            var e = Definition.Of(k.Entity);
+            var above = Above(k.Entity);
+            return (object)new
+            {
+                k.Entity, e.Plural, e.PluralAr, k.Required, above = above.Values.ToList(),
+                items = db.Rows(new Sql($"SELECT * FROM {k.Entity} ORDER BY {e.Title[0]}, id").Add(db.Page(5000))).Select(r => new
+                {
+                    id = r["id"], label = string.Join(" ", e.Title.Where(n => e.Fields[n].Type != "reference").Select(n => r[n]?.ToString()).Where(x => !string.IsNullOrEmpty(x))),
+                    above = above.ToDictionary(a => a.Value, a => r[a.Key]),
+                }).ToList(),
+            };
+        }).ToList();
+    }
+
+    /// <summary>The fields of a limited entity that refer to another limited one.</summary>
+    private static Dictionary<string, string> Above(string entity) => Definition.Of(entity).Fields
+        .Where(f => f.Value.Type == "reference" && f.Value.To != entity && Definition.All.DataLimits!.Any(k => k.Entity == f.Value.To))
+        .DistinctBy(f => f.Value.To).ToDictionary(f => f.Key, f => f.Value.To);
+
+    /// <summary>The chosen limits of a request; 0 alone means all. Every choice must exist and lie below a choice of the kind above it.</summary>
+    private Dictionary<string, List<long>> Chosen(Dictionary<string, JsonElement> body, bool working, Dictionary<string, string> errors)
+    {
+        var given = body.TryGetValue("limits", out var all) && all.ValueKind == JsonValueKind.Object ? all.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : [];
+        var chosen = new Dictionary<string, List<long>>();
+        foreach (var (kind, list) in given)
+        {
+            var ids = list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt64(out var i) ? i : -1).Distinct().ToList() : [-1];
+            if (!Definition.All.DataLimits!.Any(k => k.Entity == kind) || ids.Any(i => i < 0) || ids.Count > 1000) errors[$"limits.{kind}"] = "invalid";
+            else if (ids.Count > 0) chosen[kind] = ids.Contains(0) ? [0] : ids;
+        }
+        foreach (var k in Definition.All.DataLimits!.Where(k => k.Required && working && !chosen.ContainsKey(k.Entity))) errors.TryAdd($"limits.{k.Entity}", "required");
+        foreach (var (kind, ids) in chosen.Where(c => c.Value[0] != 0))
+        {
+            var found = db.Rows(new Sql($"SELECT * FROM {kind} WHERE ").Add(Access.In("id", ids.Cast<object?>().ToList())));
+            if (found.Count != ids.Count) errors[$"limits.{kind}"] = "not_found";
+            else if (Above(kind).Any(a => chosen.TryGetValue(a.Value, out var above) && above[0] != 0 && found.Any(r => r[a.Key] is long up && !above.Contains(up)))) errors[$"limits.{kind}"] = "dependent";
+        }
+        return chosen;
     }
 
     public List<object> Save(long? id, Dictionary<string, JsonElement> body)
@@ -70,9 +119,11 @@ public sealed partial class People(Database db, Person person)
             else if (until == "") errors["roles"] = "invalid";
             else roles[Text(one, "role")] = until;
         }
+        var limits = Definition.All.DataLimits is null ? null : Chosen(body, roles.Count > 0, errors);
         if (errors.Count > 0) throw ApiError.Invalid(errors);
         var row = new Row { ["name"] = name, ["org"] = org, ["active"] = Flag(body, "active", true), ["admin"] = Flag(body, "admin", false) };
         var told = new Row(row) { ["roles"] = roles };
+        if (limits is not null) told["limits"] = limits;
         var password = body.TryGetValue("password", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
         if (id is null || password != "")
         {
@@ -96,6 +147,11 @@ public sealed partial class People(Database db, Person person)
                 if (row.ContainsKey("password") || row["active"] is false) db.Run("DELETE FROM sys_sessions WHERE member = ?", id);
             }
             foreach (var (role, until) in roles) Grant(member, role, until);
+            if (limits is not null) db.Run("DELETE FROM sys_limits WHERE member = ?", member);
+            foreach (var (kind, ids) in limits ?? [])
+            {
+                foreach (var one in ids) db.Run("INSERT INTO sys_limits (member, entity, record_id) VALUES (?, ?, ?)", member, kind, one);
+            }
             Audited("sys_users", member, id is null ? "create" : "update", told);
             return 0;
         });
