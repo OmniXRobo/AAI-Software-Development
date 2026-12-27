@@ -2,7 +2,8 @@
 Installs TITLE as TEST on a Windows server, beside what already runs there. Windows PowerShell 5.1, as administrator.
 
   install-test-server.ps1 -Check                         only looks at the server and changes nothing
-  install-test-server.ps1 -AcceptSqlServerLicence        installs
+  install-test-server.ps1 -Download                      on a computer with internet: gets SQL Server Express beside this script, for one without it
+  install-test-server.ps1 -AcceptSqlServerLicence        installs; it needs no internet when SQLEXPR_x64_ENU.exe lies beside this script
   install-test-server.ps1 -Backup                        saves the database and the files; a task does it every night at 2
   install-test-server.ps1 -Remove                        removes the service and the program; the database stays
 
@@ -12,11 +13,11 @@ It never changes another service, another database, a port that is in use, or th
 -AcceptSqlServerLicence means that you accept the licence of Microsoft SQL Server 2022 Express: https://aka.ms/useterms
 #>
 param(
-    [switch]$Check, [switch]$Remove, [switch]$Backup, [switch]$AcceptSqlServerLicence,
+    [switch]$Check, [switch]$Remove, [switch]$Backup, [switch]$Download, [switch]$AcceptSqlServerLicence,
     [string]$Name = 'NAME', [string]$Folder = 'C:\NAME', [int]$Port = 8085,
     [string]$Program = (Join-Path $PSScriptRoot '..\backend\out'),   # a build for Windows: dotnet publish -r win-x64 --self-contained true
     [string]$SampleData = '',                                         # a .bak file with invented records; without it the database starts empty
-    [string]$SqlServerSetup = ''                                      # SQLEXPR_x64_ENU.exe, when the server may not download it
+    [string]$SqlServerSetup = ''                                      # SQLEXPR_x64_ENU.exe, when it lies in another place
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -38,15 +39,24 @@ function Ask-Sql($query, $at = 'master') {
         $rows = New-Object System.Data.DataTable; $rows.Load($q.ExecuteReader()); , $rows
     } finally { $c.Dispose() }
 }
+function Get-Setup($to) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    if (-not (Test-Path $to)) { Say 'SQL Server 2022 Express is downloaded from Microsoft (about 270 MB).'; Invoke-WebRequest $Media -OutFile "$to.part" -UseBasicParsing; Move-Item "$to.part" $to }
+}
+function Confirm-Setup($setup) {
+    $signed = Get-AuthenticodeSignature $setup
+    if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "$setup is not signed by Microsoft." }
+}
 function Server-Facts {
     $os = Get-CimInstance Win32_OperatingSystem
     $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($Folder.Substring(0, 2))'"
     $sql = @(Get-Service -Name 'MSSQL$*', 'MSSQLSERVER' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) ($($_.Status))" })
+    $sectors = @(& fsutil.exe fsinfo sectorinfo $Folder.Substring(0, 2) 2>$null | Select-String 'PhysicalBytesPerSectorFor\w+\s*:\s*(\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
     [ordered]@{
         windows = "$($os.Caption) build $($os.BuildNumber)"; build = [int]$os.BuildNumber
         processors = [int](Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
         memory_total = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1); memory_free = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
-        disk_free = [math]::Round($disk.FreeSpace / 1GB, 1); time_zone = (Get-TimeZone).Id
+        disk_free = [math]::Round($disk.FreeSpace / 1GB, 1); disk_sector = [int]($sectors | Measure-Object -Maximum).Maximum; time_zone = (Get-TimeZone).Id
         administrator = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         restart_pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
         sql_server = $sql; port_in_use = [bool](Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
@@ -54,15 +64,23 @@ function Server-Facts {
     }
 }
 function Problems($f) {
-    if ($f.build -lt 14393) { 'Windows Server 2016 or newer is needed.' }
+    if ($f.build -lt 14393) { 'Windows 10, Windows Server 2016 or newer is needed.' }
     if (-not $f.administrator) { 'Start PowerShell as administrator.' }
     if (-not $f.engine_exists -and $f.memory_free -lt $Free.memory) { "At least $($Free.memory) GB of free memory are needed, and $($f.memory_free) GB are free." }
     if (-not $f.engine_exists -and $f.disk_free -lt $Free.disk) { "At least $($Free.disk) GB of free disk are needed, and $($f.disk_free) GB are free." }
+    if (-not $f.engine_exists -and $f.disk_sector -gt 4096) { "This disk works with sectors of $($f.disk_sector) bytes, and SQL Server does not start on it without a setting of Windows and a restart: https://learn.microsoft.com/troubleshoot/sql/database-engine/database-file-operations/troubleshoot-os-4kb-disk-sector-size" }
     if ($f.port_in_use -and -not $f.service_exists) { "Another program uses port $Port. Choose another one with -Port." }
     if ($f.restart_pending -and -not $f.engine_exists) { 'Windows waits for a restart, and the setup of SQL Server refuses to run before it. Restart when it suits the other programs.' }
     if (-not (Test-Path (Join-Path $Program 'Application.exe'))) { "There is no Application.exe in $Program." }
 }
 
+$Beside = Join-Path $PSScriptRoot 'SQLEXPR_x64_ENU.exe'
+if ($Download) {
+    Get-Setup $Beside
+    Confirm-Setup $Beside
+    Say "$Beside is there and signed by Microsoft. Copy this whole folder to the computer without internet."
+    exit 0
+}
 if ($Backup) {
     $to = "$Folder\backup\$(Get-Date -Format 'yyyyMMdd-HHmmss')"
     New-Item -ItemType Directory -Force $to | Out-Null
@@ -97,15 +115,10 @@ if ($Remove) {
 New-Item -ItemType Directory -Force $Folder, "$Folder\storage", "$Folder\logs" | Out-Null
 if (-not $facts.engine_exists) {
     if (-not $AcceptSqlServerLicence) { throw 'SQL Server Express will be installed. Read https://aka.ms/useterms and start again with -AcceptSqlServerLicence.' }
-    $setup = $SqlServerSetup
-    if (-not $setup) {
-        $setup = "$Folder\setup\SQLEXPR_x64_ENU.exe"
-        New-Item -ItemType Directory -Force "$Folder\setup" | Out-Null
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        if (-not (Test-Path $setup)) { Say 'SQL Server 2022 Express is downloaded from Microsoft (about 270 MB).'; Invoke-WebRequest $Media -OutFile "$setup.part" -UseBasicParsing; Move-Item "$setup.part" $setup }
-    }
-    $signed = Get-AuthenticodeSignature $setup
-    if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "$setup is not signed by Microsoft." }
+    $setup = if ($SqlServerSetup) { $SqlServerSetup } elseif (Test-Path $Beside) { $Beside } else { "$Folder\setup\SQLEXPR_x64_ENU.exe" }
+    New-Item -ItemType Directory -Force "$Folder\setup" | Out-Null
+    if (-not $SqlServerSetup) { Get-Setup $setup }
+    Confirm-Setup $setup
     Say "The instance $Name of SQL Server Express is installed. This takes some minutes."
     $unpacked = "$Folder\setup\media"
     Start-Process $setup -ArgumentList '/q', "/x:$unpacked" -Wait

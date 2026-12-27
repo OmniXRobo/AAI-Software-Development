@@ -47,7 +47,11 @@ def main() -> None:
     run("-Check")
     assert not home.exists(), "a check changes nothing"
     assert "licence" in subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Folder", str(home), "-Port", str(PORT)], capture_output=True, text=True, errors="replace").stderr.lower(), "nothing is installed without the licence"
-    run("-AcceptSqlServerLicence")
+    # As on a computer without internet: the setup of SQL Server is fetched first, and then the address of Microsoft leads nowhere.
+    run("-Download")
+    hosts = Path(r"C:\Windows\System32\drivers\etc\hosts")
+    hosts.write_text(hosts.read_text() + "\n127.0.0.1 download.microsoft.com\n")
+    assert "downloaded" not in run("-AcceptSqlServerLicence"), "the installation used the internet"
     base = f"http://127.0.0.1:{PORT}"
     first = (home / "first-password.txt").read_text().split("Password: ")[1].split()[0]
     status, _ = conformance.Client(base, "admin", first).ask("POST", "password", {"old": first, "new": ADMIN})
