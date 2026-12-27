@@ -170,6 +170,7 @@ def problems(bp: Any) -> list[str]:
         if m.get("steps_ar") and len(m["steps_ar"]) != len(m["steps"]):
             out.append(f"manual.{m['key']}: both languages need the same number of steps.")
     for x in bp.get("rights", {}).get("conflicts", []):
+        out += _twice("rights.conflicts", x["rights"])
         for right in x["rights"]:
             n, operation, *step = right.split(":")
             known = (entities.get(n) or {}).get("access") or {}

@@ -584,6 +584,7 @@ def test_times_lines_and_people_of_conditions_are_checked():
             (lambda b: b["entities"]["trip"]["steps"]["other_bay"].update(below={"stop": "again"}), "not a transition of lines"),
             (lambda b: b["settings_access"].update(confirm=["nobody"]), "not one of the roles"),
             (lambda b: b["entities"]["stop"].update(own_changes=["station"]), "may not change stop"),
+            (lambda b: b["rights"]["conflicts"][0].update(rights=["trip:create", "trip:create"]), "twice"),
             (lambda b: b["manual"][0]["steps_ar"].pop(), "the same number of steps"),
             (lambda b: b["manual"].append(b["manual"][0]), "stands there twice"),
             (lambda b: b["rights"]["conflicts"][0]["rights"].append("trip:step:fly"), "not a right of this application"),
