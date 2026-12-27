@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AccountPage, AuditPage, PasswordForm, PeoplePage, SettingsPage } from './admin'
+import { AccountPage, AuditPage, DefectsPage, PasswordForm, PeoplePage, SettingsPage } from './admin'
 import { api, onExpired, query, Refusal } from './api'
 import { pages } from './custom'
 import { ListPage, START, writeAsk } from './grid'
@@ -144,7 +144,7 @@ function useParts(): Part[] {
     })),
     // A single figure of the first page needs no page of its own in the menu.
     { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
-    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
+    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.defects?.see ? [{ path: '/defects', label: text.say('defects'), icon: 'error' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
   ]
   return parts.filter(p => p.entries.length > 0)
 }
@@ -169,6 +169,23 @@ function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => 
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [open])
+  useEffect(() => { // an error in the page is told once, without what was entered
+    if (!meta.defects) return
+    const told = new Set<string>()
+    const tell = (message: string) => {
+      if (!message || told.has(message) || told.size > 5) return
+      told.add(message)
+      void api('POST', 'defects', { kind: 'page', text: message, place: location.pathname }).catch(() => {})
+    }
+    const failed = (e: ErrorEvent) => tell(e.message)
+    const refused = (e: PromiseRejectionEvent) => { if (!(e.reason instanceof Refusal)) tell(String(e.reason)) }
+    window.addEventListener('error', failed)
+    window.addEventListener('unhandledrejection', refused)
+    return () => {
+      window.removeEventListener('error', failed)
+      window.removeEventListener('unhandledrejection', refused)
+    }
+  }, [meta.defects])
   const isHere = (path: string) => at.pathname === path || (path !== '/' && at.pathname.startsWith(`${path}/`))
   const line = (e: Entry) => <li key={e.path}><Link to={e.path} aria-current={isHere(e.path) ? 'page' : undefined}><Icon name={e.icon} />{e.label}</Link></li>
   const name = text.language === 'ar' ? meta.name_ar : meta.name
@@ -262,6 +279,7 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   if (first === 'account') return <AccountPage />
   if (first === 'people' && meta.person.admin) return <PeoplePage />
   if (first === 'settings' && meta.settings) return <SettingsPage />
+  if (first === 'defects' && meta.defects?.see) return <DefectsPage />
   if (first === 'audit' && meta.person.admin) return <AuditPage />
   return <><h1>404</h1><p>{text.say('missing')}</p></>
 }

@@ -7,6 +7,7 @@ Definition.Today();
 
 // Starts the application. With the word "tick" it only runs the regular job once and ends.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args.Where(a => a != "tick").ToArray(), ContentRootPath = AppContext.BaseDirectory });
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);  // its lines about requests hold the whole address, and with it what people searched for
 builder.Services.AddSingleton(new Settings(builder.Configuration));
 builder.Services.AddScoped<Database>();
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 20 * 1024 * 1024);
@@ -51,6 +52,7 @@ sealed class Regular(IServiceScopeFactory scopes, ILogger<Regular> log) : Backgr
             catch (System.Data.Common.DbException e)
             {
                 log.LogError(e, "The regular job did not run; it is tried again in a minute.");
+                if (Definition.All.Defects is not null) Defects.Of(scopes.CreateScope().ServiceProvider.GetRequiredService<Settings>(), log, e, "regular job");
             }
         }
     }

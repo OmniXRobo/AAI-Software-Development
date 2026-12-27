@@ -71,13 +71,15 @@ public record Note(string Event, List<string> Roles, string Text, string TextAr,
 public record Alert(string Key, string Label, string LabelAr, string Entity, List<Condition> Where, List<string> Roles, List<Who> People, string Text, string TextAr);
 /// <summary>Roles that see, change and confirm settings besides the administrators.</summary>
 public record SettingsAccess(List<string> Read, List<string> Change, List<string> Confirm);
+/// <summary>Roles that see the errors of the application and that work on them, besides the administrators.</summary>
+public record DefectAccess(List<string> See, List<string> Work);
 public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles);
 
 /// <summary>The definition of this application, made from its approved blueprint (definition.json).</summary>
 public record Definition(string Name, string NameAr, string Blueprint, List<string> Languages, string Currency, string Timezone, Dictionary<string, Role> Roles,
     Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications, List<DataLimit>? DataLimits = null,
     bool? Codes = null, List<string>? Exports = null, Dictionary<string, Setting>? Settings = null, List<Alert>? Alerts = null, List<Dashboard>? Dashboards = null,
-    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null)
+    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null)
 {
     public static readonly JsonSerializerOptions Json = new()
     {

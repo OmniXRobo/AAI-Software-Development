@@ -151,6 +151,7 @@ def problems(bp: Any) -> list[str]:
         if r["measure"] != "count" and entities[r["entity"]]["fields"].get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{where}: {r['measure']} needs a field with a number.")
     out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
+    known_roles("defects", {r for rs in bp.get("defects", {}).values() for r in rs})
     known_roles("settings_access", {r for rs in bp.get("settings_access", {}).values() for r in rs})
     for n, x in bp.get("entities", {}).items():
         for role, conditions in x.get("creates", {}).items() if n in entities else []:

@@ -127,7 +127,18 @@ public static class Api
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                app.Logger.LogError(e, "{Method} {Path}", c.Request.Method, c.Request.Path);
+                if (Definition.All.Defects is not null)
+                {
+                    var place = $"{c.Request.Method} {(c.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText} {c.Request.RouteValues.GetValueOrDefault("entity") ?? c.Request.RouteValues.GetValueOrDefault("key")}".Trim();
+                    var number = Defects.Of(c.RequestServices.GetRequiredService<Settings>(), app.Logger, e, place);
+                    if (number > 0)
+                    {
+                        await Refused(c, new ApiError(500, "defect", $"The application made an error. It is recorded with the number DEF-{number}, and the people who correct it know about it.")
+                            { Arabic = $"حدث خطأ في التطبيق. تم تسجيله بالرقم DEF-{number} وتم إبلاغ المختصين." });
+                        return;
+                    }
+                }
+                else app.Logger.LogError(e, "{Method} {Path}", c.Request.Method, c.Request.Path);
                 await Refused(c, new ApiError(500, "server", "The server could not do this. The reason is in its log."));
             }
         });
@@ -287,6 +298,10 @@ public static class Api
         api.MapGet("settings", (HttpContext c, Database db) => Json(new Preferences(db, Of(c, db)).All()));
         api.MapPut("settings/{name}", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Save(name, Text(body, "value"), Text(body, "source"))));
         api.MapPost("settings/{name}/decide", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Decide(name, Text(body, "yes") == "True")));
+        api.MapPost("defects", (HttpContext c, Database db, Body body) => Json(new Defects(db, Of(c, db)).Told(Text(body, "kind"), Text(body, "text"), Text(body, "place")), 201));
+        api.MapGet("defects", (HttpContext c, Database db) => Json(new Defects(db, Of(c, db)).All(c.Request.Query["state"].ToString(), Number(c.Request.Query["page"], 1))));
+        api.MapPost("defects/{id:long}/status", (HttpContext c, Database db, long id, Body body) =>
+            Json(new Defects(db, Of(c, db)).Move(id, Text(body, "state"), Text(body, "severity"), Text(body, "version"), Text(body, "note"))));
         api.MapGet("limits", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Limits()));
         api.MapGet("units", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Units()));
         api.MapPost("units", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).SaveUnit(null, body)));

@@ -67,6 +67,12 @@ CODE_TABLE: dict[str, Any] = {"description": "Employee number and authentication
     "member": {"type": "reference", "to": "sys_users", "required": True, "unique": True, "on_delete": "cascade"},
     "employee_no": {"type": "text", "length": 20, "required": True, "unique": True}, "code": {"type": "text", "length": 250},
     "failures": {"type": "integer", "required": True, "default": 0}, "locked_until": {"type": "datetime"}}}
+DEFECT_TABLE: dict[str, Any] = {"description": "Errors of the application; the same error counts in its open defect", "fields": {
+    "open_print": {"type": "text", "length": 64, "unique": True}, "kind": {"type": "text", "length": 20, "required": True}, "severity": {"type": "text", "length": 20, "required": True},
+    "state": {"type": "text", "length": 20, "required": True}, "place": {"type": "text", "length": 200}, "title": {"type": "text", "length": 200, "required": True}, "detail": {"type": "text"},
+    "times": {"type": "integer", "required": True, "default": 1}, "first_at": {"type": "datetime", "required": True}, "last_at": {"type": "datetime", "required": True},
+    "told_by": {"type": "text", "length": 60}, "program": {"type": "text", "length": 20}, "solved_in": {"type": "text", "length": 60}, "solved_by": {"type": "text", "length": 60},
+    "note": {"type": "text", "length": 400}}}
 SETTING_TABLE: dict[str, Any] = {"description": "Settings that differ from their first value, and changes that wait for a second person", "fields": {
     "name": {"type": "text", "length": 60, "required": True, "unique": True}, "chosen": {"type": "integer"}, "source": {"type": "text", "length": 400},
     "wanted": {"type": "integer"}, "wanted_source": {"type": "text", "length": 400}, "wanted_by": {"type": "text", "length": 60}}}
@@ -92,7 +98,7 @@ def database(bp: dict[str, Any]) -> dict[str, Any]:
     """The data model with the tables and columns that every generated application has."""
     model = {"entities": copy.deepcopy(SYSTEM_TABLES | ({"sys_limits": LIMIT_TABLE} if bp.get("data_limits") else {})
                                        | ({"sys_codes": CODE_TABLE} if coded(bp) else {}) | ({"sys_settings": SETTING_TABLE} if bp.get("settings") else {})
-                                       | ({"sys_alerts": ALERT_TABLE} if bp.get("alerts") else {}))}
+                                       | ({"sys_alerts": ALERT_TABLE} if bp.get("alerts") else {}) | ({"sys_defects": DEFECT_TABLE} if "defects" in bp else {}))}
     for name, e in bp["data_model"]["entities"].items():
         e = copy.deepcopy(e)
         e["fields"] |= _own(name, bool(bp.get("entities", {}).get(name, {}).get("number")))
@@ -142,6 +148,8 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
                                "minimum": s["minimum"], "maximum": s["maximum"], "second_person": s.get("second_person", False)} for k, s in bp["settings"].items()}
     if bp.get("settings_access"):
         out["settings_access"] = {"read": [], "change": [], "confirm": [], **bp["settings_access"]}
+    if "defects" in bp:
+        out["defects"] = {"see": [], "work": [], **bp["defects"]}
     if bp.get("dashboards"):
         out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"])} for d in bp["dashboards"]]
     if bp.get("report_filters"):

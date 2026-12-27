@@ -532,6 +532,7 @@ def watch() -> dict:
     bp["workflows"]["trip_flow"]["transitions"]["other_bay"] = {"from": ["ready"], "to": "released", "roles": ["officer"]}
     own["trip"]["steps"]["other_bay"] = {"fields": ["bay"], "required": ["bay"], "below": {"crew": "again"}}
     bp["settings_access"] = {"change": ["officer"], "confirm": ["planner"]}
+    bp["defects"] = {"see": ["planner"], "work": ["officer"]}
     bp["business_rules"] = {"LONG": {"name": "Longest trip", "entity": "trip", "sources": {"longest": "settings.longest_minutes"}, "logic": {
         "inputs": {"minutes": {"type": "number", "required": False}, "longest": {"type": "number"}}, "when": {"field": "minutes", "op": ">", "other": "longest"}, "then": {"decision": "deny", "message": "The trip is too long."}}}}
     late = [{"field": "left_at", "op": "is_empty"}, {"field": "departs", "op": "<", "now": {"setting": "late_minutes", "before": True}}]
@@ -614,6 +615,29 @@ def test_the_running_application_watches_the_time(tmp_path):
         # A format that could give the same number twice is refused.
         for form, code in (("N-{number}", "duplicate"), ("X-{year}", "number_format"), ("X-{month}-{number}", "number_format")):
             refused(paula.ask("PUT", f"records/depot/{south}", {"version": 2, "values": {"reference_format": form}}), 422, "validation", reference_format=code)
+        # An error has one defect with a number, however often it happens; without what people entered. Another person confirms that it is solved.
+        app.sql("EXEC sp_rename 'town', 'town_away'" if app.env["DB_CONNECTION"] == "sqlsrv" else "ALTER TABLE town RENAME TO town_away")
+        errors = [c.ask("GET", "records/town", params={"q": "password=Hidden-Word-77"})[1]["error"] for c in (paula, peter, paula, peter)]
+        app.sql("EXEC sp_rename 'town_away', 'town'" if app.env["DB_CONNECTION"] == "sqlsrv" else "ALTER TABLE town_away RENAME TO town")
+        equal([{e["code"] for e in errors}, len({e["message"] for e in errors})], [{"defect"}, 1])
+        found = paula.ask("GET", "defects", params={"state": "open"})[1]["items"]
+        equal([[d["times"], d["state"], d["severity"], d["number"] in errors[0]["message"]] for d in found], [[4, "new", "high", True]])
+        equal(["Hidden" in json.dumps(found), "SELECT" in errors[0]["message"], ali.ask("GET", "defects")[0], paula.ask("POST", f"defects/{found[0]['id']}/status", {"state": "in_work"})[0]], [False, False, 403, 403])
+        equal(len([n for n in olaf.ask("GET", "notes")[1] if n["entity"] == "sys_defects"]), 1)
+        equal("Hidden" in app.log.read_text(encoding="utf-8", errors="replace"), False)
+
+        def move(c, state, **more):
+            return c.ask("POST", f"defects/{found[0]['id']}/status", {"state": state} | more)
+        refused(move(olaf, "confirmed"), 409, "wrong_state")
+        equal(move(olaf, "in_work")[0], 200)
+        refused(move(olaf, "confirmed"), 409, "wrong_state")
+        refused(move(olaf, "solved"), 422, "validation", version="required")
+        equal(move(olaf, "solved", version="1.0.1")[1]["solved_in"], "1.0.1")
+        refused(move(olaf, "confirmed"), 409, "same_person")
+        equal(move(w.admin, "confirmed")[1]["state"], "confirmed")
+        status, told = ali.ask("POST", "defects", {"kind": "report", "text": "The list is empty, my password: Hidden-Word-77 and phone 0501234567", "place": "/e/trip/7"})
+        said = json.dumps(paula.ask("GET", "defects", params={"state": "open"})[1]["items"])
+        equal([status, "The list is empty" in said, "Hidden" in said, "0501234567" in said], [201, True, False, False])
         # Files are for fewer people than the record, and a renamed program is no document.
         address, paper = f"records/trip/{trip['id']}/files", conformance.base64.b64encode(b"%PDF-1.4 list").decode()
         equal([paula.ask("POST", address, {"name": "list.pdf", "content": paper})[0], peter.ask("GET", address)[0], olaf.ask("GET", address)[0]], [201, 200, 403])

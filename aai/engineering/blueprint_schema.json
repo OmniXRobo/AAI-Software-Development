@@ -112,6 +112,7 @@
       "properties": {"label": {"type": "string"}, "label_ar": {"type": "string"}, "help": {"$ref": "#/$defs/text"}, "help_ar": {"$ref": "#/$defs/text"}, "default": {"type": "integer"},
                      "minimum": {"type": "integer"}, "maximum": {"type": "integer"}, "second_person": {"type": "boolean"}}}},
     "settings_access": {"type": "object", "additionalProperties": false, "properties": {"read": {"$ref": "#/$defs/names"}, "change": {"$ref": "#/$defs/names"}, "confirm": {"$ref": "#/$defs/names"}}},
+    "defects": {"type": "object", "additionalProperties": false, "properties": {"see": {"$ref": "#/$defs/names"}, "work": {"$ref": "#/$defs/names"}}},
     "exports": {"type": "array", "items": {"enum": ["pdf"]}},
     "data_limits": {"type": "object", "additionalProperties": {
       "type": "object", "additionalProperties": false, "properties": {"required": {"type": "boolean"}}}},

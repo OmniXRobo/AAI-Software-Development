@@ -15,6 +15,7 @@ public static class Meta
             roles = person.Admin ? all.Roles.ToDictionary(r => r.Key, r => (object)new { r.Value.Label, r.Value.LabelAr }) : [],
             modules = all.Modules.Select(m => m with { Entities = m.Entities.Where(entities.ContainsKey).ToList() }).Where(m => m.Entities.Count > 0).ToList(),
             entities, limited = all.DataLimits is not null, codes = all.Codes == true, has_code = Codes.Has(db, person), settings = all.Settings is not null && Preferences.May(person, "read"),
+            defects = all.Defects is null ? null : new { see = Defects.May(person, "see") },
             exports = new[] { "xlsx" }.Concat(all.Exports ?? []).ToList(),
             alerts = all.Alerts is not null, report_filters = (all.ReportFilters ?? []).Where(entities.ContainsKey).ToList(),
             dashboards = (all.Dashboards ?? []).Where(d => person.Has(d.Roles)).Select(d => new { d.Key, d.Label, d.LabelAr }).ToList(),

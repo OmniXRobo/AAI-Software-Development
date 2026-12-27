@@ -199,7 +199,7 @@ export function NotesPage({ onSeen }: { onSeen: () => void }) {
       <Loaded of={notes}>{all => (all.length === 0 ? <section className="card"><Empty icon="inbox">{text.say('no_messages')}</Empty></section> : (
         <section className="card stack">
           <ul className="list">{all.map(n => (
-            <li key={n.id} className={n.seen ? '' : 'fresh'}><Icon name={n.seen ? 'mail' : 'bell'} /><div>{meta.entities[n.entity] ? <Link to={`/e/${n.entity}/${n.record_id}`}>{text.language === 'ar' ? n.message_ar : n.message}</Link> : n.message} <small>{text.time(n.at)}</small></div></li>
+            <li key={n.id} className={n.seen ? '' : 'fresh'}><Icon name={n.seen ? 'mail' : 'bell'} /><div>{meta.entities[n.entity] ? <Link to={`/e/${n.entity}/${n.record_id}`}>{text.language === 'ar' ? n.message_ar : n.message}</Link> : n.entity === 'sys_defects' ? <Link to="/defects">{text.language === 'ar' ? n.message_ar : n.message}</Link> : n.message} <small>{text.time(n.at)}</small></div></li>
           ))}</ul>
           {all.some(n => !n.seen) && <div className="row end"><button className="btn" disabled={work.busy} onClick={() => work.run(async () => {
             await api('POST', 'notes/seen')

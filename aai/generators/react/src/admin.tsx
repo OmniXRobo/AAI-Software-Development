@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from './api'
-import { Dialog, Failure, Head, Icon, Labelled, Loaded, useLoaded, useWork } from './parts'
+import { Dialog, Empty, Failure, Head, Icon, Labelled, Loaded, useLoaded, useWork } from './parts'
 import { localTime, useApp, utcTime, type Word } from './text'
 
 interface User { id: number; username: string; name: string; active: boolean; admin: boolean; org: number | null; roles: { role: string; until: string | null; granted_by: string }[]; limits?: Record<string, number[]>; employee_no?: string; code?: boolean; locked?: boolean }
@@ -236,7 +236,7 @@ export function AccountPage() {
           {!Object.keys(work.error?.fields ?? {}).length && <Failure error={work.error} />}
           <button className="btn primary" disabled={work.busy}>{text.say('save')}</button>
         </form>
-      </section></div>
+      </section>{meta.defects && <ProblemForm />}</div>
     </>
   )
 }
@@ -263,6 +263,88 @@ function CodeForm() {
         <Labelled label={text.say('auth_code_new')} required help={text.say('auth_code_help')} error={work.error?.fields.code && text.refusal(work.error)}>{tie => <input {...tie} name="code" type="password" inputMode="numeric" autoComplete="off" maxLength={12} />}</Labelled>
         {!Object.keys(work.error?.fields ?? {}).length && <Failure error={work.error} />}
         <button className="btn primary" disabled={work.busy}>{text.say('save')}</button>
+      </form>
+    </section>
+  )
+}
+
+interface Defect { id: number; number: string; kind: string; severity: string; state: string; place: string; title: string; detail: string; times: number; first_at: string; last_at: string
+  told_by: string; program: string; solved_in: string | null; solved_by: string | null; note: string | null; next: string[] }
+
+/** Errors of the application, each once with its number of times. */
+export function DefectsPage() {
+  const { text } = useApp()
+  const [page, setPage] = useState(1)
+  const [state, setState] = useState('open')
+  const all = useLoaded(() => api<{ items: Defect[]; total: number; can_work: boolean }>('GET', `defects?page=${page}&state=${state}`), `${state} ${page}`)
+  return (
+    <>
+      <Head title={text.say('defects')} crumbs={[['/', text.say('home')], ['', text.say('administration')]]}>
+        <select className="input" aria-label={text.say('state')} value={state} onChange={e => {
+          setPage(1)
+          setState(e.target.value)
+        }}>{['open', 'new', 'in_work', 'solved', 'confirmed'].map(s => <option key={s} value={s}>{text.maybe(`defect_${s}`)}</option>)}</select>
+      </Head>
+      <Loaded of={all}>{l => (l.items.length === 0 ? <section className="card"><Empty icon="done">{text.say('no_defects')}</Empty></section> : <>
+        {l.items.map(d => <DefectCard key={`${d.id} ${d.state} ${d.severity}`} defect={d} work={l.can_work} onDone={() => void all.again()} />)}
+        <nav className="pager" aria-label={text.say('defects')}><span role="status">{text.say('total', { n: text.amount(l.total) })}</span>
+          <span className="row"><button className="btn small" disabled={page === 1} onClick={() => setPage(page - 1)}><Icon name="back" turn />{text.say('previous')}</button><button className="btn small" disabled={page * 25 >= l.total} onClick={() => setPage(page + 1)}>{text.say('next')}<Icon name="next" turn /></button></span></nav>
+      </>)}</Loaded>
+    </>
+  )
+}
+
+function DefectCard({ defect: d, work: may, onDone }: { defect: Defect; work: boolean; onDone: () => void }) {
+  const { text, tell } = useApp()
+  const work = useWork()
+  const severity = (s: string) => text.maybe(`severity_${s}`)
+  return (
+    <section className="card stack"><h2>{d.number} · <span dir="auto">{d.title}</span></h2>
+      <p className="quiet">{[severity(d.severity), text.maybe(`defect_${d.state}`), text.say('times', { n: d.times }), text.say('last_seen', { n: text.time(d.last_at) }), d.told_by, d.solved_in && text.say('solved_in', { n: d.solved_in, m: d.solved_by ?? '' })].filter(Boolean).join(' · ')}</p>
+      {d.note && <p dir="auto">{d.note}</p>}
+      <details><summary>{text.say('details')}</summary><pre dir="ltr" tabIndex={0}>{d.place}{'\n'}{d.detail}{'\n'}{d.program}</pre></details>
+      {may && d.state !== 'confirmed' && <form className="stack" onSubmit={e => {
+        e.preventDefault()
+        const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter)
+        void work.run(async () => {
+          await api('POST', `defects/${d.id}/status`, Object.fromEntries(data))
+          tell(text.say('saved'))
+          onDone()
+        })
+      }}>
+        <div className="fields c3">
+          <Labelled label={text.say('severity')}>{tie => <select {...tie} name="severity" defaultValue={d.severity}>{['critical', 'high', 'medium', 'low'].map(s => <option key={s} value={s}>{severity(s)}</option>)}</select>}</Labelled>
+          <Labelled label={text.say('comment')} error={work.error?.fields.note && text.say('needs_comment')}>{tie => <input {...tie} name="note" maxLength={400} dir="auto" />}</Labelled>
+          {d.next.includes('solved') && <Labelled label={text.say('version')} error={work.error?.fields.version && text.say('needs_version')}>{tie => <input {...tie} name="version" maxLength={60} dir="ltr" />}</Labelled>}
+        </div>
+        {!Object.keys(work.error?.fields ?? {}).length && <Failure error={work.error} />}
+        <div className="row end"><button className="btn" name="state" value="" disabled={work.busy}>{text.say('save')}</button>
+          {d.next.map(s => <button key={s} className="btn" name="state" value={s} disabled={work.busy}>{text.maybe(`defect_${s}`)}</button>)}</div>
+      </form>}
+    </section>
+  )
+}
+
+/** Anybody can tell about a problem. */
+export function ProblemForm() {
+  const { text } = useApp()
+  const [number, setNumber] = useState(0)
+  const work = useWork()
+  return (
+    <section className="card stack"><h2>{text.say('tell_problem')}</h2>
+      {number > 0 && <p role="status">{text.say('problem_told', { n: `DEF-${number}` })}</p>}
+      <form className="stack" onSubmit={e => {
+        e.preventDefault()
+        const form = e.currentTarget
+        const data = new FormData(form)
+        void work.run(async () => {
+          setNumber((await api<{ number: number }>('POST', 'defects', { kind: 'report', text: data.get('text'), place: '' })).number)
+          form.reset()
+        })
+      }}>
+        <Labelled label={text.say('problem')} required help={text.say('problem_help')} error={work.error?.fields.text && text.say('needs_comment')}>{tie => <textarea {...tie} name="text" rows={3} maxLength={400} dir="auto" />}</Labelled>
+        {!Object.keys(work.error?.fields ?? {}).length && <Failure error={work.error} />}
+        <button className="btn primary" disabled={work.busy}>{text.say('send')}</button>
       </form>
     </section>
   )
