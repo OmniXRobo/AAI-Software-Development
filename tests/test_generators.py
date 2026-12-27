@@ -385,7 +385,8 @@ def test_data_limits_name_known_kinds_and_references():
 def test_the_running_application_keeps_people_inside_their_data(tmp_path):
     refused, equal = conformance.refused, conformance.equal
     with _aspnet(tmp_path, depots(), "depots-aspnet") as app:
-        w = conformance.World(app.base)
+        w = conformance.World(app.base, definition.define(depots()))
+        w.person("everywhere", "A", "planner")  # the checks of AAI choose "all" where a limit is required
 
         def account(name, limits):
             return w.admin.ask("POST", "users", {"username": name, "name": name, "password": conformance.PASSWORD, "must_change": False,

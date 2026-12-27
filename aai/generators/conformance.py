@@ -65,8 +65,10 @@ def equal(got: Any, wanted: Any, what: str = "") -> None:
 class World:
     """Two companies, the first with a branch and two departments, and people in them."""
 
-    def __init__(self, base: str) -> None:
+    def __init__(self, base: str, app: dict[str, Any] | None = None) -> None:
         self.base, self.people = base, {}
+        # An account needs a choice for every kind of data limit that is required; 0 means all.
+        self.limits = {"limits": x} if (x := {k["entity"]: [0] for k in (app or {}).get("data_limits", []) if k["required"]}) else {}
         self.admin = Client(base, *ADMIN)
         assert self.admin.token, "the first account cannot sign in"
         self.units: dict[str, int] = {}
@@ -78,7 +80,7 @@ class World:
 
     def person(self, username: str, unit: str, *roles: str, until: str | None = None) -> Client:
         status, got = self.admin.ask("POST", "users", {"username": username, "name": username.title(), "password": PASSWORD, "must_change": False,
-                                                       "org": self.units[unit], "roles": [{"role": r, "until": until} for r in roles]})
+                                                       "org": self.units[unit], "roles": [{"role": r, "until": until} for r in roles], **self.limits})
         assert status == 200, f"account {username}: {status} {got}"
         self.people[username] = Client(self.base, username)
         return self.people[username]
@@ -142,7 +144,7 @@ def security(w: World, app: dict[str, Any]) -> list[Check]:
 
     def passwords() -> None:
         role = next(iter(app["roles"]))
-        refused(w.admin.ask("POST", "users", {"username": "weak", "name": "Weak", "password": "short", "roles": [{"role": role}]}), 422, "password")
+        refused(w.admin.ask("POST", "users", {"username": "weak", "name": "Weak", "password": "short", "roles": [{"role": role}], **w.limits}), 422, "password")
         c = w.person("changer", "A-IT", role)
         other = Client(w.base, "changer")
         refused(c.ask("POST", "password", {"old": "wrong", "new": "Another-Password-1"}), 422, "password")
@@ -677,7 +679,7 @@ SCENARIOS = {"hrms": hrms, "procurement": procurement, "visa": visa}
 def run(base: str, name: str, app: dict[str, Any], set_back: Callable[[str, int, int], None]) -> list[dict[str, str]]:
     """``name``: a reference application with its own checks, or empty for any other one. ``set_back(entity, id, hours)`` moves the times
     in the workflow of a record into the past and runs the regular job."""
-    w = World(base)
+    w = World(base, app)
     out = []
     for title, check in [*(SCENARIOS[name](w, set_back) if name else []), *security(w, app), *every(w, app)]:
         try:

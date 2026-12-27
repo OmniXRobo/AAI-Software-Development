@@ -29,15 +29,21 @@ WINDOWS = os.name == "nt"
 KEPT = ("projects", "pipelines", "pipeline_stages", "users", "approvals")
 SEED = r"""
 import sys
+import time
 from pathlib import Path
 from aai.app import Factory
 from aai.config import load_settings
 f = Factory(load_settings(Path(sys.argv[1])))
 pid = f.orchestrator.create_project(name="Kept project", created_by="admin", automation_mode="fully_automatic")
 f.pipelines.start(project_id=pid, request="A bus trip application", title="Kept pipeline", created_by="admin")
-f.db.execute("UPDATE pipeline_stages SET status='succeeded', message='signed off' WHERE seq<=5")
-f.db.execute("UPDATE pipelines SET status='paused'")
-f.db.execute("UPDATE tasks SET status='succeeded'")
+quiet = 0
+while quiet < 3:  # the old AAI's own thread can still be writing the step that it has just started
+    f.db.execute("UPDATE pipelines SET status='paused'")
+    f.db.execute("UPDATE tasks SET status='succeeded'")
+    f.db.execute("UPDATE pipeline_stages SET status='succeeded', message='signed off' WHERE seq<=5")
+    time.sleep(0.5)
+    done = f.db.query("SELECT id FROM pipeline_stages WHERE seq<=5 AND status='succeeded' AND message='signed off'")
+    quiet = quiet + 1 if len(done) == 6 and not f.db.query("SELECT id FROM pipelines WHERE status<>'paused'") else 0
 (f.orchestrator.workspace(pid) / "kept.txt").write_text("kept")
 f.db.close()
 """
