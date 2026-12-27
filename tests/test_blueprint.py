@@ -171,6 +171,23 @@ def test_only_stories_that_the_blueprint_answers_are_done(bp):
     assert "email" in todo["US-002"]["note"] and todo["US-002"]["depends_on"]
 
 
+def test_the_plan_is_kept_with_the_application(bp, tmp_path):
+    pages = {"id": "US-004", "title": "Open requests by itself", "acceptance_criteria": ["The browser opens the purchase request and can be stopped"]}
+    (tmp_path / blueprints.STORIES).parent.mkdir(parents=True)
+    (tmp_path / blueprints.STORIES).write_text(json.dumps([*STORIES, pages]), encoding="utf-8")
+    where = tmp_path / "docs/aai/dev_plan.json"
+
+    def written():
+        blueprints.write_plan(tmp_path, bp, "laravel", ["backend/app/Models/Supplier.php"])
+        return {i["id"]: i for i in json.loads(where.read_text(encoding="utf-8"))}
+    items = written()
+    assert {k for k, i in items.items() if i["status"] == "todo"} == {"ADD-US-002", "ADD-US-004"}
+    items["ADD-US-002"].update(status="done", tests=["backend/tests/Feature/MailTest.php"])
+    where.write_text(json.dumps([*items.values(), {"id": "OWN", "title": "Ours", "status": "todo"}]), encoding="utf-8")
+    items = written()  # generated again: what was done and what people added stays
+    assert items["ADD-US-002"]["tests"] and items["ADD-US-002"]["status"] == "done" and "OWN" in items
+
+
 def test_an_unready_technology_is_refused(bp):
     assert blueprints.choice(bp, "laravel") == []
     bp["stack"] = {"framework": "laravel", "frontend": "vue", "database": "postgresql", "deployment": "windows"}

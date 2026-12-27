@@ -5,15 +5,31 @@ using System.Text.Json.Serialization;
 
 namespace Application.Core;
 
-public record Role(string Label, string LabelAr, List<string> Includes);
+public record Role(string Label, string LabelAr, List<string> Includes, bool Closed = false);
 public record Module(string Key, string Label, string LabelAr, List<string> Entities);
 public record Choice(JsonElement Value, string Label, string LabelAr);
 public record Compute(string Op, List<string> Fields);
 public record Rollup(string Entity, string Link, string? Field, string Fn);
-public record Condition(string Field, string Op, JsonElement? Value, string? User);
+/// <summary>A time relative to now: minutes for a time, days for a date. <see cref="Before"/>: the setting lies in the past.</summary>
+public record Relative(int Add = 0, string? Setting = null, bool Before = false);
+/// <summary>Field can lead to another record, such as vehicle.state. <see cref="Via"/>: the condition is about a line below, such as crew.trip, or with <see cref="All"/> about several
+/// values of one line. <see cref="Of"/>: it is about the record in this reference. <see cref="None"/>: no such record. <see cref="Path"/>: the value comes from the record that is checked.</summary>
+public record Condition(string Field = "", string Op = "", JsonElement? Value = null, string? User = null, string? Via = null, string? Of = null, List<Condition>? All = null, bool None = false,
+    string? Path = null, Relative? Now = null)
+{
+    /// <summary>What <see cref="Path"/> leads to.</summary>
+    [JsonIgnore]
+    public (Field? Field, object? Value) Bound { get; init; }
+
+    /// <summary>Whether the condition compares with the record that is checked.</summary>
+    public bool Compares() => Path is not null || All?.Any(c => c.Compares()) == true;
+}
+/// <summary>The value comes from the record that a reference leads to: when nothing is entered, or always.</summary>
+public record Taken(string From, bool Always);
 public record Field(string Type, string Label, string LabelAr, string Help, string HelpAr, bool Required, int Length, JsonElement? Min, JsonElement? Max, int Precision, int Scale,
     List<Choice> Values, JsonElement? Default, bool Unique, string To, bool Cascade, List<string> ReadRoles, List<string> WriteRoles, Dictionary<string, string> FilterBy,
-    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null);
+    List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null, Taken? Take = null, bool OfferOnly = false,
+    string? Numbered = null);
 public record Section(string Title, string TitleAr, int Columns, List<string> Fields);
 public record Screen(List<string> Columns, List<Section> Sections, string Sort, bool Descending, bool Hidden);
 public record State(string Label, string LabelAr, bool Final, int Hours);
@@ -22,17 +38,72 @@ public record Flow(string Key, Dictionary<string, State> States, Dictionary<stri
 public record Reversal(List<string> States, List<string> Roles, List<string> Negate);
 public record Total(string Entity, string Field, string Link);
 /// <summary>A resource, such as a vehicle, that two records cannot use at the same time. <see cref="PeriodOf"/>: the period is in the record above.</summary>
-public record Booking(string Resource, string From, string To, string PeriodOf, List<string> FreeStates, List<string> DraftStates, int GapMinutes);
+public record Booking(string Resource, string From, string To, string PeriodOf, List<string> FreeStates, List<string> DraftStates, int GapMinutes, string? GapSetting = null);
+/// <summary>The number of a record comes from a format in the record it refers to, and is counted for each of them.</summary>
+public record NumberBy(string Link, string Format);
+public record Stamp(string? At, string? By, string? Note = null);
+public record Opening(string Before, int Minutes, string Setting);
+/// <summary>What a step of the workflow asks for and writes besides the new state.</summary>
+public record StepOptions(bool Code, List<string> Fields, List<string> Required, List<string> Clear, Stamp Stamp, Opening? Opens, Dictionary<string, string>? Below = null);
+/// <summary>A record of another table must exist, for example a licence that is valid from the first to the last day.</summary>
+public record Check(string Key, string Table, Dictionary<string, string> Match, List<Condition> Where, string Latest, string ValidFrom, string ValidTo, string From, string To,
+    List<string> Steps, List<string> AboveSteps, string Message, string MessageAr, string Link, string Above, int AtLeast, int? AtMost = null, List<Condition>? When = null,
+    List<string>? Changed = null, bool Others = false, bool OnlySteps = false, List<string>? UnlessNone = null);
+/// <summary>A change here makes a step of the record above.</summary>
+public record Move(string On, string Link, string Action, List<Condition> When, List<Condition> Every, List<string> UnlessStates, Dictionary<string, string> Set, bool SetFilled = false, List<Condition>? Among = null);
+public record Setting(string Label, string LabelAr, string Help, string HelpAr, int Default, int Minimum, int Maximum, bool SecondPerson);
+/// <summary>A person can be limited to chosen records of this entity. <see cref="Required"/>: whoever has no choice sees nothing; otherwise no choice means all.</summary>
+public record DataLimit(string Entity, bool Required);
 public record Child(string Entity, string Field);
+/// <summary>People can copy a record to another start. All its times and those of the lines move with <see cref="From"/>.</summary>
+public record Copying(string From, List<string> Lines);
 public record Entity(string Label, string LabelAr, string Plural, string PluralAr, List<string> Title, string Number, Dictionary<string, Field> Fields, List<List<string>> Unique,
     Dictionary<string, List<string>> Access, Dictionary<string, string> Scopes, Dictionary<string, List<Condition>> Filters, List<string> LockedStates, bool Attachments,
-    Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null);
-public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard);
-public record Note(string Event, List<string> Roles, string Text, string TextAr);
+    Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
+    Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
+    List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null,
+    Copying? Copies = null, List<Fit>? Available = null);
+/// <summary>What must be true of a resource, such as a driver, at the first and at the last minute of a period. Otherwise the message says why it is not available.</summary>
+public record Fit(List<Condition> Where, string Message, string MessageAr);
+public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,
+    List<string>? Columns = null, string Sort = "", bool Descending = false, string? On = null, string? By = null, string? Period = null,
+    List<Condition>? Every = null)
+{
+    /// <summary>Does the report look at what is true now? Then people can ask for another moment.</summary>
+    public bool Momentary { get; } = Where.Any(Now);
+
+    private static bool Now(Condition c) => c.Now is not null || c.All?.Any(Now) == true;
+}
+/// <summary>Somebody who gets a message besides the roles: the creator, or the user name in a field of the record or of its lines.</summary>
+public record Who(bool Creator = false, string Field = "", string? Via = null);
+public record Note(string Event, List<string> Roles, string Text, string TextAr, List<Who>? People = null);
+/// <summary>Something that has not happened in time. It is open as long as its conditions hold.</summary>
+public record Alert(string Key, string Label, string LabelAr, string Entity, List<Condition> Where, List<string> Roles, List<Who> People, string Text, string TextAr);
+/// <summary>Roles that see, change and confirm settings besides the administrators.</summary>
+public record SettingsAccess(List<string> Read, List<string> Change, List<string> Confirm);
+/// <summary>One part of the manual: what somebody wants to do, and its steps in both languages.</summary>
+public record Part(string Key, string Title, string TitleAr, List<string> Steps, List<string> StepsAr, List<string> Words, List<string> Roles);
+/// <summary>Administrators change the rights of roles. Conflicts: rights that one role should not have together.</summary>
+public record RightsPage(List<Conflict> Conflicts);
+public record Conflict(List<string> Rights, string Message, string MessageAr);
+/// <summary>Roles that see the errors of the application and that work on them, besides the administrators.</summary>
+public record DefectAccess(List<string> See, List<string> Work);
+/// <summary>A value that the assistant asks for. <see cref="After"/>: words before a name that belongs to it, such as from; <see cref="Words"/>: words beside its number;
+/// <see cref="CountField"/>: the choices are also known by a number, such as 40 seats; <see cref="Offer"/>: the assistant suggests the first choice that is possible.</summary>
+public record Asking(string Field, List<string> After, List<string> Words, string CountField, List<string> CountWords, bool Offer, bool Optional);
+/// <summary>A line below the record that the assistant prepares, such as a stop with its time or a driver.</summary>
+public record AskingLine(string Entity, string Field, List<string> Words, string From, string To, string Number, string Place, bool Offer, Dictionary<string, JsonElement> Set);
+public record Preparing(string Entity, List<Asking> Fields, List<AskingLine> Lines, string Ready);
+/// <summary>Who uses the assistant, who sees what it did, what it can prepare, and other words for tables and states.</summary>
+public record Assisting(List<string> Roles, List<string> See, Preparing Prepare, Dictionary<string, List<string>> Words, List<Example> Examples);
+public record Example(string Text, string TextAr);
+public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles);
 
 /// <summary>The definition of this application, made from its approved blueprint (definition.json).</summary>
 public record Definition(string Name, string NameAr, string Blueprint, List<string> Languages, string Currency, string Timezone, Dictionary<string, Role> Roles,
-    Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications)
+    Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications, List<DataLimit>? DataLimits = null,
+    bool? Codes = null, List<string>? Exports = null, Dictionary<string, Setting>? Settings = null, List<Alert>? Alerts = null, List<Dashboard>? Dashboards = null,
+    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null, RightsPage? Rights = null, List<Part>? Manual = null)
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -41,12 +112,33 @@ public record Definition(string Name, string NameAr, string Blueprint, List<stri
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static readonly Definition All = JsonSerializer.Deserialize<Definition>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definition.json")), Json)
+    /// <summary>The definition with the rights that count now.</summary>
+    public static Definition All => _all;
+
+    private static volatile Definition _all = Read();
+
+    /// <summary>Grows with every change of the rights, so an open page knows that its menu is old.</summary>
+    public static int Changes { get; private set; }
+
+    /// <summary>The definition as the blueprint gave it.</summary>
+    public static Definition Read() => JsonSerializer.Deserialize<Definition>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definition.json")), Json)
         ?? throw new InvalidOperationException("definition.json is empty.");
+
+    public static void Replace(Definition d)
+    {
+        var same = JsonSerializer.Serialize(d, Json) == JsonSerializer.Serialize(_all, Json);
+        _all = d;
+        if (!same) Changes++;
+    }
 
     private const string Seconds = "yyyy-MM-dd'T'HH:mm:ss";
 
     public static Entity Of(string name) => All.Entities.GetValueOrDefault(name) ?? throw ApiError.NotFound();
+
+    /// <summary>Steps that only a change of another record makes; nobody can choose them.</summary>
+    public static bool Automatic(string entity, string action) =>
+        All.Entities.Values.Any(e => e.Moves?.Any(m => m.Action != "" && m.Action == action && e.Fields[m.Link].To == entity) == true)
+        || All.Entities.Values.Any(e => e.Steps?.Values.Any(s => s.Below?.GetValueOrDefault(entity) == action) == true);
 
     /// <summary>The time in UTC, without a zone.</summary>
     public static string Now(long later = 0) => DateTime.UtcNow.AddSeconds(later).ToString(Seconds, CultureInfo.InvariantCulture);
@@ -59,10 +151,17 @@ public record Definition(string Name, string NameAr, string Blueprint, List<stri
     /// <summary>A stored time on the clock of the people who use the application, for a message.</summary>
     public static string Clock(object? stored) => TimeZoneInfo.ConvertTimeFromUtc(Moment(stored), TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
+    /// <summary>The stored time for a time on that clock, or null when the text is no time.</summary>
+    public static string? FromClock(string text) => DateTime.TryParseExact(text, ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm", Seconds], CultureInfo.InvariantCulture, DateTimeStyles.None, out var t)
+        ? Stored(TimeZoneInfo.ConvertTimeToUtc(t, TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString(Seconds, CultureInfo.InvariantCulture)) : null;
+
+    /// <summary>How many minutes the clock of the people who use the application is ahead of UTC now.</summary>
+    public static int Ahead() => (int)TimeZoneInfo.FindSystemTimeZoneById(All.Timezone).GetUtcOffset(DateTime.UtcNow).TotalMinutes;
+
     /// <summary>A stored time, moved by some minutes.</summary>
     public static string Moved(object? stored, int minutes) => Stored(Moment(stored).AddMinutes(minutes).ToString(Seconds, CultureInfo.InvariantCulture))!;
 
-    private static DateTime Moment(object? stored) => DateTime.ParseExact(Iso(stored)![..19], Seconds, CultureInfo.InvariantCulture);
+    public static DateTime Moment(object? stored) => DateTime.ParseExact(Iso(stored)![..19], Seconds, CultureInfo.InvariantCulture);
 
     /// <summary>The day of the people who use the application.</summary>
     public static string Today() => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

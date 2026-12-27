@@ -35,6 +35,7 @@ export function Empty({ icon, children, action }: { icon: string; children: Reac
 
 /** Loads something and shows the wait and the failure in one way everywhere. */
 export function useLoaded<T>(load: () => Promise<T>, key: string): { data: T | null; error: Refusal | null; again: () => Promise<void>; set: (data: T) => void } {
+  const { text: { language } } = useApp() // names of records come in the chosen language
   const [state, set] = useState<{ key: string; data: T | null; error: Refusal | null }>({ key: '', data: null, error: null })
   const latest = useRef({ load, key })
   latest.current = { load, key }
@@ -49,7 +50,7 @@ export function useLoaded<T>(load: () => Promise<T>, key: string): { data: T | n
     }
     if (latest.current.key === asked) set(next)
   }, [])
-  useEffect(() => void again(), [key, again])
+  useEffect(() => void again(), [key, again, language])
   return { data: state.data, error: state.error, again, set: data => set({ key, data, error: null }) }
 }
 
@@ -115,8 +116,8 @@ export function Menu({ label, name, look = 'btn', wide = true, children }: { lab
   )
 }
 
-interface About { help?: string; error?: string; required?: boolean; wide?: boolean; width?: number }
-const place = ({ wide, width = 1, required }: About) => `field${wide ? ' wide' : ''}${width > 1 ? ` w${width}` : ''}${required ? ' must' : ''}`
+interface About { help?: string; error?: string; required?: boolean; wide?: boolean; width?: number; now?: boolean }
+const place = ({ wide, width = 1, required, now }: About) => `field${now ? ' now' : ''}${wide ? ' wide' : ''}${width > 1 ? ` w${width}` : ''}${required ? ' must' : ''}`
 
 /** Several controls that answer one question together. */
 export function Group({ label, help, error, children, ...more }: About & { label: string; children: ReactNode }) {
@@ -132,13 +133,13 @@ export function Group({ label, help, error, children, ...more }: About & { label
 }
 
 /** One label with its input, the help below it and what is wrong with it. */
-export function Labelled({ label, help, error, required, wide, width, children }: About & {
+export function Labelled({ label, help, error, required, wide, width, now, children }: About & {
   label: string; children: (tie: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true; required?: boolean }) => ReactNode
 }) {
   const id = useId()
   const about = [help && `${id}h`, error && `${id}e`].filter(Boolean).join(' ')
   return (
-    <div className={place({ wide, width, required })}>
+    <div className={place({ wide, width, required, now })}>
       <label htmlFor={id}>{label}</label>
       {children({ id, 'aria-describedby': about || undefined, 'aria-invalid': error ? true : undefined, required })}
       {help && <small id={`${id}h`}>{help}</small>}

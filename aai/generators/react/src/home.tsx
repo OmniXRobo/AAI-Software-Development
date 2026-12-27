@@ -1,25 +1,85 @@
-import { useState } from 'react'
-import { api } from './api'
+import { useEffect, useRef, useState } from 'react'
+import { api, asked, query } from './api'
+import { Files as FileMenu, Grid, recordTitle, START, writeAsk } from './grid'
 import { iconOf } from './look'
-import { Empty, Head, Icon, Link, Loaded, useLoaded, useWork } from './parts'
+import { Empty, Head, Icon, Labelled, Link, Loaded, useLoaded, useWork } from './parts'
+import { go } from './route'
 import { useApp } from './text'
-import type { ReportRows, Value } from './types'
+import type { Ask, Behind, Labels, Page, Report, ReportRows, Scope, Value } from './types'
 
 interface Task { entity: string; id: number; title: string; action: string; by: string; since: string }
-interface Board { tasks: Task[]; reports: ReportRows[]; notes: number }
+interface OpenAlert extends Labels { key: string; entity: string; id: number; title: string; since: string }
+interface Board { alerts?: OpenAlert[]; tasks: Task[]; reports: ReportRows[]; notes: number }
 export interface Note { id: number; at: string; entity: string; record_id: number; message: string; message_ar: string; seen: boolean }
 
-/** The first page: what waits for this person, the figures and the charts. Everything comes from the records this person may see. */
-export function HomePage() {
+/** The filters above reports: a record of the tables that the blueprint names, and the days from and to. They stay in the address. */
+function ScopeBar({ scope, onScope, of }: { of: Report[]; scope: Scope; onScope: (scope: Scope) => void }) {
   const { meta, text } = useApp()
-  const board = useLoaded(() => api<Board>('GET', 'dashboard'), 'home')
+  const names = meta.report_filters ?? []
+  const momentary = of.some(r => r.momentary)
+  const lists = useLoaded(() => Promise.all(names.map(n => api<Page>('GET', `records/${n}${asked({ size: 200 })}`))), names.join())
+  if (!names.length) return null
+  const set = (name: string, value: string) => onScope(Object.fromEntries(Object.entries({ ...scope, [name]: value }).filter(([, v]) => v !== '')))
+  return (
+    <Loaded of={lists}>{all => (
+      <div className="toolbar scope" role="group" aria-label={text.say('filter')}>
+        {names.map((n, i) => (
+          <Labelled key={n} label={text.label(meta.entities[n]!)}>{tie => (
+            <select {...tie} value={scope[n] ?? ''} onChange={e => set(n, e.target.value)}><option value="">{text.say('everything')}</option>
+              {all[i]!.items.map(r => <option key={r.id} value={r.id}>{recordTitle(meta.entities[n]!, r, text)}</option>)}</select>
+          )}</Labelled>
+        ))}
+        {momentary && <Labelled label={text.say('at_moment')}>{tie => <input {...tie} type="datetime-local" value={scope.at ?? ''} onChange={e => set('at', e.target.value)} />}</Labelled>}
+        {(['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'to_day' : 'from')}>{tie => <input {...tie} type="date" value={scope[n] ?? ''} onChange={e => set(n, e.target.value)} />}</Labelled>)}
+        {Object.keys(scope).length > 0 && <button className="btn plain" onClick={() => onScope({})}><Icon name="close" />{text.say('clear')}</button>}
+      </div>
+    )}</Loaded>
+  )
+}
+
+function readScope(at: URL): Scope {
+  try {
+    return JSON.parse(at.searchParams.get('scope') ?? '{}') as Scope
+  } catch {
+    return {}
+  }
+}
+
+const inAddress = (scope: Scope) => (Object.keys(scope).length ? JSON.stringify(scope) : '')
+
+/** The records behind a report or behind one of its groups. */
+const behindOf = (entity: string, behind: Behind) => `/e/${entity}${query({ table: writeAsk({ ...START, behind }) })}`
+
+/** Filters that a report cannot follow are named, so nobody reads its number wrongly. */
+function Left({ of }: { of: ReportRows }) {
+  const { meta, text } = useApp()
+  if (!of.left?.length) return null
+  return <small className="quiet">{text.say('not_followed', { n: of.left.map(n => (n === 'from' ? text.say('from') : n === 'to' ? text.say('to_day') : n === 'at' ? text.say('at_moment') : meta.entities[n] ? text.label(meta.entities[n]!) : n)).join(', ') })}</small>
+}
+
+/** The first page, or one of the dashboards: what waits for this person, alerts, figures and charts. Everything comes from the records this person may see. */
+export function HomePage({ at, on = '' }: { at: URL; on?: string }) {
+  const { meta, text } = useApp()
+  const scope = readScope(at)
+  const address = `dashboard${query({ on, scope: inAddress(scope) })}`
+  const board = useLoaded(() => api<Board>('GET', address), address)
+  const again = useRef(board.again)
+  again.current = board.again
+  useEffect(() => {
+    const timer = setInterval(() => void again.current(), 60000)
+    return () => clearInterval(timer)
+  }, [])
+  const mine = meta.dashboards?.find(d => d.key === on)
   const flows = Object.entries(meta.entities).filter(([, e]) => e.can.create && !e.screen.hidden)
     .sort(([, a], [, b]) => Number(Boolean(b.workflow)) - Number(Boolean(a.workflow)) || Object.keys(b.fields).length - Object.keys(a.fields).length)
   return (
     <>
-      <Head title={text.say('hello', { n: meta.person.name })} note={text.language === 'ar' ? meta.name_ar : meta.name}>
-        {flows.slice(0, 3).map(([n, e], i) => <Link key={n} to={`/e/${n}/new`} className={`btn${i ? '' : ' primary'}`}><Icon name="plus" />{text.say('add')}: {text.label(e)}</Link>)}
-      </Head>
+      {mine
+        ? <Head title={text.label(mine)} crumbs={[['/', text.say('home')], ['', text.say('dashboards')]]} />
+        : <Head title={text.say('hello', { n: meta.person.name })} note={text.language === 'ar' ? meta.name_ar : meta.name}>
+          {flows.slice(0, 3).map(([n, e], i) => <Link key={n} to={`/e/${n}/new`} className={`btn${i ? '' : ' primary'}`}><Icon name="plus" />{text.say('add')}: {text.label(e)}</Link>)}
+        </Head>}
+      <ScopeBar of={Object.values(meta.reports).filter(r => r.dashboard && (r.on ?? '') === on)} scope={scope} onScope={next => go(`${at.pathname}${query({ scope: inAddress(next) })}`, true)} />
       <Loaded of={board}>{b => {
         const known = b.reports.filter(r => meta.reports[r.key])
         const figures = known.filter(r => meta.reports[r.key]!.chart === 'figure')
@@ -29,22 +89,30 @@ export function HomePage() {
             {figures.length > 0 && <div className="kpis">{figures.map((r, i) => {
               const of = meta.reports[r.key]!
               return (
-                <Link key={r.key} to={of.measure === 'count' ? `/e/${of.entity}` : `/r/${r.key}`} className={`card kpi${i ? '' : ' lead'}`}>
-                  <span className="name"><Icon name={iconOf(of.entity)} />{text.label(of)}</span><strong><Amount report={r.key} value={r.rows[0]?.value ?? '0'} /></strong></Link>
+                <Link key={r.key} to={behindOf(of.entity, { report: r.key, scope })} className={`card kpi${i ? '' : ' lead'}`}>
+                  <span className="name"><Icon name={iconOf(of.entity)} />{text.label(of)}</span><strong><Amount report={r.key} value={r.rows[0]?.value ?? '0'} /></strong><Left of={r} /></Link>
               )
             })}</div>}
-            <div className={charts.length ? 'cols wide-start' : 'stack'}>
+            <div className={charts.length && !mine ? 'cols wide-start' : 'stack'}>
               {charts.length > 0 && <div className={charts.length > 1 ? 'cols even' : 'stack'}>{charts.map(r => (
-                <section key={r.key} className="card"><header><h2><Link to={`/r/${r.key}`}>{text.label(meta.reports[r.key]!)}</Link></h2></header><Chart data={r} /></section>
+                <section key={r.key} className="card"><header><h2><Link to={`/r/${r.key}${query({ scope: inAddress(scope) })}`}>{text.label(meta.reports[r.key]!)}</Link></h2></header><Chart data={r} scope={scope} /><Left of={r} /></section>
               ))}</div>}
-              <section className="card"><header><h2>{text.say('tasks')}</h2>{b.tasks.length > 0 && <span className="count">{b.tasks.length}</span>}</header>
-                {b.tasks.length === 0 ? <Empty icon="done">{text.say('no_tasks')}</Empty> : <ul className="list">{b.tasks.map(t => {
-                  const e = meta.entities[t.entity]
-                  const step = e?.workflow?.transitions[t.action]
-                  return <li key={`${t.entity}${t.id}`}><span className="avatar" aria-hidden="true"><Icon name={iconOf(t.entity)} /></span><div><Link to={`/e/${t.entity}/${t.id}`}>{e ? text.label(e) : t.entity}: <span dir="auto">{t.title}</span></Link>
-                    <small>{step ? text.label(step) : t.action} · {text.say('by', { n: t.by })} · {text.say('since', { n: text.time(t.since) })}</small></div></li>
-                })}</ul>}
-              </section>
+              {!mine && <div className="stack">
+                {meta.alerts && <section className="card"><header><h2>{text.say('alerts')}</h2>{b.alerts!.length > 0 && <span className="count">{b.alerts!.length}</span>}</header>
+                  {b.alerts!.length === 0 ? <Empty icon="done">{text.say('nothing')}</Empty> : <ul className="list">{b.alerts!.map(a => (
+                    <li key={`${a.key}${a.id}`} className="fresh"><span className="avatar" aria-hidden="true"><Icon name="bell" /></span><div><Link to={`/e/${a.entity}/${a.id}`}>{text.label(a)}: <span dir="auto">{a.title}</span></Link>
+                      <small>{text.say('since', { n: text.time(a.since) })}</small></div></li>
+                  ))}</ul>}
+                </section>}
+                <section className="card"><header><h2>{text.say('tasks')}</h2>{b.tasks.length > 0 && <span className="count">{b.tasks.length}</span>}</header>
+                  {b.tasks.length === 0 ? <Empty icon="done">{text.say('no_tasks')}</Empty> : <ul className="list">{b.tasks.map(t => {
+                    const e = meta.entities[t.entity]
+                    const step = e?.workflow?.transitions[t.action]
+                    return <li key={`${t.entity}${t.id}`}><span className="avatar" aria-hidden="true"><Icon name={iconOf(t.entity)} /></span><div><Link to={`/e/${t.entity}/${t.id}`}>{e ? text.label(e) : t.entity}: <span dir="auto">{t.title}</span></Link>
+                      <small>{step ? text.label(step) : t.action} · {text.say('by', { n: t.by })} · {text.say('since', { n: text.time(t.since) })}</small></div></li>
+                  })}</ul>}
+                </section>
+              </div>}
             </div>
           </>
         )
@@ -61,7 +129,7 @@ function Amount({ report, value }: { report: string; value: string }) {
 }
 
 /** One bar for each group, all in one colour, with its amount written beside it. The same numbers are there as a table. */
-export function Chart({ data, table = false }: { data: ReportRows; table?: boolean }) {
+export function Chart({ data, scope = {}, table = false }: { data: ReportRows; scope?: Scope; table?: boolean }) {
   const { meta, text } = useApp()
   const r = meta.reports[data.key]!
   const e = meta.entities[r.entity]!
@@ -70,32 +138,59 @@ export function Chart({ data, table = false }: { data: ReportRows; table?: boole
   const named = (group: Value, label: string) => {
     if (group === null) return text.say('none_value')
     if (r.group_by === 'sys_state') return e.workflow?.states[String(group)] ? text.label(e.workflow.states[String(group)]!) : String(group)
-    return f ? text.show(f, group, label) : label
+    return f && !r.by ? text.show(f, group, label) : label
   }
-  const rows = data.rows.map(x => ({ name: named(x.group, x.label), value: x.value, size: Number(x.value) }))
+  const rows = data.rows.map(x => ({ to: behindOf(r.entity, { report: data.key, group: x.group === null ? '' : String(x.group), scope }), name: named(x.group, x.label), value: x.value, size: Number(x.value) }))
   const most = Math.max(0, ...rows.map(x => Math.abs(x.size)))
+  const total = ['count', 'sum'].includes(r.measure) && rows.every(x => x.size >= 0) ? rows.reduce((sum, x) => sum + x.size, 0) : 0
   if (!rows.length) return <p className="quiet">{text.say('nothing')}</p>
+  if (r.measure === 'days') return (
+    <table><thead><tr><th scope="col">{text.label(e)}</th><th scope="col">{text.say('state')}</th><th scope="col" className="end">{text.say('days')}</th></tr></thead>
+      <tbody>{data.rows.map(x => <tr key={`${x.group} ${x.state}`}><td dir="auto"><Link to={`/e/${r.entity}/${x.group}`}>{x.label}</Link></td><td>{e.workflow?.states[x.state ?? ''] ? text.label(e.workflow.states[x.state!]!) : x.state}</td><td className="end">{text.amount(x.value)}</td></tr>)}</tbody></table>
+  )
   return (
     <>
       {asTable
-        ? <table><thead><tr><th scope="col">{f ? text.label(f) : r.group_by ? text.say('state') : ''}</th><th scope="col" className="end">{text.label(r)}</th></tr></thead>
-            <tbody>{rows.map((x, i) => <tr key={i}><td dir="auto">{x.name}</td><td className="end"><Amount report={data.key} value={x.value} /></td></tr>)}</tbody></table>
+        ? <table><thead><tr><th scope="col">{f ? text.label(f) : r.group_by ? text.say('state') : ''}</th><th scope="col" className="end">{text.label(r)}</th>{total > 0 && <th scope="col" className="end">{text.say('share')}</th>}</tr></thead>
+            <tbody>{rows.map((x, i) => <tr key={i}><td dir="auto"><Link to={x.to}>{x.name}</Link></td><td className="end"><Amount report={data.key} value={x.value} /></td>{total > 0 && <td className="end">{text.amount(String(Math.round((x.size / total) * 1000) / 10))} %</td>}</tr>)}</tbody></table>
         : <ul className="bars">{rows.map((x, i) => (
-            <li key={i}><span dir="auto">{x.name}</span><span className="track"><i style={{ inlineSize: `${most ? (Math.abs(x.size) / most) * 100 : 0}%` }} className={x.size < 0 ? 'below' : ''} /></span><b><Amount report={data.key} value={x.value} /></b></li>
+            <li key={i}><Link to={x.to}><span dir="auto">{x.name}</span></Link><span className="track"><i style={{ inlineSize: `${most ? (Math.abs(x.size) / most) * 100 : 0}%` }} className={x.size < 0 ? 'below' : ''} /></span><b><Amount report={data.key} value={x.value} /></b></li>
           ))}</ul>}
       {r.chart === 'bar' && <label className="check quiet as-table"><input type="checkbox" checked={asTable} onChange={() => setAsTable(!asTable)} />{text.say('table')}</label>}
     </>
   )
 }
 
-export function ReportPage({ report }: { report: string }) {
+export function ReportPage({ report, at }: { report: string; at: URL }) {
+  const { meta } = useApp()
+  return meta.reports[report]!.chart === 'list' ? <ListReport report={report} /> : <Figures report={report} at={at} />
+}
+
+/** A report that lists records. The server adds its conditions; everybody can filter further. */
+function ListReport({ report }: { report: string }) {
   const { meta, text } = useApp()
   const r = meta.reports[report]!
-  const data = useLoaded(() => api<ReportRows>('GET', `reports/${report}`), report)
+  const [ask, setAsk] = useState<Ask>({ ...START, behind: { report, scope: {} }, columns: r.columns ?? [], sort: r.sort ?? '', dir: r.sort ? (r.descending ? 'desc' : 'asc') : '' })
   return (
     <>
-      <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]}><button className="btn" onClick={() => window.print()}><Icon name="print" />{text.say('print')}</button></Head>
-      <section className="card"><Loaded of={data}>{d => (r.chart === 'figure' ? <p className="kpi"><strong><Amount report={report} value={d.rows[0]?.value ?? '0'} /></strong></p> : <Chart key={report} data={d} />)}</Loaded></section>
+      <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]} />
+      <ScopeBar of={[r]} scope={ask.behind!.scope} onScope={scope => setAsk({ ...ask, page: 1, behind: { report, scope } })} />
+      <Grid entity={r.entity} ask={ask} onAsk={next => setAsk({ ...next, behind: next.behind ?? ask.behind! })} report={report} />
+    </>
+  )
+}
+
+function Figures({ report, at }: { report: string; at: URL }) {
+  const { meta, text } = useApp()
+  const r = meta.reports[report]!
+  const scope = readScope(at)
+  const given = { scope: inAddress(scope) }
+  const data = useLoaded(() => api<ReportRows>('GET', `reports/${report}${query(given)}`), report + given.scope)
+  return (
+    <>
+      <Head title={text.label(r)} crumbs={[['/', text.say('home')], ['', text.say('reports')]]}><FileMenu address={`reports/${report}/export`} given={given} /><button className="btn" onClick={() => window.print()}><Icon name="print" />{text.say('print')}</button></Head>
+      <ScopeBar of={[r]} scope={scope} onScope={next => go(`${at.pathname}${query({ scope: inAddress(next) })}`, true)} />
+      <section className="card"><Loaded of={data}>{d => <>{r.chart === 'figure' ? <p className="kpi"><strong><Amount report={report} value={d.rows[0]?.value ?? '0'} /></strong></p> : <Chart key={report} data={d} scope={scope} />}<Left of={d} /></>}</Loaded></section>
     </>
   )
 }
@@ -110,7 +205,7 @@ export function NotesPage({ onSeen }: { onSeen: () => void }) {
       <Loaded of={notes}>{all => (all.length === 0 ? <section className="card"><Empty icon="inbox">{text.say('no_messages')}</Empty></section> : (
         <section className="card stack">
           <ul className="list">{all.map(n => (
-            <li key={n.id} className={n.seen ? '' : 'fresh'}><Icon name={n.seen ? 'mail' : 'bell'} /><div>{meta.entities[n.entity] ? <Link to={`/e/${n.entity}/${n.record_id}`}>{text.language === 'ar' ? n.message_ar : n.message}</Link> : n.message} <small>{text.time(n.at)}</small></div></li>
+            <li key={n.id} className={n.seen ? '' : 'fresh'}><Icon name={n.seen ? 'mail' : 'bell'} /><div>{meta.entities[n.entity] ? <Link to={`/e/${n.entity}/${n.record_id}`}>{text.language === 'ar' ? n.message_ar : n.message}</Link> : n.entity === 'sys_defects' ? <Link to="/defects">{text.language === 'ar' ? n.message_ar : n.message}</Link> : n.message} <small>{text.time(n.at)}</small></div></li>
           ))}</ul>
           {all.some(n => !n.seen) && <div className="row end"><button className="btn" disabled={work.busy} onClick={() => work.run(async () => {
             await api('POST', 'notes/seen')

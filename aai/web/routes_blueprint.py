@@ -248,6 +248,7 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
                 made = generators.into(workspace(pid), m["body"], stack, accept_loss=body.accept_loss, change_stack=body.change_stack)
             except generators.GeneratorError as e:
                 raise HTTPException(409, str(e)) from None
+            blueprints.write_plan(workspace(pid), m["body"], stack, sorted((output.record(workspace(pid)) or {})["files"]))
         f.audit.record(actor=ctx.user.username, action="blueprint.generate", project_id=pid, target=f"{KIND}:{KEY}",
                        details={"version": m["version"], "stack": stack, "checkpoint": point, "accept_loss": body.accept_loss, "change_stack": body.change_stack, **{k: len(v) for k, v in made["files"].items()}})
         return {"checkpoint": point, "version": m["version"], "stack": stack, **made}

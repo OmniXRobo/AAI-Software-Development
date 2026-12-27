@@ -8,7 +8,13 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 namespace Application.Core;
 
 /// <summary>What a person asks for: filter, search text and order.</summary>
-public sealed record Ask(List<JsonElement> Filter, string Text, string Sort, string Direction, int Page, int Size);
+public sealed record Ask(List<JsonElement> Filter, string Text, string Sort, string Direction, int Page, int Size, Behind? Behind = null);
+
+/// <summary>The records behind a report: which report, which of its groups, and the filters above it (a record of another table by its name, and from, to).</summary>
+public sealed record Behind(string Report, string? Group, Dictionary<string, JsonElement> Scope);
+
+/// <summary>One choice of a reference field.</summary>
+public sealed record Offer(long Id, string Label);
 
 /// <summary>Reads and changes the records of every entity. Every change goes through here: permission, checks, rules, totals and audit in one transaction.</summary>
 public sealed partial class Records(Database db, Person person)
@@ -28,6 +34,7 @@ public sealed partial class Records(Database db, Person person)
 
     private readonly Access _access = new(db, person);
     private readonly Dictionary<string, Dictionary<long, string>> _titles = [];
+    private readonly Dictionary<(string Entity, long Id), string> _parts = [];
 
     [GeneratedRegex(@"\A-?[0-9]{1,18}\z")]
     private static partial Regex Whole();
@@ -84,10 +91,10 @@ public sealed partial class Records(Database db, Person person)
     private static object? Stored(Field f, object? v) => f.Type == "datetime" ? Definition.Stored((string?)v) : f.Type == "decimal" && v is string number ? new Amount(number) : v;
 
     // --- reading -----------------------------------------------------------------------------------------------------------
-    private Sql Visible(string entity, string operation)
+    private Sql Visible(string entity, string operation, bool wide = false)
     {
         _access.Require(Definition.Of(entity).Access[operation]);
-        return new Sql($" FROM {entity} WHERE ").Add(_access.Limit(entity, operation));
+        return new Sql($" FROM {(wide ? db.ByColumns(entity) : entity)} WHERE ").Add(_access.Limit(entity, operation));
     }
 
     private Row? Plainly(string entity, long id, bool locking = false) => db.Row($"SELECT * FROM {(locking ? db.Locked(entity) : entity)} WHERE id = ?{(locking ? db.Lock : "")}", id);
@@ -101,6 +108,12 @@ public sealed partial class Records(Database db, Person person)
         var found = db.Rows(new Sql($"SELECT * FROM {(locking ? db.Locked(entity) : entity)} WHERE id = ? AND ", id).Add(_access.Limit(entity, operation)).Add(locking ? db.Lock : ""));
         if (found.Count > 0) return found[0];
         throw operation != "read" && May(entity, id, "read") ? ApiError.Forbidden("You may see this record but not change it.") : ApiError.NotFound();
+    }
+
+    /// <summary>A record that was written must lie inside the data limits of the person who wrote it.</summary>
+    private void Inside(string entity, long id)
+    {
+        if (db.Count(new Sql($"FROM {entity} WHERE id = ?", id).Add(_access.Inside(entity))) == 0) throw new ApiError(403, "outside", "This record is outside the data you may use.");
     }
 
     private Sql Filter(string entity, List<JsonElement> conditions)
@@ -121,7 +134,7 @@ public sealed partial class Records(Database db, Person person)
             JsonElement? value = c.TryGetProperty("value", out var v) ? v : null;
             if (op == "contains")
             {
-                all.Add(" AND ").Add(Access.Contains(name, Definition.Plain(value)?.ToString() ?? ""));
+                all.Add(" AND ").Add(_access.Contains(name, Definition.Plain(value)?.ToString() ?? ""));
                 continue;
             }
             object? One(JsonElement? x) => f is null ? Definition.Plain(x)?.ToString() : Stored(f, Given(f, x));
@@ -138,15 +151,44 @@ public sealed partial class Records(Database db, Person person)
         return all;
     }
 
-    private Sql Asked(string entity, Ask ask)
+    private Sql Asked(string entity, Ask ask, bool wide = true)
     {
         var e = Definition.Of(entity);
-        var q = Visible(entity, "read").Add(Filter(entity, ask.Filter));
         var text = ask.Text.Trim();
+        // Who types the beginning of a number wants these records. The index of the numbers finds them without reading the table.
+        var numbered = new Sql(" AND sys_number LIKE ? ESCAPE '!'", Access.Literally(text.ToUpperInvariant()) + "%");
+        var direct = Definition.Of(entity).Number != "" && text.Length >= 5
+            && db.Rows(new Sql("SELECT id").Add(Visible(entity, "read")).Add(numbered).Add(" ORDER BY sys_number" + db.Page(1))).Count > 0;
+        var q = Visible(entity, "read", wide && !direct).Add(Filter(entity, ask.Filter));
+        if (ask.Behind is { } behind)
+        {
+            var r = Known(behind.Report);
+            if (r.Entity != entity) throw ApiError.NotFound();
+            q.Add(Counted(r, behind.Scope, out _));
+            if (behind.Group is { } group && r.GroupBy != "")
+            {
+                var f = e.Fields.GetValueOrDefault(r.GroupBy);
+                try
+                {
+                    q.Add(" AND ").Add(group == "" ? new Sql($"{r.GroupBy} IS NULL") : Access.Where(Part(r), "=", r.By is not null || f is null ? group : Stored(f, Value(f, group))));
+                }
+                catch (FormatException)
+                {
+                    throw new ApiError(400, "filter", "The value of this filter is not valid.");
+                }
+            }
+        }
         if (text == "") return q;
+        if (direct) return q.Add(numbered);
+        if (db.Anywhere(entity, "%" + Access.Literally(text.ToLowerInvariant()) + "%") is Sql anywhere)
+        {
+            q.Add(anywhere);
+            // Who may read every text needs no second look. For everyone else the fields decide, so that a hidden text cannot be guessed by a search.
+            if (!text.Contains('\u001f') && e.Fields.Values.All(f => f.Type != "text" || _access.Readable(f))) return q;
+        }
         q.Add(" AND (1 = 0");
-        foreach (var (n, f) in e.Fields) if (f.Type == "text" && _access.Readable(f)) q.Add(" OR ").Add(Access.Contains(n, text));
-        if (e.Number != "") q.Add(" OR ").Add(Access.Contains("sys_number", text));
+        foreach (var (n, f) in e.Fields) if (f.Type == "text" && _access.Readable(f)) q.Add(" OR ").Add(_access.Contains(n, text));
+        if (e.Number != "") q.Add(" OR ").Add(_access.Contains("sys_number", text));
         return q.Add(")");
     }
 
@@ -166,8 +208,15 @@ public sealed partial class Records(Database db, Person person)
     {
         var (page, size) = (Math.Max(1, ask.Page), Math.Clamp(ask.Size, 1, 200));
         var from = Asked(entity, ask);
-        var rows = db.Rows(new Sql("SELECT *").Add(from).Add(Order(entity, ask)).Add(db.Page(size, (long)(page - 1) * size)));
-        return new { items = Shown(entity, rows), total = db.Count(from), page, size };
+        var before = (long)(page - 1) * size;
+        // First the places in the list, then only the records of this page. The total needs a second look only when there are more pages.
+        // Without a question the index of the order gives them at once; with one the whole table counts.
+        var plain = ask.Text.Trim() == "" && ask.Filter.Count == 0 && ask.Behind is null;
+        var places = new Sql("SELECT id").Add(plain ? Asked(entity, ask, false) : from).Add(Order(entity, ask)).Add(plain ? new Sql(db.Page(size, before)) : db.Part(size, before));
+        var found = (plain ? db.Rows(places) : db.Wide(places)).Select(r => r["id"]).ToList();
+        var total = found.Count > 0 && found.Count < size ? before + found.Count : found.Count == 0 && page == 1 ? 0 : Convert.ToInt64(db.Wide(new Sql("SELECT count(*) AS n").Add(from))[0]["n"]);
+        var rows = found.Count == 0 ? [] : db.Rows(new Sql($"SELECT * FROM {entity} WHERE ").Add(Access.In("id", found)).Add(Order(entity, ask)));
+        return new { items = Shown(entity, rows), total, page, size };
     }
 
     private List<Row> Shown(string entity, List<Row> rows)
@@ -197,13 +246,31 @@ public sealed partial class Records(Database db, Person person)
         if (!_titles.TryGetValue(entity, out var known)) _titles[entity] = known = [];
         var fresh = ids.Where(i => i is long n && !known.ContainsKey(n)).Distinct().ToList();
         if (fresh.Count == 0) return;
-        foreach (var r in db.Rows(new Sql($"SELECT * FROM {entity} WHERE ").Add(Access.In("id", fresh)))) known[(long)r["id"]!] = Named(entity, r);
+        var rows = db.Rows(new Sql($"SELECT * FROM {entity} WHERE ").Add(Access.In("id", fresh)));
+        Parts(entity, rows);
+        foreach (var r in rows) known[(long)r["id"]!] = Named(entity, r);
     }
 
-    private string Named(string entity, Row r)
+    /// <summary>The names of the records that are part of these titles, such as the stations of a trip.</summary>
+    private void Parts(string entity, List<Row> rows)
     {
         var e = Definition.Of(entity);
-        var parts = e.Title.Where(n => _access.Readable(e.Fields[n])).Select(n => Value(e.Fields[n], r[n])).Prepend(r.GetValueOrDefault("sys_number")).Where(v => v is not null).ToList();
+        foreach (var (n, to) in e.Title.Concat(e.TitleAr ?? []).Distinct().Where(n => e.Fields[n].Type == "reference").Select(n => (n, e.Fields[n].To)))
+        {
+            var fresh = rows.Select(r => r[n]).Where(i => i is long id && !_parts.ContainsKey((to, id))).Distinct().ToList();
+            if (fresh.Count == 0) continue;
+            foreach (var r in db.Rows(new Sql($"SELECT * FROM {to} WHERE ").Add(Access.In("id", fresh)))) _parts[(to, (long)r["id"]!)] = Named(to, r, false);
+        }
+    }
+
+    /// <summary>What people call a record. A reference in the title gives the name of that record, but not again of those behind it.</summary>
+    private string Named(string entity, Row r, bool deep = true)
+    {
+        if (deep) Parts(entity, [r]);
+        var e = Definition.Of(entity);
+        var names = person.Arabic && e.TitleAr is { } arabic && arabic.Exists(n => r[n] is not null) ? arabic : e.Title; // without an Arabic name the other one
+        var parts = names.Where(n => _access.Readable(e.Fields[n]) && (deep || e.Fields[n].Type != "reference"))
+            .Select(n => e.Fields[n].Type == "reference" && r[n] is long id ? _parts.GetValueOrDefault((e.Fields[n].To, id)) : Value(e.Fields[n], r[n])).Prepend(r.GetValueOrDefault("sys_number")).Where(v => v is not null).ToList();
         return parts.Count == 0 ? $"#{r["id"]}" : string.Join(" ", parts);
     }
 
@@ -215,10 +282,46 @@ public sealed partial class Records(Database db, Person person)
         var flow = FlowOf(r);
         var item = Shown(entity, [r])[0];
         bool Can(string op) => open && person.Has(e.Access[op]) && May(entity, id, op);
-        item["can"] = new { update = Can("update"), delete = Can("delete"), actions = Actions(entity, r), reverse = Reversible(entity, r) };
+        item["can"] = new { update = Can("update"), delete = Can("delete"), actions = Actions(entity, r), reverse = Reversible(entity, r),
+            copy = Definition.Of(entity).Copies is not null && person.Has(Definition.Of(entity).Access["create"]) && r["sys_reverses"] is null };
         item["pending"] = flow?.Pending;
         item["history"] = flow?.History ?? [];
         return item;
+    }
+
+    /// <summary>When a resource, such as a vehicle or a driver, is used between two times, and every reason why it is not available for all of that time.</summary>
+    public object Calendar(string entity, long id, string from, string to)
+    {
+        var r = Find(entity, id);
+        if (Definition.Of(entity).Available is not { } fits) throw ApiError.NotFound();
+        static DateTime? Read(string x) => DateTime.TryParseExact(x, ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t) ? t : null;
+        if (Read(from) is not { } first || Read(to) is not { } last || last <= first || last - first > TimeSpan.FromDays(62)) throw new ApiError(400, "filter", "The value of this filter is not valid.");
+        var (start, end) = (first.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), last.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture));
+        var bookings = new Bookings(db);
+        // Whoever may not see the other record learns only that the time is taken.
+        object Use((string Entity, long Id, object From, object To) x)
+        {
+            var (e, seen) = (Definition.Of(x.Entity), May(x.Entity, x.Id, "read"));
+            return new { x.Entity, id = seen ? x.Id : (long?)null, title = seen ? Named(x.Entity, Plainly(x.Entity, x.Id)!) : "", e.Label, e.LabelAr, from = Definition.Iso(x.From), to = Definition.Iso(x.To) };
+        }
+        var (checks, missing) = (new Checks(db, _access, Name), new List<object>());
+        foreach (var fit in fits)
+        {
+            bool Good(string at)
+            {
+                _access.At = at;
+                try
+                {
+                    return db.Count(new Sql($"FROM {entity} WHERE id = ? AND ", id).Add(_access.Where(entity, fit.Where))) > 0;
+                }
+                finally
+                {
+                    _access.At = null;
+                }
+            }
+            if (!Good(start) || !Good(end)) missing.Add(new { message = checks.Said(entity, r, fit.Message), message_ar = checks.Said(entity, r, fit.MessageAr, "", true) });
+        }
+        return new { uses = bookings.Of(entity, id, start, end, false).Select(Use).ToList(), taken = bookings.Of(entity, id, start, end, true).Select(Use).ToList(), missing };
     }
 
     /// <summary>The record after an own change. Whoever may not see it any more, such as a substitute after the decision, learns only its state.</summary>
@@ -254,12 +357,12 @@ public sealed partial class Records(Database db, Person person)
             var waits = ((string?)r["sys_waiting"] ?? "").Split('|');
             return waits.Contains($"user:{person.Username}") || person.Roles.Any(x => waits.Contains($"role:{x}")) ? ["approve", "reject", "delegate"] : [];
         }
-        return Definition.Of(entity).Workflow!.Transitions.Where(t => t.Value.From.Contains(flow.State) && person.Has(t.Value.Roles)).Select(t => t.Key).ToList();
+        return Definition.Of(entity).Workflow!.Transitions.Where(t => t.Value.From.Contains(flow.State) && person.Has(t.Value.Roles) && !Definition.Automatic(entity, t.Key)).Where(t => Mine(entity, r, t.Value)).Select(t => t.Key).ToList();
     }
 
     // --- choices, reports and work -----------------------------------------------------------------------------------------
-    /// <summary>The choices of a reference field. Fields it depends on must have a value first.</summary>
-    public List<object> Options(string entity, string field, Dictionary<string, JsonElement> parents, string text)
+    /// <summary>The choices of a reference field. Fields it depends on must have a value first; with open they limit the choices only when they have one.</summary>
+    public List<Offer> Options(string entity, string field, Dictionary<string, JsonElement> parents, string text, bool open = false)
     {
         var e = Definition.Of(entity);
         if (!e.Fields.TryGetValue(field, out var f) || f.Type != "reference" || !_access.Readable(f)) throw ApiError.NotFound();
@@ -269,10 +372,10 @@ public sealed partial class Records(Database db, Person person)
         foreach (var (parent, target) in f.FilterBy)
         {
             var id = parents.TryGetValue(parent, out var p) ? Definition.Plain(p)?.ToString() ?? "" : "";
-            if (!Whole().IsMatch(id)) return [];
-            q.Add($" AND {target} = ?", long.Parse(id));
+            if (Whole().IsMatch(id)) q.Add($" AND {target} = ?", long.Parse(id));
+            else if (!open) return [];
+            else if (Under(e, parent, parents) is { } under) q.Add($" AND {target} IN (").Add(under).Add(")");
         }
-        foreach (var c in f.Choices) q.Add(" AND ").Add(_access.Where(c));
         string? Typed(string name)
         {
             try
@@ -284,14 +387,46 @@ public sealed partial class Records(Database db, Person person)
                 return null;
             }
         }
+        // A path of a choice starts at a value of the form: trip.category is the category of the trip that is chosen there.
+        var form = e.Fields.Keys.ToDictionary(n => n, n => Typed(n) is { } v ? e.Fields[n].Type is "integer" or "reference" ? long.Parse(v) : (object?)v : null);
+        var conditions = open ? f.Choices.Where(c => c.Path is null || form.GetValueOrDefault(c.Path.Split('.')[0]) is not null).ToList() : f.Choices;
+        q.Add(" AND ").Add(_access.Where(f.To, conditions, path => new Checks(db, _access, Name).Reach(entity, form, path)));
         q.Add(new Bookings(db).Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
-        if (text.Trim() != "")
+        // Each word stands somewhere in what the choice shows: its number, its names, or the names of the records that it names.
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(8))
         {
             q.Add(" AND (1 = 0");
-            foreach (var n in to.Title) if (to.Fields[n].Type == "text" && _access.Readable(to.Fields[n])) q.Add(" OR ").Add(Access.Contains(n, text.Trim()));
+            if (to.Number != "") q.Add(" OR ").Add(_access.Contains("sys_number", word));
+            foreach (var n in to.Title.Concat(to.TitleAr ?? []).Distinct().Where(n => _access.Readable(to.Fields[n])))
+            {
+                if (to.Fields[n].Type == "text") q.Add(" OR ").Add(_access.Contains(n, word));
+                if (to.Fields[n].Type != "reference") continue;
+                var named = Definition.Of(to.Fields[n].To);
+                foreach (var name in named.Title.Concat(named.TitleAr ?? []).Distinct().Where(x => named.Fields[x].Type == "text" && _access.Readable(named.Fields[x])))
+                {
+                    q.Add($" OR {n} IN (SELECT id FROM {to.Fields[n].To} WHERE ").Add(_access.Contains(name, word)).Add(")");
+                }
+            }
             q.Add(")");
         }
-        return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => (object)new { id = r["id"], label = Named(f.To, r) }).ToList();
+        return db.Rows(q.Add($" ORDER BY {(f.Sort == "" ? to.Title[0] : f.Sort)}{(f.Descending ? " DESC" : "")}, id{db.Page(100)}")).Select(r => new Offer((long)r["id"]!, Named(f.To, r))).ToList();
+    }
+
+    /// <summary>The records of a field without a value, when a field above it has one: the areas of the chosen city.</summary>
+    private static Sql? Under(Entity e, string field, Dictionary<string, JsonElement> parents)
+    {
+        var f = e.Fields[field];
+        var q = new Sql($"SELECT id FROM {f.To} WHERE 1 = 1");
+        var some = false;
+        foreach (var (parent, target) in f.FilterBy)
+        {
+            var id = parents.TryGetValue(parent, out var p) ? Definition.Plain(p)?.ToString() ?? "" : "";
+            if (Whole().IsMatch(id)) q.Add($" AND {target} = ?", long.Parse(id));
+            else if (Under(e, parent, parents) is { } under) q.Add($" AND {target} IN (").Add(under).Add(")");
+            else continue;
+            some = true;
+        }
+        return some ? q : null;
     }
 
     private static string Amount(object? v)
@@ -306,29 +441,133 @@ public sealed partial class Records(Database db, Person person)
         return RuleRuntime.Canonical("number", v is double || text.Length > 25 ? Amounts.Rounded(text, 4) : text)!;
     }
 
-    public object Report(string key)
+    private Report Known(string key)
     {
         var r = Definition.All.Reports.GetValueOrDefault(key) ?? throw ApiError.NotFound();
         _access.Require(r.Roles);
+        return r;
+    }
+
+    /// <summary>What a report groups by: a field, or the day or month of a time on the clock of the people who use the application.</summary>
+    private string Part(Report r) => r.By is null ? r.GroupBy
+        : db.Day(r.GroupBy, Definition.Of(r.Entity).Fields[r.GroupBy].Type == "date" ? 0 : Definition.Ahead(), r.By == "month" ? 7 : 10);
+
+    /// <summary>The conditions of a report and the filters above it. <paramref name="left"/>: filters that this report cannot follow, because its records do not know them.</summary>
+    private Sql Counted(Report r, Dictionary<string, JsonElement> scope, out List<string> left)
+    {
+        var e = Definition.Of(r.Entity);
+        left = [];
+        if (r.Momentary && Definition.Plain(scope.TryGetValue("at", out var asked) ? asked : null)?.ToString() is { Length: > 0 } moment)
+        {
+            _access.At = Definition.FromClock(moment) ?? throw new ApiError(400, "filter", "The value of this filter is not valid.");
+        }
+        var all = new Sql(" AND ").Add(_access.Where(r.Entity, r.Where));
+        _access.At = null;
+        foreach (var (name, v) in scope)
+        {
+            var value = Definition.Plain(v)?.ToString() ?? "";
+            if (value == "") continue;
+            if (name == "at")
+            {
+                if (!r.Momentary) left.Add(name);
+                continue;
+            }
+            if (name is "from" or "to")
+            {
+                if (r.Period is null && r.Measure != "days")
+                {
+                    left.Add(name);
+                    continue;
+                }
+                if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", out _)) throw new ApiError(400, "filter", "The value of this filter is not valid.");
+                if (r.Period is null) continue;  // the days in each state use them as the first and the last day
+                var (above, period) = r.Period.Split('.') is [var up, var under] ? (up, under) : (null, r.Period);  // trip.planned_departure: a time of the record above
+                var of = above is null ? e : Definition.Of(e.Fields[above].To);
+                var day = $"{db.Dated(period, of.Fields[period].Type == "date" ? 0 : Definition.Ahead(), 10)} {(name == "from" ? ">=" : "<=")} ?";
+                all.Add(above is null ? $" AND {day}" : $" AND {above} IN (SELECT id FROM {e.Fields[above].To} WHERE {day})", value);
+                continue;
+            }
+            if (Definition.All.ReportFilters?.Contains(name) != true || !Whole().IsMatch(value)) throw new ApiError(400, "filter", "This filter is not known.");
+            var places = e.Limits?.GetValueOrDefault(name) ?? e.Fields.Where(f => f.Value.To == name && _access.Readable(f.Value)).Select(f => f.Key).ToList();
+            if (r.Entity == name) places = ["id"];
+            if (places.Count == 0)
+            {
+                left.Add(name);
+                continue;
+            }
+            all.Add(" AND (1 = 0");
+            foreach (var place in places)
+            {
+                if (place.Split('.') is [var link, var field]) all.Add($" OR {link} IN (SELECT id FROM {e.Fields[link].To} WHERE {field} = ?)", long.Parse(value));
+                else all.Add($" OR {place} = ?", long.Parse(value));
+            }
+            all.Add(")");
+        }
+        return all;
+    }
+
+    public object Report(string key, Dictionary<string, JsonElement>? scope = null)
+    {
+        var r = Known(key);
         var e = Definition.Of(r.Entity);
         if (new[] { r.GroupBy, r.Field }.Any(n => n is not ("" or "sys_state") && !_access.Readable(e.Fields[n]))) throw ApiError.Forbidden("You may not see a field of this report.");
-        var from = Visible(r.Entity, "read");
-        foreach (var c in r.Where) from.Add(" AND ").Add(_access.Where(c));
+        var from = Visible(r.Entity, "read", true).Add(Counted(r, scope ?? [], out var left));
+        if (r.Measure == "days") return new { key, left, rows = Days(r, from, scope ?? []) };
         var what = r.Measure switch { "average" => "avg", "minimum" => "min", "maximum" => "max", var m => m };
         what = (what == "avg" ? db.Average(r.Field) : $"{what}({(r.Field == "" ? "*" : r.Field)})") + " AS amount";
-        if (r.GroupBy == "") return new { key, rows = new[] { new { group = (object?)null, label = "", value = Amount(db.Rows(new Sql($"SELECT {what}").Add(from))[0]["amount"]) } } };
-        var rows = db.Rows(new Sql($"SELECT {r.GroupBy} AS part, {what}").Add(from).Add($" GROUP BY {r.GroupBy} ORDER BY {r.GroupBy}{db.Page(500)}"));
-        var f = e.Fields.GetValueOrDefault(r.GroupBy);
+        if (r.GroupBy == "") return new { key, left, rows = new[] { new { group = (object?)null, label = "", value = Amount(db.Wide(new Sql($"SELECT {what}").Add(from))[0]["amount"]) } } };
+        var by = r.By is null ? r.GroupBy : db.Dated(r.GroupBy, e.Fields[r.GroupBy].Type == "date" ? 0 : Definition.Ahead(), r.By == "month" ? 7 : 10);
+        var rows = db.Wide(new Sql($"SELECT {by} AS part, {what}").Add(from).Add($" GROUP BY {by} ORDER BY {by}{db.Page(500)}"));
+        var f = r.By is null ? e.Fields.GetValueOrDefault(r.GroupBy) : null;
+        if (r.Every is { } every && f?.Type == "reference" && person.Has(Definition.Of(f.To).Access["read"]))
+        {
+            // Whoever has nothing to count is listed with 0: drivers without a trip are a result too.
+            var there = rows.Select(x => x["part"]).ToHashSet();
+            var all = db.Rows(new Sql("SELECT id").Add(Visible(f.To, "read", true)).Add(Counted(new Report("", "", f.To, "", "count", "", every, [], "table", false), scope ?? [], out _)).Add($" ORDER BY id{db.Page(500)}"));
+            rows.AddRange(all.Where(x => !there.Contains(x["id"])).Select(x => new Row { ["part"] = x["id"], ["amount"] = 0L }));
+        }
         if (f?.Type == "reference") Title(f.To, rows.Select(x => x["part"]));
         return new
         {
             key,
+            left,
             rows = rows.Select(x =>
             {
-                var part = f is null ? x["part"] : Value(f, x["part"]);
+                var part = f is not null ? Value(f, x["part"]) : r.By == "month" && x["part"] is string month ? month[..7] : x["part"];
                 return new { group = part, label = part is null ? "" : f?.Type == "reference" ? _titles[f.To].GetValueOrDefault((long)part, "") : part.ToString(), value = Amount(x["amount"]) };
             }).ToList(),
         };
+    }
+
+    /// <summary>How many days each record was in each state, from the log. A day counts for the state that the record had for most of it. Without dates: this month until today.</summary>
+    private List<object> Days(Report r, Sql from, Dictionary<string, JsonElement> scope)
+    {
+        DateOnly Day(string name, DateOnly other) => DateOnly.TryParseExact(Definition.Plain(scope.TryGetValue(name, out var v) ? v : null)?.ToString(), "yyyy-MM-dd", out var day) ? day : other;
+        var today = DateOnly.ParseExact(Definition.Today(), "yyyy-MM-dd");
+        var last = Day("to", today) is var to && to > today ? today : to;
+        var first = Day("from", new DateOnly(last.Year, last.Month, 1));
+        if (last.DayNumber - first.DayNumber > 366) throw new ApiError(400, "filter", "Choose at most one year.");
+        var records = db.Rows(new Sql("SELECT *").Add(from).Add($" ORDER BY id{db.Page(500)}"));
+        Title(r.Entity, records.Select(x => x["id"]));
+        var log = db.Rows(new Sql("SELECT record_id, at, changes FROM sys_audit WHERE entity = ? AND changes LIKE ? AND record_id IN (SELECT id", r.Entity, "%\"sys_state\"%").Add(from).Add(") ORDER BY id")).ToLookup(x => (long)x["record_id"]!);
+        var (ahead, now) = (Definition.Ahead(), Definition.Moment(Definition.Now()));
+        var rows = new List<object>();
+        foreach (var record in records)
+        {
+            var steps = log[(long)record["id"]!].Select(x => (At: Definition.Moment(x["at"]), State: JsonSerializer.Deserialize<JsonElement>((string)x["changes"]!).GetProperty("sys_state")[1].GetString()))
+                .Where(x => x.State is not null).ToList();
+            var days = new Dictionary<string, int>();
+            for (var day = first; day <= last; day = day.AddDays(1))
+            {
+                var start = day.ToDateTime(TimeOnly.MinValue).AddMinutes(-ahead);
+                var end = start.AddDays(1) < now ? start.AddDays(1) : now;
+                var spent = steps.Select((x, i) => (x.State, Time: (i + 1 < steps.Count && steps[i + 1].At < end ? steps[i + 1].At : end) - (x.At > start ? x.At : start))).Where(x => x.Time > TimeSpan.Zero)
+                    .GroupBy(x => x.State!).Select(g => (State: g.Key, Time: g.Sum(x => x.Time.Ticks))).ToList();
+                if (spent.Count > 0) days[spent.MaxBy(x => x.Time).State] = days.GetValueOrDefault(spent.MaxBy(x => x.Time).State) + 1;
+            }
+            rows.AddRange(days.OrderByDescending(d => d.Value).Select(d => (object)new { group = record["id"], label = _titles[r.Entity].GetValueOrDefault((long)record["id"]!, ""), state = d.Key, value = d.Value.ToString() }));
+        }
+        return rows;
     }
 
     /// <summary>Records that wait for a decision of this person.</summary>
@@ -387,11 +626,81 @@ public sealed partial class Records(Database db, Person person)
         }
         var now = Definition.Now();
         Stamp(row, org, now);
-        if (e.Number != "") row["sys_number"] = Number(e.Number);
+        if (e.Number != "") row["sys_number"] = Number(e, row);
         if (RuleBook.Workflow(entity) is { } workflow) Place(row, workflow.Start(person.Username, now), workflow);
         var id = db.Insert(entity, ForDatabase(entity, row));
+        if (e.Creates is { } only)  // some roles make only some records, for example a departure officer only departures
+        {
+            var checks = new Checks(db, _access, Name);
+            var made = Plainly(entity, id)!;
+            var may = e.Access["create"].Any(r => (r == "*" || person.Roles.Contains(r)) && (only.GetValueOrDefault(r) is not { } conditions
+                || db.Count(new Sql($"FROM {entity} WHERE id = ? AND ", id).Add(_access.Where(entity, conditions, path => checks.Reach(entity, made, path)))) > 0));
+            if (!may) throw ApiError.Forbidden();
+        }
         Done(entity, id, "create", [], row);
         return (id, warnings);
+    }
+
+    /// <summary>A new record with the values of this one, moved to another start, with its lines. Every rule counts as for a new record. A line that is refused stays out,
+    /// and the answer says which one and why.</summary>
+    public Row Copy(string entity, long id, string start)
+    {
+        var e = Definition.Of(entity);
+        if (e.Copies is not { } copying) throw ApiError.NotFound();
+        _access.Require(e.Access["create"]);
+        return Guarded(() =>
+        {
+            var old = Values(entity, Find(entity, id, "read"));
+            if (old[copying.From] is not string was || !DateTime.TryParse(start, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var from))
+            {
+                throw ApiError.Invalid(new() { [copying.From] = "invalid" });
+            }
+            var by = from - DateTime.Parse(was, System.Globalization.CultureInfo.InvariantCulture);
+            var (made, warnings) = Insert(entity, Moved(entity, old, by));
+            var without = new List<object>();
+            foreach (var line in copying.Lines)
+            {
+                var link = Definition.Of(line).Fields.First(f => f.Value.To == entity && f.Value.Cascade).Key;
+                if (!person.Has(Definition.Of(line).Access["read"])) continue;
+                foreach (var r in db.Rows(new Sql("SELECT *").Add(Visible(line, "read")).Add($" AND {link} = ? ORDER BY id", id)))
+                {
+                    var values = Moved(line, Values(line, r), by);
+                    values[link] = JsonSerializer.SerializeToElement(made);
+                    try
+                    {
+                        db.Transaction(() =>
+                        {
+                            _access.Require(Definition.Of(line).Access["create"]);
+                            return Insert(line, values);
+                        });
+                    }
+                    catch (ApiError x)
+                    {
+                        without.Add(new { entity = line, title = Named(line, r), message = x.Message, message_ar = x.Arabic, fields = x.Fields });
+                    }
+                }
+            }
+            Audited(entity, id, "copied", new() { ["to"] = new object?[] { null, made } });
+            var item = After(entity, made, warnings);
+            item["left_out"] = without;
+            return item;
+        });
+    }
+
+    /// <summary>What a person could enter again, with the times moved.</summary>
+    private Dictionary<string, JsonElement> Moved(string entity, Row values, TimeSpan by)
+    {
+        var moved = new Dictionary<string, JsonElement>();
+        foreach (var (n, f) in Definition.Of(entity).Fields)
+        {
+            if (!_access.Writable(f) || values.GetValueOrDefault(n) is not { } v) continue;
+            if (f.Type is "date" or "datetime")
+            {
+                v = DateTime.Parse(v.ToString()!, System.Globalization.CultureInfo.InvariantCulture).Add(by).ToString(f.Type == "date" ? "yyyy-MM-dd" : "yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            moved[n] = JsonSerializer.SerializeToElement(v, Definition.Json);
+        }
+        return moved;
     }
 
     private void Stamp(Row row, long? org, string now)
@@ -403,7 +712,7 @@ public sealed partial class Records(Database db, Person person)
         row["sys_updated_by"] = person.Username;
     }
 
-    public Row Update(string entity, long id, long version, Dictionary<string, JsonElement> input) => Guarded(() =>
+    public Row Update(string entity, long id, long version, Dictionary<string, JsonElement> input) => ByPerson(() =>
     {
         var before = Values(entity, Open(entity, id, version, "update"));
         var (row, warnings) = Checked(entity, before, input, id, "update");
@@ -412,7 +721,7 @@ public sealed partial class Records(Database db, Person person)
         return After(entity, id, warnings);
     });
 
-    public void Delete(string entity, long id, long version) => Guarded(() =>
+    public void Delete(string entity, long id, long version) => ByPerson(() =>
     {
         var before = Values(entity, Open(entity, id, version, "delete"));
         Judge(entity, before, "delete");
@@ -422,6 +731,16 @@ public sealed partial class Records(Database db, Person person)
         }
         db.Run($"DELETE FROM {entity} WHERE id = ?", id);
         Done(entity, id, "delete", before, []);
+        foreach (var (n, f) in Definition.Of(entity).Fields)
+        {
+            if (f.Numbered is not { } link || before[link] is not { } whole) continue;
+            foreach (var (line, i) in db.Rows($"SELECT id, sys_version, {n} FROM {entity} WHERE {link} = ? ORDER BY {n}, id", whole).Select((x, i) => (x, i + 1L)))
+            {
+                if (Equals(line[n], i)) continue;
+                Write(db, entity, (long)line["id"]!, new Row { [n] = i, ["sys_version"] = (long)line["sys_version"]! + 1, ["sys_updated_at"] = Definition.Stored(Definition.Now()), ["sys_updated_by"] = person.Username }, (long)line["sys_version"]!);
+                Audited(entity, (long)line["id"]!, "update", new() { [n] = new object?[] { line[n], i } });
+            }
+        }
         return 0;
     });
 
@@ -458,7 +777,7 @@ public sealed partial class Records(Database db, Person person)
         db.Run(new Sql($"UPDATE {entity} SET {string.Join(", ", row.Keys.Select(n => n + " = ?"))}", [.. row.Values]).Add(" WHERE id = ? AND sys_version = ?", id, version));
 
     /// <summary>The record with the new input: every value checked, dependent lists compared, worked-out values filled in, rules asked.</summary>
-    private (Row Row, List<Reason> Warnings) Checked(string entity, Row before, Dictionary<string, JsonElement> input, long? id, string trigger)
+    private (Row Row, List<Reason> Warnings) Checked(string entity, Row before, Dictionary<string, JsonElement> input, long? id, string trigger, List<string>? step = null)
     {
         var e = Definition.Of(entity);
         var row = new Row(before);
@@ -469,7 +788,7 @@ public sealed partial class Records(Database db, Person person)
             {
                 errors[n] = "unknown";
             }
-            else if (!_access.Writable(f))
+            else if (step is null ? !_access.Writable(f) : !step.Contains(n))
             {
                 errors[n] = "not_permitted";
             }
@@ -486,12 +805,16 @@ public sealed partial class Records(Database db, Person person)
             }
         }
         if (errors.Count > 0) throw ApiError.Invalid(errors);
-        row = new Row(Hooks.BeforeSave(entity, Worked(entity, row), person));
+        foreach (var (n, f) in e.Fields)
+        {
+            if (f.Numbered is { } link && row[n] is null) row[n] = before[n] ?? (row[link] is long whole ? (long)db.Rows($"SELECT coalesce(max({n}), 0) + 1 AS v FROM {entity} WHERE {link} = ?", whole)[0]["v"]! : null);
+        }
+        row = new Row(Hooks.BeforeSave(entity, Worked(entity, Taken(entity, row, before, id is null)), person));
         var changed = e.Fields.Keys.Any(n => !Equals(row[n], before[n]));
         foreach (var (n, f) in e.Fields)
         {
             var code = Wrong(f, row[n]);
-            if (code == "" && f.Type == "reference" && row[n] is not null && (id is null || changed)) code = Choice(f, row, n, id is not null && Equals(row[n], before[n]));
+            if (code == "" && f.Type == "reference" && row[n] is not null && f.Take?.Always != true && (id is null || changed)) code = Choice(f, row, n, id is not null && Equals(row[n], before[n]));
             if (code != "") errors[n] = code;
         }
         foreach (var group in errors.Count > 0 ? [] : e.Unique.Concat(e.Fields.Where(f => f.Value.Unique).Select(f => new List<string> { f.Key })))
@@ -500,6 +823,13 @@ public sealed partial class Records(Database db, Person person)
             var q = new Sql($"FROM {entity} WHERE id <> ?", id ?? 0);
             foreach (var n in group) q.Add($" AND {n} = ?", Stored(e.Fields[n], row[n]));
             if (db.Count(q) > 0) errors[group[^1]] = "duplicate";
+        }
+        foreach (var by in Definition.All.Entities.Values.Where(x => x.NumberBy is not null && x.Fields[x.NumberBy.Link].To == entity).Select(x => x.NumberBy!.Format).Distinct())
+        {
+            // Two numbers must never be the same: not without the counter, not when it begins again each month without the year, and not with the format of another record.
+            if (row[by] is not string format || (id is not null && Equals(format, before[by]))) continue;
+            if (!NumberFormat().IsMatch(format) || !format.Contains("{number}") || (format.Contains("{month}") && !format.Contains("{year}")) || format.Length > 30) errors[by] = "number_format";
+            else if (db.Count(new Sql($"FROM {entity} WHERE id <> ? AND {by} = ?", id ?? 0, format)) > 0) errors[by] = "duplicate";
         }
         if (errors.Count > 0) throw ApiError.Invalid(errors);
         var said = Judge(entity, row, trigger);
@@ -513,9 +843,23 @@ public sealed partial class Records(Database db, Person person)
     private string Choice(Field f, Row row, string name, bool same)
     {
         var q = same ? new Sql($"SELECT * FROM {f.To} WHERE 1 = 1") : new Sql("SELECT *").Add(Visible(f.To, "read"));
-        if (!same) foreach (var c in f.Choices) q.Add(" AND ").Add(_access.Where(c)); // a choice of earlier stays valid until it is changed
+        // With offer_only the choices only shorten the list that is offered: checks refuse the others and say why.
+        if (!same && !f.OfferOnly) foreach (var c in f.Choices.Where(c => !c.Compares())) q.Add(" AND ").Add(_access.Where(f.To, c)); // a choice of earlier stays valid until it is changed; checks say in words what does not fit together
         var target = db.Rows(q.Add(" AND id = ?", row[name])).FirstOrDefault();
         return target is null ? "not_found" : f.FilterBy.Any(x => !Equals(target[x.Value], row[x.Key])) ? "dependent" : "";
+    }
+
+    /// <summary>Values that come from the record a reference leads to, such as the seats of the version of a vehicle.</summary>
+    private Row Taken(string entity, Row row, Row before, bool isNew)
+    {
+        foreach (var (n, f) in Definition.Of(entity).Fields)
+        {
+            if (f.Take is not { } take) continue;
+            var link = take.From.Split('.')[0];
+            if (take.Always ? !isNew && row[n] is not null && Equals(row[link], before[link]) : row[n] is not null) continue;
+            row[n] = Value(f, new Checks(db, _access, Name).Reach(entity, row, take.From).Value);
+        }
+        return row;
     }
 
     private static Row Worked(string entity, Row given)
@@ -526,6 +870,11 @@ public sealed partial class Records(Database db, Person person)
         {
             foreach (var (n, f) in fields)
             {
+                if (f.Compute!.Op == "minutes")
+                {
+                    row[n] = row[f.Compute.Fields[0]] is { } start && row[f.Compute.Fields[1]] is { } end ? Value(f, ((long)Math.Floor((Definition.Moment(end) - Definition.Moment(start)).TotalMinutes)).ToString()) : null;
+                    continue;
+                }
                 var parts = f.Compute!.Fields.Select(p => row[p]?.ToString()).ToList();
                 row[n] = parts.Contains(null) ? null : Value(f, Amounts.Rounded(parts.Select(p => p!).Aggregate((a, b) => Amounts.Calculate(f.Compute.Op, a, b)), f.Scale));
             }
@@ -556,6 +905,11 @@ public sealed partial class Records(Database db, Person person)
         foreach (var (name, place) in e.Sources)
         {
             var (link, field) = (place.Split('.')[0], place.Split('.')[1]);
+            if (link == "settings")
+            {
+                facts[name] = (long)Preferences.Of(db, field, 0);
+                continue;
+            }
             var to = e.Fields[link].To;
             if (!found.ContainsKey(link)) found[link] = row[link] is long id ? Plainly(to, id) : null;
             facts[name] = found[link] is { } r ? Value(Definition.Of(to).Fields[field], r[field]) : null;
@@ -563,12 +917,30 @@ public sealed partial class Records(Database db, Person person)
         return facts;
     }
 
-    private string Number(string series)
+    [GeneratedRegex(@"\A[A-Za-z0-9/_.-]*(\{(year|month|number)\}[A-Za-z0-9/_.-]*)+\z")]
+    private static partial Regex NumberFormat();
+
+    /// <summary>The next number, for example TRP-2027-00001; or by the format in the record above, for example HPT-{year}-{number}, counted for each of them.</summary>
+    private string Number(Entity e, Row row)
     {
-        var name = $"{series}-{Definition.Today()[..4]}";
+        var today = Definition.Today();
+        if (e.NumberBy is { } by)
+        {
+            var above = (long)row[by.Link]!;
+            var format = Plainly(e.Fields[by.Link].To, above)![by.Format] as string ?? "";
+            if (!NumberFormat().IsMatch(format) || !format.Contains("{number}") || format.Length > 30) throw new ApiError(422, "number_format", $"The number format \"{format}\" is not valid. An example: HPT-{{year}}-{{number}}.");
+            var period = (format.Contains("{year}") ? today[..4] : "") + (format.Contains("{month}") ? today[5..7] : "");
+            return format.Replace("{year}", today[..4]).Replace("{month}", today[5..7]).Replace("{number}", $"{Next($"{e.Number}#{above}#{period}"):000000}");
+        }
+        var name = $"{e.Number}-{today[..4]}";
+        return $"{name}-{Next(name):00000}";
+    }
+
+    private long Next(string name)
+    {
         db.InsertNew("sys_numbers", new() { ["series"] = name, ["last_number"] = 0L }, "series");
         db.Run("UPDATE sys_numbers SET last_number = last_number + 1 WHERE series = ?", name);
-        return $"{name}-{db.Row("SELECT last_number FROM sys_numbers WHERE series = ?", name)!["last_number"]:00000}";
+        return (long)db.Row("SELECT last_number FROM sys_numbers WHERE series = ?", name)!["last_number"]!;
     }
 
     // --- workflow ----------------------------------------------------------------------------------------------------------
@@ -586,46 +958,162 @@ public sealed partial class Records(Database db, Person person)
         row["sys_waiting"] = names.Count == 0 ? null : $"|{string.Join("|", names.Distinct())}|";
     }
 
-    public Row Act(string entity, long id, string action, long version, string comment, string to) => Guarded(() =>
+    /// <summary>What a step needs beside the version: a comment, another person, values for its fields, and whether employee number and code were checked.</summary>
+    public sealed record StepInput(string Comment = "", string To = "", Dictionary<string, JsonElement>? Values = null, bool Proven = false, Row? Set = null, bool Automatic = false);
+
+    /// <summary>Employee number and code are checked before the step and outside its transaction, so a wrong attempt stays counted. A step that is not possible anyway counts nothing.</summary>
+    public bool Prove(string entity, long id, string action, long version, string comment, string number, string code)
+    {
+        if (Definition.Of(entity).Steps?.GetValueOrDefault(action)?.Code != true || RuleBook.Workflow(entity) is not { } workflow) return false;
+        var r = Find(entity, id);
+        if ((long)r["sys_version"]! != version || FlowOf(r) is not { } flow || (workflow.Find(action) is not null && !Mine(entity, r, Definition.Of(entity).Workflow!.Transitions[action]))) return false;
+        try
+        {
+            workflow.Act(flow, action, person.Username, Acting(entity, action), Facts(entity, Values(entity, r)), comment, Definition.Now(), "");
+        }
+        catch (Refused)
+        {
+            return false;  // the step itself says why
+        }
+        Codes.Prove(db, person, number, code);
+        return true;
+    }
+
+    /// <summary>The roles for a step. The workflow knows the roles of the blueprint; a right that was given or taken since counts first.</summary>
+    private List<string> Acting(string entity, string action)
+    {
+        if (Definition.All.Rights is null || Definition.Of(entity).Workflow?.Transitions.GetValueOrDefault(action) is not { } way) return person.Roles;
+        return person.Has(way.Roles) ? Definition.All.Roles.Keys.ToList() : [];
+    }
+
+    public Row Act(string entity, long id, string action, long version, StepInput given) => ByPerson(() =>
     {
         var r = Find(entity, id, "read", true);
-        var workflow = RuleBook.Workflow(entity) ?? throw ApiError.NotFound();
         if ((long)r["sys_version"]! != version) throw Conflict();
         if (r["sys_reverses"] is not null) throw Closed();
-        if (action == "delegate" && db.Row("SELECT id FROM sys_users WHERE username = ? AND active = ?", to, true) is null)
+        if (Definition.Of(entity).Workflow?.Transitions.GetValueOrDefault(action) is { } way && FlowOf(r)?.Pending is null && person.Has(way.Roles) && !Mine(entity, r, way))
+        {
+            throw ApiError.Forbidden("Only the person who created this record can do this.");
+        }
+        if (Definition.Automatic(entity, action)) throw new ApiError(409, "automatic", "The application does this step itself.");
+        return After(entity, id, Step(entity, r, action, given));
+    });
+
+    /// <summary>Some roles do a step only for records that they created themselves.</summary>
+    private bool Mine(string entity, Row r, Core.Step way) =>
+        Equals(r["sys_owner"], person.Id) || Definition.Of(entity).OwnChanges is not { } own || way.Roles.Any(x => person.Roles.Contains(x) && !own.Contains(x));
+
+    private List<Reason> Step(string entity, Row r, string action, StepInput given)
+    {
+        var workflow = RuleBook.Workflow(entity) ?? throw ApiError.NotFound();
+        if (action == "delegate" && db.Row("SELECT id FROM sys_users WHERE username = ? AND active = ?", given.To, true) is null)
         {
             throw new ApiError(422, "validation", "This person does not exist.", new() { ["to"] = "not_found" });
         }
         var e = Definition.Of(entity);
-        var values = Values(entity, r);
+        var id = (long)r["id"]!;
+        var old = Values(entity, r);
+        var values = new Row(old);
+        foreach (var (n, v) in given.Set ?? []) values[n] = v;
         var now = Definition.Now();
         var flow = FlowOf(r) ?? workflow.Start(person.Username, now);
+        var option = e.Steps?.GetValueOrDefault(action);
+        // Fields of the step are read only when the step is possible at all, so the reason that matters comes first.
+        var possible = e.Workflow!.Transitions.TryGetValue(action, out var way) && flow.Pending is null && way.From.Contains(flow.State) && (given.Automatic || person.Has(way.Roles));
+        if (possible && option is not null)
+        {
+            var asked = given.Values ?? [];
+            if (asked.Count > 0 || option.Fields.Count > 0) values = Checked(entity, values, asked, id, "update", option.Fields).Row;
+            var missing = option.Required.Where(n => values[n] is null).ToDictionary(n => n, _ => "required");
+            if (missing.Count > 0) throw ApiError.Invalid(missing);
+            if (option.Opens is { } o && new Checks(db, _access, Name).Reach(entity, ForDatabase(entity, values), o.Before).Value is { } start)
+            {
+                var opens = Definition.Moved(start, -Preferences.Of(db, o.Setting, o.Minutes));
+                if (string.CompareOrdinal(Definition.Stored(now), opens) < 0) throw new ApiError(409, "too_early", $"This is possible from {Definition.Clock(opens)} on.");
+            }
+        }
         var said = workflow.Find(action) is { } step ? Judge(entity, values, action, step.Steps.Length > 0) : null;
         WorkflowRecord next;
         try
         {
-            next = workflow.Act(flow, action, person.Username, person.Roles, Facts(entity, values), comment, now, to);
+            next = workflow.Act(flow, action, person.Username, given.Automatic ? Definition.All.Roles.Keys.ToList() : Acting(entity, action), Facts(entity, values), given.Comment, now, given.To);
         }
         catch (Refused x)
         {
-            throw new ApiError(x.Code is "not_permitted" or "same_person" ? 403 : 409, x.Code, Said[x.Code]);
+            throw new ApiError(x.Code is "not_permitted" or "same_person" ? 403 : 409, x.Code, given.Automatic ? $"{e.Label} {Named(entity, r)}: {Said[x.Code]}" : Said[x.Code]);
         }
-        var set = (said?.Values ?? []).ToDictionary(x => x.Key, x => Value(e.Fields[x.Key], x.Value));
-        var before = new Row(values) { ["sys_state"] = flow.State };
-        var after = new Row(values) { ["sys_state"] = next.State };
+        if (option?.Code == true && !given.Proven) throw new ApiError(422, "wrong_code", "Enter your employee number and your authentication code.", new() { ["code"] = "required" });
+        var set = values.Where(x => !Equals(x.Value, old[x.Key])).ToDictionary(x => x.Key, x => x.Value);
+        foreach (var (n, v) in said?.Values ?? []) set[n] = Value(e.Fields[n], v);
+        if (next.State != flow.State && e.Steps?.GetValueOrDefault(flow.Pending?.Action ?? action) is { } done)
+        {
+            foreach (var n in done.Clear) set[n] = null;
+            if (done.Stamp.At is { Length: > 0 } at) set[at] = now;
+            if (done.Stamp.By is { Length: > 0 } by) set[by] = person.Username;
+            if (done.Stamp.Note is { Length: > 0 } note) set[note] = given.Comment is { Length: > 0 } said_ ? Short(said_, e.Fields[note].Length) : null;
+        }
+        var before = new Row(old) { ["sys_state"] = flow.State };
+        var after = new Row(old) { ["sys_state"] = next.State };
         foreach (var (n, v) in set) after[n] = v;
+        foreach (var (n, v) in Worked(entity, after)) if (n != "sys_state" && !Equals(after[n], v)) set[n] = after[n] = v;
         Place(set, next, workflow);
-        Store(entity, id, set, version);
-        Done(entity, id, action, before, after, comment);
-        return After(entity, id, Warnings(said));
-    });
+        Store(entity, id, set, (long)r["sys_version"]!);
+        foreach (var (child, down) in e.Steps?.GetValueOrDefault(action)?.Below ?? [])  // the same step for the lines below, where it is possible
+        {
+            var link = Definition.Of(child).Fields.First(f => f.Value.To == entity && f.Value.Cascade).Key;
+            var from = Definition.Of(child).Workflow!.Transitions[down].From;
+            foreach (var line in db.Rows($"SELECT * FROM {child} WHERE {link} = ? ORDER BY id", id))
+            {
+                if (from.Contains((string?)line["sys_state"] ?? "")) Step(child, line, down, new StepInput(given.Comment, Automatic: true));
+            }
+        }
+        Done(entity, id, action, before, after, given.Comment);
+        return Warnings(said);
+    }
+
+    private static string Short(string text, int most) => most > 0 && text.Length > most ? text[..most] : text;
+
+    private string Name(string entity, long id) => Plainly(entity, id) is { } r ? Named(entity, r) : $"#{id}";
+
+    /// <summary>Steps of the records above that this change makes, for example the departure of a trip when a station records it.</summary>
+    private void Moves(string entity, long id, string action)
+    {
+        var e = Definition.Of(entity);
+        foreach (var m in e.Moves ?? [])
+        {
+            if (m.On != action || Plainly(entity, id) is not { } line || line[m.Link] is not long above) continue;
+            Sql All(Sql from, List<Condition> conditions) => from.Add(" AND ").Add(_access.Where(entity, conditions, path => new Checks(db, _access, Name).Reach(entity, line, path)));
+            if (db.Count(All(new Sql($"FROM {entity} WHERE id = ?", id), m.When)) == 0) continue;
+            var to = e.Fields[m.Link].To;
+            var r = Plainly(to, above, true)!;
+            if (m.UnlessStates.Contains((string?)r["sys_state"] ?? "")) continue;
+            if (m.Every.Count > 0 && db.Count(All(new Sql($"FROM {entity} WHERE {m.Link} = ?", above), m.Among ?? [])) != db.Count(All(new Sql($"FROM {entity} WHERE {m.Link} = ?", above), [.. m.Among ?? [], .. m.Every]))) continue;
+            var set = m.Set.ToDictionary(x => x.Key, x => Value(e.Fields[x.Value], line[x.Value])).Where(x => !m.SetFilled || x.Value is not null).ToDictionary(x => x.Key, x => x.Value);
+            if (m.Action != "") Step(to, r, m.Action, new StepInput(Set: set, Automatic: true));
+            else Copied(to, r, set);
+        }
+    }
+
+    /// <summary>Values of a line go into the record above without a step of its workflow, for example a corrected time.</summary>
+    private void Copied(string entity, Row r, Row set)
+    {
+        var before = Values(entity, r);
+        var after = new Row(before);
+        foreach (var (n, v) in set) after[n] = v;
+        after = Worked(entity, after);
+        var errors = Definition.Of(entity).Fields.ToDictionary(f => f.Key, f => Wrong(f.Value, after[f.Key])).Where(x => x.Value != "").ToDictionary(x => x.Key, x => x.Value);
+        if (errors.Count > 0) throw ApiError.Invalid(errors);
+        if (before.All(x => Equals(x.Value, after[x.Key]))) return;
+        Store(entity, (long)r["id"]!, after, (long)r["sys_version"]!);
+        Done(entity, (long)r["id"]!, "total", before, after);
+    }
 
     private bool Reversible(string entity, Row r) =>
         Definition.Of(entity).Reversal is { } v && r["sys_state"] is string s && v.States.Contains(s) && r["sys_reverses"] is null && person.Has(v.Roles)
         && db.Row($"SELECT id FROM {entity} WHERE sys_reverses = ?", r["id"]) is null;
 
     /// <summary>Corrects a posted record by a second one with the opposite amounts. The posted record itself never changes.</summary>
-    public Row Reverse(string entity, long id, string comment) => Guarded(() =>
+    public Row Reverse(string entity, long id, string comment) => ByPerson(() =>
     {
         var r = Find(entity, id, "read", true);
         if (!Reversible(entity, r)) throw new ApiError(409, "not_reversible", "This record cannot be reversed, or it is reversed already.");
@@ -636,12 +1124,21 @@ public sealed partial class Records(Database db, Person person)
         Stamp(made, (long?)r["sys_org"], Definition.Now());
         made["sys_state"] = r["sys_state"];
         made["sys_reverses"] = id;
-        if (e.Number != "") made["sys_number"] = Number(e.Number);
+        if (e.Number != "") made["sys_number"] = Number(e, made);
         var other = db.Insert(entity, ForDatabase(entity, made));
         Done(entity, other, "reverse", [], made, comment);
         Audited(entity, id, "reversed", new() { ["by"] = new object?[] { null, other } });
         return After(entity, other);
     });
+
+    /// <summary>Only a record that waits for a decision or stands in a state with a time limit can move by itself. All others, such as the archive, stay untouched.</summary>
+    private static List<Row> Moving(Database db, string entity, Flow flow)
+    {
+        var limited = flow.States.Where(s => s.Value.Hours > 0).Select(s => (object?)s.Key).ToList();
+        var waiting = db.Rows($"SELECT id FROM {entity} WHERE sys_waiting IS NOT NULL ORDER BY id");
+        return limited.Count == 0 ? waiting
+            : [.. waiting, .. db.Rows(new Sql($"SELECT id FROM {entity} WHERE sys_waiting IS NULL AND ").Add(Access.In("sys_state", limited)).Add(" ORDER BY id"))];
+    }
 
     /// <summary>What happens when nobody acts in time: escalations, time limits, old sessions. Runs regularly.</summary>
     public static int Tick(Database db)
@@ -651,7 +1148,7 @@ public sealed partial class Records(Database db, Person person)
         {
             if (e.Workflow is null) continue;
             var workflow = RuleBook.Workflow(name)!;
-            foreach (var one in db.Rows($"SELECT id FROM {name} WHERE sys_flow IS NOT NULL ORDER BY id"))
+            foreach (var one in Moving(db, name, e.Workflow))
             {
                 count += db.Transaction(() =>
                 {
@@ -687,13 +1184,16 @@ public sealed partial class Records(Database db, Person person)
             var (old, now) = (before.GetValueOrDefault(n), after.GetValueOrDefault(n));
             if (!Equals(old, now)) changes[n] = new[] { old, now };
         }
+        if (action is not ("delete" or "total")) Inside(entity, id);
+        if (action is not ("delete" or "total")) new Checks(db, _access, Name).Run(entity, id, action, before, after);
         if (action is not ("delete" or "total")) new Bookings(db).Check(entity, id, (n, i) => Plainly(n, i) is { } r ? Named(n, r) : $"#{i}", (n, i) => May(n, i, "read"));
         Audited(entity, id, action, changes);
         foreach (var t in e.Totals)
         {
             foreach (var above in new[] { before.GetValueOrDefault(t.Link), after.GetValueOrDefault(t.Link) }.OfType<long>().Distinct()) Sum(t.Entity, above);
         }
-        foreach (var note in Definition.All.Notifications) if (note.Event == $"{entity}.{action}") Notify(note, entity, id);
+        foreach (var note in Definition.All.Notifications) if (note.Event == $"{entity}.{action}") Notify(note, entity, id, comment);
+        Moves(entity, id, action);
         Hooks.AfterSave(entity, id, action, person);
     }
 
@@ -726,17 +1226,75 @@ public sealed partial class Records(Database db, Person person)
         db.Run("INSERT INTO sys_audit (at, username, entity, record_id, action, changes) VALUES (?, ?, ?, ?, ?, ?)", Definition.Stored(Definition.Now()), person.Username, entity, id, action,
             JsonSerializer.Serialize(changes, Definition.Json));
 
-    /// <summary>Everybody who has one of the roles and may see the record gets the message.</summary>
-    private void Notify(Note note, string entity, long id)
+    /// <summary>Everybody who has one of the roles, or is named in the record, and may see it gets the message.</summary>
+    private void Notify(Note note, string entity, long id, string comment = "")
     {
-        foreach (var u in db.Rows("SELECT id FROM sys_users WHERE active = ?", true))
+        var row = Plainly(entity, id);
+        if (row is null) return;
+        var checks = new Checks(db, _access, Name);
+        var (named, owner) = (new HashSet<string>(StringComparer.OrdinalIgnoreCase), (object?)null);
+        foreach (var who in note.People ?? [])
         {
-            var other = Person.Load(db, (long)u["id"]!);
-            if (other is null || other.Id == person.Id || !other.Has(note.Roles) || !new Records(db, other).May(entity, id, "read")) continue;
-            db.Run("INSERT INTO sys_notes (member, at, entity, record_id, message, message_ar, seen) VALUES (?, ?, ?, ?, ?, ?, ?)", other.Id, Definition.Stored(Definition.Now()), entity, id,
-                note.Text, note.TextAr, false);
+            if (who.Creator) owner = row["sys_owner"];
+            else if (who.Via?.Split('.') is [var child, var link]) foreach (var line in db.Rows($"SELECT * FROM {child} WHERE {link} = ?", id)) named.Add(checks.Reach(child, line, who.Field).Value as string ?? "");
+            else named.Add(checks.Reach(entity, row, who.Field).Value as string ?? "");
+        }
+        foreach (var u in db.Rows("SELECT id, username FROM sys_users WHERE active = ?", true))
+        {
+            var (to, meant) = ((long)u["id"]!, Equals(u["id"], owner) || named.Contains((string)u["username"]!));
+            if (to == person.Id || (!meant && note.Roles.Count == 0)) continue;
+            var other = Person.Load(db, to);
+            if (other is null || !(meant || other.Has(note.Roles)) || !new Records(db, other).May(entity, id, "read")) continue;
+            db.Run("INSERT INTO sys_notes (member, at, entity, record_id, message, message_ar, seen) VALUES (?, ?, ?, ?, ?, ?, ?)", to, Definition.Stored(Definition.Now()), entity, id,
+                checks.Said(entity, row, note.Text, comment), checks.Said(entity, row, note.TextAr, comment, true), false);
         }
     }
+
+    // --- alerts ------------------------------------------------------------------------------------------------------------
+    /// <summary>Opens an alert for each record that meets its conditions, once, and closes it when they no longer hold. Runs every minute.</summary>
+    public static int Watch(Database db)
+    {
+        var count = 0;
+        var nobody = new Person(0, "system", "system", false, false, null, [], [], []);
+        var records = new Records(db, nobody);
+        foreach (var a in Definition.All.Alerts ?? [])
+        {
+            var due = db.Rows(new Sql($"SELECT id FROM {a.Entity} WHERE ").Add(records._access.Where(a.Entity, a.Where))).Select(r => (long)r["id"]!).ToHashSet();
+            var open = db.Rows("SELECT record_id FROM sys_alerts WHERE name = ? AND closed_at IS NULL", a.Key).Select(r => (long)r["record_id"]!).ToHashSet();
+            var now = Definition.Stored(Definition.Now());
+            foreach (var id in due.Except(open).Order())
+            {
+                count += db.Transaction(() =>
+                {
+                    if (!db.InsertNew("sys_alerts", new() { ["name"] = a.Key, ["record_id"] = id, ["opened_at"] = now, ["closed_at"] = null }, "name", "record_id")
+                        && db.Run("UPDATE sys_alerts SET opened_at = ?, closed_at = NULL WHERE name = ? AND record_id = ? AND closed_at IS NOT NULL", now, a.Key, id) == 0) return 0;
+                    records.Notify(new Note("", a.Roles, a.Text, a.TextAr, a.People), a.Entity, id);
+                    return 1;
+                });
+            }
+            foreach (var id in open.Except(due)) count += db.Run("UPDATE sys_alerts SET closed_at = ? WHERE name = ? AND record_id = ? AND closed_at IS NULL", now, a.Key, id);
+        }
+        return count;
+    }
+
+    /// <summary>The open alerts about records that this person may see.</summary>
+    public List<object> Alerts()
+    {
+        var found = new List<object>();
+        foreach (var a in Definition.All.Alerts ?? [])
+        {
+            if (!person.Has(a.Roles)) continue;
+            foreach (var r in db.Rows(new Sql($"SELECT t.*, w.opened_at AS sys_opened FROM {a.Entity} t JOIN sys_alerts w ON w.record_id = t.id AND w.name = ? AND w.closed_at IS NULL WHERE t.id IN (SELECT id FROM {a.Entity} WHERE ", a.Key)
+                         .Add(_access.Limit(a.Entity, "read")).Add(")").Add($" ORDER BY w.opened_at DESC, t.id{db.Page(100)}")))
+            {
+                found.Add(new { key = a.Key, label = a.Label, label_ar = a.LabelAr, entity = a.Entity, id = r["id"], title = Named(a.Entity, r), since = Definition.Iso(r["sys_opened"]) });
+            }
+        }
+        return found;
+    }
+
+    /// <summary>Changing, deleting and deciding belong to people. The assistant only makes new records.</summary>
+    private T ByPerson<T>(Func<T> job) => person.Assistant ? throw ApiError.ForPeople() : Guarded(job);
 
     private T Guarded<T>(Func<T> job)
     {
@@ -761,7 +1319,7 @@ public sealed partial class Records(Database db, Person person)
         var names = e.Fields.Where(f => _access.Readable(f.Value)).Select(f => f.Key).ToList();
         IEnumerable<object?> Start(object? id, object? number, object? state) => new[] { (true, id), (e.Number != "", number), (e.Workflow is not null, state) }.Where(x => x.Item1).Select(x => x.Item2);
         var text = new System.Text.StringBuilder(Csv.Line(Start("id", "number", "state").Concat(names)));
-        foreach (var part in db.Rows(new Sql("SELECT *").Add(Asked(entity, ask)).Add(Order(entity, ask)).Add(db.Page(50000))).Chunk(500))
+        foreach (var part in db.Rows(new Sql("SELECT *").Add(Asked(entity, ask, false)).Add(Order(entity, ask)).Add(db.Page(50000))).Chunk(500))
         {
             foreach (var r in Shown(entity, [.. part]))
             {
@@ -771,6 +1329,102 @@ public sealed partial class Records(Database db, Person person)
         }
         Audited(entity, null, "export", []);
         return text.ToString();
+    }
+
+    private const int Most = 50000;
+
+    /// <summary>The rows, columns and order of the screen as a table for a file, within the same limits.</summary>
+    public Table TableOf(string entity, Ask ask, List<string> columns, bool arabic, string report)
+    {
+        var e = Definition.Of(entity);
+        var from = Asked(entity, ask, false);
+        var total = db.Count(from);
+        if (total > Most) throw new ApiError(422, "too_many", $"The table has more than {Most} rows. Use a filter.");
+        var names = columns.Count > 0 ? columns.Distinct().ToList() : e.Screen.Columns.Where(n => _access.Readable(e.Fields[n])).ToList();
+        if (names.Any(n => !e.Fields.TryGetValue(n, out var f) || !_access.Readable(f))) throw ApiError.Forbidden("You may not see a field of this report.");
+        string Label(string english, string other) => arabic && other != "" ? other : english;
+        string State(object? s) => s is string { Length: > 0 } key ? e.Workflow!.States.TryGetValue(key, out var known) ? Label(known.Label, known.LabelAr) : key : "";
+        var about = new List<string>();
+        foreach (var c in ask.Filter)
+        {
+            string Part(string n) => c.TryGetProperty(n, out var p) ? p.ValueKind == JsonValueKind.Array ? string.Join(", ", p.EnumerateArray().Select(x => Definition.Plain(x))) : Definition.Plain(p)?.ToString() ?? "" : "";
+            var f = e.Fields.GetValueOrDefault(Part("field"));
+            var value = Part("value");
+            if (f?.Type == "reference" && long.TryParse(value, out var to)) value = Name(f.To, to);
+            else if (f is null) value = string.Join(", ", value.Split(", ").Select(State));
+            else if (f.Type == "datetime" && value != "") value = Definition.Clock(value);
+            about.Add($"{(f is null ? Label("State", "الحالة") : Label(f.Label, f.LabelAr))} {Part("op").Replace("is_not_empty", "≠ –").Replace("is_empty", "= –").Replace("contains", "~")} {value}".TrimEnd());
+        }
+        if (ask.Text.Trim() != "") about.Add($"{Label("Search", "بحث")}: {ask.Text.Trim()}");
+        var rows = new List<object?[]>();
+        foreach (var part in db.Rows(new Sql("SELECT *").Add(from).Add(Order(entity, ask)).Add(db.Page(Most))).Chunk(500))
+        {
+            foreach (var r in Shown(entity, [.. part]))
+            {
+                var (values, labels) = ((Row)r["values"]!, (Row)r["labels"]!);
+                rows.Add([.. e.Number != "" ? new[] { r["number"] } : [], .. names.Select(n => Cell(e.Fields[n], values[n], labels.GetValueOrDefault(n), arabic)), .. e.Workflow is not null ? new object?[] { State(r["state"]) } : []]);
+            }
+        }
+        var title = report != "" && Definition.All.Reports.TryGetValue(report, out var known) ? Label(known.Label, known.LabelAr) : Label(e.Plural, e.PluralAr);
+        var made = Made(title, about, rows.Count, arabic,
+            [.. e.Number != "" ? new[] { new Column(Label("Number", "الرقم"), "text") } : [], .. names.Select(n => new Column(Label(e.Fields[n].Label, e.Fields[n].LabelAr), KindOf(e.Fields[n]), e.Fields[n].Scale)),
+                .. e.Workflow is not null ? new[] { new Column(Label("State", "الحالة"), "text") } : []], rows);
+        Audited(entity, null, "export", new() { ["report"] = new object?[] { null, title }, ["filter"] = new object?[] { null, string.Join("; ", about) }, ["rows"] = new object?[] { null, rows.Count } });
+        return made;
+    }
+
+    /// <summary>A worked-out report as a table for a file.</summary>
+    public Table TableOf(string key, bool arabic, Dictionary<string, JsonElement> scope)
+    {
+        var r = Known(key);
+        if (r.Chart == "list") return TableOf(r.Entity, new Ask([], "", r.Sort ?? "", r.Descending ? "desc" : "asc", 0, 0, new Behind(key, "", scope)), r.Columns ?? [], arabic, key);
+        var got = JsonSerializer.SerializeToElement(Report(key, scope), Definition.Json).GetProperty("rows").EnumerateArray().ToList();
+        var e = Definition.Of(r.Entity);
+        string Label(string english, string other) => arabic && other != "" ? other : english;
+        var f = r.By is null ? e.Fields.GetValueOrDefault(r.GroupBy) : null;
+        var scale = r.Measure is "count" or "days" ? 0 : r.Measure == "average" ? 2 : e.Fields[r.Field].Scale;
+        if (r.Measure == "days")
+        {
+            var states = e.Workflow!.States;
+            var days = got.Select(x => new object?[] { x.GetProperty("label").GetString(), states.TryGetValue(x.GetProperty("state").GetString()!, out var s) ? Label(s.Label, s.LabelAr) : x.GetProperty("state").GetString(), x.GetProperty("value").GetString() }).ToList();
+            Audited(r.Entity, null, "export", new() { ["report"] = new object?[] { null, key }, ["rows"] = new object?[] { null, days.Count } });
+            return Made(Label(r.Label, r.LabelAr), [], days.Count, arabic, [new Column(Label(e.Label, e.LabelAr), "text"), new Column(Label("State", "الحالة"), "text"), new Column(Label("Days", "الأيام"), "number")], days);
+        }
+        object? Group(JsonElement x)
+        {
+            var group = Definition.Plain(x.GetProperty("group"));
+            if (r.GroupBy == "sys_state" && group is string s && e.Workflow!.States.TryGetValue(s, out var state)) return Label(state.Label, state.LabelAr);
+            return f is null || f.Type == "reference" ? x.GetProperty("label").GetString() : Cell(f, Value(f, group), null, arabic);
+        }
+        var rows = got.Select(x => new[] { Group(x), x.GetProperty("value").GetString() }).ToList();
+        Audited(r.Entity, null, "export", new() { ["report"] = new object?[] { null, key }, ["rows"] = new object?[] { null, rows.Count } });
+        return Made(Label(r.Label, r.LabelAr), [], rows.Count, arabic,
+            [new Column(r.By is not null ? Label(e.Fields[r.GroupBy].Label, e.Fields[r.GroupBy].LabelAr) : f is null ? Label(r.GroupBy == "" ? "Total" : "State", r.GroupBy == "" ? "المجموع" : "الحالة") : Label(f.Label, f.LabelAr), f is null ? "text" : KindOf(f), f?.Scale ?? 0),
+                new Column(r.Field == "" ? Label("Number", "العدد") : Label(e.Fields[r.Field].Label, e.Fields[r.Field].LabelAr), "number", scale)], rows);
+    }
+
+    private Table Made(string title, List<string> about, int count, bool arabic, List<Column> columns, List<object?[]> rows)
+    {
+        // Totals of the amounts stand below the table, as on the screen the number of rows does.
+        var now = $"{Definition.Clock(Definition.Now())} · {person.Name}";
+        return new Table(title, [(arabic ? "أُنشئ: " : "Made: ") + now, .. about.Count > 0 ? [(arabic ? "التصفية: " : "Filter: ") + string.Join("; ", about)] : Array.Empty<string>(),
+            (arabic ? "عدد الصفوف: " : "Rows: ") + count], columns, rows, arabic);
+    }
+
+    private static string KindOf(Field f) => f.Values.Count > 0 ? "text" : f.Type switch { "integer" or "decimal" => "number", "date" or "datetime" => f.Type, _ => "text" };
+
+    private static object? Cell(Field f, object? v, object? label, bool arabic)
+    {
+        if (v is null) return null;
+        if (f.Values.FirstOrDefault(x => v.Equals(Value(f, Definition.Plain(x.Value)))) is { } choice) return arabic && choice.LabelAr != "" ? choice.LabelAr : choice.Label;
+        return f.Type switch
+        {
+            "reference" => label,
+            "boolean" => (bool)v ? arabic ? "نعم" : "Yes" : arabic ? "لا" : "No",
+            "date" => DateTime.ParseExact(v.ToString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            "datetime" => TimeZoneInfo.ConvertTimeFromUtc(Definition.Moment(v), TimeZoneInfo.FindSystemTimeZoneById(Definition.All.Timezone)),
+            _ => v.ToString(),
+        };
     }
 
     private sealed class Undo : Exception;
@@ -830,10 +1484,17 @@ public sealed partial class Records(Database db, Person person)
     public List<object> Files(string entity, long id)
     {
         Find(entity, id);
+        MayFiles(entity);
         return db.Rows("SELECT * FROM sys_files WHERE entity = ? AND record_id = ? ORDER BY name, version DESC", entity, id).Select(f => (object)new
         {
             id = f["id"], name = f["name"], version = f["version"], bytes = f["bytes"], sha256 = f["sha256"], username = f["username"], at = Definition.Iso(f["at"]),
         }).ToList();
+    }
+
+    /// <summary>The files of a record can be for fewer people than the record itself.</summary>
+    private void MayFiles(string entity)
+    {
+        if (Definition.Of(entity).AttachmentRoles is { } roles) _access.Require(roles);
     }
 
     /// <summary>A file with the same name becomes the next version; the earlier ones stay.</summary>
@@ -841,6 +1502,7 @@ public sealed partial class Records(Database db, Person person)
     {
         Find(entity, id, "update", true);
         if (!Definition.Of(entity).Attachments) throw ApiError.NotFound();
+        MayFiles(entity);
         Attachments.Check(name, content);
         var hash = Attachments.Keep(db.Settings, content);
         var version = 1 + (long)(db.Row("SELECT max(version) AS v FROM sys_files WHERE entity = ? AND record_id = ? AND name = ?", entity, id, name)!["v"] ?? 0L);
@@ -853,6 +1515,7 @@ public sealed partial class Records(Database db, Person person)
     public (string Name, byte[] Content) FileOf(string entity, long id, long file)
     {
         Find(entity, id);
+        MayFiles(entity);
         var f = db.Row("SELECT * FROM sys_files WHERE id = ? AND entity = ? AND record_id = ?", file, entity, id) ?? throw ApiError.NotFound();
         return ((string)f["name"]!, Attachments.Read(db.Settings, (string)f["sha256"]!));
     }

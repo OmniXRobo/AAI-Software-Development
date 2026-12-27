@@ -29,6 +29,9 @@ final class Records
     /** @var array<string, array<int, string>> */
     private array $titles = [];
 
+    /** @var array<string, string> the names of records that are part of another title */
+    private array $parts = [];
+
     public function __construct(private Person $person)
     {
         $this->access = new Access($person);
@@ -230,11 +233,19 @@ final class Records
     }
 
     /** @param array<string, mixed> $e */
-    private function named(array $e, Model $r): string
+    private function named(array $e, Model $r, bool $deep = true): string
     {
         $parts = $e['number'] ? [$r->sys_number] : [];
         foreach ($e['title'] as $n) {
-            $parts[] = $this->access->readable($e['fields'][$n]) ? (string) $r->getAttribute($n) : '';
+            [$f, $v] = [$e['fields'][$n], (string) $r->getAttribute($n)];
+            if (!$this->access->readable($f)) {
+                continue;
+            }
+            // A reference gives the name of its record, but not again of those behind it.
+            if ($f['type'] === 'reference' && $v !== '') {
+                $v = !$deep ? '' : $this->parts["{$f['to']} $v"] ??= ($to = self::model($f['to'])->whereKey((int) $v)->first()) ? $this->named(Definition::entity($f['to']), $to, false) : '';
+            }
+            $parts[] = $v;
         }
         return implode(' ', array_filter($parts)) ?: '#' . $r->id;
     }
@@ -322,6 +333,9 @@ final class Records
         if (trim($text) !== '') {
             $q->where(function (Builder $any) use ($to, $text): void {
                 $any->whereRaw('1 = 0');
+                if ($to['number']) {
+                    Query::contains($any, 'sys_number', trim($text), 'or');
+                }
                 foreach ($to['title'] as $n) {
                     if ($to['fields'][$n]['type'] === 'text' && $this->access->readable($to['fields'][$n])) {
                         Query::contains($any, $n, trim($text), 'or');
@@ -778,7 +792,9 @@ final class Records
             if (!$e['workflow']) {
                 continue;
             }
-            foreach (self::model($name)->whereNotNull('sys_flow')->orderBy('id')->pluck('id') as $id) {
+            // Only a record that waits for a decision or stands in a state with a time limit can move by itself.
+            $limited = array_keys(array_filter($e['workflow']['states'], fn (array $s): bool => $s['hours'] > 0));
+            foreach (self::model($name)->where(fn ($q) => $q->whereNotNull('sys_waiting')->orWhereIn('sys_state', $limited))->orderBy('id')->pluck('id') as $id) {
                 $count += Definition::transaction(function () use ($name, $id, $now): int {
                     $row = self::model($name)->where('id', $id)->lockForUpdate()->first();
                     if (!$row) {

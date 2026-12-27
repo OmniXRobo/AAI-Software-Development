@@ -43,6 +43,10 @@ test('the administrator adds a unit and a person who has every role', async ({ p
   await box.getByLabel('Unit').selectOption({ label: `C-${mark} Head office` })
   await box.getByLabel('Password').fill('First-password-9876')
   for (const role of await box.getByRole('group', { name: 'Roles' }).getByRole('checkbox').all()) await role.check()
+  for (const kind of await box.locator('fieldset.limit').all()) { // the first choice is "all"
+    const all = kind.getByRole('checkbox').first()
+    if (!(await all.isChecked())) await all.check()
+  }
   await clean(page, 'person form')
   await box.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('button', { name: KEEPER.name })).toBeVisible()

@@ -204,8 +204,26 @@ public sealed class Database(Settings settings) : IDisposable
     public string Page(long size, long skip = 0) =>
         settings.Engine == Engine.SqlServer ? $" OFFSET {skip} ROWS FETCH NEXT {size} ROWS ONLY" : $" LIMIT {size}{(skip > 0 ? $" OFFSET {skip}" : "")}";
 
+    /// <summary>A text in small letters for a search. SQL Server compares it by its characters, which takes less than half the time of a comparison by language.</summary>
+    public string Lowered(string column) => settings.Engine == Engine.SqlServer ? $"lower({column}) COLLATE Latin1_General_100_BIN2" : $"lower({column})";
+
+    /// <summary>The same with the first place as a value, so that the database plans the question once for all pages.</summary>
+    public Sql Part(long size, long skip) => settings.Engine == Engine.SqlServer ? new Sql($" OFFSET ? ROWS FETCH NEXT {size} ROWS ONLY", skip) : new Sql(Page(size, skip));
+
     /// <summary>SQL Server gives the average of whole numbers without its decimal places.</summary>
     public string Average(string column) => settings.Engine == Engine.SqlServer ? $"avg(CAST({column} AS DECIMAL(38, 6)))" : $"avg({column})";
+
+    /// <summary>The first letters of a time or a date as text, 10 for the day and 7 for the month, on a clock that is ahead of UTC by some minutes.</summary>
+    public string Day(string column, int ahead, int length) => settings.Engine switch
+    {
+        Engine.SqlServer => $"CONVERT(varchar({length}), {(ahead == 0 ? column : $"DATEADD(minute, {ahead}, {column})")}, 23)",
+        Engine.Sqlite => $"strftime('{(length == 7 ? "%Y-%m" : "%Y-%m-%d")}', {column}, '{ahead} minutes')",
+        _ => $"to_char({column} + interval '{ahead} minutes', '{(length == 7 ? "YYYY-MM" : "YYYY-MM-DD")}')",
+    };
+
+    /// <summary>The day or the month to group by or to compare with a day. SQL Server groups by a date five times as fast as by its text.</summary>
+    public string Dated(string column, int ahead, int length) => settings.Engine != Engine.SqlServer ? Day(column, ahead, length)
+        : length == 7 ? $"EOMONTH(DATEADD(minute, {ahead}, {column}))" : $"CAST({(ahead == 0 ? column : $"DATEADD(minute, {ahead}, {column})")} AS date)";
 
     /// <summary>All or nothing. Inside another transaction it is a part of it that can fail alone.</summary>
     public T Transaction<T>(Func<T> job)
@@ -266,12 +284,13 @@ public sealed class Database(Settings settings) : IDisposable
         for (var step = 1; ; step++)
         {
             var file = Path.Combine(AppContext.BaseDirectory, "database", $"{step:0000}.{kind}.sql");
-            if (!File.Exists(file)) return;
+            if (!File.Exists(file)) break;
             var statements = File.ReadAllText(file).Replace("\r\n", "\n").Split(";\n\n");
             Transaction(() =>
             {
                 if (InsertNew("sys_migrations", new() { ["step"] = (long)step, ["done_at"] = Definition.Now() }, "step"))
                 {
+                    if (settings.Engine == Engine.SqlServer) Quick(false); // columns can change only without these indexes
                     foreach (var text in statements.Where(s => !string.IsNullOrWhiteSpace(s)))
                     {
                         using var command = Connection().CreateCommand();
@@ -283,7 +302,73 @@ public sealed class Database(Settings settings) : IDisposable
                 return 0;
             });
         }
+        if (settings.Engine == Engine.SqlServer) Quick(true);
     }
+
+    /// <summary>Indexes that keep SQL Server quick with many records: by columns for the tables of the reports, only the waiting records for the tasks of a person,
+    /// and the texts of a record in one narrow place for a search. A new step of the database takes them away first, and the start of the application makes them again.</summary>
+    private void Quick(bool make)
+    {
+        var reported = Definition.All.Reports.Values.Select(r => r.Entity).ToHashSet();
+        foreach (var (table, e) in Definition.All.Entities)
+        {
+            var texts = Texts(e);
+            if (reported.Contains(table))
+            {
+                var columns = Rows("SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(?) AND max_length <> -1 AND is_computed = 0", table).Select(r => (string)r["name"]!);
+                Index($"cs_{table}", $"CREATE NONCLUSTERED COLUMNSTORE INDEX cs_{table} ON {table} ({string.Join(", ", columns)})");
+            }
+            if (e.Workflow is not null) Index($"wait_{table}", $"CREATE INDEX wait_{table} ON {table} (id) INCLUDE (sys_waiting) WHERE sys_waiting IS NOT NULL");
+            if (texts.Count == 0) continue;
+            var there = Rows("SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(?) AND name = 'sys_search'", table).Count > 0;
+            if (make && !there) Run($"ALTER TABLE {table} ADD sys_search AS {string.Join(" + nchar(31) + ", texts.Select(n => $"lower(coalesce({n}, N'')) COLLATE Latin1_General_100_BIN2"))}");
+            Index($"find_{table}", $"CREATE INDEX find_{table} ON {table} (id) INCLUDE (sys_search)");
+            if (!make && there) Run($"ALTER TABLE {table} DROP COLUMN sys_search");
+
+            void Index(string name, string create)
+            {
+                var found = Rows("SELECT name FROM sys.indexes WHERE object_id = OBJECT_ID(?) AND name = ?", table, name).Count > 0;
+                if (found && !make) Run($"DROP INDEX {name} ON {table}");
+                if (!found && make) Run(create);
+            }
+        }
+    }
+
+    private static List<string> Texts(Entity e) => [.. e.Fields.Where(f => f.Value.Type == "text").Select(f => f.Key), .. e.Number == "" ? Array.Empty<string>() : ["sys_number"]];
+
+    /// <summary>New records stand in rows inside the index by columns until there are a million of them. Once a day they move into columns, while people keep working.</summary>
+    public void Tidy()
+    {
+        if (settings.Engine != Engine.SqlServer) return;
+        foreach (var table in Definition.All.Reports.Values.Select(r => r.Entity).Distinct()) Run($"ALTER INDEX cs_{table} ON {table} REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON)");
+    }
+
+    /// <summary>A table for a list or a report. SQL Server reads it from the index by columns where it has one.</summary>
+    public string ByColumns(string entity) =>
+        settings.Engine == Engine.SqlServer && Definition.All.Reports.Values.Any(r => r.Entity == entity) ? $"{entity} WITH (INDEX(cs_{entity}))" : entity;
+
+    /// <summary>The rows of a question that may touch a whole table, for a list or a report. With many people at work one processor for each question gives everyone
+    /// the earlier answer, and joins by hash do not look up the records one by one.</summary>
+    public List<Dictionary<string, object?>> Wide(Sql q)
+    {
+#if SQLSERVER
+        if (settings.Engine != Engine.SqlServer) return Rows(q);
+        try
+        {
+            return Rows(new Sql("").Add(q).Add(" OPTION (HASH JOIN, MAXDOP 1)"));
+        }
+        catch (SqlException e) when (e.Number == 8622) // these joins are not possible for this question
+        {
+            return Rows(q);
+        }
+#else
+        return Rows(q);
+#endif
+    }
+
+    /// <summary>The records that have the text in any field, read from the narrow index. Null where the database has no such index.</summary>
+    public Sql? Anywhere(string entity, string pattern) => settings.Engine == Engine.SqlServer && Texts(Definition.Of(entity)).Count > 0
+        ? new Sql($" AND id IN (SELECT id FROM {entity} WITH (INDEX(find_{entity})) WHERE sys_search LIKE ? ESCAPE '!')", pattern) : null;
 
     public void Dispose() => _open?.Dispose();
 }

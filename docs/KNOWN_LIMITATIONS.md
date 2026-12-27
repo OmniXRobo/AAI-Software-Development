@@ -3,6 +3,9 @@
 ## After version 2.1.0
 
 * SQL Server is generated only with ASP.NET Core, and was tested with SQL Server 2022 on Linux and .NET 10. Windows sign-in to SQL Server is written but was not tested.
+* Settings, authentication codes, checks in other tables, steps that move the record above, own number formats, list reports and PDF files are generated only with ASP.NET Core and are written in the blueprint, not in the Application Designer. When a field is renamed there, paths such as `trip.vehicle` do not follow; the check of the blueprint names them.
+* The offline .NET package does not hold the libraries for PDF files (SkiaSharp, HarfBuzz) yet. PDF export was tested on Linux, not on Windows.
+* Limiting people to chosen records (`data_limits`) is generated only with ASP.NET Core and is written in the blueprint, not in the Application Designer. A substitute gets the roles of the other person, not the data limits. Names of records outside the limits can still be read where a visible record refers to them.
 * Refusing overlapping bookings (`bookings` in the blueprint) is generated only with ASP.NET Core. The Application Designer has no form for it yet; it is written in the blueprint. It was tested on SQLite and SQL Server 2022, not on PostgreSQL.
 * The offline .NET package (`tools/dotnet_packages.lock`) does not hold Microsoft.Data.SqlClient 7.1 and its parts yet, and holds the .NET 8 SDK. A computer without internet cannot build an
   application for SQL Server until that package is made again.

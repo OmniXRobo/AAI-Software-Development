@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, intention, type Refusal } from './api'
+import { api, intention, query, type Refusal } from './api'
 import { Grid, recordTitle, START } from './grid'
 import { dependents, Input } from './inputs'
 import { hiddenFields, layoutOf, sectionLook } from './layout'
 import { tone } from './look'
 import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, Tabs, useLoaded, useWork } from './parts'
 import { go, holdPage } from './route'
-import { useApp } from './text'
+import { localTime, useApp, utcTime } from './text'
 import type { Ask, Detail, Entity, Value, Values } from './types'
 
 /** The sections with the fields that are there for these values, and how the designer arranged them. */
@@ -18,9 +18,15 @@ const shown = (name: string, e: Entity, values: Values, writing: boolean) => {
 export function NewPage({ entity, at }: { entity: string; at: URL }) {
   const { meta, text, tell } = useApp()
   const e = meta.entities[entity]!
-  const given = Object.fromEntries([...at.searchParams].filter(([n, v]) => e.fields[n]?.type === 'reference' && /^\d+$/.test(v)).map(([n, v]) => [n, Number(v)]))
-  const above = Object.entries(given)[0]
-  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, given[n] ?? f.default ?? (f.required && ['switch', 'checkbox'].includes(layoutOf(entity).fields[n]?.widget ?? '') ? false : null)]))
+  const known = (n: string, type: string) => e.fields[n]?.type === type
+  const given = Object.fromEntries([...at.searchParams].filter(([n, v]) => known(n, 'reference') && /^\d+$/.test(v)).map(([n, v]) => [n, Number(v)]))
+  // The assistant fills in the form with everything it has understood; then there is no record above to go back to.
+  const filled = at.searchParams.has('filled')
+  const more: Values = !filled ? {} : Object.fromEntries([...at.searchParams].filter(([n, v]) => (known(n, 'integer') && /^\d+$/.test(v)) || (known(n, 'datetime') && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(v)))
+    .map(([n, v]) => [n, known(n, 'integer') ? Number(v) : v]))
+  const watch = filled && at.searchParams.has('watch') && meta.assistant?.use ? { ...given, ...more } : undefined
+  const above = filled ? undefined : Object.entries(given)[0]
+  const start: Values = Object.fromEntries(Object.entries(e.fields).filter(([, f]) => f.writable).map(([n, f]) => [n, (watch ? undefined : given[n] ?? more[n]) ?? f.default ?? (f.required && ['switch', 'checkbox'].includes(layoutOf(entity).fields[n]?.widget ?? '') ? false : null)]))
   const names = useLoaded(async () => Object.fromEntries(await Promise.all(Object.entries(given).map(async ([n, id]) => {
     const to = e.fields[n]!.to
     return [n, recordTitle(meta.entities[to]!, await api<Detail>('GET', `records/${to}/${id}`), text)]
@@ -29,7 +35,7 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
     <>
       <Head title={`${text.say('add')}: ${text.label(e)}`} crumbs={[['/', text.say('home')], [`/e/${entity}`, text.plural(e)]]} />
       <Loaded of={names}>{labels => (
-        <Form entity={entity} fresh start={start} labels={labels} onCancel={() => go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}`)}
+        <Form entity={entity} fresh start={start} labels={labels} watch={watch} onCancel={() => go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}`)}
           save={async (values, key) => {
             const made = await api<Detail>('POST', `records/${entity}`, { values }, key)
             holdPage(null)
@@ -42,13 +48,13 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
 }
 
 /** The form of a record. Of an existing record it sends only what was changed. */
-export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
-  entity: string; id?: number; fresh?: boolean; start: Values; labels: Record<string, string>; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
+export function Form({ entity, id, fresh, start, labels, watch, save, onCancel }: {
+  entity: string; id?: number; fresh?: boolean; start: Values; labels: Record<string, string>; watch?: Values; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
 }) {
   const { meta, text } = useApp()
   const e = meta.entities[entity]!
   const [values, setValues] = useState(start)
-  const [names, setNames] = useState(labels)
+  const [names, setNames] = useState(watch ? {} : labels)
   const [emptied, setEmptied] = useState<string[]>([])
   const [key, setKey] = useState(intention)
   const work = useWork()
@@ -63,6 +69,7 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
     }
   }, [dirty, text])
   const change = (name: string, value: Value, label = '') => {
+    guide.stop() // whoever types takes over
     const gone = dependents(e, name).filter(n => values[n] !== null && values[n] !== undefined)
     setValues({ ...values, [name]: value === '' ? null : value, ...Object.fromEntries(gone.map(n => [n, null])) })
     setNames({ ...names, [name]: label })
@@ -77,6 +84,11 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
   const mode = e.screen.sections.length < 2 || !all.length ? 'page' : plan === 'steps' && !fresh ? 'tabs' : plan
   const [open, setOpen] = useState('')
   const at = Math.max(0, all.findIndex(s => s.at === open))
+  const guide = useGuide(entity, watch, n => setOpen(shown(entity, e, { ...values, ...watch }, true).find(s => s.fields.includes(n))?.at ?? ''), n => {
+    setValues(now => ({ ...now, [n]: watch![n]! }))
+    setNames(now => ({ ...now, [n]: labels[n] ?? '' }))
+    setKey(intention())
+  })
   const title = (s: (typeof all)[number]) => (text.language === 'ar' ? s.title_ar : s.title) || text.say('details')
   const faulty = (s: (typeof all)[number]) => s.fields.some(n => wrong[n])
   useEffect(() => { // the first part with a mistake opens, so nobody has to look for it
@@ -92,6 +104,7 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
   return (
     <form noValidate className="stack" onSubmit={s => {
       s.preventDefault()
+      if (guide.now) return
       if (!last) return forward()
       setMissing({})
       const hidden = hiddenFields(entity, e, values)
@@ -99,13 +112,15 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
       void work.run(() => save(Object.fromEntries(sent.filter(([n, v]) => e.fields[n]?.writable && (fresh ? v !== null : v !== start[n]))), key))
     }}>
       <Wrong error={work.error} entity={e} />
+      {watch && <div className="banner"><Icon name="info" /><div className="row"><p role="status" className="grow">{guide.now ? text.say('guide_now', { n: text.label(e.fields[guide.now]!), m: guide.at + 1, k: guide.of })
+        : text.say(guide.at < guide.of ? 'guide_stopped' : 'guide_done', { n: guide.at, m: guide.of })}</p>{guide.now && <button type="button" className="btn" onClick={guide.stop}>{text.say('stop')}</button>}</div></div>}
       {mode === 'tabs' && <Tabs name="part" now={all[at]!.at} onPick={setOpen} tabs={all.map(s => ({ key: s.at, label: title(s), wrong: faulty(s) }))} />}
       {mode === 'steps' && <><ol className="steps" tabIndex={0} aria-label={text.say('step', { n: at + 1, m: all.length })}>{all.map((s, i) => <li key={s.at} className={i < at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{title(s)}</li>)}</ol>
         <p role="status" className="sr">{text.say('step', { n: at + 1, m: all.length })}: {title(all[at]!)}</p></>}
       {all.map((s, i) => {
         const note = text.language === 'ar' ? s.look?.note_ar : s.look?.note
         const fields = <>{note && <p className="quiet note" dir="auto">{note}</p>}<div className={`fields c${s.columns}`}>{s.fields.map(n => (
-          <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={id ? { ...values, id } : values} error={wrong[n]} onChange={(v, label) => change(n, v, label)} />
+          <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={id ? { ...values, id } : values} error={wrong[n]} now={guide.now === n} onChange={(v, label) => change(n, v, label)} />
         ))}</div></>
         const panel = mode === 'tabs' ? { role: 'tabpanel', id: i === at ? 'part-panel' : undefined, 'aria-labelledby': `part-${s.at}` } : {}
         return (
@@ -119,10 +134,45 @@ export function Form({ entity, id, fresh, start, labels, save, onCancel }: {
       <p role="status" className="quiet">{emptied.length > 0 && text.say('emptied', { n: emptied.map(n => text.label(e.fields[n]!)).join(', ') })}</p>
       <div className="card row end stay"><button type="button" className="btn" onClick={onCancel}>{text.say('cancel')}</button>
         {mode === 'steps' && at > 0 && <button type="button" className="btn" onClick={() => setOpen(all[at - 1]!.at)}>{text.say('previous')}</button>}
-        {last ? <button key="save" className="btn primary" aria-busy={work.busy} disabled={work.busy}><Icon name="save" />{text.say('save')}</button> : <button key="next" className="btn primary">{text.say('next')}</button>}</div>
+        {last ? <button key="save" className="btn primary" aria-busy={work.busy} disabled={work.busy || !!guide.now}><Icon name="save" />{text.say('save')}</button> : <button key="next" className="btn primary">{text.say('next')}</button>}</div>
     </form>
   )
 }
+
+/** The assistant fills in the form of the person, one field after the other, until it is done or somebody stops it. It never saves. */
+function useGuide(entity: string, watch: Values | undefined, show: (field: string) => void, fill: (field: string) => void) {
+  const { meta } = useApp()
+  const order = watch ? meta.entities[entity]!.screen.sections.flatMap(s => s.fields).filter(n => n in watch) : []
+  const [at, setAt] = useState(0)
+  const [running, setRunning] = useState(!!order.length)
+  const now = running ? order[at] : undefined
+  const told = (done: number, stopped: boolean) => void api('POST', 'assistant/fills', { entity, fields: order.slice(0, done), stopped }).catch(() => undefined) // only a note
+  useEffect(() => {
+    if (!now) return
+    show(now)
+    const wait = setTimeout(() => {
+      fill(now)
+      setAt(at + 1)
+      if (at + 1 === order.length) {
+        setRunning(false)
+        told(at + 1, false)
+      }
+    }, PACE)
+    const seen = requestAnimationFrame(() => document.querySelector('.field.now')?.scrollIntoView?.({ block: 'center' }))
+    return () => {
+      clearTimeout(wait)
+      cancelAnimationFrame(seen)
+    }
+  }, [now])
+  return {
+    now, at, of: order.length, stop: () => {
+      if (!running) return
+      setRunning(false)
+      told(at, true)
+    },
+  }
+}
+const PACE = 900 // milliseconds for a field: slow enough to follow
 
 /** A part that starts closed. A mistake in it opens it. */
 function Fold({ title, open, children }: { title: string; open: boolean; children: ReactNode }) {
@@ -167,13 +217,14 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
   }
   const flow = e.workflow
   const nameOf = (a: string) => (flow?.transitions[a] ? text.label(flow.transitions[a]) : text.maybe(a))
-  const act = (r: Detail, a: string, comment = '', to = '') => work.run(async () =>
-    done(await api('POST', a === 'reverse' ? `records/${entity}/${id}/reverse` : `records/${entity}/${id}/actions/${a}`, { version: r.version, comment, to }, `${entity}-${id}-${r.version}-${a}`)))
+  const act = (r: Detail, a: string, comment = '', to = '', more: StepValues = {}) => work.run(async () =>
+    done(await api('POST', a === 'reverse' ? `records/${entity}/${id}/reverse` : `records/${entity}/${id}/actions/${a}`, { version: r.version, comment, to, ...more }, more.values || more.code ? intention() : `${entity}-${id}-${r.version}-${a}`)))
   return (
     <Loaded of={record}>{r => {
       const children = e.children.filter(c => meta.entities[c.entity])
       const tabs: [string, string, () => ReactNode][] = [
         ...children.map((c): [string, string, () => ReactNode] => [`${c.entity}.${c.field}`, text.plural(meta.entities[c.entity]!), () => <Lines key={c.entity} entity={c.entity} field={c.field} id={id} open={r.can.update} />]),
+        ...(e.calendar ? [['calendar', text.say('calendar'), () => <Calendar entity={entity} id={id} />] as [string, string, () => ReactNode]] : []),
         ...(e.attachments ? [['files', text.say('files'), () => <Files entity={entity} id={id} may={e.can.update} />] as [string, string, () => ReactNode]] : []),
         ['changes', text.say('changes'), () => <Changes entity={entity} record={r} />],
       ]
@@ -190,12 +241,13 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
               {r.can.actions.map((a, i) => (
                 <button key={a} className={`btn${i || a === 'withdraw' ? '' : ' primary'}${tone(a) === 'bad' ? ' danger' : ''}`} disabled={work.busy} onClick={() => {
                   work.forget()
-                  if (flow?.transitions[a]?.comment || ['approve', 'reject', 'delegate'].includes(a)) setAction(a)
+                  if (flow?.transitions[a]?.comment || flow?.transitions[a]?.code || flow?.transitions[a]?.fields?.length || ['approve', 'reject', 'delegate'].includes(a)) setAction(a)
                   else void act(r, a)
                 }}>{nameOf(a)}</button>
               ))}
               <Menu look="btn icon" wide={false} name={text.say('more')} label={<Icon name="more" />}>
                 <button className="item" onClick={() => window.print()}><Icon name="print" />{text.say('print')}</button>
+                {r.can.copy && <button className="item" onClick={() => setAction('copy')}><Icon name="copy" />{text.say('copy')}</button>}
                 {r.can.reverse && <button className="item" onClick={() => setAction('reverse')}><Icon name="refresh" />{text.say('reverse')}</button>}
                 {r.can.delete && <button className="item danger" onClick={() => setAction('delete')}><Icon name="trash" />{text.say('remove')}</button>}
               </Menu>
@@ -236,29 +288,88 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
               go(`/e/${entity}`)
             })}>{text.say('remove')}</button></footer>
           </Dialog>}
-          {action && action !== 'delete' && <Decide title={nameOf(action)} needsComment={action === 'reverse' || Boolean(flow?.transitions[action]?.comment)} person={action === 'delegate'}
-            error={work.error} busy={work.busy} onClose={() => setAction('')} onDone={(comment, to) => void act(r, action, comment, to)} />}
+          {action === 'copy' && <Copying entity={entity} record={r} onClose={() => setAction('')} />}
+          {action && action !== 'delete' && action !== 'copy' && <Decide title={nameOf(action)} needsComment={action === 'reverse' || Boolean(flow?.transitions[action]?.comment)} person={action === 'delegate'}
+            entity={entity} record={r} step={flow?.transitions[action]} error={work.error} busy={work.busy} onClose={() => setAction('')} onDone={(comment, to, more) => void act(r, action, comment, to, more)} />}
         </>
       )
     }}</Loaded>
   )
 }
 
-function Decide({ title, needsComment, person, error, busy, onClose, onDone }: {
-  title: string; needsComment: boolean; person: boolean; error: Refusal | null; busy: boolean; onClose: () => void; onDone: (comment: string, to: string) => void
+interface StepValues { values?: Values; employee_no?: string; code?: string }
+
+function Decide({ title, needsComment, person, entity, record, step, error, busy, onClose, onDone }: {
+  title: string; needsComment: boolean; person: boolean; entity: string; record: Detail; step?: { code?: boolean; fields?: string[]; required?: string[] }; error: Refusal | null; busy: boolean
+  onClose: () => void; onDone: (comment: string, to: string, more: StepValues) => void
 }) {
-  const { text } = useApp()
+  const { meta, text } = useApp()
+  const e = meta.entities[entity]!
+  const fields = step?.fields ?? []
+  const [values, setValues] = useState<Values>(record.values)
+  const [names, setNames] = useState(record.labels)
   return (
     <Dialog title={title} onClose={onClose}>
       <form className="stack" onSubmit={e => {
         e.preventDefault()
         const data = new FormData(e.currentTarget)
-        onDone(String(data.get('comment') ?? '').trim(), String(data.get('to') ?? '').trim().toLowerCase())
+        onDone(String(data.get('comment') ?? '').trim(), String(data.get('to') ?? '').trim().toLowerCase(), {
+          ...(fields.length ? { values: Object.fromEntries(fields.map(n => [n, values[n] ?? null])) } : {}),
+          ...(step?.code ? { employee_no: String(data.get('employee_no') ?? '').trim(), code: String(data.get('code') ?? '') } : {}),
+        })
       }}>
         {person && <Labelled label={text.say('person')} required>{tie => <input {...tie} name="to" autoComplete="off" />}</Labelled>}
+        {fields.map(n => <Input key={n} entity={entity} name={n} value={values[n] ?? null} label={names[n]} values={{ ...values, id: record.id }} required={step?.required?.includes(n)} error={error?.fields[n]} onChange={(v, label) => {
+          setValues({ ...values, [n]: v === '' ? null : v, ...Object.fromEntries(dependents(e, n).filter(d => fields.includes(d)).map(d => [d, null])) })
+          setNames({ ...names, [n]: label ?? '' })
+        }} />)}
+        {step?.code && <div className="fields c2">
+          <Labelled label={text.say('employee_no')} required>{tie => <input {...tie} name="employee_no" autoComplete="off" maxLength={20} />}</Labelled>
+          <Labelled label={text.say('auth_code')} required error={error?.fields.code && text.say('invalid')}>{tie => <input {...tie} name="code" type="password" inputMode="numeric" autoComplete="off" maxLength={12} />}</Labelled>
+        </div>}
         <Labelled label={text.say('comment')} required={needsComment}>{tie => <textarea {...tie} name="comment" rows={3} maxLength={2000} dir="auto" />}</Labelled>
         <Failure error={error} />
         <footer className="row end"><button type="button" className="btn" onClick={onClose}>{text.say('cancel')}</button><button className="btn primary" disabled={busy}>{title}</button></footer>
+      </form>
+    </Dialog>
+  )
+}
+
+/** A copy at another time. What could not come along stays on the page with its reason until the person has read it. */
+function Copying({ entity, record, onClose }: { entity: string; record: Detail; onClose: () => void }) {
+  const { meta, text, tell } = useApp()
+  const from = meta.entities[entity]!.copies!.from
+  const [start, setStart] = useState<Value>(record.values[from] ?? null)
+  const [made, setMade] = useState<Detail | null>(null)
+  const [key, setKey] = useState(intention)
+  const work = useWork()
+  if (made) {
+    return (
+      <Dialog title={text.say('copied')} onClose={() => go(`/e/${entity}/${made.id}`)}>
+        <p>{text.say('left_out')}</p>
+        <ul>{made.left_out!.map((x, i) => <li key={i}><b>{text.label(meta.entities[x.entity]!)} {x.title}</b>: {(text.language === 'ar' && x.message_ar) || x.message}</li>)}</ul>
+        <footer className="row end"><button className="btn primary" onClick={() => go(`/e/${entity}/${made.id}`)}>{text.say('open_copy')}</button></footer>
+      </Dialog>
+    )
+  }
+  return (
+    <Dialog title={text.say('copy')} onClose={onClose}>
+      <form className="stack" onSubmit={e => {
+        e.preventDefault()
+        void work.run(async () => {
+          const got = await api<Detail>('POST', `records/${entity}/${record.id}/copy`, { start }, key)
+          if (got.left_out?.length) return setMade(got)
+          tell(text.say('copied'))
+          go(`/e/${entity}/${got.id}`)
+        })
+      }}>
+        <Input entity={entity} name={from} value={start} values={record.values} required error={work.error?.fields[from]} onChange={v => {
+          setStart(v)
+          setKey(intention())
+        }} />
+        <p className="quiet">{text.say('copy_note')}</p>
+        <Wrong error={work.error} entity={meta.entities[entity]!} />
+        <footer className="row end"><button type="button" className="btn" onClick={onClose}>{text.say('cancel')}</button><button className="btn primary" disabled={work.busy || !start}>{text.say('copy')}</button></footer>
       </form>
     </Dialog>
   )
@@ -296,6 +407,66 @@ function History({ entity, record }: { entity: string; record: Detail }) {
         {h.from !== h.to && <div>{h.from && `${state(h.from)} ${text.language === 'ar' ? '←' : '→'} `}{state(h.to)}</div>}
         {h.comment && <blockquote dir="auto">{h.comment}</blockquote>}</li>
     ))}</ol>
+  )
+}
+
+interface Use { entity: string; id: number | null; title: string; label: string; label_ar: string; from: string; to: string }
+interface Uses { uses: Use[]; taken: Use[]; missing: { message: string; message_ar: string }[] }
+
+/** A week of a vehicle, a driver or whatever else is booked, and every reason against a period. A use over midnight stands on both days, each with its own part. */
+function Calendar({ entity, id }: { entity: string; id: number }) {
+  const { text } = useApp()
+  const later = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+  const today = localTime(new Date().toISOString().slice(0, 19), text.timezone).slice(0, 10)
+  const [first, setFirst] = useState(today)
+  const [period, setPeriod] = useState({ from: '', to: '' })
+  const midnight = (day: string) => utcTime(`${day}T00:00`, text.timezone)
+  const address = (from: string, to: string) => `records/${entity}/${id}/calendar${query({ from, to })}`
+  const week = useLoaded(() => api<Uses>('GET', address(midnight(first), midnight(later(first, 7)))), first)
+  const [answer, setAnswer] = useState<Uses | null>(null)
+  const work = useWork()
+  const clock = (utc: string, day: string) => (utc >= midnight(later(day, 1)) ? '24:00' : localTime(utc, text.timezone).slice(11))
+  const named = (u: Use) => [text.label(u), u.title].filter(Boolean).join(' ')
+  const change = (part: Partial<typeof period>) => {
+    setPeriod({ ...period, ...part })
+    setAnswer(null)
+  }
+  return (
+    <div className="stack">
+      <form className="toolbar scope" onSubmit={e => {
+        e.preventDefault()
+        void work.run(async () => setAnswer(await api<Uses>('GET', address(utcTime(period.from, text.timezone), utcTime(period.to, text.timezone)))))
+      }}>
+        {(['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'until' : 'from')} required>{tie => <input {...tie} type="datetime-local" required value={period[n]} onChange={e => change({ [n]: e.target.value })} />}</Labelled>)}
+        <button className="btn" disabled={work.busy}><Icon name="search" />{text.say('check_period')}</button>
+      </form>
+      <Failure error={work.error} />
+      <div role="status">{answer && (answer.taken.length + answer.missing.length === 0
+        ? <p className="banner good"><Icon name="done" />{text.say('available')}</p>
+        : <div className="banner warn"><Icon name="warn" /><div><p>{text.say('not_available')}</p><ul>
+            {answer.taken.map((u, i) => <li key={`u${i}`} dir="auto">{named(u)}: {text.time(u.from)} – {text.time(u.to)}</li>)}
+            {answer.missing.map(m => <li key={m.message} dir="auto">{text.language === 'ar' ? m.message_ar : m.message}</li>)}
+          </ul></div></div>)}</div>
+      <nav className="pager" aria-label={text.say('calendar')}><span role="status">{text.date(first)} – {text.date(later(first, 6))}</span><span className="row">
+        <button className="btn small" onClick={() => setFirst(later(first, -7))}><Icon name="back" turn />{text.say('previous')}</button>
+        <button className="btn small" onClick={() => setFirst(later(first, 7))}>{text.say('next')}<Icon name="next" turn /></button></span></nav>
+      <Loaded of={week}>{w => (
+        <ul className="days">{[0, 1, 2, 3, 4, 5, 6].map(n => {
+          const day = later(first, n)
+          const [start, end] = [midnight(day), midnight(later(day, 1))]
+          const here = w.uses.filter(u => u.from < end && u.to > start).map(u => ({ ...u, from: u.from > start ? u.from : start, to: u.to < end ? u.to : end }))
+          const part = (utc: string) => ((Date.parse(`${utc}Z`) - Date.parse(`${start}Z`)) / (Date.parse(`${end}Z`) - Date.parse(`${start}Z`))) * 100
+          return (
+            <li key={day}><b>{text.date(day)}</b>
+              <span className="track" aria-hidden="true">{here.map((u, i) => <i key={i} style={{ insetInlineStart: `${part(u.from)}%`, inlineSize: `${part(u.to) - part(u.from)}%` }} />)}</span>
+              {here.length === 0 ? <span className="quiet">{text.say('free_day')}</span> : <ul>{here.map((u, i) => (
+                <li key={i}><bdi dir="ltr">{clock(u.from, day)}–{clock(u.to, day)}</bdi> {u.id ? <Link to={`/e/${u.entity}/${u.id}`}>{named(u)}</Link> : named(u)}</li>
+              ))}</ul>}
+            </li>
+          )
+        })}</ul>
+      )}</Loaded>
+    </div>
   )
 }
 

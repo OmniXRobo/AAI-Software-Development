@@ -26,6 +26,8 @@ MORE = {"aspnet": ("sqlserver",)}  # and with these back ends also
 
 
 BOOKINGS = ("aspnet",)  # back ends that refuse overlapping bookings
+WORK = ("aspnet",)  # back ends with settings, authentication codes, checks in other tables, steps that move the record above, and list reports
+LIMITS = ("aspnet",)  # back ends that keep each person inside chosen records, such as branches or vehicle groups
 
 
 class GeneratorError(Exception):
@@ -36,13 +38,28 @@ def _script(statements: list[str]) -> str:
     return ";\n\n".join(statements) + ";\n\n"
 
 
+def _only_here(bp: dict[str, Any]) -> list[str]:
+    """Parts of the blueprint that only the newest generator can turn into a program."""
+    found = {k for k in ("settings", "exports", "alerts", "dashboards", "report_filters", "settings_access", "manual") if bp.get(k)} | {k for k in ("defects", "assistant", "rights") if k in bp}
+    found |= {f"entities.{n}.{k}" for n, x in bp.get("entities", {}).items() for k in ("number_by", "steps", "checks", "moves", "own_changes", "creates", "copies", "title_ar", "attachment_roles") if x.get(k)}
+    found |= {f"entities.{n}.available" for n, x in bp.get("entities", {}).items() if "available" in x}
+    found |= {f"reports.{r['key']}" for r in bp.get("reports", []) if r.get("chart") == "list" or any(r.get(k) for k in ("on", "by", "period")) or "every" in r or r["measure"] == "days"}
+    found |= {f"fields.{n}.{f}" for n, fs in bp.get("fields", {}).items() for f, x in fs.items() if x.get("take") or x.get("numbered") or x.get("choices", {}).get("offer_only") or x.get("compute", {}).get("op") == "minutes"}
+    found |= {f"business_rules.{k}" for k, r in bp.get("business_rules", {}).items() if any(s.startswith("settings.") for s in r.get("sources", {}).values())}
+    found |= {f"notifications.{x['event']}" for x in bp.get("notifications", []) if x.get("people") or "{" in x["text"]}
+    asked = {f"entities.{n}.filters": [c for cs in x.get("filters", {}).values() for c in cs] for n, x in bp.get("entities", {}).items()}
+    asked |= {f"fields.{n}.{f}.choices": x.get("choices", {}).get("where", []) for n, fs in bp.get("fields", {}).items() for f, x in fs.items()}
+    asked |= {f"reports.{r['key']}.where": r.get("where", []) for r in bp.get("reports", [])}
+    return sorted(found | {at for at, cs in asked.items() if any("of" in c or "via" in c or "path" in c or "now" in c or "." in c.get("field", "") for c in cs)})
+
+
 def _template(folder: str, values: dict[str, str]) -> dict[str, bytes]:
     out, base = {}, HERE / folder
     for path in sorted(base.rglob("*")):
         if not path.is_file():
             continue
         name, data = path.relative_to(base).as_posix(), path.read_bytes()
-        if b"{{" in data:
+        if b"{{" in data and path.suffix != ".ttf":
             text = data.decode("utf-8")
             for k, v in values.items():
                 text = text.replace("{{" + k + "}}", v)
@@ -61,8 +78,9 @@ def dialects(bp: dict[str, Any], stack: str) -> tuple[str, ...]:
     return (*DATABASES, asked)
 
 
-def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str, str]], wanted: tuple[str, ...] = DATABASES) -> tuple[list[dict[str, str]], list[str]]:
-    """Every step of the database from the first version on, and the data that the last step would delete."""
+def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str, str]], wanted: tuple[str, ...] = DATABASES, system: dict[str, Any] | None = None) -> tuple[list[dict[str, str]], list[str]]:
+    """Every step of the database from the first version on, and the data that the last step would delete. ``system`` holds the tables of the
+    application itself as the generator of that time made them: a newer generator may give them more columns although the blueprint stayed."""
     new = definition.database(bp)
     if not old or not before:
         return [{d: _script(datamodel.create(new, d)) for d in wanted}], []
@@ -72,6 +90,7 @@ def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str,
         first = definition.database(old)
         before = [{**before[0], **{d: _script(datamodel.create(first, d)) for d in lacking}}]
     was = definition.database(old)
+    was["entities"] |= {n: e for n, e in (system or {}).items() if n in was["entities"]}
     if was["entities"] == new["entities"]:
         return before, []
     plans = {d: datamodel.migration(was, new, d) for d in wanted}
@@ -88,7 +107,8 @@ def look(bp: dict[str, Any]) -> dict[str, Any]:
     return design.system(bp["project"]["name"], wish.get("domain") or design.choose(design.describe(bp)), wish)
 
 
-def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = None, before: list[dict[str, str]] | None = None) -> dict[str, Any]:
+def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = None, before: list[dict[str, str]] | None = None,
+             system: dict[str, Any] | None = None) -> dict[str, Any]:
     """All files of the application: ``files`` (path -> bytes), ``own`` (written once), ``steps`` and ``loses``."""
     if stack not in BACKENDS:
         raise GeneratorError(f"There is no generator for {stack}. There are: {', '.join(BACKENDS)}.")
@@ -96,17 +116,21 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
         raise GeneratorError("The blueprint is not complete: " + " ".join(wrong[:5]))
     if stack not in BOOKINGS and (booked := [n for n, x in bp.get("entities", {}).items() if x.get("bookings")]):
         raise GeneratorError(f"The generator for {stack} cannot refuse overlapping bookings ({', '.join(booked)}). {', '.join(BOOKINGS)} can.")
+    if stack not in LIMITS and bp.get("data_limits"):
+        raise GeneratorError(f"The generator for {stack} cannot limit people to chosen records (data_limits). {', '.join(LIMITS)} can.")
+    if stack not in WORK and (found := _only_here(bp)):
+        raise GeneratorError(f"The generator for {stack} does not know {', '.join(found[:5])}. {', '.join(WORK)} does.")
     app = definition.define(bp)
     kinds = dialects(bp, stack)
-    database, loses = steps(bp, old, before or [], kinds)
+    database, loses = steps(bp, old, before or [], kinds, system)
     slug = re.sub(r"[^a-z0-9]+", "_", bp["project"]["name"].lower()).strip("_")[:40]
     values = {"NAME": re.sub(r'[\r\n"\\$`<>&]', "", bp["project"]["name"]), "DATABASE": slug if slug[:1].isalpha() else f"app_{slug}".strip("_")}
     s = look(bp)
-    values |= BACKENDS[stack].values(kinds[-1]) if hasattr(BACKENDS[stack], "values") else {}
+    values |= BACKENDS[stack].values(kinds[-1], tuple(bp.get("exports", []))) if stack == "aspnet" else {}
     values |= {"SCREENS": json.dumps(screen_layout.layout(app, bp), ensure_ascii=False, indent=2), "LOOK": json.dumps({"navigation": s["navigation"], "theme": s["theme"], "icon": s["icon"], "name_ar": app["name_ar"]}, ensure_ascii=False),
                "TONES": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.TONES),
                "ICONS": "\n".join(f"  ['{n}', /{rx.pattern}/]," for n, rx in design.ICONS)}
-    files = {f"backend/{n}": d for n, d in _template(stack, values).items()}
+    files = {f"backend/{n}": d for n, d in _template(stack, values).items() if "/Fonts/" not in n or "pdf" in bp.get("exports", [])}
     files |= {f"frontend/{n}": d for n, d in _template("react", values | {"PUBLIC": f"../backend/{BACKENDS[stack].PUBLIC}", "EMPTY": str(stack != "laravel").lower()}).items()}
     files |= {f"frontend/src/{n}": d for n, d in ui_kit.files(s, script=False).items()} | {"docs/DESIGN_SYSTEM.md": design.document(s).encode()}
     files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}
@@ -121,10 +145,11 @@ def into(root: Path, bp: dict[str, Any], stack: str, *, preview: bool = False, a
     other = bool(was) and was.get("stack") != stack
     if other and not (preview or change_stack):
         raise GeneratorError(f"This project holds an application for {was.get('stack')}. Changing the technology replaces its server part: confirm it first.")
-    made = generate(bp, stack, old=old if was else None, before=(was or {}).get("steps"))
+    made = generate(bp, stack, old=old if was else None, before=(was or {}).get("steps"), system=(was or {}).get("system"))
     if preview:
         return {"files": output.plan(root, made["files"], made["own"]), "loses": made["loses"], "stack_changed": other, "from_stack": (was or {}).get("stack")}
     if made["loses"] and not accept_loss:
         raise GeneratorError("This change deletes data: " + "; ".join(made["loses"]) + ". Confirm it first.")
-    facts = {"generator": VERSION, "stack": stack, "blueprint": blueprint.digest(bp), "steps": made["steps"]}
+    facts = {"generator": VERSION, "stack": stack, "blueprint": blueprint.digest(bp), "steps": made["steps"],
+             "system": {n: e for n, e in definition.database(bp)["entities"].items() if n.startswith("sys_")}}
     return {"files": output.write(root, made["files"], made["own"], facts, bp), "loses": made["loses"], "stack_changed": other}

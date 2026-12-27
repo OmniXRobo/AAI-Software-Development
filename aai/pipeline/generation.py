@@ -14,7 +14,6 @@ from .. import generators
 from ..engineering import blueprint
 from ..generators import output, stacks
 from . import blueprints
-from .artifacts import ARTIFACTS
 
 STACK_OF = {"php": "laravel", "java": "spring", "dotnet": "aspnet"}
 # What a generated application is. Another choice needs the development agent.
@@ -131,7 +130,7 @@ class Generation:
             self.audit.record(actor="pipeline", actor_type="system", action="blueprint.generate", project_id=p["project_id"], target=f"pipeline:{p['id']}",
                               details={"version": version["version"], "stack": stack, "checkpoint": point, **{k: len(v) for k, v in made["files"].items()}})
         files = sorted((output.record(ws) or {})["files"])
-        self._plan_of(ws, body, stack, files, ctx)
+        blueprints.write_plan(ws, body, stack, files, [x for x in ((ctx.get("technology") or {}).get("details") or {}).get("integration") or [] if x not in OWN_INTEGRATION])
         facts = {"stack": stack, "framework": stacks.STACKS[stack].framework, "blueprint": version["version"], "files": len(files), "checkpoint": point,
                  "kept": (made or {}).get("files", {}).get("kept", [])[:20]}
         tools = self._tools(p, self._verify(p, {"verify": "technology"}))
@@ -151,27 +150,6 @@ class Generation:
                         message=f"AAI made the application from blueprint version {version['version']}: {len(files)} files, {facts['framework']}. Every story is answered by the blueprint, so no"
                                 " agent had to write code. The next step builds, starts and checks it.")
         return True
-
-    def _plan_of(self, ws: Path, body: dict[str, Any], stack: str, files: list[str], ctx: dict[str, Any]) -> None:
-        """What was made and what is left, for the agent and for the person. Finished work on a point that did not change stays finished."""
-        items = blueprints.plan(body, stack, blueprints.stories(ws), files)
-        wanted = [x for x in ((ctx.get("technology") or {}).get("details") or {}).get("integration") or [] if x not in OWN_INTEGRATION]
-        if wanted:
-            items.append({"id": "ADD-INTEGRATIONS", "title": f"Integrations that were chosen: {', '.join(wanted)}"[:240], "status": "todo", "stories": [], "depends_on": ["GEN-CORE"], "files": [], "tests": [],
-                          "note": "Read the notes of the technology choice. Build them in your own files, with the addresses in the settings of the server and a test against a local stand-in."})
-        path = ws / ARTIFACTS["dev_plan"]
-        try:
-            old = {str(i.get("id")): i for i in json.loads(path.read_text(encoding="utf-8")) if isinstance(i, dict)}
-        except (OSError, ValueError, TypeError):
-            old = {}
-        merged = []
-        for i in items:
-            before = old.pop(i["id"], None)
-            same = before and not i["id"].startswith("GEN-") and before.get("note") == i.get("note") and before.get("title") == i["title"]
-            merged.append(before if same else i)
-        merged += [i for k, i in old.items() if not k.startswith(("GEN-", "ADD-"))]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
 
     def _model_with_generator(self, p: dict[str, Any], stage: dict[str, Any], stack: str, auto: dict[str, Any] | None, default: list[list[str]]) -> tuple[bool, str]:
         """(may the delivery go on, note). Without a person nothing waits: the agent then writes the application."""

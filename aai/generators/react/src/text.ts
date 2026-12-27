@@ -11,6 +11,7 @@ const TEXTS = {
   add: ['New', 'جديد'], edit: ['Edit', 'تعديل'], remove: ['Delete', 'حذف'], remove_sure: ['Delete this record? This cannot be undone.', 'هل تريد حذف هذا السجل؟ لا يمكن التراجع عن ذلك.'],
   search: ['Search', 'بحث'], filter: ['Filter', 'تصفية'], add_filter: ['Add a condition', 'إضافة شرط'], clear: ['Clear', 'مسح'], columns: ['Columns', 'الأعمدة'], export: ['Export', 'تصدير'], import: ['Import', 'استيراد'],
   views: ['Saved views', 'العروض المحفوظة'], view_name: ['Name of the view', 'اسم العرض'], save_view: ['Save this view', 'حفظ هذا العرض'], print: ['Print', 'طباعة'],
+  alerts: ['Alerts', 'التنبيهات'], dashboards: ['Dashboards', 'لوحات المعلومات'], from: ['From', 'من'], to_day: ['To', 'إلى'], calendar: ['Availability', 'التوفر'], available: ['Available for this period.', 'متاح في هذه الفترة.'], not_available: ['Not available for this period:', 'غير متاح في هذه الفترة:'], check_period: ['Check', 'تحقق'], free_day: ['Free', 'متاح'], at_moment: ['At this time', 'في هذا الوقت'], days: ['Days', 'الأيام'], address: ['Details', 'التفاصيل'], refused_only: ['Refused attempts only', 'المحاولات المرفوضة فقط'], everything: ['All', 'الكل'], not_followed: ['Not filtered by {n}', 'غير مصفّى حسب {n}'], share: ['Share', 'النسبة'], records_of: ['Report: {n}', 'التقرير: {n}'],
   nothing: ['Nothing here yet.', 'لا يوجد شيء بعد.'], nothing_found: ['Nothing fits these conditions.', 'لا يوجد ما يطابق هذه الشروط.'], total: ['{n} in total', 'المجموع {n}'],
   page: ['Page {n} of {m}', 'الصفحة {n} من {m}'], previous: ['Previous', 'السابق'], next: ['Next', 'التالي'], page_size: ['Rows on a page', 'الصفوف في الصفحة'],
   number: ['Number', 'الرقم'], state: ['State', 'الحالة'], changed: ['Changed', 'آخر تعديل'], yes: ['Yes', 'نعم'], no: ['No', 'لا'], choose: ['Choose…', 'اختر…'], none: ['None', 'بدون'], step: ['Step {n} of {m}', 'الخطوة {n} من {m}'], field: ['Field', 'الحقل'],
@@ -18,16 +19,45 @@ const TEXTS = {
   worked_out: ['Worked out by the application', 'يُحسب تلقائياً'], history: ['History', 'السجل'], changes: ['Changes', 'التغييرات'], files: ['Files', 'الملفات'], add_file: ['Add a file', 'إضافة ملف'], version: ['Version {n}', 'الإصدار {n}'],
   file_help: ['PDF, pictures, Word, Excel, CSV or text, at most 10 MB. The same name makes a new version.', 'ملف PDF أو صورة أو Word أو Excel أو CSV أو نص، 10 ميغابايت كحد أقصى. الاسم نفسه ينشئ إصداراً جديداً.'],
   waits: ['Waits for approval: {n}', 'بانتظار الموافقة: {n}'], waits_escalated: ['Overdue; it was passed on', 'متأخر؛ تم تصعيده'], approve: ['Approve', 'موافقة'], reject: ['Reject', 'رفض'], delegate: ['Pass to another person', 'تفويض شخص آخر'],
+  defects: ['Defects', 'الأعطال'], no_defects: ['No defects here.', 'لا توجد أعطال هنا.'], severity: ['Severity', 'الخطورة'], times: ['{n} times', '{n} مرات'], last_seen: ['last on {n}', 'آخر مرة {n}'],
+  assistant: ['Assistant', 'المساعد'], assistant_note: ['It prepares, explains and answers. It never decides.', 'يُحضّر ويوضح ويجيب، ولا يتخذ أي قرار.'], assistant_start: ['Write in your own words, or start with an example:', 'اكتب بكلماتك، أو ابدأ بمثال:'],
+  assistant_ask: ['Write to the assistant', 'اكتب إلى المساعد'], assistant_works: ['The assistant is working …', 'المساعد يعمل …'], assistant_actions: ['Actions of the assistant', 'إجراءات المساعد'],
+  assistant_missing: ['The language model is not available. I understood only fixed words. You can go on here or use the form.', 'نموذج اللغة غير متاح. فهمت الكلمات المعروفة فقط. يمكنك المتابعة هنا أو استخدام النموذج.'],
+  assistant_saved: ['Saved: {n}. Nothing is submitted yet.', 'تم الحفظ: {n}. لم يُقدَّم شيء بعد.'], assistant_only: ['only choice', 'الخيار الوحيد'], assistant_assumed: ['assumed', 'مفترض'], assistant_offered: ['suggested', 'مقترح'],
+  open_form: ['Open the form with these values', 'فتح النموذج بهذه القيم'], open_record: ['Open the record', 'فتح السجل'], open_list: ['Open the list: {n}', 'فتح القائمة: {n}'], result: ['Result', 'النتيجة'], request: ['Request', 'الطلب'], model: ['Model', 'النموذج'],
+  until_day: ['Until', 'حتى'], all_results: ['All results', 'كل النتائج'], result_PROPOSED: ['Proposed, not confirmed', 'مقترح دون تأكيد'], result_CONFIRMED: ['Confirmed', 'مؤكد'], result_REFUSED: ['Refused', 'مرفوض'], result_ANSWERED: ['Answered', 'تمت الإجابة'],
+  guide: ['Watch it fill in the form', 'شاهد المساعد يملأ النموذج'], guide_now: ['The assistant fills in: {n} ({m} of {k})', 'المساعد يملأ: {n} ({m} من {k})'], stop: ['Stop', 'إيقاف'],
+  guide_done: ['The assistant has filled in {n} fields. Check them, then save.', 'ملأ المساعد {n} من الحقول. راجعها ثم احفظ.'], guide_stopped: ['Stopped after {n} of {m} fields. Nothing was saved.', 'توقف بعد {n} من {m} من الحقول. لم يُحفظ شيء.'],
+  result_FILLED: ['Form filled in', 'تم ملء النموذج'], result_STOPPED: ['Stopped by the person', 'أوقفه المستخدم'],
+  result_ASKED: ['Asked back', 'سؤال من المساعد'], result_UNAVAILABLE: ['Model not available', 'النموذج غير متاح'],
+  solved_in: ['solved in {n} by {m}', 'تم الحل في {n} بواسطة {m}'], defect_open: ['All open', 'كل المفتوحة'], defect_new: ['New', 'جديد'], defect_in_work: ['In work', 'قيد العمل'], defect_solved: ['Solved', 'تم الحل'],
+  defect_confirmed: ['Confirmed', 'مؤكد'], severity_critical: ['Critical', 'حرج'], severity_high: ['High', 'مرتفع'], severity_medium: ['Medium', 'متوسط'], severity_low: ['Low', 'منخفض'],
+  needs_version: ['Name the version with the correction.', 'اذكر الإصدار الذي يحتوي على التصحيح.'], tell_problem: ['Report a problem', 'الإبلاغ عن مشكلة'], problem: ['What happened?', 'ماذا حدث؟'],
+  problem_help: ['Do not write passwords, codes or personal data.', 'لا تكتب كلمات مرور أو رموزاً أو بيانات شخصية.'], problem_told: ['Thank you. The number is {n}.', 'شكراً. الرقم هو {n}.'],
+  send: ['Send', 'إرسال'], copy: ['Copy', 'نسخ'], copied: ['Copied', 'تم النسخ'], copy_note: ['All other times move along with this one.', 'تتحرك جميع الأوقات الأخرى مع هذا الوقت.'], open_copy: ['Open the copy', 'فتح النسخة'],
+  left_out: ['The copy is there. This could not come along:', 'تم إنشاء النسخة. تعذر نسخ ما يلي:'],
   withdraw: ['Withdraw', 'سحب'], reverse: ['Reverse', 'عكس القيد'], reverses: ['This reverses record {n}.', 'هذا السجل يعكس السجل {n}.'], comment: ['Comment', 'تعليق'], person_short: ['Person', 'مستخدم'], person: ['User name of the person', 'اسم مستخدم الشخص'], confirm: ['Confirm', 'تأكيد'],
-  start: ['Created', 'أُنشئ'], create: ['Created', 'أُنشئ'], update: ['Changed', 'عُدّل'], delete: ['Deleted', 'حُذف'], attach: ['File added', 'أُضيف ملف'], reversed: ['Reversed', 'عُكس'], sign_in_failed: ['Failed sign-in', 'فشل تسجيل الدخول'],
+  start: ['Created', 'أُنشئ'], create: ['Created', 'أُنشئ'], update: ['Changed', 'عُدّل'], delete: ['Deleted', 'حُذف'], attach: ['File added', 'أُضيف ملف'], reversed: ['Reversed', 'عُكس'], rights: ['Rights changed', 'تغيير الصلاحيات'], sign_in_failed: ['Failed sign-in', 'فشل تسجيل الدخول'],
   hidden_now: ['Done. You no longer have access to this record.', 'تم. لم يعد لديك حق الوصول إلى هذا السجل.'],
   tasks: ['Waiting for you', 'بانتظارك'], no_tasks: ['Nothing waits for you.', 'لا شيء بانتظارك.'], since: ['since {n}', 'منذ {n}'], by: ['by {n}', 'بواسطة {n}'], table: ['Show as a table', 'عرض كجدول'], none_value: ['(empty)', '(فارغ)'],
   import_help: ['A CSV file. The first line has the names of the fields: {n}', 'ملف CSV. السطر الأول يحتوي على أسماء الحقول: {n}'], try_first: ['Only check, change nothing', 'فحص فقط دون تغيير'], import_done: ['{n} of {m} lines imported.', 'تم استيراد {n} من {m} سطر.'],
   import_fine: ['All {m} lines are valid. Nothing was changed yet.', 'جميع الأسطر ({m}) صحيحة. لم يتغير شيء بعد.'], import_bad: ['Nothing was imported. Correct these lines:', 'لم يتم استيراد شيء. صحّح هذه الأسطر:'], line: ['Line {n}', 'السطر {n}'],
   old_password: ['Present password', 'كلمة المرور الحالية'], new_password: ['New password', 'كلمة المرور الجديدة'], password_help: ['At least 12 characters, without your user name.', '12 حرفاً على الأقل ودون اسم المستخدم.'], change_password: ['Change password', 'تغيير كلمة المرور'],
   must_change: ['Choose a password of your own first.', 'اختر كلمة مرور خاصة بك أولاً.'], substitute: ['Substitute', 'البديل'], substitute_help: ['While you are away, another person gets your roles until the given time.', 'أثناء غيابك يحصل شخص آخر على أدوارك حتى الوقت المحدد.'], until: ['Until', 'حتى'],
+  wrong_code: ['Employee number or code is wrong.', 'الرقم الوظيفي أو الرمز غير صحيح.'], code_locked: ['The code is locked for some time after wrong attempts.', 'الرمز مقفل لبعض الوقت بعد محاولات خاطئة.'], no_code: ['Set your authentication code on the page of your account first.', 'عيّن رمز المصادقة في صفحة حسابك أولاً.'],
+  code_form: ['A code has 6 to 12 digits.', 'يتكون الرمز من 6 إلى 12 رقماً.'], code_simple: ['This code is too simple.', 'هذا الرمز بسيط جداً.'], no_employee_no: ['An administrator must first enter your employee number.', 'يجب أن يُدخل مسؤول النظام رقمك الوظيفي أولاً.'],
+  employee_no: ['Employee number', 'الرقم الوظيفي'], auth_code: ['Authentication code', 'رمز المصادقة'], auth_code_new: ['New authentication code', 'رمز مصادقة جديد'], auth_code_help: ['6 to 12 digits. Nobody else can see it.', 'من 6 إلى 12 رقماً. لا يمكن لأحد غيرك رؤيته.'],
+  code_is_set: ['Your code is set.', 'تم تعيين رمزك.'], code_not_set: ['You have no code yet.', 'ليس لديك رمز بعد.'], unlock: ['Unlock this account now', 'فتح قفل هذا الحساب الآن'], clear_code: ['Clear the authentication code', 'مسح رمز المصادقة'], automatic: ['The application does this step itself.', 'يقوم النظام بهذه الخطوة بنفسه.'],
+  too_early: ['This is not possible yet.', 'هذا غير ممكن بعد.'], settings: ['Settings', 'الإعدادات'], setting: ['This value is outside the permitted range.', 'هذه القيمة خارج النطاق المسموح.'], setting_source: ['Name the source of this value, for example the policy and its date.', 'اذكر مصدر هذه القيمة، مثل السياسة وتاريخها.'],
+  source: ['Source', 'المصدر'], range: ['{n} to {m}', 'من {n} إلى {m}'], waits_second: ['{n} waits for a second person (asked by {m}).', 'القيمة {n} بانتظار شخص ثانٍ (طلبها {m}).'], needs_second: ['Counts only after a second administrator has confirmed it.', 'لا تسري إلا بعد تأكيد مسؤول ثانٍ.'],
+  refuse: ['Refuse', 'رفض'], too_many: ['The table has too many rows. Use a filter.', 'عدد الصفوف كبير جداً. استخدم التصفية.'], number_format: ['Needs {number}, and {year} where there is {month}. An example: HPT-{year}-{number}.', 'يحتاج إلى {number}، وإلى {year} عند وجود {month}. مثال: HPT-{year}-{number}.'],
+  limited_to: ['Limited to', 'مقيَّد بـ'], all_of: ['All: {n}', 'الكل: {n}'], outside: ['This record is outside the data you may use.', 'هذا السجل خارج البيانات المسموح لك بها.'],
   users: ['People', 'المستخدمون'], units: ['Units', 'الوحدات'], name: ['Name', 'الاسم'], name_ar: ['Arabic name', 'الاسم بالعربية'], unit: ['Unit', 'الوحدة'], roles: ['Roles', 'الأدوار'], active: ['Active', 'نشط'], admin: ['Administrator', 'مسؤول النظام'],
   kind: ['Kind', 'النوع'], company: ['Company', 'شركة'], branch: ['Branch', 'فرع'], department: ['Department', 'قسم'], parent: ['Belongs to', 'يتبع'], code: ['Code', 'الرمز'], own_account: ['Another administrator must change your account.', 'يجب أن يغيّر حسابك مسؤول آخر.'],
+  help: ['Help', 'المساعدة'], help_ask: ['How do I …', 'كيف يمكنني …'], ask: ['Ask', 'اسأل'], help_none: ['The manual has no answer to this. Please ask your administrator.', 'لا توجد إجابة عن هذا في الدليل. يرجى سؤال المسؤول.'],
+  help_own: ['For your work', 'لعملك'], help_others: ['For other roles', 'لأدوار أخرى'], analysis: ['Analysis', 'التحليل'], analyse: ['Get an analysis', 'طلب تحليل'], analyse_again: ['Analyse again', 'إعادة التحليل'], by_rules: ['fixed rules', 'قواعد ثابتة'],
+  role: ['Role', 'الدور'], role_rights: ['Rights of roles', 'صلاحيات الأدوار'], closed_role: ['inactive', 'موقوف'], role_people: ['{n} users hold this role.', 'عدد المستخدمين الذين لديهم هذا الدور: {n}.'], role_changed: ['{n} rights differ from the design.', 'عدد الصلاحيات المختلفة عن التصميم: {n}.'],
+  changed_right: ['changed', 'معدَّلة'], reason: ['Reason', 'السبب'], deactivate: ['Deactivate', 'إيقاف'], activate: ['Activate', 'تفعيل'],
   time: ['Time', 'الوقت'], action: ['Action', 'الإجراء'], record: ['Record', 'السجل'], errors: ['Please correct:', 'يرجى التصحيح:'], hints: ['Please note:', 'يرجى الانتباه:'], missing: ['This page does not exist, or you may not see it.', 'هذه الصفحة غير موجودة أو لا يحق لك رؤيتها.'],
   leave_sure: ['There are changes that are not saved. Leave the page?', 'توجد تغييرات غير محفوظة. هل تريد مغادرة الصفحة؟'], theme: ['Appearance', 'المظهر'], light: ['Light', 'فاتح'], dark: ['Dark', 'داكن'], premium: ['Premium', 'مميز'], password_optional: ['Empty: the password stays', 'فارغ: تبقى كلمة المرور'],
   path: ['Where you are', 'مكانك الآن'], find: ['Find a page or a record', 'ابحث عن صفحة أو سجل'], find_in: ['Search “{n}” in {m}', 'بحث عن «{n}» في {m}'], hello: ['Welcome, {n}', 'مرحباً، {n}'],
@@ -55,10 +85,10 @@ export class Text {
     return this.language === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB'
   }
 
-  say(word: Word, values: { n?: string | number; m?: string | number } = {}): string {
+  say(word: Word, values: { n?: string | number; m?: string | number; k?: number } = {}): string {
     // In an Arabic sentence a Latin name keeps its own direction, otherwise it mixes with the date beside it.
     const own = (x: string | number = '') => (this.language === 'ar' && typeof x === 'string' && x ? `\u2068${x}\u2069` : String(x))
-    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', own(values.n)).replace('{m}', own(values.m))
+    return TEXTS[word][this.language === 'ar' ? 1 : 0].replace('{n}', own(values.n)).replace('{m}', own(values.m)).replace('{k}', own(values.k))
   }
 
   /** The word when there is one, otherwise the text itself. */
@@ -105,7 +135,10 @@ export class Text {
   }
 
   refusal(e: Refusal): string {
+    if (e.code === 'check') return this.language === 'ar' && e.arabic ? e.arabic : e.message
     if (e.reasons.length) return e.reasons.map(r => (r === 'duplicate' ? this.say('duplicate') : r)).join(' ')
+    if (this.language === 'ar' && e.arabic) return e.arabic
+    if (this.language === 'en' && ['wrong_code', 'code_locked', 'too_early', 'wrong_state', 'setting', 'too_many', 'number_format'].includes(e.code)) return e.message // it says more than the general text
     const word = { sign_in: 'sign_in_wrong', comment: 'needs_comment' }[e.code] ?? e.code
     if (word === 'booked' && this.language === 'en') return e.message // it names the other record and its time
     return word in TEXTS ? this.say(word as Word) : e.message

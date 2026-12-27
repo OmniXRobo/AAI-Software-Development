@@ -25,7 +25,15 @@ public static class Api
         {
             throw new ApiError(403, "origin", "The request did not come from this application.");
         }
-        return person;
+        // Whoever works for the assistant says so with this header, and then can only read and make new records.
+        var assisted = c.Request.Headers.ContainsKey("X-Assistant");
+        if (assisted && !HttpMethods.IsGet(c.Request.Method) && !HttpMethods.IsHead(c.Request.Method) && !(c.Request.Path.StartsWithSegments("/api/assistant")
+            || (HttpMethods.IsPost(c.Request.Method) && c.Request.RouteValues.ContainsKey("entity") && c.Request.Path.Value!.Count(x => x == '/') == 3 && c.Request.Path.StartsWithSegments("/api/records"))))
+        {
+            Assistant.Tried(db, person, $"{c.Request.Method} {c.Request.Path}");
+            throw ApiError.ForPeople();
+        }
+        return person with { Assistant = assisted, Arabic = (c.Request.Headers["X-Language"] is { Count: > 0 } said ? said : c.Request.Query["language"]) == "ar" };
     }
 
     private static Person Of(HttpContext c, Database db) =>
@@ -61,8 +69,18 @@ public static class Api
         var q = c.Request.Query;
         var filter = Parsed<List<JsonElement>>(q["filter"], "[]");
         if (filter.Count > 30) throw new ApiError(400, "filter", "This filter is not known.");
-        return new Ask(filter, q["q"].ToString(), q["sort"].ToString(), q["dir"].ToString(), Number(q["page"], 1), Number(q["size"], 25));
+        Behind? behind = null;
+        if (q["behind"].ToString() is { Length: > 0 } text)
+        {
+            var given = Parsed<Body>(text, "{}");
+            behind = new Behind(Text(given, "report"), given.TryGetValue("group", out var g) ? Definition.Plain(g)?.ToString() ?? "" : null,
+                given.TryGetValue("scope", out var s) && s.ValueKind == JsonValueKind.Object ? s.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : []);
+        }
+        return new Ask(filter, q["q"].ToString(), q["sort"].ToString(), q["dir"].ToString(), Number(q["page"], 1), Number(q["size"], 25), behind);
     }
+
+    /// <summary>The filters above a report, for example {"vehicle_group": 3, "from": "2027-01-01"}.</summary>
+    private static Body Scope(HttpContext c) => Parsed<Body>(c.Request.Query["scope"], "{}");
 
     /// <summary>Does the work once, even when the same request arrives again.</summary>
     private static IResult Once(HttpContext c, Database db, Body body, Person person, int status, Func<object> work)
@@ -93,6 +111,16 @@ public static class Api
         await c.Response.WriteAsJsonAsync(e.Body(), Definition.Json);
     }
 
+    /// <summary>An attempt without permission goes into the log: a refusal, or a record that exists but is not shown to this person.</summary>
+    private static void Noted(HttpContext c, ApiError e)
+    {
+        var db = c.RequestServices.GetRequiredService<Database>();
+        var name = c.Request.RouteValues.GetValueOrDefault("entity")?.ToString() ?? "";
+        long? id = Definition.All.Entities.ContainsKey(name) && long.TryParse(c.Request.RouteValues.GetValueOrDefault("id")?.ToString(), out var n) && db.Count(new Sql($"FROM {name} WHERE id = ?", n)) > 0 ? n : null;
+        if (e.Code != "forbidden" && !(e.Status == 404 && id is not null)) return;
+        if (Auth.Of(db, Token(c)) is { } person) People.Refused(db, person, c.Request.Method, c.Request.Path, Definition.All.Entities.ContainsKey(name) ? name : "", id);
+    }
+
     public static void Map(WebApplication app)
     {
         app.Use(async (c, next) =>
@@ -103,12 +131,14 @@ public static class Api
             h["Referrer-Policy"] = "same-origin";
             h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
             if (c.Request.Path.StartsWithSegments("/api")) h.CacheControl = "no-store";
+            if (Definition.All.Rights is not null) h["X-Rights"] = Definition.Changes.ToString();
             try
             {
                 await next(c);
             }
             catch (ApiError e)
             {
+                if (e.Status is 403 or 404) Noted(c, e);
                 await Refused(c, e);
             }
             catch (BadHttpRequestException e) when (e.StatusCode is >= 400 and < 500)
@@ -117,7 +147,18 @@ public static class Api
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                app.Logger.LogError(e, "{Method} {Path}", c.Request.Method, c.Request.Path);
+                if (Definition.All.Defects is not null)
+                {
+                    var place = $"{c.Request.Method} {(c.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText} {c.Request.RouteValues.GetValueOrDefault("entity") ?? c.Request.RouteValues.GetValueOrDefault("key")}".Trim();
+                    var number = Defects.Of(c.RequestServices.GetRequiredService<Settings>(), app.Logger, e, place);
+                    if (number > 0)
+                    {
+                        await Refused(c, new ApiError(500, "defect", $"The application made an error. It is recorded with the number DEF-{number}, and the people who correct it know about it.")
+                            { Arabic = $"حدث خطأ في التطبيق. تم تسجيله بالرقم DEF-{number} وتم إبلاغ المختصين." });
+                        return;
+                    }
+                }
+                else app.Logger.LogError(e, "{Method} {Path}", c.Request.Method, c.Request.Path);
                 await Refused(c, new ApiError(500, "server", "The server could not do this. The reason is in its log."));
             }
         });
@@ -156,7 +197,19 @@ public static class Api
             var person = Of(c, db);
             return Once(c, db, body, person, 201, () => new Records(db, person).Create(entity, Values(body)));
         });
-        api.MapGet("records/{entity}/export", (HttpContext c, Database db, string entity) =>
+        IResult File(HttpContext c, string name, Func<bool, Table> table)
+        {
+            var kind = c.Request.Query["format"].ToString();
+            if (kind == "xlsx") return Results.File(Xlsx.Write(table(c.Request.Query["language"] == "ar")), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{name}.xlsx");
+#if PDF
+            if (kind == "pdf") return Results.File(Pdf.Write(table(c.Request.Query["language"] == "ar")), "application/pdf", $"{name}.pdf");
+#endif
+            throw new ApiError(400, "format", "This file format is not known.");
+        }
+        api.MapGet("reports/{key}/export", (HttpContext c, Database db, string key) => File(c, key, arabic => Records(c, db).TableOf(key, arabic, Scope(c))));
+        api.MapGet("records/{entity}/export", (HttpContext c, Database db, string entity) => c.Request.Query["format"].ToString() is not ("" or "csv")
+            ? File(c, entity, arabic => Records(c, db).TableOf(entity, Asked(c), [.. c.Request.Query["columns"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)], arabic, c.Request.Query["report"].ToString()))
+            :
             Results.File(Encoding.UTF8.GetBytes("\uFEFF" + Records(c, db).Export(entity, Asked(c))), "text/csv; charset=UTF-8", $"{entity}.csv"));
         api.MapPost("records/{entity}/import", (HttpContext c, Database db, string entity, Body body) =>
             Json(Records(c, db).Import(entity, Text(body, "csv"), body.TryGetValue("try", out var t) && t.ValueKind == JsonValueKind.True)));
@@ -171,14 +224,25 @@ public static class Api
         api.MapPost("records/{entity}/{id:long}/actions/{action}", (HttpContext c, Database db, string entity, long id, string action, Body body) =>
         {
             var person = Of(c, db);
-            return Once(c, db, body, person, 200, () => new Records(db, person).Act(entity, id, action, Version(body), Comment(body), Text(body, "to")));
+            var proven = new Records(db, person).Prove(entity, id, action, Version(body), Comment(body), Text(body, "employee_no"), Text(body, "code"));
+            body.Remove("code");  // from here on nothing knows the code, also not the digest of the request
+            body.Remove("employee_no");
+            var values = body.TryGetValue("values", out var v) && v.ValueKind == JsonValueKind.Object ? Values(body) : [];
+            return Once(c, db, body, person, 200, () => new Records(db, person).Act(entity, id, action, Version(body), new Records.StepInput(Comment(body), Text(body, "to"), values, proven)));
         });
         api.MapPost("records/{entity}/{id:long}/reverse", (HttpContext c, Database db, string entity, long id, Body body) =>
         {
             var person = Of(c, db);
             return Once(c, db, body, person, 201, () => new Records(db, person).Reverse(entity, id, Comment(body)));
         });
+        api.MapPost("records/{entity}/{id:long}/copy", (HttpContext c, Database db, string entity, long id, Body body) =>
+        {
+            var person = Of(c, db);
+            return Once(c, db, body, person, 201, () => new Records(db, person).Copy(entity, id, Text(body, "start")));
+        });
         api.MapGet("records/{entity}/{id:long}/audit", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Audit(entity, id)));
+        api.MapGet("records/{entity}/{id:long}/calendar", (HttpContext c, Database db, string entity, long id) =>
+            Json(Records(c, db).Calendar(entity, id, c.Request.Query["from"].ToString(), c.Request.Query["to"].ToString())));
         api.MapGet("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Files(entity, id)));
         api.MapPost("records/{entity}/{id:long}/files", (HttpContext c, Database db, string entity, long id, Body body) =>
             Json(Records(c, db).Attach(entity, id, Text(body, "name"), body.TryGetValue("content", out var v) && v.ValueKind == JsonValueKind.String && v.TryGetBytesFromBase64(out var b) ? b : []), 201));
@@ -190,24 +254,27 @@ public static class Api
         api.MapGet("options/{entity}/{field}", (HttpContext c, Database db, string entity, string field) =>
             Json(Records(c, db).Options(entity, field, Parsed<Body>(c.Request.Query["parents"], "{}"), c.Request.Query["q"].ToString())));
 
-        api.MapGet("reports/{key}", (HttpContext c, Database db, string key) => Json(Records(c, db).Report(key)));
+        api.MapGet("reports/{key}", (HttpContext c, Database db, string key) => Json(Records(c, db).Report(key, Scope(c))));
         api.MapGet("dashboard", (HttpContext c, Database db) =>
         {
             var person = Of(c, db);
             var records = new Records(db, person);
             var reports = new List<object>();
+            var on = c.Request.Query["on"].ToString();
+            if (on != "" && Definition.All.Dashboards?.Any(d => d.Key == on && person.Has(d.Roles)) != true) throw ApiError.NotFound();
+            var scope = Scope(c);
             foreach (var (key, r) in Definition.All.Reports)
             {
                 try
                 {
-                    if (r.Dashboard) reports.Add(records.Report(key));
+                    if (r.Dashboard && (r.On ?? "") == on) reports.Add(records.Report(key, scope));
                 }
-                catch (ApiError)
+                catch (ApiError e) when (e.Status is 403 or 404)
                 {
                     continue;  // not for this person
                 }
             }
-            return Json(new { tasks = records.Tasks(), reports, notes = db.Count(new Sql("FROM sys_notes WHERE member = ? AND seen = ?", person.Id, false)) });
+            return Json(new { tasks = records.Tasks(), reports, alerts = on == "" ? records.Alerts() : [], notes = db.Count(new Sql("FROM sys_notes WHERE member = ? AND seen = ?", person.Id, false)) });
         });
         api.MapGet("notes", (HttpContext c, Database db) => Json(db.Rows(new Sql("SELECT * FROM sys_notes WHERE member = ? ORDER BY id DESC", Of(c, db).Id).Add(db.Page(100))).Select(n => new
         {
@@ -245,11 +312,57 @@ public static class Api
         api.MapGet("users", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Users()));
         api.MapPost("users", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).Save(null, body)));
         api.MapPut("users/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).Save(id, body)));
+        api.MapPost("code", (HttpContext c, Database db, Body body) =>
+        {
+            Codes.Choose(db, Of(c, db), Text(body, "old"), Text(body, "code"));
+            return Json(Done);
+        });
+        api.MapGet("help", (HttpContext c, Database db) => Json(Manual.All(Of(c, db))));
+        api.MapPost("help/questions", (HttpContext c, Database db, Body body) => Json(Manual.Ask(Text(body, "text"), Of(c, db))));
+        api.MapPost("defects/{id:long}/analysis", (HttpContext c, Database db, Speech speech, long id) => Json(new Defects(db, Of(c, db)).Analyse(id, speech)));
+        api.MapGet("roles", (HttpContext c, Database db) => Json(new Rights(db, Of(c, db)).All()));
+        api.MapPut("roles/{role}", (HttpContext c, Database db, string role, Body body) =>
+        {
+            var changes = body.TryGetValue("rights", out var r) && r.ValueKind == JsonValueKind.Object ? r.EnumerateObject().ToDictionary(x => x.Name, x => x.Value.ValueKind == JsonValueKind.True) : [];
+            return Json(new Rights(db, Of(c, db)).Save(role, changes, body.TryGetValue("active", out var a) && a.ValueKind is JsonValueKind.True or JsonValueKind.False ? a.GetBoolean() : null, Text(body, "reason")));
+        });
+        api.MapDelete("roles/{role}", (HttpContext c, Database db, string role) => Json(new Rights(db, Of(c, db)).Delete(role)));
+        api.MapGet("settings", (HttpContext c, Database db) => Json(new Preferences(db, Of(c, db)).All()));
+        api.MapPut("settings/{name}", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Save(name, Text(body, "value"), Text(body, "source"))));
+        api.MapPost("settings/{name}/decide", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Decide(name, Text(body, "yes") == "True")));
+        api.MapPost("defects", (HttpContext c, Database db, Body body) => Json(new Defects(db, Of(c, db)).Told(Text(body, "kind"), Text(body, "text"), Text(body, "place")), 201));
+        api.MapGet("defects", (HttpContext c, Database db) => Json(new Defects(db, Of(c, db)).All(c.Request.Query["state"].ToString(), Number(c.Request.Query["page"], 1))));
+        api.MapPost("defects/{id:long}/status", (HttpContext c, Database db, long id, Body body) =>
+            Json(new Defects(db, Of(c, db)).Move(id, Text(body, "state"), Text(body, "severity"), Text(body, "version"), Text(body, "note"))));
+        api.MapPost("assistant/messages", (HttpContext c, Database db, Speech speech, Body body) =>
+        {
+            Draft? draft = null;
+            try
+            {
+                if (body.TryGetValue("draft", out var d) && d.ValueKind == JsonValueKind.Object) draft = d.Deserialize<Draft>(Definition.Json);
+            }
+            catch (JsonException)
+            {
+                throw new ApiError(400, "request", "The request is not valid.");
+            }
+            return Json(new Assistant(db, Of(c, db), speech).Say(Text(body, "text"), draft, Text(body, "field"), Text(body, "value")));
+        });
+        api.MapPost("assistant/confirm", (HttpContext c, Database db, Speech speech, Body body) =>
+            Json(new Assistant(db, Of(c, db), speech).Confirm(long.TryParse(Text(body, "proposal"), out var id) ? id : 0), 201));
+        api.MapPost("assistant/fills", (HttpContext c, Database db, Speech speech, Body body) => Json(new Assistant(db, Of(c, db), speech).Filled(Text(body, "entity"),
+            body.TryGetValue("fields", out var f) && f.ValueKind == JsonValueKind.Array ? f.EnumerateArray().Select(x => x.ToString()).ToList() : [], body.TryGetValue("stopped", out var s) && s.ValueKind == JsonValueKind.True), 201));
+        api.MapGet("assistant/actions", (HttpContext c, Database db) =>
+        {
+            string Asked(string name) => c.Request.Query[name].ToString();
+            return Json(Assistant.Actions(db, Of(c, db), Asked("username"), Asked("result"), Asked("from"), Asked("until"), Number(Asked("page"), 1)));
+        });
+        api.MapGet("limits", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Limits()));
         api.MapGet("units", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Units()));
         api.MapPost("units", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).SaveUnit(null, body)));
         api.MapPut("units/{id:long}", (HttpContext c, Database db, long id, Body body) => Json(new People(db, Of(c, db)).SaveUnit(id, body)));
         api.MapPost("substitute", (HttpContext c, Database db, Body body) => Json(new People(db, Of(c, db)).Substitute(Text(body, "username"), Text(body, "until"))));
-        api.MapGet("audit", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Audit(Number(c.Request.Query["page"], 1))));
+        api.MapGet("audit", (HttpContext c, Database db) => Json(new People(db, Of(c, db)).Audit(Number(c.Request.Query["page"], 1), c.Request.Query["username"].ToString(), c.Request.Query["action"].ToString(), c.Request.Query["from"].ToString(), c.Request.Query["to"].ToString())));
+        api.MapGet("audit/export", (HttpContext c, Database db) => File(c, "audit", arabic => new People(db, Of(c, db)).AuditTable(arabic, c.Request.Query["username"].ToString(), c.Request.Query["action"].ToString(), c.Request.Query["from"].ToString(), c.Request.Query["to"].ToString())));
 
         // The user interface is one page; it reads the address itself.
         app.MapFallback("/api/{**rest}", () => Json(ApiError.NotFound().Body(), 404));

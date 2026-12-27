@@ -37,6 +37,8 @@ public final class Records {
     private final Person person;
     private final Access access;
     private final Map<String, Map<Long, String>> titles = new TreeMap<>();
+    /** The names of records that are part of another title. */
+    private final Map<String, String> parts = new TreeMap<>();
 
     public Records(Database db, Files files, Person person) {
         this.db = db;
@@ -251,14 +253,28 @@ public final class Records {
     }
 
     private String named(String entity, Map<String, Object> r) {
+        return named(entity, r, true);
+    }
+
+    /** A reference in the title gives the name of its record, but not again of those behind it. */
+    private String named(String entity, Map<String, Object> r, boolean deep) {
         Entity e = Definition.entity(entity);
-        List<String> parts = new ArrayList<>();
-        if (r.get("sys_number") != null) parts.add((String) r.get("sys_number"));
+        List<String> all = new ArrayList<>();
+        if (r.get("sys_number") != null) all.add((String) r.get("sys_number"));
         for (String n : e.title()) {
-            Object v = access.readable(e.fields().get(n)) ? value(e.fields().get(n), r.get(n)) : null;
-            if (v != null) parts.add(v.toString());
+            Field f = e.fields().get(n);
+            Object v = access.readable(f) ? value(f, r.get(n)) : null;
+            if (v != null && f.type().equals("reference")) {
+                String key = f.to() + " " + v;
+                if (deep && !parts.containsKey(key)) {
+                    Map<String, Object> to = plainRow(f.to(), (Long) v, false);
+                    parts.put(key, to == null ? "" : named(f.to(), to, false));
+                }
+                v = deep ? parts.get(key) : null;
+            }
+            if (v != null) all.add(v.toString());
         }
-        return parts.isEmpty() ? "#" + r.get("id") : String.join(" ", parts);
+        return all.isEmpty() ? "#" + r.get("id") : String.join(" ", all);
     }
 
     public Map<String, Object> get(String entity, long id) {
@@ -340,6 +356,7 @@ public final class Records {
         for (Definition.Condition c : f.choices()) q.add(" AND ").add(access.condition(c));
         if (!text.isBlank()) {
             q.add(" AND (1 = 0");
+            if (!to.number().isEmpty()) q.add(" OR ").add(Access.contains("sys_number", text.trim()));
             for (String n : to.title()) {
                 if (to.fields().get(n).type().equals("text") && access.readable(to.fields().get(n))) q.add(" OR ").add(Access.contains(n, text.trim()));
             }
@@ -784,7 +801,10 @@ public final class Records {
             Definition.all().entities().forEach((name, e) -> {
                 if (e.workflow() == null) return;
                 WorkflowEngine workflow = RuleBook.workflow(name);
-                for (Map<String, Object> one : db.rows(new Sql("SELECT id FROM ").name(name).add(" WHERE sys_flow IS NOT NULL ORDER BY id"))) {
+                // Only a record that waits for a decision or stands in a state with a time limit can move by itself.
+                Sql moving = new Sql("SELECT id FROM ").name(name).add(" WHERE (sys_waiting IS NOT NULL");
+                e.workflow().states().forEach((state, s) -> { if (s.hours() > 0) moving.add(" OR sys_state = ?", state); });
+                for (Map<String, Object> one : db.rows(moving.add(") ORDER BY id"))) {
                     count[0] += db.transaction(() -> {
                         Map<String, Object> r = db.row(new Sql("SELECT * FROM ").name(name).add(" WHERE id = ?", one.get("id")).add(db.lock()));
                         if (r == null) return 0;

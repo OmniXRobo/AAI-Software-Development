@@ -1,7 +1,9 @@
-import { StrictMode, useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { StrictMode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AccountPage, AuditPage, PasswordForm, PeoplePage } from './admin'
-import { api, onExpired, query, Refusal } from './api'
+import { HelpPage } from './help'
+import { AccountPage, AuditPage, DefectsPage, PasswordForm, PeoplePage, RolesPage, SettingsPage } from './admin'
+import { api, onExpired, onRights, query, Refusal } from './api'
+import { ActionsPage, AssistantPage } from './assistant'
 import { pages } from './custom'
 import { ListPage, START, writeAsk } from './grid'
 import { HomePage, NotesPage, ReportPage, type Note } from './home'
@@ -38,9 +40,10 @@ export function App() {
   }, [language])
   useEffect(() => {
     onExpired(() => setMeta(null))
+    onRights(() => void reload())
     void reload()
   }, []) // once, at the start
-  useEffect(() => {
+  useLayoutEffect(() => { // before the pages ask for their data in this language
     document.documentElement.lang = language
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
     if (meta) document.title = language === 'ar' ? meta.name_ar : meta.name
@@ -136,14 +139,15 @@ interface Part { key: string; label: string; icon: string; entries: Entry[] }
 function useParts(): Part[] {
   const { meta, text } = useApp()
   const parts: Part[] = [
-    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
+    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...(meta.assistant?.use ? [{ path: '/assistant', label: text.say('assistant'), icon: 'star' }] : []), ...(meta.manual ? [{ path: '/help', label: text.say('help'), icon: 'info' }] : []), ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
+    { key: '_dashboards', label: text.say('dashboards'), icon: 'dashboard', entries: (meta.dashboards ?? []).map(d => ({ path: `/d/${d.key}`, label: text.label(d), icon: iconOf(d.label) })) },
     ...meta.modules.map(m => ({
       key: m.key, label: text.label(m), icon: iconOf(m.label),
       entries: m.entities.filter(n => meta.entities[n] && !meta.entities[n]!.screen.hidden).map(n => ({ path: `/e/${n}`, label: text.plural(meta.entities[n]!), icon: iconOf(n) })),
     })),
     // A single figure of the first page needs no page of its own in the menu.
     { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
-    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }, { path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [] },
+    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.rights ? [{ path: '/roles', label: text.say('role_rights'), icon: 'shield' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.defects?.see ? [{ path: '/defects', label: text.say('defects'), icon: 'error' }] : []), ...(meta.assistant?.see ? [{ path: '/assistant/actions', label: text.say('assistant_actions'), icon: 'star' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
   ]
   return parts.filter(p => p.entries.length > 0)
 }
@@ -168,6 +172,23 @@ function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => 
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [open])
+  useEffect(() => { // an error in the page is told once, without what was entered
+    if (!meta.defects) return
+    const told = new Set<string>()
+    const tell = (message: string) => {
+      if (!message || told.has(message) || told.size > 5) return
+      told.add(message)
+      void api('POST', 'defects', { kind: 'page', text: message, place: location.pathname }).catch(() => {})
+    }
+    const failed = (e: ErrorEvent) => tell(e.message)
+    const refused = (e: PromiseRejectionEvent) => { if (!(e.reason instanceof Refusal)) tell(String(e.reason)) }
+    window.addEventListener('error', failed)
+    window.addEventListener('unhandledrejection', refused)
+    return () => {
+      window.removeEventListener('error', failed)
+      window.removeEventListener('unhandledrejection', refused)
+    }
+  }, [meta.defects])
   const isHere = (path: string) => at.pathname === path || (path !== '/' && at.pathname.startsWith(`${path}/`))
   const line = (e: Entry) => <li key={e.path}><Link to={e.path} aria-current={isHere(e.path) ? 'page' : undefined}><Icon name={e.icon} />{e.label}</Link></li>
   const name = text.language === 'ar' ? meta.name_ar : meta.name
@@ -251,14 +272,21 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   if (own) return <>{own.show()}</>
   const [, first = '', name = '', id = ''] = at.pathname.split('/').map(decodeURIComponent)
   const e = Object.hasOwn(meta.entities, name) ? meta.entities[name] : undefined
-  if (first === '') return <HomePage />
+  if (first === '') return <HomePage at={at} />
+  if (first === 'd' && meta.dashboards?.some(d => d.key === name)) return <HomePage key={name} at={at} on={name} />
   if (first === 'e' && e && id === '') return <ListPage entity={name} at={at} />
   if (first === 'e' && e?.can.create && id === 'new') return <NewPage key={at.href} entity={name} at={at} />
   if (first === 'e' && e && /^\d{1,18}$/.test(id)) return <RecordPage key={at.pathname} entity={name} id={Number(id)} />
-  if (first === 'r' && Object.hasOwn(meta.reports, name)) return <ReportPage report={name} />
+  if (first === 'r' && Object.hasOwn(meta.reports, name)) return <ReportPage key={name} report={name} at={at} />
   if (first === 'notes') return <NotesPage onSeen={onSeen} />
+  if (first === 'help' && meta.manual) return <HelpPage key={name} part={name} />
   if (first === 'account') return <AccountPage />
   if (first === 'people' && meta.person.admin) return <PeoplePage />
+  if (first === 'roles' && meta.rights) return <RolesPage />
+  if (first === 'settings' && meta.settings) return <SettingsPage />
+  if (first === 'assistant' && name === '' && meta.assistant?.use) return <AssistantPage />
+  if (first === 'assistant' && name === 'actions' && meta.assistant?.see) return <ActionsPage />
+  if (first === 'defects' && meta.defects?.see) return <DefectsPage />
   if (first === 'audit' && meta.person.admin) return <AuditPage />
   return <><h1>404</h1><p>{text.say('missing')}</p></>
 }

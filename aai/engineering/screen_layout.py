@@ -41,7 +41,7 @@ def rename(bp: dict[str, Any], entity: str, old: str, new: str) -> None:
     for _where, table, part, key in list(conditions(bp)):
         if table == entity:
             for c in part[key]:
-                if c["field"] == old:
+                if c.get("field") == old:
                     c["field"] = new
     for _n, _f, x in _choices(bp, entity):
         if x["choices"].get("sort") == old:
@@ -53,8 +53,8 @@ def forget(bp: dict[str, Any], entity: str, field: str | None = None) -> list[st
     real, also = bp["data_model"]["entities"].get(entity, {}).get("fields", {}), []
     gone = (lambda f: f == field) if field else (lambda f: f not in real and not f.startswith("sys_"))
     for where, table, part, key in list(conditions(bp)):
-        if table == entity and any(gone(c["field"]) for c in part[key]):
-            part[key] = [c for c in part[key] if not gone(c["field"])]
+        if table == entity and any(gone(c.get("field", "sys_")) for c in part[key]):
+            part[key] = [c for c in part[key] if not gone(c.get("field", "sys_"))]
             if not part[key]:
                 del part[key]
             also.append(f"{where}: a condition went")
@@ -109,18 +109,18 @@ def problems(bp: dict[str, Any], given: Callable[[dict, str, str], bool], filter
                     out.append(f"screens.{n}.sections[{i}].show_if: the section has the required field {f}, so it must always be shown.")
     for where, table, part, key in conditions(bp):
         if table in entities:
-            out += filters(where, table, part[key], entities)
+            out += filters(where, table, part[key], entities, where.split(".")[1] if key == "where" else "")
             if key == "show_if":
-                out += [f"{where}: a form looks at its own fields only." for c in part[key] if "user" in c or c["field"].startswith("sys_")]
+                out += [f"{where}: a form looks at its own fields only." for c in part[key] if set(c) - {"field", "op", "value"} or c.get("field", "sys_").startswith("sys_")]
     return out
 
 
 def needs(bp: dict[str, Any], entity: str) -> dict[str, list[str]]:
     """Field -> the fields that decide whether it is shown."""
-    out = {f: [c["field"] for c in x.get("show_if", [])] for f, x in bp.get("fields", {}).get(entity, {}).items()}
+    out = {f: [c.get("field", "") for c in x.get("show_if", [])] for f, x in bp.get("fields", {}).get(entity, {}).items()}
     for section in bp.get("screens", {}).get(entity, {}).get("sections", []):
         for f in section["fields"]:
-            out.setdefault(f, []).extend(c["field"] for c in section.get("show_if", []))
+            out.setdefault(f, []).extend(c.get("field", "") for c in section.get("show_if", []))
     return out
 
 

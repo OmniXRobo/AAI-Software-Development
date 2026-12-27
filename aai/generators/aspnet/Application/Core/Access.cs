@@ -5,6 +5,9 @@ public sealed class Access(Database db, Person person)
 {
     private static readonly string[] Signs = ["=", "<>", "<", "<=", ">", ">="];
 
+    /// <summary>The moment that conditions with the present time look at; null: now.</summary>
+    public string? At { get; set; }
+
     public void Require(IEnumerable<string> roles)
     {
         if (!person.Has(roles)) throw ApiError.Forbidden();
@@ -14,8 +17,9 @@ public sealed class Access(Database db, Person person)
 
     public bool Writable(Field f) => !f.Given && person.Has(f.WriteRoles) && Readable(f);
 
-    public static Sql Contains(string column, string text) =>
-        new($"lower({column}) LIKE ? ESCAPE '!'", "%" + text.ToLowerInvariant().Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![") + "%");
+    public Sql Contains(string column, string text) => new($"{db.Lowered(column)} LIKE ? ESCAPE '!'", "%" + Literally(text.ToLowerInvariant()) + "%");
+
+    public static string Literally(string text) => text.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![");
 
     public static Sql In(string column, List<object?> values) =>
         values.Count == 0 ? new Sql("1 = 0") : new Sql($"{column} IN ({string.Join(", ", values.Select(_ => "?"))})", [.. values]);
@@ -34,7 +38,53 @@ public sealed class Access(Database db, Person person)
         return value is null ? new Sql("1 = 0") : new Sql($"{field} {sign} ?", value);
     }
 
-    public Sql Where(Condition c) => Where(c.Field, c.Op, c.User switch
+    /// <summary>A condition of the blueprint on records of an entity, or on records they refer to or that refer to them.</summary>
+    public Sql Where(string entity, Condition c)
+    {
+        if (c.Of is { } of)
+        {
+            return new Sql($"{of} {(c.None ? "NOT " : "")}IN (SELECT id FROM {Definition.Of(entity).Fields[of].To} WHERE ").Add(Where(Definition.Of(entity).Fields[of].To, c with { Of = null, None = false })).Add(")");
+        }
+        if (!string.IsNullOrEmpty(c.Via))
+        {
+            var (child, link) = (c.Via.Split('.')[0], c.Via.Split('.')[1]);
+            var lines = new Sql($"id {(c.None ? "NOT " : "")}IN (SELECT {link} FROM {child} WHERE {link} IS NOT NULL");
+            foreach (var one in c.All ?? [c with { Via = null, None = false }]) lines.Add(" AND ").Add(Where(child, one));
+            return lines.Add(")");
+        }
+        if (c.Field.IndexOf('.') is var dot and > 0)
+        {
+            var to = Definition.Of(entity).Fields[c.Field[..dot]].To;
+            return new Sql($"{c.Field[..dot]} IN (SELECT id FROM {to} WHERE ").Add(Where(to, c with { Field = c.Field[(dot + 1)..] })).Add(")");
+        }
+        if (c.Now is { } now) return Where(c.Field, c.Op, Moment(Definition.Of(entity).Fields[c.Field], now));
+        if (c.Path is not null) return Where(c.Field, c.Op, Fitting(Definition.Of(entity).Fields.GetValueOrDefault(c.Field), c.Bound));
+        return Where(c);
+    }
+
+    /// <summary>All conditions together, with the values of the record that is checked in the places of their paths.</summary>
+    public Sql Where(string entity, IEnumerable<Condition> conditions, Func<string, (Field?, object?)>? reach = null)
+    {
+        Condition Filled(Condition c) => reach is null ? c : c with { Bound = c.Path is { } p ? reach(p) : default, All = c.All?.Select(Filled).ToList() };
+        var all = new Sql("(1 = 1");
+        foreach (var c in conditions) all.Add(" AND ").Add(Where(entity, Filled(c)));
+        return all.Add(")");
+    }
+
+    /// <summary>Now, moved by some minutes; for a date the day of today, moved by some days.</summary>
+    private object Moment(Field f, Relative now)
+    {
+        var add = now.Add + (now.Before ? -1 : 1) * Preferences.Of(db, now.Setting, 0);
+        return f.Type == "date"
+            ? DateOnly.ParseExact(At is null ? Definition.Today() : Definition.Clock(At)[..10], "yyyy-MM-dd").AddDays(add).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            : Definition.Moved(At ?? Definition.Now(), add);
+    }
+
+    /// <summary>A time as the other table keeps it: the day in the time zone of the application, or the time itself.</summary>
+    public static object? Fitting(Field? there, (Field? Field, object? Value) given) =>
+        given.Value is not null && there?.Type == "date" && given.Field?.Type == "datetime" ? Definition.Clock(given.Value)[..10] : given.Value;
+
+    private Sql Where(Condition c) => Where(c.Field, c.Op, c.User switch
     {
         null => Number(Definition.Plain(c.Value), c),
         "id" => person.Id,
@@ -55,6 +105,10 @@ public sealed class Access(Database db, Person person)
         {
             roles.AddRange(person.Roles.Where(r => e.Scopes.ContainsKey(r) && !roles.Contains(r) && Definition.All.Roles[r].Includes.Any(e.Access["read"].Contains)).ToList());
         }
+        if (roles.Any(r => e.Scopes.GetValueOrDefault(r, "all") == "all" && e.Filters.GetValueOrDefault(r, []).Count == 0 && !(operation is "update" or "delete" && e.OwnChanges?.Contains(r) == true)))
+        {
+            return new Sql("(1 = 1)").Add(Inside(entity)); // one role with every record is enough, and the database need not look at the others
+        }
         var any = new Sql("(1 = 0");
         foreach (var role in roles)
         {
@@ -62,14 +116,34 @@ public sealed class Access(Database db, Person person)
             var scope = e.Scopes.GetValueOrDefault(role, "all");
             if (scope == "own") any.Add(" AND sys_owner = ?", person.Id);
             else if (scope != "all") any.Add(" AND ").Add(In("sys_org", person.Units(db, scope)));
-            foreach (var c in e.Filters.GetValueOrDefault(role, [])) any.Add(" AND ").Add(Where(c));
+            if (operation is "update" or "delete" && e.OwnChanges?.Contains(role) == true) any.Add(" AND sys_owner = ?", person.Id);
+            foreach (var c in e.Filters.GetValueOrDefault(role, [])) any.Add(" AND ").Add(Where(entity, c));
             any.Add(")");
         }
         if (operation == "read" && e.Workflow is not null)  // whoever decides for somebody else must see what about
         {
             any.Add(" OR ").Add(Contains("sys_waiting", $"|user:{person.Username}|"));
         }
-        return any.Add(")");
+        return any.Add(")").Add(Inside(entity));
+    }
+
+    /// <summary>The data limits of this person. They count for every operation and every role, also for a delegated decision.</summary>
+    public Sql Inside(string entity)
+    {
+        var all = new Sql("");
+        foreach (var (kind, places) in Definition.Of(entity).Limits ?? [])
+        {
+            if (!person.Limited.Contains(kind)) continue;
+            all.Add(" AND (1 = 0");
+            foreach (var place in places)
+            {
+                var chosen = new Sql("IN (SELECT record_id FROM sys_limits WHERE member = ? AND entity = ?)", person.Id, kind);
+                if (place.Split('.') is [var link, var field]) all.Add($" OR {link} IN (SELECT id FROM {Definition.Of(entity).Fields[link].To} WHERE {field} ").Add(chosen).Add(")");
+                else all.Add($" OR {place} ").Add(chosen);
+            }
+            all.Add(")");
+        }
+        return all;
     }
 
     /// <summary>Records that wait for a decision of this person.</summary>

@@ -38,6 +38,7 @@ def test_from_the_blueprint_to_the_application_and_back(people):  # noqa: F811
     made = p.writer.post(f"{at}/generate", json={}).json()
     ws = Path(p.f.orchestrator.workspace(p.pid))
     assert (ws / "backend/composer.json").is_file() and (ws / "docs/openapi.json").is_file() and made["checkpoint"]
+    assert "GEN-CORE" in (ws / "docs/aai/dev_plan.json").read_text(encoding="utf-8"), "the evidence needs the plan to trace the stories"
     assert p.writer.get(at).json()["generated"]["up_to_date"]
     # A person changes a file; a new version of the blueprint keeps it and writes the new one beside it.
     mine = ws / "backend/definition.json"

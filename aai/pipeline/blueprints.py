@@ -17,6 +17,7 @@ from ..generators import BACKENDS, FRONT_OWN, definition
 from ..generators.stacks import STACKS, STANDARD, problems as stack_problems
 from ..ui_kit import design
 from . import criteria
+from .artifacts import ARTIFACTS
 
 KEY = blueprint.KEY
 STORIES = "docs/aai/user_stories.json"
@@ -32,7 +33,7 @@ FOREIGN = re.compile(
     r"\b(e-?mails?|sms|whats ?app|push notifications?|payment gateway|credit card|online payment|barcode|qr ?codes?|ocr|scan(s|ned|ning)?|biometric|gps|maps?|geo\w*|chat ?bot|chat|"
     r"video|pdf|print\w*|excel|xlsx|word document|e-?signature|digital signature|active directory|ldap|sso|single sign|oauth|two[- ]factor|2fa|mfa|api integration|integrat\w*|"
     r"synchroni\w*|external|third[- ]party|web ?hook|mobile app|android|ios|offline mode|artificial intelligence|predict\w*|recommend\w*|calendar|gantt|kanban|drag|chart|graph|"
-    r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|forgot\w*|reset link)\b", re.I)
+    r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|browser|forgot\w*|reset link)\b", re.I)
 
 
 # Last words of table names that say too little without the words before them.
@@ -257,6 +258,27 @@ def plan(bp: dict[str, Any], stack: str, stories: list[dict[str, Any]], files: l
                       "note": f"The application was generated and works. First check which of these points it answers already: {'; '.join(left)[:900]}. Add only what is missing. Your own code belongs in"
                               f" {own_files} and in new files beside them; keep changes of generated files small, because AAI keeps them but then no longer updates them. Add a test that names {story['id']}."})
     return items
+
+
+def write_plan(ws: Path, body: dict[str, Any], stack: str, files: list[str], wanted: list[str] | None = None) -> None:
+    """What was made and what is left, for the agent and for the person. Finished work on a point that did not change stays finished."""
+    items = plan(body, stack, stories(ws), files)
+    if wanted:
+        items.append({"id": "ADD-INTEGRATIONS", "title": f"Integrations that were chosen: {', '.join(wanted)}"[:240], "status": "todo", "stories": [], "depends_on": ["GEN-CORE"], "files": [], "tests": [],
+                      "note": "Read the notes of the technology choice. Build them in your own files, with the addresses in the settings of the server and a test against a local stand-in."})
+    path = ws / ARTIFACTS["dev_plan"]
+    try:
+        old = {str(i.get("id")): i for i in json.loads(path.read_text(encoding="utf-8")) if isinstance(i, dict)}
+    except (OSError, ValueError, TypeError):
+        old = {}
+    merged = []
+    for i in items:
+        before = old.pop(i["id"], None)
+        same = before and not i["id"].startswith("GEN-") and before.get("note") == i.get("note") and before.get("title") == i["title"]
+        merged.append(before if same else i)
+    merged += [i for k, i in old.items() if not k.startswith(("GEN-", "ADD-"))]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def technology(ctx: dict[str, Any]) -> str | None:

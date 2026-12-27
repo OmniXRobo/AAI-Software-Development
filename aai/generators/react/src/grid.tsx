@@ -6,7 +6,7 @@ import { iconOf, tone } from './look'
 import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, useLoaded, useWork } from './parts'
 import { go } from './route'
 import { useApp, type Word } from './text'
-import type { Ask, Condition, Entity, Field, Page, Row, Value } from './types'
+import type { Ask, Behind, Condition, Entity, Field, Page, Row, Value } from './types'
 
 export const START: Ask = { filter: [], q: '', sort: '', dir: '', page: 1, size: 25, columns: [] }
 
@@ -25,9 +25,9 @@ export const writeAsk = (ask: Ask): string => {
   return Object.keys(kept).length ? JSON.stringify(kept) : ''
 }
 
-export const recordTitle = (e: Entity, r: Row, text: { show: (f: Field, v: Value, n?: string) => string }) =>
+export const recordTitle = (e: Entity, r: Row, text: { language: string; show: (f: Field, v: Value, n?: string) => string }) =>
   // Each part keeps its own direction of writing, so an Arabic date beside a Latin number stays readable.
-  [r.number, ...e.title.map(n => text.show(e.fields[n]!, r.values[n] ?? null, r.labels[n]))].filter(Boolean).map((x, _, all) => (all.length > 1 ? `\u2068${x}\u2069` : x)).join(' · ') || `#${r.id}`
+  [r.number, ...(text.language === 'ar' && e.title_ar?.some(n => r.values[n]) ? e.title_ar : e.title).map(n => text.show(e.fields[n]!, r.values[n] ?? null, r.labels[n]))].filter(Boolean).map((x, _, all) => (all.length > 1 ? `\u2068${x}\u2069` : x)).join(' · ') || `#${r.id}`
 
 export function Cell({ entity, name, row }: { entity: string; name: string; row: Row }) {
   const { meta, text } = useApp()
@@ -39,7 +39,7 @@ export function Cell({ entity, name, row }: { entity: string; name: string; row:
 }
 
 /** The table of one entity. The server pages, sorts, filters and searches. `fixed` limits it to the lines of one record. */
-export function Grid({ entity, ask, onAsk, fixed }: { entity: string; ask: Ask; onAsk: (ask: Ask) => void; fixed?: { field: string; id: number; open: boolean } }) {
+export function Grid({ entity, ask, onAsk, fixed, report }: { entity: string; ask: Ask; onAsk: (ask: Ask) => void; report?: string; fixed?: { field: string; id: number; open: boolean } }) {
   const { meta, text } = useApp()
   const e = meta.entities[entity]!
   const [importing, setImporting] = useState(false)
@@ -66,9 +66,12 @@ export function Grid({ entity, ask, onAsk, fixed }: { entity: string; ask: Ask; 
             ))}
           </fieldset>
         </Menu>
+        {ask.behind && !report && meta.reports[ask.behind.report] && <span className="chip">{text.say('records_of', { n: text.label(meta.reports[ask.behind.report]!) })}{ask.behind.group !== undefined && <> · <GroupName behind={ask.behind} /></>}
+          <button className="btn plain icon small" aria-label={`${text.say('remove')}: ${text.label(meta.reports[ask.behind.report]!)}`} onClick={() => change({ behind: undefined })}><Icon name="close" /></button></span>}
         {!fixed && <Views entity={entity} ask={ask} onAsk={onAsk} />}
-        <a className="btn plain" href={`/api/records/${entity}/export${asked({ ...full, page: 0, size: 0 })}`} download><Icon name="download" />{text.say('export')}</a>
-        {e.can.create && !fixed && <button className="btn plain" onClick={() => setImporting(true)}><Icon name="upload" />{text.say('import')}</button>}
+        <Files address={`records/${entity}/export`} given={{ ...Object.fromEntries(new URLSearchParams(asked({ ...full, sort: sorted, dir: falling ? 'desc' : 'asc', page: 0, size: 0 }))), columns: columns.join(','), report: report ?? '' }}
+          plain={`/api/records/${entity}/export${asked({ ...full, page: 0, size: 0 })}`} />
+        {e.can.create && !fixed && !report && <button className="btn plain" onClick={() => setImporting(true)}><Icon name="upload" />{text.say('import')}</button>}
         {e.can.create && fixed?.open && <Link className="btn primary" to={fresh}><Icon name="plus" />{text.say('add')}</Link>}
       </div>
       <Loaded of={list}>{page => (
@@ -101,6 +104,32 @@ export function Grid({ entity, ask, onAsk, fixed }: { entity: string; ask: Ask; 
         if (done) void list.again()
       }} />}
     </section>
+  )
+}
+
+/** The group of a report in words; a reference shows only its number until the table shows its name. */
+function GroupName({ behind }: { behind: Behind }) {
+  const { meta, text } = useApp()
+  const r = meta.reports[behind.report]!
+  const e = meta.entities[r.entity]!
+  const f = e.fields[r.group_by]
+  if (behind.group === '') return <>{text.say('none_value')}</>
+  if (r.group_by === 'sys_state') return <>{e.workflow?.states[behind.group!] ? text.label(e.workflow.states[behind.group!]!) : behind.group}</>
+  return <span dir="auto">{!f || r.by ? behind.group : f.type === 'reference' ? `${text.label(f)} #${behind.group}` : text.show(f, behind.group!)}</span>
+}
+
+const KINDS: Record<string, string> = { xlsx: 'Excel', pdf: 'PDF' }
+
+/** What is on the screen as a file: the same rows, columns and order. */
+export function Files({ address, given = {}, plain }: { address: string; given?: Record<string, string>; plain?: string }) {
+  const { meta, text } = useApp()
+  const kinds = meta.exports ?? []
+  if (!kinds.length) return plain ? <a className="btn plain" href={plain} download><Icon name="download" />{text.say('export')}</a> : null
+  return (
+    <Menu look="btn plain" wide={false} label={<><Icon name="download" />{text.say('export')}</>}>
+      {kinds.map(k => <a key={k} className="item" href={`/api/${address}${query({ ...given, format: k, language: text.language })}`} download><Icon name="report" />{KINDS[k] ?? k}</a>)}
+      {plain && <a className="item" href={plain} download><Icon name="download" />CSV</a>}
+    </Menu>
   )
 }
 

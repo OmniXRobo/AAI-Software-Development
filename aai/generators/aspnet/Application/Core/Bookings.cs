@@ -29,10 +29,10 @@ public sealed class Bookings(Database db)
     }
 
     /// <summary>Others that use the resource in this time. A use that starts in the minute in which another one ends does not overlap.</summary>
-    private static Sql Overlapping(string entity, Booking b, object? from, object? to)
+    private Sql Overlapping(string entity, Booking b, object? from, object? to)
     {
         var part = Owner(entity, b).Part;
-        return Uses(entity, b, false).Add($" AND {part}.{b.From} < ? AND {part}.{b.To} > ?", Definition.Moved(to, b.GapMinutes), Definition.Moved(from, -b.GapMinutes));
+        return Uses(entity, b, false).Add($" AND {part}.{b.From} < ? AND {part}.{b.To} > ?", Definition.Moved(to, Gap(b)), Definition.Moved(from, -Gap(b)));
     }
 
     /// <summary>After a change of this record: refuses it when it, or a record below it, uses something that is taken. Call it inside the transaction of the change.</summary>
@@ -72,6 +72,23 @@ public sealed class Bookings(Database db)
         }
     }
 
+    /// <summary>The uses of one resource in a time, the earliest first: the record that holds the period, and its first and last minute. <paramref name="gap"/>: also those that end or start
+    /// so near that the time between two uses is missing.</summary>
+    public List<(string Entity, long Id, object From, object To)> Of(string resource, long id, string from, string to, bool gap)
+    {
+        var found = new List<(string Entity, long Id, object From, object To)>();
+        foreach (var (name, e) in Definition.All.Entities)
+        {
+            foreach (var b in (e.Bookings ?? []).Where(b => e.Fields[b.Resource].To == resource))
+            {
+                var near = gap ? Gap(b) : 0;
+                var q = Overlapping(name, b, Definition.Moved(from, Gap(b) - near), Definition.Moved(to, near - Gap(b))).Add($" AND u.{b.Resource} = ?", id);
+                found.AddRange(db.Rows(q).Select(r => (Owner(name, b).Entity, (long)r["owner"]!, r["starts"]!, r["ends"]!)));
+            }
+        }
+        return [.. found.Distinct().OrderBy(x => x.From.ToString(), StringComparer.Ordinal)];
+    }
+
     /// <summary>The part of a query for choices that leaves out what is taken in the period of the form. Nothing when the form has no period yet.</summary>
     public Sql Free(string entity, string field, Func<string, string?> given, long? self)
     {
@@ -97,4 +114,7 @@ public sealed class Bookings(Database db)
         }
         return free;
     }
+
+    /// <summary>The minutes between two uses: a setting of the business, or the value of the blueprint.</summary>
+    private int Gap(Booking b) => Preferences.Of(db, b.GapSetting, b.GapMinutes);
 }
