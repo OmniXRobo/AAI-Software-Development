@@ -50,7 +50,9 @@ const TEXTS = {
   code_is_set: ['Your code is set.', 'تم تعيين رمزك.'], code_not_set: ['You have no code yet.', 'ليس لديك رمز بعد.'], unlock: ['Unlock this account now', 'فتح قفل هذا الحساب الآن'], clear_code: ['Clear the authentication code', 'مسح رمز المصادقة'], automatic: ['The application does this step itself.', 'يقوم النظام بهذه الخطوة بنفسه.'],
   too_early: ['This is not possible yet.', 'هذا غير ممكن بعد.'], settings: ['Settings', 'الإعدادات'], setting: ['This value is outside the permitted range.', 'هذه القيمة خارج النطاق المسموح.'], setting_source: ['Name the source of this value, for example the policy and its date.', 'اذكر مصدر هذه القيمة، مثل السياسة وتاريخها.'],
   source: ['Source', 'المصدر'], range: ['{n} to {m}', 'من {n} إلى {m}'], waits_second: ['{n} waits for a second person (asked by {m}).', 'القيمة {n} بانتظار شخص ثانٍ (طلبها {m}).'], needs_second: ['Counts only after a second administrator has confirmed it.', 'لا تسري إلا بعد تأكيد مسؤول ثانٍ.'],
-  refuse: ['Refuse', 'رفض'], too_many: ['The table has too many rows. Use a filter.', 'عدد الصفوف كبير جداً. استخدم التصفية.'], number_format: ['Needs {number}, and {year} where there is {month}. An example: HPT-{year}-{number}.', 'يحتاج إلى {number}، وإلى {year} عند وجود {month}. مثال: HPT-{year}-{number}.'],
+  refuse: ['Refuse', 'رفض'], too_many: ['The table has too many rows. Use a filter.', 'عدد الصفوف كبير جداً. استخدم التصفية.'], number_format: ['Needs {year} and {number}. The number starts again each year, so without {year} two records could get the same one. {number:4} has four digits. Examples: HPT-{year}-{number}, HPT-{year}{month}-{number:4}.', 'يحتاج إلى {year} و {number}. يبدأ الرقم من جديد كل سنة، لذلك قد يتكرر الرقم نفسه بدون {year}. تعني {number:4} أربع خانات. مثال: HPT-{year}-{number} أو HPT-{year}{month}-{number:4}.'],
+  span_minutes: ['{n} min', '{n} د'], span_hours: ['{n} h {m} min', '{n} س {m} د'], next_day: ['next day', 'اليوم التالي'], days_on: ['+{n} days', '+{n} أيام'],
+  years: ['{n} years', '{n} سنة'], days_left: ['{n} days left', 'باقٍ {n} يوم'], ended: ['ended', 'منتهٍ'], show_others: ['Show others', 'عرض الآخرين'], hide_others: ['Hide others', 'إخفاء الآخرين'], others_none: ['There are no others.', 'لا يوجد آخرون.'], others_unfit: ['does not fit the other values of this form', 'لا يناسب القيم الأخرى في هذا النموذج'],
   limited_to: ['Limited to', 'مقيَّد بـ'], all_of: ['All: {n}', 'الكل: {n}'], outside: ['This record is outside the data you may use.', 'هذا السجل خارج البيانات المسموح لك بها.'],
   users: ['People', 'المستخدمون'], units: ['Units', 'الوحدات'], name: ['Name', 'الاسم'], name_ar: ['Arabic name', 'الاسم بالعربية'], unit: ['Unit', 'الوحدة'], roles: ['Roles', 'الأدوار'], active: ['Active', 'نشط'], admin: ['Administrator', 'مسؤول النظام'],
   kind: ['Kind', 'النوع'], company: ['Company', 'شركة'], branch: ['Branch', 'فرع'], department: ['Department', 'قسم'], parent: ['Belongs to', 'يتبع'], code: ['Code', 'الرمز'], own_account: ['Another administrator must change your account.', 'يجب أن يغيّر حسابك مسؤول آخر.'],
@@ -114,6 +116,27 @@ export class Text {
     return new Intl.DateTimeFormat(this.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`))
   }
 
+  /** Minutes as hours and minutes. */
+  span(minutes: number): string {
+    const all = Math.abs(minutes)
+    return (minutes < 0 ? '−' : '') + (all < 60 ? this.say('span_minutes', { n: this.amount(all) }) : this.say('span_hours', { n: this.amount(Math.floor(all / 60)), m: this.amount(all % 60) }))
+  }
+
+  /** How many days the end lies after the start of a period, for the people who read it here. */
+  daysOn(start: string, end: string): string {
+    const [a, b] = [start, end].map(x => Date.parse(localTime(x, this.timezone).slice(0, 10)))
+    const days = Math.round((b! - a!) / 86400000)
+    return days < 1 ? '' : ` (${days === 1 ? this.say('next_day') : this.say('days_on', { n: this.amount(days) })})`
+  }
+
+  /** The age behind a birthday, and the days that are left behind the end of a paper. */
+  private counted(format: string, day: string): string {
+    const today = localTime(new Date().toISOString().slice(0, 19), this.timezone).slice(0, 10)
+    if (format === 'birthday') return ` (${this.say('years', { n: this.amount(Number(today.slice(0, 4)) - Number(day.slice(0, 4)) - (today.slice(5) < day.slice(5, 10) ? 1 : 0)) })})`
+    const left = Math.round((Date.parse(day.slice(0, 10)) - Date.parse(today)) / 86400000)
+    return format !== 'expiry' ? '' : ` (${left < 0 ? this.say('ended') : this.say('days_left', { n: this.amount(left) })})`
+  }
+
   time(utc: string): string {
     return new Intl.DateTimeFormat(this.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: this.timezone }).format(new Date(`${utc}Z`))
   }
@@ -126,10 +149,11 @@ export class Text {
     }
     switch (field.type) {
       case 'boolean': return this.say(value ? 'yes' : 'no')
-      case 'date': return this.date(String(value))
+      case 'date': return this.date(String(value)) + this.counted(field.format, String(value))
       case 'datetime': return this.time(String(value))
       case 'reference': return name || `#${value}`
-      case 'integer': return field.format === 'percent' ? `${this.amount(value as number)} %` : this.amount(value as number)
+      case 'integer': if (field.format === 'duration') return this.span(value as number)
+        return field.format === 'percent' ? `${this.amount(value as number)} %` : this.amount(value as number)
       case 'decimal': return field.format === 'percent' ? `${this.amount(String(value))} %` : this.amount(String(value), field.scale, field.format === 'currency')
       default: return String(value)
     }
@@ -139,7 +163,7 @@ export class Text {
     if (e.code === 'check') return this.language === 'ar' && e.arabic ? e.arabic : e.message
     if (e.reasons.length) return e.reasons.map(r => (r === 'duplicate' ? this.say('duplicate') : r)).join(' ')
     if (this.language === 'ar' && e.arabic) return e.arabic
-    if (this.language === 'en' && ['wrong_code', 'code_locked', 'too_early', 'wrong_state', 'setting', 'too_many', 'number_format', 'file'].includes(e.code)) return e.message // it says more than the general text
+    if (this.language === 'en' && ['confirm', 'conflict', 'wrong_code', 'code_locked', 'too_early', 'wrong_state', 'setting', 'too_many', 'number_format', 'file'].includes(e.code)) return e.message // it says more than the general text
     const word = { sign_in: 'sign_in_wrong', comment: 'needs_comment' }[e.code] ?? e.code
     if (word === 'booked' && this.language === 'en') return e.message // it names the other record and its time
     return word in TEXTS ? this.say(word as Word) : e.message

@@ -29,7 +29,7 @@ public record Taken(string From, bool Always);
 public record Field(string Type, string Label, string LabelAr, string Help, string HelpAr, bool Required, int Length, JsonElement? Min, JsonElement? Max, int Precision, int Scale,
     List<Choice> Values, JsonElement? Default, bool Unique, string To, bool Cascade, List<string> ReadRoles, List<string> WriteRoles, Dictionary<string, string> FilterBy,
     List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null, Taken? Take = null, bool OfferOnly = false,
-    string? Numbered = null);
+    string? Numbered = null, string? After = null);
 public record Section(string Title, string TitleAr, int Columns, List<string> Fields);
 public record Screen(List<string> Columns, List<Section> Sections, string Sort, bool Descending, bool Hidden);
 public record State(string Label, string LabelAr, bool Final, int Hours);
@@ -38,7 +38,9 @@ public record Flow(string Key, Dictionary<string, State> States, Dictionary<stri
 public record Reversal(List<string> States, List<string> Roles, List<string> Negate);
 public record Total(string Entity, string Field, string Link);
 /// <summary>A resource, such as a vehicle, that two records cannot use at the same time. <see cref="PeriodOf"/>: the period is in the record above.</summary>
-public record Booking(string Resource, string From, string To, string PeriodOf, List<string> FreeStates, List<string> DraftStates, int GapMinutes, string? GapSetting = null);
+public record Booking(string Resource, string From, string To, string PeriodOf, List<string> FreeStates, List<string> DraftStates, int GapMinutes, string? GapSetting = null, Over? Over = null);
+/// <summary>A use that somebody may lay over others after a question, such as the leave of a driver who is planned already. The records below it show the label, and their people get the text.</summary>
+public record Over(string Label, string LabelAr, List<string> Roles, List<Who> People, string Text, string TextAr);
 /// <summary>The number of a record comes from a format in the record it refers to, and is counted for each of them.</summary>
 public record NumberBy(string Link, string Format);
 public record Stamp(string? At, string? By, string? Note = null);

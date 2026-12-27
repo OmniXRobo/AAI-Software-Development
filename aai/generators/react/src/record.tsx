@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, intention, query, type Refusal } from './api'
+import { api, intention, query, Refusal } from './api'
 import { Grid, recordTitle, START } from './grid'
 import { dependents, Input } from './inputs'
 import { hiddenFields, layoutOf, sectionLook } from './layout'
 import { tone } from './look'
 import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, Tabs, useLoaded, useWork } from './parts'
 import { go, holdPage } from './route'
-import { localTime, useApp, utcTime } from './text'
+import { localTime, useApp, utcTime, type Text } from './text'
 import type { Ask, Detail, Entity, Value, Values } from './types'
 
 /** The sections with the fields that are there for these values, and how the designer arranged them. */
@@ -37,7 +37,7 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
       <Loaded of={names}>{labels => (
         <Form entity={entity} fresh start={start} labels={labels} watch={watch} onCancel={() => go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}`)}
           save={async (values, key) => {
-            const made = await api<Detail>('POST', `records/${entity}`, { values }, key)
+            const made = await sure(text, more => api<Detail>('POST', `records/${entity}`, { values, ...more }, key))
             holdPage(null)
             tell([text.say('saved'), ...(made.warnings ?? []).map(w => w.message)].join(' '))
             go(above ? `/e/${e.fields[above[0]]!.to}/${above[1]}` : `/e/${entity}/${made.id}`)
@@ -45,6 +45,16 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
       )}</Loaded>
     </>
   )
+}
+
+/** Saves. When something lies in the same time, it asks first, and saves only if the person still wants it. */
+async function sure(text: Text, save: (more: { confirm?: true }) => Promise<Detail>): Promise<Detail> {
+  try {
+    return await save({})
+  } catch (e) {
+    if (!(e instanceof Refusal) || e.code !== 'confirm' || !confirm(text.refusal(e))) throw e
+    return save({ confirm: true })
+  }
 }
 
 /** The form of a record. Of an existing record it sends only what was changed. */
@@ -239,7 +249,7 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
                 setEditing(true)
               }}><Icon name="edit" />{text.say('edit')}</button>}
               {r.can.actions.map((a, i) => (
-                <button key={a} className={`btn${i || a === 'withdraw' ? '' : ' primary'}${tone(a) === 'bad' ? ' danger' : ''}`} disabled={work.busy} onClick={() => {
+                <button key={a} className={`btn${tone(a) === 'bad' ? ' danger' : i || a === 'withdraw' ? '' : ' primary'}`} disabled={work.busy} onClick={() => {
                   work.forget()
                   if (flow?.transitions[a]?.comment || flow?.transitions[a]?.code || flow?.transitions[a]?.fields?.length || ['approve', 'reject', 'delegate'].includes(a)) setAction(a)
                   else void act(r, a)
@@ -256,6 +266,7 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
           {flow && r.state && !editing && <Progress entity={entity} record={r} />}
           {!action && <Failure error={work.error} />}
           {hints.length > 0 && <div role="status" className="banner warn"><Icon name="warn" /><div><p>{text.say('hints')}</p><ul>{hints.map(h => <li key={h} dir="auto">{h}</li>)}</ul></div></div>}
+          {!!r.notices?.length && <div role="status" className="banner warn"><Icon name="warn" /><ul>{r.notices.map((n, i) => <li key={i} dir="auto"><b>{text.label(n)}</b>{n.title && ` · ${n.title}`} · {text.time(n.from)} – {text.time(n.to)}</li>)}</ul></div>}
           {r.reverses !== null && <div className="banner"><Icon name="info" /><div><Link to={`/e/${entity}/${r.reverses}`}>{text.say('reverses', { n: r.reverses })}</Link></div></div>}
           {r.pending && <div className="banner warn"><Icon name="clock" /><div>
             <p><b>{text.say('waits', { n: nameOf(r.pending.action) })}</b> · {text.say('by', { n: r.pending.by })} · {text.time(r.pending.at)}{r.pending.escalated && ` · ${text.say('waits_escalated')}`}</p>
@@ -264,12 +275,12 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
           <div className={flow && !editing ? 'cols wide-start' : 'stack'}><div className="stack">
           {editing
             ? <Form entity={entity} id={id} start={r.values} labels={r.labels} onCancel={() => setEditing(false)}
-                save={async values => done(await api('PUT', `records/${entity}/${id}`, { version: r.version, values }))} />
+                save={async values => done(await sure(text, more => api<Detail>('PUT', `records/${entity}/${id}`, { version: r.version, values, ...more })))} />
             : shown(entity, e, r.values, false).map(s => (
               <section key={s.at} className="card">{s.title && <header><h2>{text.language === 'ar' ? s.title_ar : s.title}</h2></header>}
                 <dl className={`facts c${s.columns}`}>{s.fields.map(n => {
                   const f = e.fields[n]!
-                  const words = text.show(f, r.values[n] ?? null, r.labels[n])
+                  const words = text.show(f, r.values[n] ?? null, r.labels[n]) + (f.after && r.values[f.after] && r.values[n] ? text.daysOn(String(r.values[f.after]), String(r.values[n])) : '')
                   return <div key={n} className={f.format === 'multiline' ? 'wide' : ''}><dt>{text.label(f)}</dt>
                     <dd>{!words ? '–' : f.type === 'reference' && meta.entities[f.to] ? <Link to={`/e/${f.to}/${r.values[n]}`}>{words}</Link> : <span dir="auto">{words}</span>}</dd></div>
                 })}</dl>

@@ -47,6 +47,9 @@ public static class Api
 
     private static long Version(Body body) => long.TryParse(Text(body, "version"), out var v) ? v : 0;
 
+    /// <summary>The person was asked and wants to save anyway.</summary>
+    private static bool Sure(Body body) => body.TryGetValue("confirm", out var v) && v.ValueKind == JsonValueKind.True;
+
     private static Body Values(Body body) => body.TryGetValue("values", out var v) && v.ValueKind == JsonValueKind.Object
         ? v.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : throw new ApiError(400, "request", "The request needs values.");
 
@@ -195,7 +198,7 @@ public static class Api
         api.MapPost("records/{entity}", (HttpContext c, Database db, string entity, Body body) =>
         {
             var person = Of(c, db);
-            return Once(c, db, body, person, 201, () => new Records(db, person).Create(entity, Values(body)));
+            return Once(c, db, body, person, 201, () => new Records(db, person) { Confirmed = Sure(body) }.Create(entity, Values(body)));
         });
         IResult File(HttpContext c, string name, Func<bool, Table> table)
         {
@@ -215,7 +218,7 @@ public static class Api
             Json(Records(c, db).Import(entity, Text(body, "csv"), body.TryGetValue("try", out var t) && t.ValueKind == JsonValueKind.True)));
         api.MapGet("records/{entity}/{id:long}", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Get(entity, id)));
         api.MapPut("records/{entity}/{id:long}", (HttpContext c, Database db, string entity, long id, Body body) =>
-            Json(Records(c, db).Update(entity, id, Version(body), Values(body))));
+            Json(new Records(db, Of(c, db)) { Confirmed = Sure(body) }.Update(entity, id, Version(body), Values(body))));
         api.MapDelete("records/{entity}/{id:long}", (HttpContext c, Database db, string entity, long id) =>
         {
             Records(c, db).Delete(entity, id, Number(c.Request.Query["version"], 0));
@@ -253,6 +256,8 @@ public static class Api
         });
         api.MapGet("options/{entity}/{field}", (HttpContext c, Database db, string entity, string field) =>
             Json(Records(c, db).Options(entity, field, Parsed<Body>(c.Request.Query["parents"], "{}"), c.Request.Query["q"].ToString())));
+        api.MapGet("options/{entity}/{field}/others", (HttpContext c, Database db, string entity, string field) =>
+            Json(Records(c, db).Others(entity, field, Parsed<Body>(c.Request.Query["parents"], "{}"), c.Request.Query["q"].ToString())));
 
         api.MapGet("reports/{key}", (HttpContext c, Database db, string key) => Json(Records(c, db).Report(key, Scope(c))));
         api.MapGet("dashboard", (HttpContext c, Database db) =>

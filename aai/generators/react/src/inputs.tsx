@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, query } from './api'
 import { layoutOf } from './layout'
-import { Group, Icon, Labelled } from './parts'
+import { Failure, Group, Icon, Labelled, useWork } from './parts'
 import { localTime, useApp, utcTime } from './text'
 import type { Entity, Field, Option, Value, Values } from './types'
 
@@ -32,9 +32,32 @@ export function Input({ entity, name, value, label = '', values, error, required
   }
   return (
     <Labelled {...about}>
-      {tie => <Control field={f} tie={tie} value={value} onChange={onChange} time={look?.widget === 'time'} hint={look && (text.language === 'ar' ? look.hint_ar : look.hint)}
-        reference={{ path: `options/${entity}/${name}`, parents: Object.fromEntries([...Object.keys(f.filter_by), ...(f.period ?? []), ...(f.period?.length && values.id ? ['id'] : [])].map(p => [p, values[p] ?? null])), closed: empty.length > 0, label }} />}
+      {tie => <><Control field={f} tie={tie} value={value} onChange={onChange} time={look?.widget === 'time'} hint={look && (text.language === 'ar' ? look.hint_ar : look.hint)}
+        reference={{ path: `options/${entity}/${name}`, parents: Object.fromEntries([...Object.keys(f.filter_by), ...(f.period ?? []), ...(f.period?.length && values.id ? ['id'] : [])].map(p => [p, values[p] ?? null])), closed: empty.length > 0, label }} />
+        {f.type === 'reference' && !empty.length && !!f.period?.length && meta.entities[f.to]?.calendar && <Others path={`options/${entity}/${name}/others`}
+          parents={Object.fromEntries([...Object.keys(f.filter_by), ...f.period, ...(values.id ? ['id'] : [])].map(p => [p, values[p] ?? null]))} />}</>}
     </Labelled>
+  )
+}
+
+interface Other { id: number; label: string; taken: { label: string; label_ar: string; title: string; from: string; to: string }[]; missing: { message: string; message_ar: string }[] }
+
+/** What the list above does not offer, and why. It asks only when somebody wants to know. */
+function Others({ path, parents }: { path: string; parents: Values }) {
+  const { text } = useApp()
+  const [found, setFound] = useState<Other[] | null>(null)
+  const address = path + query({ parents: JSON.stringify(parents) })
+  const work = useWork()
+  useEffect(() => setFound(null), [address])
+  return (
+    <span className="others">
+      <button type="button" className="btn plain small" aria-expanded={!!found} disabled={work.busy} onClick={() => (found ? setFound(null) : void work.run(async () => setFound(await api<Other[]>('GET', address))))}>{text.say(found ? 'hide_others' : 'show_others')}</button>
+      <Failure error={work.error} />
+      {found && (found.length === 0 ? <span className="quiet">{text.say('others_none')}</span> : <ul className="quiet">{found.map(o => {
+        const why = [...o.taken.map(u => `${[text.label(u), u.title].filter(Boolean).join(' ')}: ${text.time(u.from)} – ${text.time(u.to)}`), ...o.missing.map(m => (text.language === 'ar' ? m.message_ar : m.message))]
+        return <li key={o.id} dir="auto"><b>{o.label}</b>: {why.join('; ') || text.say('others_unfit')}</li>
+      })}</ul>)}
+    </span>
   )
 }
 

@@ -104,6 +104,7 @@ def problems(bp: Any) -> list[str]:
                     if entities[n]["fields"].get(f, {}).get("type") not in (None, "integer", "decimal")]
         for b in x.get("bookings", []):
             out += _booking_problems(n, b, entities, flows)
+            known_roles(f"entities.{n}.bookings.{b['resource']}.over", b.get("over", {}).get("roles", []))
         for kind, places in x.get("limits", {}).items():
             out += _limit_problems(n, kind, places, entities, bp.get("data_limits", {}))
         out += _work_problems(n, x, entities, flows, bp.get("settings", {}))

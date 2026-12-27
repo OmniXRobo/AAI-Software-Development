@@ -29,14 +29,15 @@ public sealed class Bookings(Database db)
     }
 
     /// <summary>Others that use the resource in this time. A use that starts in the minute in which another one ends does not overlap.</summary>
-    private Sql Overlapping(string entity, Booking b, object? from, object? to)
+    private Sql Overlapping(string entity, Booking b, object? from, object? to, bool near = true)
     {
         var part = Owner(entity, b).Part;
-        return Uses(entity, b, false).Add($" AND {part}.{b.From} < ? AND {part}.{b.To} > ?", Definition.Moved(to, Gap(b)), Definition.Moved(from, -Gap(b)));
+        var gap = near ? Gap(b) : 0;
+        return Uses(entity, b, false).Add($" AND {part}.{b.From} < ? AND {part}.{b.To} > ?", Definition.Moved(to, gap), Definition.Moved(from, -gap));
     }
 
-    /// <summary>After a change of this record: refuses it when it, or a record below it, uses something that is taken. Call it inside the transaction of the change.</summary>
-    public void Check(string entity, long id, Func<string, long, string> named, Func<string, long, bool> visible)
+    /// <summary>What this record and those below it use.</summary>
+    private List<Use> Mine(string entity, long id)
     {
         var mine = new List<Use>();
         foreach (var (name, e) in Definition.All.Entities)
@@ -49,7 +50,35 @@ public sealed class Bookings(Database db)
                     .Select(r => new Use(name, b, (long)r["id"]!, (long)r["resource"]!, r["starts"], r["ends"])));
             }
         }
-        string To(Use u) => Definition.Of(u.Entity).Fields[u.Booking.Resource].To;
+        return mine;
+    }
+
+    private static string To(Use u) => Definition.Of(u.Entity).Fields[u.Booking.Resource].To;
+
+    /// <summary>What was laid over this record, such as the leave of its driver.</summary>
+    public List<(Over Over, string Table, long Resource, object From, object To)> Laid(string entity, long id)
+    {
+        if (!Definition.All.Entities.Values.Any(e => (e.Bookings ?? []).Any(b => b.Over is not null))) return [];
+        var found = new List<(Over, string, long, object, object)>();
+        foreach (var u in Mine(entity, id).Where(u => u.Booking.Over is null))
+        {
+            foreach (var (name, e) in Definition.All.Entities)
+            {
+                foreach (var b in (e.Bookings ?? []).Where(b => b.Over is not null && e.Fields[b.Resource].To == To(u)))
+                {
+                    found.AddRange(db.Rows(Overlapping(name, b, u.From, u.To).Add($" AND u.{b.Resource} = ? ORDER BY u.id", u.Resource)).Select(r => (b.Over!, To(u), u.Resource, r["starts"]!, r["ends"]!)));
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>After a change of this record: refuses it when it, or a record below it, uses something that is taken. Call it inside the transaction of the change.
+    /// What may lie over others only asks, and gives the records below it. A step of a record that something lies over is left to the checks of the blueprint.</summary>
+    public List<(Over Over, string Entity, long Id)> Check(string entity, long id, string action, bool moved, bool confirmed, Func<string, long, string> named, Func<string, long, bool> visible)
+    {
+        var mine = Mine(entity, id);
+        var below = new List<(Over Over, string Entity, long Id, string Text, string Arabic)>();
         // Whoever wants the same resource waits here for the one before. Always in the same order, so that two people never wait for each other.
         foreach (var (table, resource) in mine.Select(u => (To(u), u.Resource)).Distinct().OrderBy(x => x.Item1, StringComparer.Ordinal).ThenBy(x => x.Resource))
         {
@@ -61,7 +90,20 @@ public sealed class Bookings(Database db)
             {
                 foreach (var b in (e.Bookings ?? []).Where(b => e.Fields[b.Resource].To == To(u)))
                 {
-                    var q = Overlapping(name, b, u.From, u.To).Add(" AND u.id <> ?", name == u.Entity ? u.Id : 0L).Add($" AND u.{b.Resource} = ?", u.Resource);
+                    if (u.Booking.Over is null && b.Over is not null && action is not ("create" or "update")) continue;
+                    var q = Overlapping(name, b, u.From, u.To, u.Booking.Over is null).Add(" AND u.id <> ?", name == u.Entity ? u.Id : 0L).Add($" AND u.{b.Resource} = ?", u.Resource);
+                    if (u.Booking.Over is { } over && b.Over is null)
+                    {
+                        if (!moved) continue;
+                        foreach (var r in db.Rows(q.Add(" ORDER BY u.id")))
+                        {
+                            var (above, at) = (Owner(name, b).Entity, (long)r["owner"]!);
+                            var (what, period) = (Definition.Of(above), $"{Definition.Clock(r["starts"])} – {Definition.Clock(r["ends"])}");
+                            var title = visible(above, at) ? $" {named(above, at)}" : "";
+                            below.Add((over, above, at, $"{what.Label}{title}: {period}", $"{what.LabelAr}{title}: {period}"));
+                        }
+                        continue;
+                    }
                     if (db.Rows(q.Add($" ORDER BY u.id{db.Page(1)}")).FirstOrDefault() is not { } other) continue;
                     var owner = Owner(name, b).Entity;
                     var by = visible(owner, (long)other["owner"]!) ? $" by {Definition.Of(owner).Label} {named(owner, (long)other["owner"]!)}" : "";
@@ -70,6 +112,14 @@ public sealed class Bookings(Database db)
                 }
             }
         }
+        if (below.Count > 0 && !confirmed)
+        {
+            throw new ApiError(409, "confirm", $"In this time there is already:\n{string.Join("\n", below.Select(x => x.Text))}\nSave anyway?")
+            {
+                Arabic = $"يوجد في هذا الوقت بالفعل:\n{string.Join("\n", below.Select(x => x.Arabic))}\nهل تريد الحفظ رغم ذلك؟",
+            };
+        }
+        return [.. below.Select(x => (x.Over, x.Entity, x.Id)).Distinct()];
     }
 
     /// <summary>The uses of one resource in a time, the earliest first: the record that holds the period, and its first and last minute. <paramref name="gap"/>: also those that end or start
@@ -89,6 +139,18 @@ public sealed class Bookings(Database db)
         return [.. found.Distinct().OrderBy(x => x.From.ToString(), StringComparer.Ordinal)];
     }
 
+    /// <summary>The time for which a form needs a resource, or null when it has none yet.</summary>
+    public (object From, object To)? Period(string entity, Booking mine, Func<string, string?> given)
+    {
+        object? from = given(mine.From), until = given(mine.To);
+        if (mine.PeriodOf != "")
+        {
+            var r = long.TryParse(given(mine.PeriodOf), out var id) ? db.Row($"SELECT {mine.From} AS starts, {mine.To} AS ends FROM {Owner(entity, mine).Entity} WHERE id = ?", id) : null;
+            (from, until) = (r?["starts"], r?["ends"]);
+        }
+        return from is null or "" || until is null or "" ? null : (from, until);
+    }
+
     /// <summary>The part of a query for choices that leaves out what is taken in the period of the form. Nothing when the form has no period yet.</summary>
     public Sql Free(string entity, string field, Func<string, string?> given, long? self)
     {
@@ -96,14 +158,7 @@ public sealed class Bookings(Database db)
         var to = Definition.Of(entity).Fields[field].To;
         foreach (var mine in (Definition.Of(entity).Bookings ?? []).Where(b => b.Resource == field))
         {
-            object? from = given(mine.From), until = given(mine.To);
-            if (mine.PeriodOf != "")
-            {
-                var (above, _, _) = Owner(entity, mine);
-                var r = long.TryParse(given(mine.PeriodOf), out var id) ? db.Row($"SELECT {mine.From} AS starts, {mine.To} AS ends FROM {above} WHERE id = ?", id) : null;
-                (from, until) = (r?["starts"], r?["ends"]);
-            }
-            if (from is null or "" || until is null or "") continue;
+            if (Period(entity, mine, given) is not var (from, until)) continue;
             foreach (var (name, e) in Definition.All.Entities)
             {
                 foreach (var b in (e.Bookings ?? []).Where(b => e.Fields[b.Resource].To == to))
