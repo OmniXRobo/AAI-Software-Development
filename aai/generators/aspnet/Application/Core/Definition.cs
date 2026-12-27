@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Application.Core;
 
-public record Role(string Label, string LabelAr, List<string> Includes);
+public record Role(string Label, string LabelAr, List<string> Includes, bool Closed = false);
 public record Module(string Key, string Label, string LabelAr, List<string> Entities);
 public record Choice(JsonElement Value, string Label, string LabelAr);
 public record Compute(string Op, List<string> Fields);
@@ -81,6 +81,9 @@ public record Note(string Event, List<string> Roles, string Text, string TextAr,
 public record Alert(string Key, string Label, string LabelAr, string Entity, List<Condition> Where, List<string> Roles, List<Who> People, string Text, string TextAr);
 /// <summary>Roles that see, change and confirm settings besides the administrators.</summary>
 public record SettingsAccess(List<string> Read, List<string> Change, List<string> Confirm);
+/// <summary>Administrators change the rights of roles. Conflicts: rights that one role should not have together.</summary>
+public record RightsPage(List<Conflict> Conflicts);
+public record Conflict(List<string> Rights, string Message, string MessageAr);
 /// <summary>Roles that see the errors of the application and that work on them, besides the administrators.</summary>
 public record DefectAccess(List<string> See, List<string> Work);
 /// <summary>A value that the assistant asks for. <see cref="After"/>: words before a name that belongs to it, such as from; <see cref="Words"/>: words beside its number;
@@ -98,7 +101,7 @@ public record Dashboard(string Key, string Label, string LabelAr, List<string> R
 public record Definition(string Name, string NameAr, string Blueprint, List<string> Languages, string Currency, string Timezone, Dictionary<string, Role> Roles,
     Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications, List<DataLimit>? DataLimits = null,
     bool? Codes = null, List<string>? Exports = null, Dictionary<string, Setting>? Settings = null, List<Alert>? Alerts = null, List<Dashboard>? Dashboards = null,
-    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null)
+    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null, RightsPage? Rights = null)
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -107,8 +110,24 @@ public record Definition(string Name, string NameAr, string Blueprint, List<stri
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static readonly Definition All = JsonSerializer.Deserialize<Definition>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definition.json")), Json)
+    /// <summary>The definition with the rights that count now.</summary>
+    public static Definition All => _all;
+
+    private static volatile Definition _all = Read();
+
+    /// <summary>Grows with every change of the rights, so an open page knows that its menu is old.</summary>
+    public static int Changes { get; private set; }
+
+    /// <summary>The definition as the blueprint gave it.</summary>
+    public static Definition Read() => JsonSerializer.Deserialize<Definition>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definition.json")), Json)
         ?? throw new InvalidOperationException("definition.json is empty.");
+
+    public static void Replace(Definition d)
+    {
+        var same = JsonSerializer.Serialize(d, Json) == JsonSerializer.Serialize(_all, Json);
+        _all = d;
+        if (!same) Changes++;
+    }
 
     private const string Seconds = "yyyy-MM-dd'T'HH:mm:ss";
 

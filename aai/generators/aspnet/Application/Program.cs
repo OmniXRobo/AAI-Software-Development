@@ -22,6 +22,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<Database>();
     db.Migrate();
+    Rights.Load(db);
     if (args.Contains("tick"))
     {
         Console.WriteLine($"{Records.Tick(db)} records moved.");
@@ -46,6 +47,7 @@ sealed class Regular(IServiceScopeFactory scopes, ILogger<Regular> log) : Backgr
             {
                 using var scope = scopes.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<Database>();
+                Rights.Load(db);  // another process may have changed them
                 Records.Watch(db);
                 if (minute % 15 == 0) Records.Tick(db);
                 if (minute % 1440 == 0) db.Tidy();

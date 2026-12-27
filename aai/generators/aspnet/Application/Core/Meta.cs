@@ -12,9 +12,9 @@ public static class Meta
         {
             all.Name, all.NameAr, all.Languages, all.Currency, all.Timezone,
             person = new { person.Id, person.Username, person.Name, person.Admin, person.MustChange, person.Org, person.Roles },
-            roles = person.Admin ? all.Roles.ToDictionary(r => r.Key, r => (object)new { r.Value.Label, r.Value.LabelAr }) : [],
+            roles = person.Admin ? all.Roles.ToDictionary(r => r.Key, r => (object)new { r.Value.Label, r.Value.LabelAr, r.Value.Closed }) : [],
             modules = all.Modules.Select(m => m with { Entities = m.Entities.Where(entities.ContainsKey).ToList() }).Where(m => m.Entities.Count > 0).ToList(),
-            entities, limited = all.DataLimits is not null, codes = all.Codes == true, has_code = Codes.Has(db, person), settings = all.Settings is not null && Preferences.May(person, "read"),
+            entities, limited = all.DataLimits is not null, codes = all.Codes == true, has_code = Codes.Has(db, person), rights = person.Admin && all.Rights is not null, settings = all.Settings is not null && Preferences.May(person, "read"),
             defects = all.Defects is null ? null : new { see = Defects.May(person, "see") },
             assistant = Assistant.May(person, "use") || Assistant.May(person, "see") ? new { all.Assistant!.Prepare.Entity, use = Assistant.May(person, "use"), see = Assistant.May(person, "see"), all.Assistant.Examples } : null,
             exports = new[] { "xlsx" }.Concat(all.Exports ?? []).ToList(),

@@ -535,6 +535,7 @@ def watch() -> dict:
     own["trip"]["steps"]["other_bay"] = {"fields": ["bay"], "required": ["bay"], "below": {"crew": "again"}}
     bp["settings_access"] = {"change": ["officer"], "confirm": ["planner"]}
     bp["defects"] = {"see": ["planner"], "work": ["officer"]}
+    bp["rights"] = {"conflicts": [{"rights": ["trip:create", "trip:step:release"], "message": "One role would plan and release.", "message_ar": "دور واحد"}]}
     tables["trip"]["fields"]["kind"]["default"] = "bus"
     bp["assistant"] = {"roles": ["planner"], "see": ["officer"], "words": {"trip.planned": ["not released"]}, "examples": [{"text": "Trip from North tomorrow at 9"}], "prepare": {"entity": "trip", "ready": "release", "fields": [
         {"field": "depot", "after": ["from", "من"]}, {"field": "departs"}, {"field": "arrives"}, {"field": "passengers", "optional": True, "words": ["people"]}], "lines": [{"entity": "crew", "field": "driver", "offer": True}]}}
@@ -571,6 +572,7 @@ def test_times_lines_and_people_of_conditions_are_checked():
             (lambda b: b["entities"]["trip"]["steps"]["other_bay"].update(below={"stop": "again"}), "not a transition of lines"),
             (lambda b: b["settings_access"].update(confirm=["nobody"]), "not one of the roles"),
             (lambda b: b["entities"]["stop"].update(own_changes=["station"]), "may not change stop"),
+            (lambda b: b["rights"]["conflicts"][0]["rights"].append("trip:step:fly"), "not a right of this application"),
             (lambda b: b["assistant"]["roles"].append("nobody"), "not one of the roles"),
             (lambda b: b["assistant"]["prepare"].update(entity="nothing"), "is not an entity"),
             (lambda b: b["assistant"]["prepare"].update(ready="nothing"), "is not a transition of trip"),
@@ -638,6 +640,18 @@ def test_the_running_application_watches_the_time(tmp_path):
         # A format that could give the same number twice is refused.
         for form, code in (("N-{number}", "duplicate"), ("X-{year}", "number_format"), ("X-{month}-{number}", "number_format")):
             refused(paula.ask("PUT", f"records/depot/{south}", {"version": 2, "values": {"reference_format": form}}), 422, "validation", reference_format=code)
+        # An administrator gives a right and takes it again: it counts with the next request, conflicting duties need a reason, and the log keeps it.
+        rights = lambda role, **more: w.admin.ask("PUT", f"roles/{role}", more)  # noqa: E731
+        equal([paula.ask("GET", "roles")[0], paula.ask("PUT", "roles/planner", {"rights": {"trip:delete": True}})[0], rights("planner", rights={"trip:fly": True})[0], rights("nobody", rights={})[0]], [403, 403, 422, 404])
+        refused(rights("driver", rights={"trip:step:release": True, "trip:create": True}), 409, "conflicting_duties", reason="required")
+        equal(rights("driver", rights={"trip:step:release": True, "trip:create": True}, reason="One person at night")[0], 200)
+        logged = w.admin.ask("GET", "audit", params={"action": "rights"})[1]["items"]
+        equal(["One person at night" in json.dumps(logged[0]), len(logged)], [True, 1])
+        equal([ali.ask("GET", "meta")[1]["entities"]["trip"]["can"]["create"], rights("driver", rights={"trip:step:release": False, "trip:create": False})[0]], [True, 200])
+        got = rights("planner", rights={"trip:read": False})[1]
+        equal([paula.ask("GET", "records/trip")[0], next(r for r in got["roles"] if r["key"] == "planner")["changed"]], [403, ["trip:read"]])
+        equal([rights("planner", rights={"trip:read": True})[0], paula.ask("GET", "records/trip")[0], rights("planner", active=False)[0], paula.ask("GET", "records/trip")[0]], [200, 200, 200, 403])
+        equal([w.admin.ask("DELETE", "roles/planner")[0], rights("planner", active=True)[0], paula.ask("GET", "records/trip")[0]], [409, 200, 200])
         # An error has one defect with a number, however often it happens; without what people entered. Another person confirms that it is solved.
         app.sql("EXEC sp_rename 'town', 'town_away'" if app.env["DB_CONNECTION"] == "sqlsrv" else "ALTER TABLE town RENAME TO town_away")
         errors = [c.ask("GET", "records/town", params={"q": "password=Hidden-Word-77"})[1]["error"] for c in (paula, peter, paula, peter)]

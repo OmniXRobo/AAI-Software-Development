@@ -164,6 +164,12 @@ def problems(bp: Any) -> list[str]:
             out.append(f"{where}: {r['measure']} needs a field with a number.")
     out += [f"settings.{k}: the first value must lie between {s['minimum']} and {s['maximum']}." for k, s in bp.get("settings", {}).items() if not s["minimum"] <= s["default"] <= s["maximum"]]
     known_roles("defects", {r for rs in bp.get("defects", {}).values() for r in rs})
+    for x in bp.get("rights", {}).get("conflicts", []):
+        for right in x["rights"]:
+            n, operation, *step = right.split(":")
+            known = (entities.get(n) or {}).get("access") or {}
+            if step[0] not in flows.get(n, {}).get("transitions", {}) if step else operation not in known:
+                out.append(f"rights.conflicts: {right!r} is not a right of this application.")
     if a := bp.get("assistant"):
         known_roles("assistant", {*a["roles"], *a.get("see", [])})
         out += _assistant_problems(a, bp, entities, flows)

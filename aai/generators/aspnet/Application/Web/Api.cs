@@ -131,6 +131,7 @@ public static class Api
             h["Referrer-Policy"] = "same-origin";
             h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
             if (c.Request.Path.StartsWithSegments("/api")) h.CacheControl = "no-store";
+            if (Definition.All.Rights is not null) h["X-Rights"] = Definition.Changes.ToString();
             try
             {
                 await next(c);
@@ -316,6 +317,13 @@ public static class Api
             Codes.Choose(db, Of(c, db), Text(body, "old"), Text(body, "code"));
             return Json(Done);
         });
+        api.MapGet("roles", (HttpContext c, Database db) => Json(new Rights(db, Of(c, db)).All()));
+        api.MapPut("roles/{role}", (HttpContext c, Database db, string role, Body body) =>
+        {
+            var changes = body.TryGetValue("rights", out var r) && r.ValueKind == JsonValueKind.Object ? r.EnumerateObject().ToDictionary(x => x.Name, x => x.Value.ValueKind == JsonValueKind.True) : [];
+            return Json(new Rights(db, Of(c, db)).Save(role, changes, body.TryGetValue("active", out var a) && a.ValueKind is JsonValueKind.True or JsonValueKind.False ? a.GetBoolean() : null, Text(body, "reason")));
+        });
+        api.MapDelete("roles/{role}", (HttpContext c, Database db, string role) => Json(new Rights(db, Of(c, db)).Delete(role)));
         api.MapGet("settings", (HttpContext c, Database db) => Json(new Preferences(db, Of(c, db)).All()));
         api.MapPut("settings/{name}", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Save(name, Text(body, "value"), Text(body, "source"))));
         api.MapPost("settings/{name}/decide", (HttpContext c, Database db, string name, Body body) => Json(new Preferences(db, Of(c, db)).Decide(name, Text(body, "yes") == "True")));

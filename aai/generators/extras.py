@@ -125,6 +125,10 @@ def openapi(app: dict[str, Any], version: str) -> dict[str, Any]:
         add("post", f"/{what}", "administration", f"New {one}", {"type": "array"}, {"type": "object"})
         add("put", f"/{what}/{{id}}", "administration", f"Change an {one}" if one == "account" else f"Change a {one}", {"type": "array"}, {"type": "object"})
     add("get", "/audit", "administration", "The log of all changes", {"type": "object"}, query=[{"name": "page", "in": "query", "schema": number}])
+    if app.get("rights"):
+        add("get", "/roles", "administration", "All rights, and which role holds them", {"type": "object"})
+        add("put", "/roles/{role}", "administration", "Change rights of a role, or whether it counts; conflicting duties need a reason", {"type": "object"}, obj(rights={"type": "object", "additionalProperties": {"type": "boolean"}}, active={"type": "boolean"}, reason=text))
+        add("delete", "/roles/{role}", "administration", "Close a role that nobody holds", {"type": "object"})
     if app.get("defects"):
         add("get", "/defects", "defects", "Errors of the application", {"type": "object"}, query=[{"name": n, "in": "query", "schema": x} for n, x in (("state", text), ("page", number))])
         add("post", "/defects", "defects", "Tell about a problem", obj(number=number), obj(kind=text, text=text, place=text), status="201")

@@ -77,6 +77,9 @@ ASSISTANT_TABLE: dict[str, Any] = {"description": "What the assistant did: reque
     "at": {"type": "datetime", "required": True}, "username": {"type": "text", "length": 60, "required": True}, "model": {"type": "text", "length": 80}, "request": {"type": "text", "length": 500},
     "action": {"type": "text", "length": 20, "required": True}, "result": {"type": "text", "length": 20, "required": True}, "entity": {"type": "text", "length": 60}, "record_id": {"type": "integer"},
     "title": {"type": "text", "length": 200}, "proposal": {"type": "text"}}}
+RIGHTS_TABLE: dict[str, Any] = {"description": "Rights of roles that administrators changed; all others are those of the blueprint", "fields": {
+    "role": {"type": "text", "length": 60, "required": True}, "name": {"type": "text", "length": 160, "required": True}, "allowed": {"type": "boolean", "required": True}},
+    "unique": [["role", "name"]]}
 SETTING_TABLE: dict[str, Any] = {"description": "Settings that differ from their first value, and changes that wait for a second person", "fields": {
     "name": {"type": "text", "length": 60, "required": True, "unique": True}, "chosen": {"type": "integer"}, "source": {"type": "text", "length": 400},
     "wanted": {"type": "integer"}, "wanted_source": {"type": "text", "length": 400}, "wanted_by": {"type": "text", "length": 60}}}
@@ -103,7 +106,7 @@ def database(bp: dict[str, Any]) -> dict[str, Any]:
     model = {"entities": copy.deepcopy(SYSTEM_TABLES | ({"sys_limits": LIMIT_TABLE} if bp.get("data_limits") else {})
                                        | ({"sys_codes": CODE_TABLE} if coded(bp) else {}) | ({"sys_settings": SETTING_TABLE} if bp.get("settings") else {})
                                        | ({"sys_alerts": ALERT_TABLE} if bp.get("alerts") else {}) | ({"sys_defects": DEFECT_TABLE} if "defects" in bp else {})
-                                       | ({"sys_assistant": ASSISTANT_TABLE} if "assistant" in bp else {}))}
+                                       | ({"sys_assistant": ASSISTANT_TABLE} if "assistant" in bp else {}) | ({"sys_rights": RIGHTS_TABLE} if "rights" in bp else {}))}
     for name, e in bp["data_model"]["entities"].items():
         e = copy.deepcopy(e)
         e["fields"] |= _own(name, bool(bp.get("entities", {}).get(name, {}).get("number")))
@@ -155,6 +158,8 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
         out["settings_access"] = {"read": [], "change": [], "confirm": [], **bp["settings_access"]}
     if "defects" in bp:
         out["defects"] = {"see": [], "work": [], **bp["defects"]}
+    if "rights" in bp:
+        out["rights"] = {"conflicts": [{"rights": x["rights"], "message": x["message"], "message_ar": x.get("message_ar") or x["message"]} for x in bp["rights"].get("conflicts", [])]}
     if a := bp.get("assistant"):
         asked = {"after": [], "words": [], "count_field": "", "count_words": [], "offer": False, "optional": False}
         line = {"words": [], "from": "", "to": "", "number": "", "place": "", "offer": False, "set": {}}

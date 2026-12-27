@@ -114,6 +114,9 @@
                      "minimum": {"type": "integer"}, "maximum": {"type": "integer"}, "second_person": {"type": "boolean"}}}},
     "settings_access": {"type": "object", "additionalProperties": false, "properties": {"read": {"$ref": "#/$defs/names"}, "change": {"$ref": "#/$defs/names"}, "confirm": {"$ref": "#/$defs/names"}}},
     "defects": {"type": "object", "additionalProperties": false, "properties": {"see": {"$ref": "#/$defs/names"}, "work": {"$ref": "#/$defs/names"}}},
+    "rights": {"type": "object", "additionalProperties": false, "properties": {"conflicts": {"type": "array", "maxItems": 40, "items": {"type": "object", "required": ["rights", "message"], "additionalProperties": false, "properties": {
+      "rights": {"type": "array", "minItems": 2, "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*:(read|create|update|delete|step:[a-z][a-z0-9_]*)$"}},
+      "message": {"type": "string", "maxLength": 200}, "message_ar": {"type": "string", "maxLength": 200}}}}}},
     "assistant": {"type": "object", "required": ["roles", "prepare"], "additionalProperties": false, "properties": {
       "roles": {"$ref": "#/$defs/names"}, "see": {"$ref": "#/$defs/names"}, "words": {"type": "object", "additionalProperties": {"$ref": "#/$defs/phrases"}},
       "examples": {"type": "array", "maxItems": 6, "items": {"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string", "maxLength": 200}, "text_ar": {"type": "string", "maxLength": 200}}}},

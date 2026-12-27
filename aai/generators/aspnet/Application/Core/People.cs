@@ -121,7 +121,7 @@ public sealed partial class People(Database db, Person person)
         {
             var one = r.ValueKind == JsonValueKind.Object ? r.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : [];
             var until = Until(Text(one, "until"));
-            if (!Definition.All.Roles.ContainsKey(Text(one, "role"))) errors["roles"] = "unknown";
+            if (!Definition.All.Roles.TryGetValue(Text(one, "role"), out var known) || known.Closed && !(id is { } who && db.Count(new Sql("FROM sys_user_roles WHERE member = ? AND role = ?", who, Text(one, "role"))) > 0)) errors["roles"] = "unknown";
             else if (until == "") errors["roles"] = "invalid";
             else roles[Text(one, "role")] = until;
         }
@@ -245,7 +245,7 @@ public sealed partial class People(Database db, Person person)
         Audited("sys_audit", 0, "export", new { rows = rows.Count });
         var about = new[] { username, action, from, to }.Where(x => x != "").ToList();
         return new Table(Label("User activity", "نشاط المستخدمين"), [Label("Made: ", "أُنشئ: ") + $"{Definition.Clock(Definition.Now())} · {person.Name}", .. about.Count > 0 ? [Label("Filter: ", "التصفية: ") + string.Join("; ", about)] : Array.Empty<string>()],
-            [new Column(Label("Time", "الوقت"), "datetime"), new Column(Label("User", "المستخدم"), "text"), new Column(Label("Action", "الإجراء"), "text"), new Column(Label("Record", "السجل"), "text"), new Column(Label("Address", "العنوان"), "text")], rows, arabic);
+            [new Column(Label("Time", "الوقت"), "datetime"), new Column(Label("User", "المستخدم"), "text"), new Column(Label("Action", "الإجراء"), "text"), new Column(Label("Record", "السجل"), "text"), new Column(Label("Details", "التفاصيل"), "text")], rows, arabic);
     }
 
     private Sql Asked(string username, string action, string from, string to)
@@ -268,7 +268,12 @@ public sealed partial class People(Database db, Person person)
         foreach (var r in rows)
         {
             r["at"] = Definition.Iso(r["at"]);
-            r["request"] = (string)r["action"]! == "refused" ? JsonSerializer.Deserialize<JsonElement>((string)r["changes"]!).GetProperty("request").GetString() : "";
+            r["request"] = (string)r["action"]! switch
+            {
+                "refused" => JsonSerializer.Deserialize<JsonElement>((string)r["changes"]!).GetProperty("request").GetString(),
+                "rights" => string.Join(", ", JsonSerializer.Deserialize<JsonElement>((string)r["changes"]!).EnumerateObject().Select(x => (x.Name, After: x.Value[1])).Select(x => x.After.ValueKind == JsonValueKind.String ? $"{x.Name}: {x.After.GetString()}" : (x.After.GetBoolean() ? "+" : "-") + x.Name)),
+                _ => "",
+            };
             r.Remove("changes");  // the values stand with their record, where the rights to its fields count
         }
         return rows;

@@ -958,7 +958,7 @@ public sealed partial class Records(Database db, Person person)
         if ((long)r["sys_version"]! != version || FlowOf(r) is not { } flow || (workflow.Find(action) is not null && !Mine(entity, r, Definition.Of(entity).Workflow!.Transitions[action]))) return false;
         try
         {
-            workflow.Act(flow, action, person.Username, person.Roles, Facts(entity, Values(entity, r)), comment, Definition.Now(), "");
+            workflow.Act(flow, action, person.Username, Acting(entity, action), Facts(entity, Values(entity, r)), comment, Definition.Now(), "");
         }
         catch (Refused)
         {
@@ -966,6 +966,13 @@ public sealed partial class Records(Database db, Person person)
         }
         Codes.Prove(db, person, number, code);
         return true;
+    }
+
+    /// <summary>The roles for a step. The workflow knows the roles of the blueprint; a right that was given or taken since counts first.</summary>
+    private List<string> Acting(string entity, string action)
+    {
+        if (Definition.All.Rights is null || Definition.Of(entity).Workflow?.Transitions.GetValueOrDefault(action) is not { } way) return person.Roles;
+        return person.Has(way.Roles) ? Definition.All.Roles.Keys.ToList() : [];
     }
 
     public Row Act(string entity, long id, string action, long version, StepInput given) => ByPerson(() =>
@@ -1018,7 +1025,7 @@ public sealed partial class Records(Database db, Person person)
         WorkflowRecord next;
         try
         {
-            next = workflow.Act(flow, action, person.Username, given.Automatic ? way?.Roles ?? [] : person.Roles, Facts(entity, values), given.Comment, now, given.To);
+            next = workflow.Act(flow, action, person.Username, given.Automatic ? Definition.All.Roles.Keys.ToList() : Acting(entity, action), Facts(entity, values), given.Comment, now, given.To);
         }
         catch (Refused x)
         {

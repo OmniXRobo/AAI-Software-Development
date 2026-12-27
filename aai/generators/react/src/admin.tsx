@@ -83,7 +83,7 @@ function UserForm({ user, units, named, onClose }: { user: User | null; units: U
           {user?.locked && <label className="check"><input type="checkbox" name="unlock" />{text.say('unlock')}</label>}
           <label className="check"><input type="checkbox" name="active" defaultChecked={user?.active ?? true} />{text.say('active')}</label>
           <label className="check"><input type="checkbox" name="admin" defaultChecked={user?.admin ?? false} />{text.say('admin')}</label>
-          <fieldset className="wide"><legend>{text.say('roles')}</legend>{Object.entries(meta.roles).map(([k, r]) => (
+          <fieldset className="wide"><legend>{text.say('roles')}</legend>{Object.entries(meta.roles).filter(([k, r]) => !r.closed || k in roles).map(([k, r]) => (
             <div key={k} className="role"><label className="check"><input type="checkbox" checked={k in roles} onChange={() => setRoles(k in roles ? Object.fromEntries(Object.entries(roles).filter(([n]) => n !== k)) : { ...roles, [k]: '' })} />{text.label(r)}</label>
               {k in roles && <input type="datetime-local" aria-label={`${text.label(r)}: ${text.say('until')}`} value={roles[k]} className="input" onChange={e => setRoles({ ...roles, [k]: e.target.value })} />}</div>
           ))}</fieldset>
@@ -362,6 +362,74 @@ export function ProblemForm() {
 }
 
 interface Setting { name: string; label: string; label_ar: string; help: string; help_ar: string; minimum: number; maximum: number; second_person: boolean; value: number; source: string; wanted: number | null; wanted_source: string; wanted_by: string; can_change: boolean; can_confirm: boolean }
+
+interface RoleRights { key: string; label: string; label_ar: string; active: boolean; people: number; rights: string[]; changed: string[] }
+interface AllRights { roles: RoleRights[]; rights: { key: string; group: string; group_ar: string; label: string; label_ar: string }[]; conflicts: { rights: string[]; message: string; message_ar: string }[] }
+
+/** What each role may do. A change counts at once, also for people who are signed in. */
+export function RolesPage() {
+  const { text } = useApp()
+  const all = useLoaded(() => api<AllRights>('GET', 'roles'), 'roles')
+  const [chosen, setChosen] = useState('')
+  return (
+    <>
+      <Head title={text.say('role_rights')} crumbs={[['/', text.say('home')], ['', text.say('administration')]]} />
+      <Loaded of={all}>{a => {
+        const role = a.roles.find(r => r.key === chosen) ?? a.roles[0]
+        return role && (
+          <>
+            <div className="card row wrap">
+              <Labelled label={text.say('role')}>{tie => <select {...tie} value={role.key} onChange={e => setChosen(e.target.value)}>{a.roles.map(r => <option key={r.key} value={r.key}>{text.label(r)}{r.active ? '' : ` (${text.say('closed_role')})`}</option>)}</select>}</Labelled>
+              <p className="quiet">{text.say('role_people', { n: text.amount(role.people) })}{role.changed.length > 0 && ` · ${text.say('role_changed', { n: text.amount(role.changed.length) })}`}</p>
+            </div>
+            <RoleForm key={`${role.key} ${role.active} ${role.rights.join()}`} all={a} role={role} onDone={all.set} />
+          </>
+        )
+      }}</Loaded>
+    </>
+  )
+}
+
+function RoleForm({ all, role, onDone }: { all: AllRights; role: RoleRights; onDone: (all: AllRights) => void }) {
+  const { text, tell } = useApp()
+  const work = useWork()
+  const [changes, setChanges] = useState<Record<string, boolean>>({})
+  const [reason, setReason] = useState('')
+  const has = (right: string) => changes[right] ?? role.rights.includes(right)
+  const conflicts = all.conflicts.filter(c => c.rights.every(has) && c.rights.some(r => changes[r]))
+  const groups = [...new Set(all.rights.map(r => r.group))]
+  const send = (method: string, body?: unknown) => work.run(async () => {
+    onDone(await api<AllRights>(method, `roles/${role.key}`, body))
+    tell(text.say('saved'))
+  })
+  return (
+    <form className="stack" onSubmit={e => {
+      e.preventDefault()
+      void send('PUT', { rights: changes, reason })
+    }}>
+      <div className="cols">{groups.map(g => {
+        const rights = all.rights.filter(r => r.group === g)
+        return (
+          <fieldset key={g} className="card rights"><legend>{text.language === 'ar' ? rights[0]!.group_ar : g}</legend>{rights.map(r => (
+            <label key={r.key} className="check"><input type="checkbox" checked={has(r.key)} onChange={() => setChanges(has(r.key) === role.rights.includes(r.key) ? { ...changes, [r.key]: !has(r.key) } : Object.fromEntries(Object.entries(changes).filter(([k]) => k !== r.key)))} />
+              <span>{text.label(r)}{role.changed.includes(r.key) && <span className="quiet"> ({text.say('changed_right')})</span>}</span></label>
+          ))}</fieldset>
+        )
+      })}</div>
+      <div className="card stack rights-save">
+        {conflicts.length > 0 && <div className="banner warn" role="alert"><Icon name="warn" /><div>{conflicts.map(c => <p key={c.message} dir="auto">{text.language === 'ar' ? c.message_ar : c.message}</p>)}</div></div>}
+        <Labelled label={text.say('reason')} required={conflicts.length > 0} error={work.error?.fields.reason && text.say('required')}>{tie => <input {...tie} value={reason} maxLength={500} dir="auto" onChange={e => setReason(e.target.value)} />}</Labelled>
+        <Failure error={work.error} />
+        <div className="row end wrap">
+          {role.active ? <button type="button" className="btn" disabled={work.busy} onClick={() => void send('PUT', { rights: {}, active: false, reason })}>{text.say('deactivate')}</button>
+            : <button type="button" className="btn" disabled={work.busy} onClick={() => void send('PUT', { rights: {}, active: true, reason })}>{text.say('activate')}</button>}
+          {role.active && <button type="button" className="btn" disabled={work.busy} onClick={() => void send('DELETE')}><Icon name="trash" />{text.say('remove')}</button>}
+          <button className="btn primary" disabled={work.busy || Object.keys(changes).length === 0}><Icon name="save" />{text.say('save')}</button>
+        </div>
+      </div>
+    </form>
+  )
+}
 
 export function SettingsPage() {
   const { text } = useApp()

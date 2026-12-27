@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AccountPage, AuditPage, DefectsPage, PasswordForm, PeoplePage, SettingsPage } from './admin'
-import { api, onExpired, query, Refusal } from './api'
+import { AccountPage, AuditPage, DefectsPage, PasswordForm, PeoplePage, RolesPage, SettingsPage } from './admin'
+import { api, onExpired, onRights, query, Refusal } from './api'
 import { ActionsPage, AssistantPage } from './assistant'
 import { pages } from './custom'
 import { ListPage, START, writeAsk } from './grid'
@@ -39,6 +39,7 @@ export function App() {
   }, [language])
   useEffect(() => {
     onExpired(() => setMeta(null))
+    onRights(() => void reload())
     void reload()
   }, []) // once, at the start
   useLayoutEffect(() => { // before the pages ask for their data in this language
@@ -145,7 +146,7 @@ function useParts(): Part[] {
     })),
     // A single figure of the first page needs no page of its own in the menu.
     { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
-    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.defects?.see ? [{ path: '/defects', label: text.say('defects'), icon: 'error' }] : []), ...(meta.assistant?.see ? [{ path: '/assistant/actions', label: text.say('assistant_actions'), icon: 'star' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
+    { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.rights ? [{ path: '/roles', label: text.say('role_rights'), icon: 'shield' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.defects?.see ? [{ path: '/defects', label: text.say('defects'), icon: 'error' }] : []), ...(meta.assistant?.see ? [{ path: '/assistant/actions', label: text.say('assistant_actions'), icon: 'star' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
   ]
   return parts.filter(p => p.entries.length > 0)
 }
@@ -279,6 +280,7 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   if (first === 'notes') return <NotesPage onSeen={onSeen} />
   if (first === 'account') return <AccountPage />
   if (first === 'people' && meta.person.admin) return <PeoplePage />
+  if (first === 'roles' && meta.rights) return <RolesPage />
   if (first === 'settings' && meta.settings) return <SettingsPage />
   if (first === 'assistant' && name === '' && meta.assistant?.use) return <AssistantPage />
   if (first === 'assistant' && name === 'actions' && meta.assistant?.see) return <ActionsPage />

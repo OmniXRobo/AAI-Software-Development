@@ -13,6 +13,13 @@ export function onExpired(job: () => void) {
   expired = job
 }
 
+let rights = ''
+let changed = () => {}
+/** What to do when an administrator has changed the rights of the roles: the menu and the buttons of this page are old. */
+export function onRights(job: () => void) {
+  changed = job
+}
+
 export async function api<T>(method: string, path: string, body?: unknown, key?: string): Promise<T> {
   // The session is in a cookie that scripts cannot read; the extra header proves that the request comes from this page.
   const headers: Record<string, string> = { 'X-Requested-With': 'app', Accept: 'application/json', 'X-Language': document.documentElement.lang }
@@ -24,6 +31,10 @@ export async function api<T>(method: string, path: string, body?: unknown, key?:
   } catch {
     throw new Refusal(0, 'offline', 'The server does not answer.')
   }
+  const now = answer.headers?.get('X-Rights') ?? ''
+  const other = now !== '' && rights !== '' && now !== rights
+  if (now !== '') rights = now
+  if (other && path !== 'meta') changed()
   const data = await answer.json().catch(() => ({}))
   if (answer.ok) return data as T
   const error = data.error ?? {}

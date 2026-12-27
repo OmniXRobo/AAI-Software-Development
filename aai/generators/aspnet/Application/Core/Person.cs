@@ -21,7 +21,7 @@ public sealed record Person(long Id, string Username, string Name, bool Admin, b
         {
             var role = (string)r["role"]!;
             var until = Definition.Iso(r["valid_until"]);
-            if (!Definition.All.Roles.TryGetValue(role, out var known) || (until is not null && string.CompareOrdinal(until, Definition.Now()) <= 0)) continue;
+            if (!Definition.All.Roles.TryGetValue(role, out var known) || known.Closed || (until is not null && string.CompareOrdinal(until, Definition.Now()) <= 0)) continue;
             all.AddRange(known.Includes);
             if (until is null) own.Add(role);
         }
