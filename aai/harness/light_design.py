@@ -193,7 +193,11 @@ _compose_v111 = compose
 _bilingual_v112 = bilingual
 WORDS.update({'لوحة العمل':'Workspace','قائمة المراجعة':'Review queue','لا توجد بيانات متصلة':'No connected data','معاينة فقط':'Preview only','ملخص الرحلة':'Trip summary','بيانات السجل':'Record data','نتائج التحليل':'Analysis results','معايير البحث':'Search criteria','إجراءات الطلب':'Request actions','التخطيط':'Planning','الموافقة':'Approval','الأرشفة':'Archive','الإلغاء وإعادة الجدولة':'Cancellation and rescheduling','البحث عن الرحلات':'Trip search','التحقق من الرحلة':'Trip validation','تخطيط الرحلة':'Trip planning','إشعارات الرحلات':'Trip notifications'})
 
+class Asked(str):
+    """The kind of screen that a person asked for. It counts more than what the name of the screen suggests."""
+
 def choose_layout(name, proposed='form'):
+    if isinstance(proposed, Asked):return proposed
     tokens=set(re.split(r'[-_ ]+',name.lower()))
     for keys,kind in [({'approval','authorization','validation'},'approval'),({'statistics','analytics','report'},'analytics'),({'search','history','archiving','notifications','list'},'list'),({'details','detail'},'details')]:
         if tokens & keys:return kind

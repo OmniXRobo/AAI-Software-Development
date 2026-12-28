@@ -1,10 +1,10 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.2.0 (code patch-045)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.2.1 (code patch-046)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.1.0 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.2.0 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -17,7 +17,9 @@ AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sig
 A pipeline continues at the row where it was. An approved document that was changed since is approved again before the next
 deployment. Whoever started a delivery cannot approve its production release, and AAI never releases to production
 without a person. If you work alone, add a second user with the role Release manager.
-NEW IN 2.2.0: ASP.NET Core applications can use Microsoft SQL Server and have data limits for people, bookings without
+NEW IN 2.2.1: "Create a redesign draft" on the page UI/UX Design asks which changes you want, makes them, and says what it
+could not change.
+SINCE 2.2.0: ASP.NET Core applications can use Microsoft SQL Server and have data limits for people, bookings without
 overlaps, dashboards, Excel and PDF, defects, a manual that answers questions, and an assistant that never decides.
 SINCE 2.1.0: Application Designer, tab Screens. Drag components onto a form, try the real screens with sample data, and
 compare proposals for improvement before you accept them. Applications that you generated before stay as they are. When
@@ -34,6 +36,6 @@ person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V2.2.0.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V2.2.1.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

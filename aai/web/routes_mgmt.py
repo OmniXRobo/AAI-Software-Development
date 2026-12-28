@@ -643,7 +643,7 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
             event = f.db.one("SELECT data FROM task_events WHERE task_id=? AND kind='design_progress' ORDER BY id DESC LIMIT 1", (task["id"],))
             if event:
                 record = {"task_id":task["id"], "status":task["status"], **json.loads(event["data"])}
-                for kind in ("design_mode", "design_screen_started", "design_model_result"):
+                for kind in ("design_mode", "design_screen_started", "design_model_result", "design_request", "design_incomplete"):
                     latest = f.db.one("SELECT data FROM task_events WHERE task_id=? AND kind=? ORDER BY id DESC LIMIT 1", (task["id"], kind))
                     if latest:
                         record[kind] = json.loads(latest["data"])

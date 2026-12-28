@@ -5,11 +5,12 @@ import time
 from ..llm.types import ChatMessage, ChatRequest, LLMError, estimate_tokens
 from ..llm.json_repair import parse_lenient
 from ..pipeline import criteria
-from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, ScreenParser, validate, quality_checks, design_paths, design_problems
+from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, ScreenParser, validate, quality_checks, design_paths, design_problems, placeholder
 from ..security.redaction import redact_text
 from .loop import RunResult, untrusted
 from .qa_batches import _requirements_excerpt
 from .light_design import compose, repair_selectors, bilingual, choose_layout
+from . import design_request as wishes
 
 def digest(s):
     return hashlib.sha256(s.encode()).hexdigest()
@@ -40,6 +41,10 @@ def progress(state, hooks):
     hooks.emit("design_progress", {"completed": n, "total": total, "percentage": round(100*n/total),
                                   "remaining_seconds_estimate": eta, "screens": list(state["completed"])})
 
+def tell(state, hooks):
+    """What was asked, what was done about it and what was not: shown in the design studio."""
+    hooks.emit("design_request", state["request"])
+
 def run_design_batches(runner, agent, task, ctx, hooks, resume):
     state = {"design_version": 4, "step": int((resume or {}).get("step", 0)), "completed": {}, "screens": [], "model_used": ""}
     try:
@@ -58,7 +63,9 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
         design_doc = doc_path.read_text(encoding="utf-8") if doc_path.is_file() else ""
         if validate("ui_ux_design", design_doc):
             design_doc = ""  # legacy compressed placeholder is not an authoritative design
-        source = digest(json.dumps([requirements, stories, cases, originals, design_doc, task["instructions"]], ensure_ascii=False, sort_keys=True))
+        asked, brief, chosen = wishes.split(task["instructions"])
+        def inputs(text): return digest(json.dumps([requirements, stories, cases, originals, design_doc, text], ensure_ascii=False, sort_keys=True))
+        source = inputs(task["instructions"])
         state.update(fingerprint=source, screens=names)
         if resume and resume.get("design_version") == 4:
             if resume.get("fingerprint") != source:
@@ -78,6 +85,24 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
         hooks.emit("design_discovery", {"requirements": ARTIFACTS["requirements"], "stories": len(stories), "test_cases": len(cases), "screens": names, "draft": str(ctx.task_id)})
         hooks.checkpoint(state["step"], state)
         progress(state, hooks)
+        if asked and "request" not in state:
+            state["request"] = {"text": asked, "screens": chosen, "done": [], "refused": []}
+            tell(state, hooks)
+        wanted = [n for n in names if chosen is None or n in chosen] if asked else []
+        if asked and not wanted:
+            raise ValueError("None of the chosen screens is among the approved screens")
+        if asked and "understood" not in state:
+            try:
+                state["understood"] = wishes.understand(runner.gateway, agent, untrusted, asked, {n: originals[n] for n in wanted})
+            except ValueError as e:
+                raise ValueError(f"The local model could not read the requested changes, so no draft was made: {e}") from None
+            seen = state["understood"]
+            state["request"]["done"] += [{"what": k, "value": v} for k, v in seen["look"].items()] + [{"what": "title_new", "value": v, "screen": k} for k, v in seen["titles"].items()]
+            state["request"]["refused"] += seen["refused"]
+            hooks.checkpoint(state["step"], state)
+            tell(state, hooks)
+        understood = state.get("understood") or {"look": {}, "titles": {}, "words": {}, "pages": {}}
+        titles = understood["titles"]
         lightweight = True  # unified structured renderer on all hardware
         hooks.emit("design_mode", {"mode":"compact-llm-components" if lightweight else "full-llm", "model_calls_per_screen":"1 (local fallback on failure)" if lightweight else "1-2"})
         window = int((runner.gateway.model_for(agent.model_purpose) or {}).get("context_window",8192))
@@ -97,8 +122,9 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
             if lightweight:
                 from .design_plan import plan
                 t0=time.monotonic()
-                cache_key=engine.key(source,name,model_config)
-                cached=engine.load(cache_folder,cache_key)
+                # Screens that the person did not name stay as an earlier draft made them.
+                cache_key=engine.key(inputs(brief),name,model_config,*([titles] if titles else []))
+                cached=engine.load(cache_folder,cache_key) if name not in wanted else None
                 if cached and not (validate("mockup",cached['html'])+quality_checks(cached['html'])+engine.gate(cached['html'],cached['layout'],selectors,names)):
                     result=runner.registry.execute(ctx,"save_artifact",{"kind":"mockup","name":name,"content":cached['html']})
                     if not result.ok: raise ValueError(result.output)
@@ -108,40 +134,61 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
                     hooks.checkpoint(state["step"],state);progress(state,hooks)
                     continue
                 hooks.emit("design_cache",{"screen":name,"hit":False})
-                layout=choose_layout(name)
+                changed,other_layout,done,refused=old,None,[],[]
+                if name in titles: changed=wishes.retitle(changed,titles[name])
+                titled,translations=changed,dict(understood["words"])
+                if name in understood["pages"]:
+                    changed,other_layout,done,refused=wishes.change_screen(changed,understood["pages"][name])
+                layout=choose_layout(name,other_layout or 'form')
                 mapped=[]
                 note="Local component fallback; mapping requires review."
-                translations={}
                 prototype={}
                 try:
-                    scope={"screen":name,"source_labels":old[:3500],"stories":[{"id":str(s["id"]),"title":s.get("title","")} for s in stories]}
+                    scope={"screen":name,"source_labels":changed[:3500],"stories":[{"id":str(s["id"]),"title":s.get("title","")} for s in stories]}
                     # Rank the story index before serializing, rather than truncating arbitrary JSON.
                     terms=set(name.lower().replace("-"," ").split())
                     scope["stories"].sort(key=lambda item: -len(terms & set(str(item["title"]).lower().split())))
                     scope["stories"]=scope["stories"][:12]
                     excerpt=_requirements_excerpt(requirements+"\n"+json.dumps(stories,ensure_ascii=False),{"screen":name,"selectors":selectors},1800)
-                    prompt=untrusted(json.dumps(scope,ensure_ascii=False)+"\n"+excerpt)+"\nDesign brief:\n"+untrusted(task["instructions"][:1800])
+                    prompt=untrusted(json.dumps(scope,ensure_ascii=False)+"\n"+excerpt)+"\nDesign brief:\n"+untrusted(("Changes the person asked for:\n"+asked[:1200]+"\n" if name in wanted else "")+(brief[:1800] if brief!=asked else ""))
                     resp=runner.gateway.chat(agent.model_purpose,ChatRequest([ChatMessage("system","Choose a layout from form, list, details, approval, analytics based on acceptance criteria. Translate every visible label including navigation and status labels. Return JSON with layout, story_ids, and translations (object mapping exact Arabic visible labels to English, or Arabic translations as keys for English labels). Also return prototype: {columns: [2-6 relevant field labels], rows: [1-4 arrays of fictional realistic string values matching columns]}. Use only fields supported by source and requirements; for analytics use actual business record fields, never filter inputs or action labels; include a Status column only when supported. For approval and details include identifying fields and status when supported. No HTML."),ChatMessage("user",prompt)],json_mode=True,max_tokens=min(1800, output_budget)),required=agent.required_capabilities)
                     data=parse_lenient(resp.content,close=False)
                     if isinstance(data,dict) and data.get("layout") in ("form","list","details","approval","analytics"):
-                        layout=choose_layout(name,data["layout"])
+                        layout=other_layout or choose_layout(name,data["layout"])
                         prototype=data.get("prototype",{})
-                        if isinstance(data.get("translations"),dict): translations=data["translations"]
+                        if isinstance(data.get("translations"),dict): translations={**wishes.words(data["translations"]),**translations}
                         mapped=[x for x in data.get("story_ids",[]) if isinstance(x,str) and x in story_ids]
                         state["model_used"]=resp.model_id
                         note="AI-proposed layout: "+layout+"; mapping requires review."
                 except (LLMError,ValueError,TypeError,KeyError) as e:
                     hooks.emit("design_component_fallback",{"screen":name,"reason":redact_text(str(e))[:300]})
-                prototype, origin = plan(old, layout, prototype) if layout != "form" else ({}, "form")
+                def render(page, layout):
+                    data, origin = plan(page, layout, prototype) if layout != "form" else ({}, "form")
+                    look=understood["look"] if name in wanted else {}
+                    html=repair_selectors(bilingual(wishes.dress(compose(page,name,names,layout,data),look,titles),translations))
+                    problems=validate("mockup",html)+quality_checks(html)+engine.gate(html,layout,selectors,names)
+                    if set(selectors)-screen_ids(html): problems.append("Original selectors lost")
+                    if problems: raise ValueError(f"{name}: "+"; ".join(problems))
+                    return html, origin
+                try:
+                    html, origin = render(changed, layout)
+                except ValueError as e:
+                    if not done: raise
+                    # A change that breaks the screen is not taken; the draft still gets the screen, and the person is told.
+                    refused+=[{"text":d["value"],"why":"breaks_screen"} for d in done]
+                    hooks.emit("design_change_refused",{"screen":name,"reason":redact_text(str(e))[:300]})
+                    done,layout=[],choose_layout(name)
+                    html, origin = render(titled, layout)
                 hooks.emit("design_plan", {"screen":name,"layout":layout,"origin":origin})
                 note += " Plan: " + origin
-                html=repair_selectors(bilingual(compose(old,name,names,layout,prototype),translations))
-                problems=validate("mockup",html)+quality_checks(html)+engine.gate(html,layout,selectors,names)
-                if set(selectors)-screen_ids(html): problems.append("Original selectors lost")
-                if problems: raise ValueError(f"{name}: "+"; ".join(problems))
                 result=runner.registry.execute(ctx,"save_artifact",{"kind":"mockup","name":name,"content":html})
                 if not result.ok: raise ValueError(result.output)
-                if origin=='model-proposed' or (layout=='form' and note.startswith('AI-proposed')):
+                if name in wanted:
+                    state["request"]["done"]+=[{**d,"screen":name} for d in done]
+                    state["request"]["refused"]+=[{**d,"screen":name} for d in refused]
+                    note+="".join(f" {d['what']}: {d['value']}." for d in done)
+                    tell(state,hooks)
+                elif origin=='model-proposed' or (layout=='form' and note.startswith('AI-proposed')):
                     try: engine.store(cache_folder,cache_key,html,mapped,note,layout)
                     except OSError: hooks.emit("design_cache",{"screen":name,"write_failed":True})
                 state["step"]+=1
@@ -190,6 +237,10 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
             hooks.checkpoint(state["step"],state)
             progress(state,hooks)
         doc=["# Enterprise UI/UX redesign draft","Human review required. Interactive preview uses synthetic examples only; no implementation or business transaction claimed.","Visual system: shared palette, spacing, navigation and responsive layout. Review consistency and accessibility.","## Screen inventory"]
+        if asked and not placeholder(asked):
+            told=lambda items:["- "+(f"{d['screen']}: " if d.get("screen") else "")+(f"{d['what']}: {d['value']}" if "what" in d else f"{d['text']} ({d['why'].replace('_',' ')})") for d in items] or ["- none"]
+            doc[-1:]=["## Changes that the person asked for","Screens: "+", ".join(wanted),*["> "+line for line in asked.splitlines()],"Done:",*told(state["request"]["done"]),"Not done:",*told(state["request"]["refused"]),
+                      "New fields and buttons are not in the approved stories and test cases. Raise a change request to build them.","## Screen inventory"]
         mapped=set()
         for name in names:
             r=state["completed"][name]; mapped.update(r["story_ids"])
