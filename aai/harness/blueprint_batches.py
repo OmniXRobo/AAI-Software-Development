@@ -891,12 +891,13 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                 got = parse_fields(reply, n, tables, stated, asked, linked)
                 open_ = without_field([*rb._texts(rb._object(reply).get("named")), *listed_there], got, tables, fields)
                 owner = _above(n, tables)
-                again = [f for f, x in got.items() if f in fields.get(owner, {}) and x["spec"].get("to") != owner and f not in ("name", "notes", "remarks", "description", "is_active")]
+                again = [f for f, x in got.items() if f in fields.get(owner, {}) and x["spec"].get("to") != owner and f not in ("name", "notes", "remarks", "description", "is_active")
+                         and not set(f.split("_")) & (set(n.split("_")) - set(owner.split("_"))) and not (PAPER.search(n) and re.match(r"issue|expir|valid", f))]
                 if len(again) * 2 >= len(got) and len(again) > 2:  # the whole vehicle once more, in its maintenance
                     got = {f: x for f, x in got.items() if f not in again}
                     if not best:
                         best.update(got=got, open=again)
-                    raise ValueError(f"{', '.join(again[:12])} are kept in {owner} and must not be repeated. Name only what is new for each {tables[n]['label']}: when it starts and ends, what kind it is, what was done or found")
+                    raise ValueError(f"{', '.join(again[:12])} are kept in {owner} and must not be repeated. Name only what is new for each {tables[n]['label']}{': its number, its kind, when it was issued and when it expires' if PAPER.search(n) else ': when it starts and ends, what kind it is, what was done or found'}")
                 if not best or len(open_) < len(best["open"]):
                     best.update(got=got, open=open_)
                 if open_:
