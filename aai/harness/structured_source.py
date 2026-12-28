@@ -139,7 +139,7 @@ def file_reply(resp,rel,existing,expected):
     return content
 
 def run_structured_source(runner,agent,task,ctx,hooks,state,window):
-    from .loop import RunResult, untrusted
+    from .loop import RunResult, model_down, untrusted
     started=time.monotonic()
     root=ctx.policy.workspace
     ctx.services["source_only_generation"]=True
@@ -302,6 +302,7 @@ def run_structured_source(runner,agent,task,ctx,hooks,state,window):
     except LLMError as e:
         hooks.emit("llm_error",{"error":redact_text(str(e))[:300]})
         hooks.checkpoint(state["step"],state)
-        return RunResult("failed","Model unavailable",state["step"],error=redact_text(str(e)),model_used=model_used,state=state)
+        status,error=model_down(e)
+        return RunResult(status,"Model unavailable",state["step"],error=redact_text(error),model_used=model_used,state=state)
     except (OSError,ValueError,UnicodeError) as e:
         return fail("Structured source recovery blocked: "+redact_text(str(e))[:300])

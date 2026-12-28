@@ -590,7 +590,7 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
 
 
 def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, resume: dict[str, Any] | None) -> Any:
-    from .loop import RunResult, untrusted
+    from .loop import RunResult, model_down, untrusted
     state = resume if resume and "blueprint_work" in resume else {"step": 0, "blueprint_work": {
         "epics": [], "merged": False, "tables": {}, "roles": [], "states": None, "flows": {}, "fields": {}, "access": {}, "rules": {}}}
     work = state["blueprint_work"]
@@ -868,7 +868,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         return end("cancelled" if str(stop) == "cancel" else "paused", str(stop))
     except LLMError as exc:
         hooks.emit("llm_error", {"error": str(exc)})
-        return end("paused", "Model unavailable", f"model_unavailable: {exc}") if exc.retryable else end("failed", "Model unavailable", str(exc))
+        status, error = model_down(exc)
+        return end(status, "Model unavailable", error)
     except (ValueError, OSError, KeyError) as exc:
         hooks.emit("failed", {"error": str(exc)})
         return end("failed", INCOMPLETE, str(exc))

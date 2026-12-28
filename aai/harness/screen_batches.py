@@ -257,7 +257,7 @@ def _look(value: Any) -> dict[str, str]:
 
 
 def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, resume: dict[str, Any] | None) -> Any:
-    from .loop import RunResult, untrusted
+    from .loop import RunResult, model_down, untrusted
     ws = Path(ctx.policy.workspace)
     stories = _stories(ws)
     by_id = {str(s["id"]): s for s in stories}
@@ -540,7 +540,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                    + (f" {look} points to check are listed at the top of the design document." if look else ""), checks=checks)
     except LLMError as exc:
         hooks.emit("llm_error", {"error": str(exc)})
-        return end("failed", "Model unavailable", str(exc))
+        status, error = model_down(exc)
+        return end(status, "Model unavailable", error)
     except (ValueError, OSError, KeyError) as exc:
         hooks.emit("failed", {"error": str(exc)})
         return end("failed", "Design incomplete", str(exc))

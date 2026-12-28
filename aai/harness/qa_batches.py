@@ -11,7 +11,7 @@ from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..pipeline import criteria as ac
 from ..pipeline.artifacts import validate, cross_check, ARTIFACTS
-from .loop import RunResult, untrusted
+from .loop import RunResult, model_down, untrusted
 
 
 def _json(data):
@@ -195,7 +195,8 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
     except LLMError as exc:
         hooks.emit("llm_error", {"error": str(exc), "completed_batches": len(state["completed"])})
         hooks.checkpoint(state["step"], state)
-        return RunResult("failed", "Model unavailable", state["step"], error=str(exc),
+        status, error = model_down(exc)
+        return RunResult(status, "Model unavailable", state["step"], error=error,
                          model_used=state["model_used"], state=state)
     except (ValueError, OSError, KeyError) as exc:
         hooks.emit("failed", {"error": str(exc)})

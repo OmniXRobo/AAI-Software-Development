@@ -46,7 +46,7 @@ def _parse(data: Any, story: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, state: dict[str, Any]) -> Any:
-    from .loop import RunResult, untrusted
+    from .loop import RunResult, model_down, untrusted
     state["criteria_phase"] = True
     model_used = state.get("model_used") or ""
 
@@ -119,7 +119,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, sta
         return end("succeeded", f"{len(stories)} user stories with {total} detailed acceptance criteria saved.")
     except LLMError as exc:
         hooks.emit("llm_error", {"error": str(exc)})
-        return end("failed", "Model unavailable", str(exc))
+        status, error = model_down(exc)
+        return end(status, "Model unavailable", error)
     except (ValueError, OSError, KeyError) as exc:
         hooks.emit("failed", {"error": str(exc)})
         return end("failed", "Acceptance criteria incomplete", str(exc))

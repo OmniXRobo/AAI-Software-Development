@@ -147,7 +147,7 @@ def test_a_stopped_design_goes_on_where_it_was(tmp_path):
     def breaks(prompt):
         calls["n"] += 1
         if calls["n"] == 9:
-            raise LLMError("the engine is gone")
+            raise LLMError("Cannot reach http://127.0.0.1:11434/api/chat: connection refused")
         return answer(prompt)
     hooks = Hooks()
     first, models = go(tmp_path, Gateway(breaks), hooks)
@@ -332,3 +332,11 @@ def test_a_line_keeps_its_own_data_and_the_record_keeps_what_all_lines_repeat():
     assert set(fields["trip_car"]) == {"trip", "car"}  # the stops have their own table, and the application finds out what is available
     assert tables["trip_car_group"]["under"] == "trip" and {"trip", "car_group"} <= set(fields["trip_car_group"]) and not set(plan) & set(fields["trip_car_group"])
     assert set(fields["trip_stop"]) == {"trip", "sequence", "start_at", "end_at"} and "required" not in fields["trip"]["instructions"]["spec"]
+
+
+@pytest.mark.parametrize("text,status", [("Cannot reach http://127.0.0.1:1/api/chat: refused", "paused"), ("x returned HTTP 503: Loading model", "paused"), ("x returned HTTP 400: no such model", "failed"),
+                                         ("x: the answer took too long", "failed")])
+def test_a_task_waits_for_an_engine_that_is_gone_but_not_for_an_answer_that_never_comes(text, status):
+    from aai.harness.loop import model_down
+    got, error = model_down(LLMError(f"All models failed for 'x': small attempt 1: {text}"))
+    assert got == status and error.startswith("model_unavailable") == (status == "paused")

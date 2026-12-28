@@ -236,7 +236,7 @@ def _numbering(source: str, stories: list[dict[str, Any]]) -> Callable[[], str]:
 
 def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, resume: dict[str, Any] | None, what: str) -> Any:
     from . import criteria_batches
-    from .loop import RunResult, untrusted
+    from .loop import RunResult, model_down, untrusted
     state = resume if resume and "requirements_work" in resume else {"step": 0, "requirements_work": {
         "sections": [], "stories": [], "details": [], "gaps": [], "started": False}}
     work = state["requirements_work"]
@@ -441,7 +441,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         return result
     except LLMError as exc:
         hooks.emit("llm_error", {"error": str(exc)})
-        return end("failed", "Model unavailable", str(exc))
+        status, error = model_down(exc)
+        return end(status, "Model unavailable", error)
     except (ValueError, OSError, KeyError) as exc:
         hooks.emit("failed", {"error": str(exc)})
         return end("failed", INCOMPLETE, str(exc))

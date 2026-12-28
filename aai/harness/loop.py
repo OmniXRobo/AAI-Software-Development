@@ -132,6 +132,13 @@ class RunResult:
     state: dict[str, Any] = field(default_factory=dict)
 
 
+def model_down(exc: Exception) -> tuple[str, str]:
+    """(status, error) of a task that works in batches and got no answer. An engine that is stopped, starts or has no memory comes back: the task waits, keeps its batches and uses no attempt. An answer that
+    takes too long or is refused would do so again: that is a failure."""
+    down = re.search(r"Cannot reach|HTTP 50[234]|connection ended before", str(exc))
+    return ("paused", f"model_unavailable: {exc}") if down else ("failed", str(exc))
+
+
 PROTOCOL = """You are {name}, an agent of AAI Software Development.
 
 {instructions}
