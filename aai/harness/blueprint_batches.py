@@ -456,6 +456,9 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         if n in design["flows"]:  # the application counts these itself
             new = {f: x for f, x in new.items() if not re.match(rf"({n}_)?(reference|number|no|ref)(_(number|no))?$", f)} or new
         new = {f: x for f, x in new.items() if not COUNTED.match(f)} or new
+        for f, x in new.items():
+            if x["spec"]["type"] in ("text", "longtext") and re.search(r"(^|_)(descriptions?|notes?|remarks?|comments?|instructions?|details)$", f):
+                x["spec"].pop("required", None)  # words that explain are never needed to save
         dates = expert_design.periods({f: x["spec"] for f, x in new.items()})
         for f in {f for pair in dates for f in pair} if len(dates) > 1 and n not in design["flows"] else ():  # a leave or a duty, not both at once
             new[f]["spec"].pop("required", None)

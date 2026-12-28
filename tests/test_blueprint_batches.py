@@ -325,10 +325,10 @@ def test_a_line_keeps_its_own_data_and_the_record_keeps_what_all_lines_repeat():
     tables = {"trip": table("Trip"), "car": table("Car"), "car_group": table("Car group"), "trip_car": table("Trip car", "line", "trip"), "trip_car_group": table("Trip car group", "line", "trip_car"), "trip_stop": table("Trip stop", "line", "trip")}
     plan = {"start_at": field("datetime"), "end_at": field("datetime"), "place_from": field(), "place_to": field(), "purpose": field()}
     fields = {"trip": plan, "car": {"plate": field()}, "car_group": {"name": field()},
-              "trip_car": {"trip": field("reference", to="trip"), "car": field("reference", to="car"), "stop_place": field(), "instructions": field(), "availability_status": field()},
+              "trip_car": {"trip": field("reference", to="trip"), "car": field("reference", to="car"), "stop_place": field(), "instructions": field(required=True), "availability_status": field()},
               "trip_car_group": {"trip_car": field("reference", to="trip_car"), **plan, "car_group": field("reference", to="car_group"), "instructions": field(), "trip_reference": field()},
               "trip_stop": {"trip": field("reference", to="trip"), "sequence": field("integer"), "start_at": field("datetime"), "end_at": field("datetime")}}
     tables, fields = bb.polish({"flows": {}, "tables": tables, "fields": fields})
     assert set(fields["trip_car"]) == {"trip", "car"}  # the stops have their own table, and the application finds out what is available
     assert tables["trip_car_group"]["under"] == "trip" and {"trip", "car_group"} <= set(fields["trip_car_group"]) and not set(plan) & set(fields["trip_car_group"])
-    assert set(fields["trip_stop"]) == {"trip", "sequence", "start_at", "end_at"} and "instructions" in fields["trip"]
+    assert set(fields["trip_stop"]) == {"trip", "sequence", "start_at", "end_at"} and "required" not in fields["trip"]["instructions"]["spec"]
