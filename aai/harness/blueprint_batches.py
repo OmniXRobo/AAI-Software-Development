@@ -30,13 +30,13 @@ STATES, STEPS, RULES, MERGE = "Find the records that go through states", "Write 
 # What every generated application has already.
 BUILT_IN = re.compile(r"^(app_|sys_)?(users?|user_accounts?|accounts?|roles?|permissions?|user_roles?|role_permissions?|user_\w+|role_\w+|sessions?|passwords?|logins?|login_\w+|sign_in_\w+|audits?|audit_\w+|\w+_audit|"
                       r"\w*notifications?|alerts?|alert_\w+|\w+_alerts?|dashboards?|\w+_dashboards?|reports?|report_\w+|\w+_reports?|settings?|system_\w+|configurations?|\w+_settings?|defects?|defect_\w+|secrets?|secret_\w+|(password|security|system)_polic(y|ies)|polic(y|ies)_values?|\w*(parameters?|reference_formats?|alert_days?)|error_logs?|\w+_logs?|"
-                      r"ai_\w+|assistant\w*|\w+_(availability|eligibility|block|blocking|blockage|conflict|validation|serviceability|condition|state|deactivation|activation)|\w+_history|status_\w+|\w+_status(es)?|\w*attachments?|\w+_(files?|photos?|pictures?)|\w+_documents?|documents?|languages?|themes?|translations?)$")
+                      r"(\w+_)?ai_\w+|assistant\w*|\w+_(availability|eligibility|block|blocking|blockage|conflict|validation|serviceability|condition|state|deactivation|activation)|\w+_history|status_\w+|\w+_status(es)?|\w*attachments?|\w+_(files?|photos?|pictures?)|\w+_documents?|documents?|languages?|themes?|translations?)$")
 OWN_FIELDS = re.compile(r"^(id|uuid|\w+_uuid|status|state|current_status|workflow_state|(created|updated|modified|changed|deleted)(_(at|on|by|date|time))?|(date|time)_(created|modified|updated)|version_no|row_version|attachments?|documents?|"
                         r"(submitted|approved|rejected|authorized|cancelled|archived)_(at|by|on|date))$")
 KINDS = {"string": "text", "varchar": "text", "nvarchar": "text", "char": "text", "short_text": "text", "email": "text", "phone": "text", "url": "text", "longtext": "long_text", "memo": "long_text", "textarea": "long_text",
          "int": "integer", "number": "integer", "bigint": "integer", "float": "decimal", "double": "decimal", "money": "decimal", "currency": "decimal", "bool": "boolean", "yes_no": "boolean", "timestamp": "datetime",
          "date_time": "datetime", "datetime2": "datetime", "enum": "choice", "select": "choice", "list": "choice", "foreign_key": "reference", "fk": "reference", "link": "reference", "lookup": "reference"}
-COUNTED = re.compile(r"(\w+_)?(availability|overlap\w*|conflict)(_(status|flag|check|result))?$|(\w+_)?(document_|file_)?attachments?$|\w+_(history|records?|logs?)$")  # the application finds this out or keeps it itself
+COUNTED = re.compile(r"(\w+_)?(availability|overlap\w*|conflict)(_(status|flag|check|result))?$|(\w+_)?(document_|file_)?attachments?(_files?)?$|\w+_(history|records?|logs?)$")  # the application finds this out or keeps it itself
 PLACE = re.compile(r"(origin|destination|from|to|pick_?up|drop_?off|start|end|home|current|main|first|second|departure|arrival|delivery|source|target)_(\w+)$")
 AWAY = re.compile(r"(\w+_)?(leaves?|absences?|holidays?|vacations?|unavailab\w+|(duty|work|shift)_schedules?|schedules?|rosters?)$")  # times in which a person or a thing cannot be used
 PAPER = re.compile(r"licen[cs]e|permit|certificate|passport|visa|insurance|contract")  # its dates are its own, not those of its holder
@@ -166,12 +166,12 @@ def parse_tables(text: str, known: dict[str, Any], epic: str, functions: list[st
     kept = {_one(_name(k, "table")) for x in rb._object(text).get("functions") or [] if isinstance(x, dict) for k in _list(x.get("kept_in"))}
     for i in _items(text, "tables"):
         n = _one(_name(i.get("name"), "table"))
-        if not n or BUILT_IN.match(n) or _find(n, known) or n in out or _decision(n, {**known, **out}):
+        if not n or BUILT_IN.match(n) or _find(n, known) or n in out or _decision(n, {**known, **out}) or len([k for k in known if k.endswith(f"_{n}")]) == 1:  # a "report" after a "visit_report" is the same
             continue
         kind = i.get("kind") if i.get("kind") in ("list", "record", "line") else "record"
         out[n] = {"label": _label(i, default=blueprint.words(n)), "label_ar": _arabic(i.get("label_ar")), "plural": _label(i, "plural", f"{blueprint.words(n)}s"), "plural_ar": _arabic(i.get("plural_ar")),
                   "kind": kind, "line_of": _name(i.get("line_of"), "table") if i.get("line_of") else "", "stores": _label(i, "stores"), "epic": epic}
-    kept = {n for n in kept - {"", "none"} if n not in out and not _find(n, known) and not BUILT_IN.match(n) and not _decision(n, {**known, **out})}
+    kept = {n for n in kept - {"", "none"} if n not in out and not _find(n, known) and not BUILT_IN.match(n) and not _decision(n, {**known, **out}) and len([k for k in known if k.endswith(f"_{n}")]) != 1}
     if kept:
         raise ValueError(f"'functions' names {', '.join(sorted(kept))}, but 'tables' does not describe it")
     if not out and not known and not _items(text, "tables") and functions and (enter := [f for f in functions if ENTERS.match(f)]):
@@ -198,7 +198,7 @@ def parse_fields(text: str, table: str, tables: dict[str, Any], stated: bool, as
         to = _find(i.get("to"), tables) if i.get("to") else ""
         if kind == "reference" or raw.lower().endswith("_id"):
             to = to or _find(re.sub(r"_id$", "", raw.lower()), tables)
-            if not to and len(ends := [k for k in tables if k != table and k.endswith("_" + _one(_name(re.sub(r"_id$", "", str(i.get("to") or raw).lower()), "table")))]) == 1:
+            if not to and len(ends := [k for k in tables if k != table and k.endswith("_" + _one(re.sub(r"\W+", "_", re.sub(r"_id$", "", str(i.get("to") or raw).lower()))))]) == 1:
                 to = ends[0]  # "category" is the vehicle category, when there is no other
             if not to:
                 if BUILT_IN.match(_one(_name(i.get("to") or raw.lower().removesuffix("_id"), "table"))):  # an account: people of the application are user names
@@ -552,7 +552,7 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
                            "notes": {"spec": {"type": "text", "length": 1000}, "shown": {"label": "Notes", "label_ar": "ملاحظات", "format": "multiline"}}}
     for n in list(fields):
         near = max((x for x in fields if n.startswith(f"{x}_")), key=len, default="")
-        owner = tables[n].get("under") or (near if near and (tables[near]["epic"] == tables[n]["epic"] or any(x["spec"].get("to") == near for x in fields[n].values())) else "")
+        owner = tables[n].get("under") or (near if near and (near in design["flows"] or tables[near]["epic"] == tables[n]["epic"] or any(x["spec"].get("to") == near for x in fields[n].values())) else "")
         if owner not in fields or n in design["flows"] and not tables[n].get("under"):
             continue
         mine = [w for w in n.split("_") if w not in owner.split("_")]

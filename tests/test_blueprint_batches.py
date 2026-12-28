@@ -344,7 +344,10 @@ def test_a_task_waits_for_an_engine_that_is_gone_but_not_for_an_answer_that_neve
 
 def test_an_approval_is_a_step_and_no_table():
     reply = json.dumps({"functions": [{"function": "Approve", "kept_in": "order_approval"}], "tables": [{"name": "order_approval", "label": "Order approval"}, {"name": "order_authorization_attempt", "label": "Attempt"}, {"name": "building_approval", "label": "Building approval"}]})
-    assert set(bb.parse_tables(reply, {"order": {"label": "Order", "plural": "Orders"}}, "Orders", ["Approve"])) == {"building_approval"}
+    known = {"order": {"label": "Order", "plural": "Orders"}, "order_note": {"label": "Order note", "plural": "Order notes"}}
+    assert set(bb.parse_tables(reply, known, "Orders", ["Approve"])) == {"building_approval"}
+    twin = json.dumps({"functions": [{"function": "Note", "kept_in": "note"}], "tables": [{"name": "note", "label": "Note"}, {"name": "letter", "label": "Letter"}]})
+    assert set(bb.parse_tables(twin, known, "Notes", ["Note"])) == {"letter"}  # the note is the order note
 
 
 def test_each_table_gets_its_own_part_of_a_list_of_data():
