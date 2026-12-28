@@ -202,8 +202,8 @@ Object.assign(window.I18N.en, { processors: "Processors", disk_used: "Disk used"
   dr_title_new: "Title", dr_label: "Label", dr_field: "New field", dr_button: "New button", dr_order: "Order of fields", dr_layout: "Kind of screen",
   dr_dark: "dark", dr_other_side: "on the other side", dr_top: "at the top", dr_compact: "compact", dr_roomy: "roomy", dr_square: "square", dr_round: "round", dr_small: "small", dr_large: "large",
   dr_kind_form: "form", dr_kind_list: "list", dr_kind_details: "record with details", dr_kind_approval: "approval", dr_kind_analytics: "figures and charts",
-  dr_why_not_possible: "a redesign cannot do this; raise a change request", dr_why_not_understood: "not understood", dr_why_unknown_screen: "there is no such screen", dr_why_not_on_screen: "this text is not on the screen",
-  dr_why_already_there: "it is already on the screen", dr_why_no_form: "this screen has no form", dr_why_breaks_screen: "it did not pass the checks of the screen", dr_why_no_answer: "the local model gave no usable answer" });
+  dr_why_not_possible: "too general, or a redesign cannot do it. Say it more exactly, or raise a change request", dr_why_not_understood: "not understood", dr_why_unknown_screen: "there is no such screen", dr_why_not_on_screen: "this text is not on the screen",
+  dr_why_already_there: "it is already on the screen", dr_why_no_form: "this screen has no form", dr_why_breaks_screen: "it did not pass the checks of the screen" });
 Object.assign(window.I18N.ar, { processors: "المعالجات", disk_used: "القرص المستخدم", memory_used: "الذاكرة المستخدمة", free_of: "متاح من", llm_tier_title: "حجم النموذج لكل نوع من العمل",
   llm_tier_note: "اختر نموذجًا صغيرًا للأعمال البسيطة ونموذجًا أقوى للأعمال المعقدة أو عند تكرار الفشل. اترك الخيارين فارغين لاستخدام القائمة أدناه لكل شيء. الوكيل الذي له نموذج خاص يحتفظ به.",
   llm_tier_light: "الأعمال البسيطة", llm_tier_strong: "الأعمال المعقدة وتكرار الفشل", llm_same: "كما في الأسفل", llm_default_row: "الافتراضي (كل وكيل ليس له نموذج خاص)",
@@ -222,8 +222,8 @@ Object.assign(window.I18N.ar, { processors: "المعالجات", disk_used: "ا
   dr_title_new: "العنوان", dr_label: "التسمية", dr_field: "حقل جديد", dr_button: "زر جديد", dr_order: "ترتيب الحقول", dr_layout: "نوع الشاشة",
   dr_dark: "داكن", dr_other_side: "في الجهة الأخرى", dr_top: "في الأعلى", dr_compact: "ضيقة", dr_roomy: "واسعة", dr_square: "حادة", dr_round: "مستديرة", dr_small: "صغير", dr_large: "كبير",
   dr_kind_form: "نموذج", dr_kind_list: "قائمة", dr_kind_details: "سجل مع التفاصيل", dr_kind_approval: "موافقة", dr_kind_analytics: "أرقام ومخططات",
-  dr_why_not_possible: "لا يمكن لإعادة التصميم فعل ذلك؛ قدّم طلب تغيير", dr_why_not_understood: "غير مفهوم", dr_why_unknown_screen: "لا توجد شاشة بهذا الاسم", dr_why_not_on_screen: "هذا النص غير موجود على الشاشة",
-  dr_why_already_there: "موجود على الشاشة بالفعل", dr_why_no_form: "لا يوجد نموذج في هذه الشاشة", dr_why_breaks_screen: "لم يجتز فحوص الشاشة", dr_why_no_answer: "لم يعطِ النموذج المحلي إجابة صالحة" });
+  dr_why_not_possible: "عام جداً أو لا يمكن لإعادة التصميم فعله. صفه بدقة أكثر، أو قدّم طلب تغيير", dr_why_not_understood: "غير مفهوم", dr_why_unknown_screen: "لا توجد شاشة بهذا الاسم", dr_why_not_on_screen: "هذا النص غير موجود على الشاشة",
+  dr_why_already_there: "موجود على الشاشة بالفعل", dr_why_no_form: "لا يوجد نموذج في هذه الشاشة", dr_why_breaks_screen: "لم يجتز فحوص الشاشة" });
 Object.assign(window.TEXT_AR, {
   "AI": "ذكاء اصطناعي", "Binary file": "ملف ثنائي", "Build, test and debug commands from the allowed list run in the project workspace (no shell).": "تعمل أوامر البناء والاختبار والتصحيح من القائمة المسموحة داخل مساحة عمل المشروع (دون سطر أوامر).",
   "Business functions (AI Application Operations Agent)": "وظائف الأعمال (وكيل تشغيل التطبيقات)", "Category": "الفئة", "Circular dependency detected": "تم اكتشاف اعتماد دائري",

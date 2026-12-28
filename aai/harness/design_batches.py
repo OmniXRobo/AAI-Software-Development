@@ -93,7 +93,7 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
             raise ValueError("None of the chosen screens is among the approved screens")
         if asked and "understood" not in state:
             try:
-                state["understood"] = wishes.understand(runner.gateway, agent, untrusted, asked, {n: wishes.heading(originals[n]) or n for n in wanted})
+                state["understood"] = wishes.understand(runner.gateway, agent, untrusted, asked, {n: originals[n] for n in wanted})
             except ValueError as e:
                 raise ValueError(f"The local model could not read the requested changes, so no draft was made: {e}") from None
             seen = state["understood"]
@@ -101,7 +101,7 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
             state["request"]["refused"] += seen["refused"]
             hooks.checkpoint(state["step"], state)
             tell(state, hooks)
-        understood = state.get("understood") or {"look": {}, "titles": {}, "words": {}, "content": False}
+        understood = state.get("understood") or {"look": {}, "titles": {}, "words": {}, "pages": {}}
         titles = understood["titles"]
         lightweight = True  # unified structured renderer on all hardware
         hooks.emit("design_mode", {"mode":"compact-llm-components" if lightweight else "full-llm", "model_calls_per_screen":"1 (local fallback on failure)" if lightweight else "1-2"})
@@ -137,13 +137,8 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
                 changed,other_layout,done,refused=old,None,[],[]
                 if name in titles: changed=wishes.retitle(changed,titles[name])
                 titled,translations=changed,dict(understood["words"])
-                if name in wanted and understood["content"]:
-                    try:
-                        data=wishes.screen_changes(runner.gateway,agent,untrusted,asked,name,changed)
-                        changed,other_layout,done,refused=wishes.change_screen(changed,data)
-                        translations.update(wishes.words(data.get("translations")))
-                    except ValueError as e:
-                        refused=[{"text":redact_text(str(e))[:200],"why":"no_answer"}]
+                if name in understood["pages"]:
+                    changed,other_layout,done,refused=wishes.change_screen(changed,understood["pages"][name])
                 layout=choose_layout(name,other_layout or 'form')
                 mapped=[]
                 note="Local component fallback; mapping requires review."

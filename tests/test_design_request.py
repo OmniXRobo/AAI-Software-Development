@@ -25,15 +25,17 @@ def wish(text=ASK, screens="all"):
     return f"Changes requested by the person (screens: {screens}):\n{text}\n[end of changes]\n\nCompose complete requirement-specific application screens."
 
 
+CHANGES = [
+    {"quote": "Green buttons", "op": "colour", "part": "buttons", "value": "green"}, {"quote": "menu at the top", "op": "menu", "value": "top"},
+    {"quote": "Call screen-1 Driver home", "op": "title", "screen": "screen-1", "value": "Driver home", "translation": "الصفحة الرئيسية للسائق"},
+    {"quote": "Add a mobile number after the driver number", "op": "add", "screen": "all", "value": "Mobile number", "type": "tel", "after": "Driver number", "translation": "رقم الجوال"},
+    {"quote": "Remove the password", "op": "impossible"}, {"quote": "A chart would be useful", "op": "kind", "screen": "trips", "value": "analytics"}]
+
+
 def model(body):
-    """A local model that answers the three questions of a redesign."""
-    system, user = (m["content"] for m in body["messages"][:2])
-    if "titles: object from screen id" in system:
-        return json.dumps({"look": {"accent": "green", "menu_position": "top", "theme": "light"}, "titles": {"screen-1": "Driver home"},
-                           "translations": {"Driver home": "الصفحة الرئيسية للسائق"}, "content": True, "not_possible": ["Remove the password"]})
-    if "You get ONE screen" in system:
-        return json.dumps({"add": [{"label": "Mobile number", "type": "tel", "after": "رقم السائق"}], "translations": {"Mobile number": "رقم الجوال"}}
-                          if '"screen-1"' in user else {})
+    """A local model that answers both questions of a redesign."""
+    if "Split the request into single changes" in body["messages"][0]["content"]:
+        return json.dumps({"changes": CHANGES})
     return json.dumps({"layout": "form", "story_ids": ["US-1"], "translations": {"Password": "كلمة المرور"}, "prototype": {}})
 
 
@@ -109,6 +111,19 @@ def test_a_change_that_breaks_a_screen_is_left_out(studio, fake_server, monkeypa
     assert task["status"] == "succeeded", task["error"]
     assert 'data-testid="pw"' in (folder / "mockups/screen-1.html").read_text("utf-8")
     assert {"text": "a → b", "why": "breaks_screen", "screen": "screen-1"} in told["refused"]
+
+
+def test_a_part_that_the_model_skips_is_asked_again_and_then_named():
+    asked = []
+
+    class Gateway:
+        def chat(self, purpose, request, required=None):
+            asked.append(request.messages[1].content)
+            return type("Answer", (), {"content": json.dumps({"changes": CHANGES[:1] if len(asked) == 1 else CHANGES[1:2]})})
+    agent = type("Agent", (), {"model_purpose": "design", "required_capabilities": []})
+    got = d.understand(Gateway(), agent, str, "Green buttons, menu at the top. Bigger logo please", {"screen-1": LOGIN})
+    assert got["look"] == {"accent": "#1b7f4b", "menu_position": "top"} and got["refused"] == [{"text": "Bigger logo please", "why": "not_understood"}]
+    assert "Green" not in asked[1] and "menu at the top" in asked[1]
 
 
 def test_labels_fields_and_order_of_one_screen():

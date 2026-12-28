@@ -93,7 +93,7 @@ def heading(source: str) -> str:
     return core(re.sub(r"<[^>]+>", "", m[1])) if m else ""
 
 
-# ---------------------------------------------------------------- the two questions to the model
+# ---------------------------------------------------------------- the question to the model
 def _ask(gateway: Any, agent: Any, system: str, user: str, limit: int) -> dict[str, Any]:
     problem = ""
     for _ in range(2):
@@ -109,45 +109,107 @@ def _ask(gateway: Any, agent: Any, system: str, user: str, limit: int) -> dict[s
     raise ValueError(problem[:300])
 
 
+PROMPT = (
+    "A person asks for changes to the design of existing screens. Split the request into single changes and return JSON {\"changes\": [...]}, one entry for EVERY"
+    " wish in the request, in its order. Never add a change that the person did not ask for. Each entry has quote (the exact words of the request it comes from) and op:\n"
+    "colour: part (buttons|menu|top bar|background|panels), value (colour name in English or #rrggbb)\n"
+    "theme: value (dark|light)\n"
+    "menu: value (top|side|other_side)\n"
+    "spacing: value (compact|normal|roomy)\n"
+    "corners: value (square|soft|round)\n"
+    "text_size: value (small|normal|large)\n"
+    "form_columns: value (1|2|3)\n"
+    "brand: value (name shown above the menu)\n"
+    "title: screen, value (new title; for call, name or rename a screen)\n"
+    "label: screen, old (text that is on the screen now), value (new text)\n"
+    "add: screen, value (name of the new field or button), type (" + "|".join(TYPES) + "), after (name of the field before it), options (only for select)\n"
+    "order: screen, labels (field names in the new order)\n"
+    "kind: screen, value (form|list|details|approval|analytics)\n"
+    "impossible: only for a wish that fits none of the above, for example removing something, a logo, a new rule\n"
+    "screen is an id from the list, or all. For new texts add translation: the same text in the other language (English/Arabic).\n"
+    "Example request: Make it dark with red buttons. Rename trip-list to My trips and add a phone number after Name. Delete the date.\n"
+    'Example answer: {"changes":[{"quote":"Make it dark","op":"theme","value":"dark"},{"quote":"red buttons","op":"colour","part":"buttons","value":"red"},'
+    '{"quote":"Rename trip-list to My trips","op":"title","screen":"trip-list","value":"My trips","translation":"رحلاتي"},'
+    '{"quote":"add a phone number after Name","op":"add","screen":"trip-list","value":"Phone number","type":"tel","after":"Name","translation":"رقم الهاتف"},'
+    '{"quote":"Delete the date","op":"impossible"}]}')
+PARTS = {"buttons": "accent", "button": "accent", "menu": "menu", "top bar": "header", "header": "header", "background": "page", "panels": "card", "panel": "card"}
+SMALL = {"the", "a", "an", "and", "to", "of", "in", "on", "it", "is", "please", "make", "with", "i", "want", "for", "all", "be", "my", "should", "أريد", "في", "من", "على", "إلى", "و"}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[^\W_]+", str(text).casefold()) if w not in SMALL}
+
+
+def missed(request: str, changes: list[dict[str, Any]]) -> list[str]:
+    """The parts of the request that no change speaks about."""
+    known = [_words(c.get("quote")) for c in changes]
+    out = []
+    for part in re.split(r"[.;,،؛\n]+(?=\s|$)", request):
+        mine = _words(part)
+        if mine and not any(len(mine & k) * 2 >= min(len(mine), len(k)) for k in known if k):
+            out.append(part.strip())
+    return out
+
+
 def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[str, str]) -> dict[str, Any]:
-    """The part of the request that concerns the whole draft: its look and the titles of the screens."""
-    system = (
-        "A person asks for changes to the design of existing screens. Turn the request into JSON. Give ONLY keys that the person asked for; leave out"
-        " everything else. Keys: look: object with any of accent, menu, header, page, card (colours as #rrggbb; accent = buttons and highlights,"
-        " menu = navigation, header = bar at the top, page = background, card = panels), theme (light|dark), menu_position (side|other_side|top),"
-        " spacing (compact|normal|roomy), corners (square|soft|round), text_size (small|normal|large), form_columns (1|2|3), brand (name shown above the menu)."
-        " titles: object from screen id to its new title. translations: object from each new text to the same text in the other language (English/Arabic)."
-        " content: true when the request also changes labels, fields, buttons, order of fields or the kind of a screen, otherwise false."
-        " not_possible: list of short parts of the request that fit none of this, for example removing a field, new business rules or logos."
-        ' Example: "Green buttons, call screen-1 Driver home, add a mobile number, remove the date" gives'
-        ' {"look":{"accent":"#1b7f4b"},"titles":{"screen-1":"Driver home"},"translations":{"Driver home":"الصفحة الرئيسية للسائق"},"content":true,"not_possible":["remove the date"]}')
-    data = _ask(gateway, agent, system, "Request:\n" + wrap(request) + "\nScreens (id: title now):\n" + wrap(json.dumps(screens, ensure_ascii=False)), 900)
-    look, refused = check_look(data.get("look"))
-    titles = {}
-    for name, title in (data.get("titles") if isinstance(data.get("titles"), dict) else {}).items():
-        if name in screens and clean(title) and clean(title) != screens[name]:
-            titles[name] = clean(title)
-        elif name not in screens:
-            refused.append({"text": f"{name}: {clean(title)}"[:200], "why": "unknown_screen"})
-    impossible = data.get("not_possible")
-    refused += [{"text": clean(x, 200), "why": "not_possible"} for x in (impossible if isinstance(impossible, list) else [])[:12] if clean(x, 200)]
-    return {"look": look, "titles": titles, "words": words(data.get("translations")), "refused": refused,
-            "content": data.get("content") is not False or not (look or titles)}
+    """The request as changes of the look, of titles and of single screens. ``screens`` holds the approved pages by name."""
+    shown: dict[str, Any] = {n: {"title": heading(s), "fields": [f["label"] for f in fields(s)][:15]} for n, s in screens.items()}
+    if len(json.dumps(shown, ensure_ascii=False)) > 5000:
+        shown = {n: heading(s) for n, s in screens.items()}
+    where = "\nScreens:\n" + wrap(json.dumps(shown, ensure_ascii=False)[:8000])
 
+    def ask(text: str) -> list[dict[str, Any]]:
+        found = _ask(gateway, agent, PROMPT, "Request:\n" + wrap(text) + where, 1500).get("changes")
+        # What the person did not write is not a wish, however useful the model finds it.
+        return [c for c in (found if isinstance(found, list) else [])[:40] if isinstance(c, dict) and len(_words(c.get("quote")) & _words(request)) * 2 >= max(1, len(_words(c.get("quote"))))]
 
-def screen_changes(gateway: Any, agent: Any, wrap: Any, request: str, name: str, source: str) -> dict[str, Any]:
-    """The part of the request that concerns the content of one screen."""
-    system = (
-        "A person asks for changes to the design of existing screens. You get ONE screen. Return JSON with only the changes that the person asked for on"
-        " this screen or on all screens; return {} when the request says nothing about the content of this screen. Never add anything on your own."
-        " Keys: labels: object from the exact text on the screen to the new text. add: list of {label, type, options, after}; type is one of "
-        + ", ".join(TYPES) + "; options only for select; after = label of the field before it. order: list of all field labels in the new order."
-        " layout: form|list|details|approval|analytics, only when the person wants another kind of screen."
-        " translations: object from each new text to the same text in the other language (English/Arabic)."
-        " Colours, titles and the menu are done already; do not mention them."
-        ' Example: {"labels":{"Name":"Driver name"},"add":[{"label":"Mobile number","type":"tel","after":"Name"}],"translations":{"Driver name":"اسم السائق","Mobile number":"رقم الجوال"}}')
-    shown = {"screen": name, "title": heading(source), "fields": [f["label"] for f in fields(source)], "texts": texts(source)[:60]}
-    return _ask(gateway, agent, system, "Request:\n" + wrap(request) + "\nScreen:\n" + wrap(json.dumps(shown, ensure_ascii=False)), 900)
+    changes = ask(request)
+    left = missed(request, changes)
+    if left:  # small models skip parts of a long request: ask once more for those only
+        try:
+            changes += ask(". ".join(left))
+        except ValueError:
+            pass
+    look: dict[str, str] = {}
+    refused = [{"text": x[:200], "why": "not_understood"} for x in missed(request, changes)]
+    titles: dict[str, str] = {}
+    spoken: dict[str, str] = {}
+    pages: dict[str, dict[str, Any]] = {}
+    for c in changes:
+        op, value, quote = str(c.get("op") or "").strip().lower(), c.get("value"), clean(c.get("quote"), 200) or str(c.get("quote"))[:200]
+        spoken.update(words({str(value): c.get("translation")}))
+        if op == "impossible":
+            refused.append({"text": quote, "why": "not_possible"})
+            continue
+        key = PARTS.get(str(c.get("part") or "").strip().lower()) if op == "colour" else "menu_position" if op == "menu" else op
+        if op in ("colour", "menu", "brand") or op in CHOICES:
+            good, bad = check_look({key or "colour": value})
+            look.update(good)
+            refused += [{"text": quote, "why": "not_understood"}] if bad else []
+            continue
+        name = str(c.get("screen") or "all").strip()
+        if name != "all" and name not in screens:
+            refused.append({"text": quote, "why": "unknown_screen"})
+            continue
+        # A change beside a named text belongs to the screens that have this text.
+        near = c.get("old") if op == "label" else c.get("after") if op == "add" else None
+        on = [name] if name != "all" else [n for n in screens if near and any(same(str(near), x) for x in texts(screens[n]))] or list(screens)
+        if op == "title" and clean(value) and len(on) == 1:
+            titles[on[0]] = clean(value)
+        elif op in ("label", "add", "order", "kind"):
+            for n in on:
+                page = pages.setdefault(n, {})
+                if op == "label":
+                    page.setdefault("labels", {})[str(c.get("old") or "")] = value
+                elif op == "add":
+                    page.setdefault("add", []).append({"label": value, "type": c.get("type"), "after": c.get("after"), "options": c.get("options")})
+                elif op == "order":
+                    page["order"] = c.get("labels")
+                else:
+                    page["layout"] = value
+        else:
+            refused.append({"text": quote, "why": "not_understood"})
+    return {"look": look, "titles": titles, "words": spoken, "refused": refused, "pages": pages}
 
 
 def words(data: Any) -> dict[str, str]:
@@ -373,7 +435,7 @@ def change_screen(source: str, data: dict[str, Any]) -> tuple[str, Any, list[dic
     labels = data.get("labels")
     for old, new in list(labels.items() if isinstance(labels, dict) else ())[:40]:
         text = clean(new)
-        if not text or same(str(old), text) and core(str(old)) == text:
+        if not text or core(str(old)) == text:
             continue
         out = _rename(source, str(old), text)
         if out:
