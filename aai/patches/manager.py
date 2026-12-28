@@ -250,6 +250,8 @@ def build_patch(number: int, src_root: Path, files: list[str], out_dir: Path, *,
                 components: list[dict[str, str]], requires: dict[str, str], sets_version: str | None = None,
                 delete: list[str] | None = None, has_migrations: bool = False) -> tuple[Path, str]:
     """Used by the release team to produce a patch zip and its checksum."""
+    if wrong := sorted({str(c.get("type")) for c in components} - set(TYPES)):
+        raise PatchError(f"AAI would refuse this patch: {', '.join(wrong)} is no type of {sorted(TYPES)}")
     out_dir.mkdir(parents=True, exist_ok=True)
     zp = out_dir / f"AAI_Software_Factory_Patch_{number:03d}.zip"
     man = {"patch": number, "title": title, "requires": requires, "sets_version": sets_version,

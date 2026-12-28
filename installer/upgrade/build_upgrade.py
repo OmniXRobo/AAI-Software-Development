@@ -25,7 +25,7 @@ from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E40
 RELEASE = "ce72234"
 COMPONENTS = [
     {"type": "feature", "description": "The local model writes the detailed design of a large application piece by piece, and fixed rules complete it"},
-    {"type": "fix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
+    {"type": "bugfix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
     {"type": "feature", "description": "A redesign asks which changes are wanted, makes them, and names what it did not change"},
     {"type": "feature", "description": "ASP.NET Core applications on Microsoft SQL Server, with data limits, bookings, dashboards, Excel and PDF, defects, manual and assistant"},
     {"type": "feature", "description": "Application Designer: component library, form layouts, working preview with sample data, proposals for improvement"},
