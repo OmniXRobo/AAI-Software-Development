@@ -2549,6 +2549,7 @@ class PipelineEngine(FullAuto, Generation):
                 # What is written is saved; continue with the epics, stories or acceptance criteria still open.
                 self.orch.control(stage["task_id"], "retry", user.username)
                 self._set_stage(stage["id"], "running", message=f"Resuming task #{stage['task_id']}")
+                (p["context"].get("set_aside") or {}).pop(key, None)  # else the delivery stays on "needs attention"
                 self._save_ctx(pid, p["context"], "running")
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
@@ -2558,6 +2559,7 @@ class PipelineEngine(FullAuto, Generation):
                 elif t["status"] not in ("queued", "running", "succeeded"):  # succeeded: the stage re-reads it
                     raise PipelineError("Task is not retryable")
                 self._set_stage(stage["id"], "running", message=f"Resuming task #{t['id']}")
+                (p["context"].get("set_aside") or {}).pop(key, None)  # else the delivery stays on "needs attention"
                 self._save_ctx(pid, p["context"], "running")
             else:
                 self._restart(pid, key, actor=user.username, reason=note or "manual retry")

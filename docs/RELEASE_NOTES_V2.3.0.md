@@ -17,6 +17,9 @@ other parts of the blueprint that its ASP.NET Core generator can use: no double 
 * **"C# with React and TypeScript" means ASP.NET Core.** In the Fully automated mode AAI took PHP for such a request. A request that names SQL Server also gets SQL Server.
 * **PDF, Excel, charts, calendars and an assistant are no open points any more** when the blueprint has them, so no agent writes them a second time.
 
+* **A long task waits for the model.** When the local model stops or starts again during requirements, stories, tests, screens or the design, the task pauses and goes on by itself. Before, the delivery failed.
+* **Retry brings the delivery back.** After Retry of half-written requirements the delivery could stay on "needs attention" although the work was done.
+
 ## Upgrade
 
 `APPLY_PATCH.cmd`, from 1.0.26 or later. The database does not change. `ROLLBACK_PATCH.cmd` works. Press Ctrl+F5 once afterwards. A delivery that already has a data model or a blueprint keeps it.
