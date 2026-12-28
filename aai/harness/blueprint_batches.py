@@ -37,6 +37,9 @@ KINDS = {"string": "text", "varchar": "text", "nvarchar": "text", "char": "text"
          "int": "integer", "number": "integer", "bigint": "integer", "float": "decimal", "double": "decimal", "money": "decimal", "currency": "decimal", "bool": "boolean", "yes_no": "boolean", "timestamp": "datetime",
          "date_time": "datetime", "datetime2": "datetime", "enum": "choice", "select": "choice", "list": "choice", "foreign_key": "reference", "fk": "reference", "link": "reference", "lookup": "reference"}
 COUNTED = re.compile(r"(\w+_)?(availability|overlap\w*|conflict)(_(status|flag|check|result))?$|(\w+_)?(document_|file_)?attachments?$|\w+_(history|records?|logs?)$")  # the application finds this out or keeps it itself
+PLACE = re.compile(r"(origin|destination|from|to|pick_?up|drop_?off|start|end|home|current|main|first|second|departure|arrival|delivery|source|target)_(\w+)$")
+AWAY = re.compile(r"(\w+_)?(leaves?|absences?|holidays?|vacations?|unavailab\w+|(duty|work|shift)_schedules?|schedules?|rosters?)$")  # times in which a person or a thing cannot be used
+PAPER = re.compile(r"licen[cs]e|permit|certificate|passport|visa|insurance|contract")  # its dates are its own, not those of its holder
 CHOICES = re.compile(r"(\w+_)?(type|reason|purpose|kind|class|nationality|unit|currency|priority|severity|colou?r)$")  # a table with such a name is a list to choose from
 PLAIN = re.compile(r"(name|title|label|code|description|notes?|remarks?|is_active|active|sort_order|sequence)(_\w+)?$")  # the fields of a list to choose from
 ENTERS = re.compile(r"(maintain|create|register|record|add|enter|define|manage|assign)", re.I)
@@ -278,7 +281,10 @@ DATUM = re.compile(r"^`?([A-Za-z][\w ]{1,60}?)`?\s*(?:\([^)]*\))?:\s*(?:string|t
 
 def _whose(field: str, tables: dict[str, Any], epic: str) -> str:
     """The table of the same part of the request that a name such as station_area_id belongs to."""
-    return max((t for t, x in tables.items() if x.get("epic", "") == epic and (field == t or field.startswith(f"{t}_"))), key=len, default="")
+    here = [t for t, x in tables.items() if x.get("epic", "") == epic]
+    found = max((t for t in here if field == t or field.startswith(f"{t}_")), key=len, default="")
+    # The number of a licence belongs to the "worker_licence" below the worker.
+    return found or next((t for t in here if any(t.startswith(f"{o}_") and field.startswith(f"{t.removeprefix(f'{o}_')}_") for o in here if o != t)), "")
 
 
 def only(table: str, tables: dict[str, Any], epic: Source) -> Source:
@@ -305,6 +311,19 @@ def stated_data(table: str, tables: dict[str, Any], epic: Source) -> list[str]:
         if len([x for x in parts if x]) >= 3:
             out += [x for x in parts if x and len(x.split()) <= 3 and not re.search(r"\bvalues?$|\b(so|that|it|they|not|when|if|by|from|each|every)\b", x, re.I)]
     return list(dict.fromkeys(out))
+
+
+def chosen_there(table: str, tables: dict[str, Any], epic: Source, about: dict[str, Any]) -> list[str]:
+    """ "Select the purpose of the order": the order points to a purpose, also when the model forgets it."""
+    t = tables[table]
+    main = next((n for n, x in tables.items() if x["epic"] == t["epic"] and not x.get("under") and x["kind"] == "record"), "")
+    out = [n for line in epic["functions"] if table == main and (m := re.match(r"(?:select|choose|pick)\s+(?:the |an? )?([\w ]+)", line, re.I)) for n in expert_design.named(m[1], about) if n in tables]
+    return [n for n in dict.fromkeys(out) if n != table and not tables[n].get("under") and f"{table}_{n}" not in tables]
+
+
+def _alike(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    one, two = ({f for f, x in y.items() if x["spec"]["type"] != "reference" and f not in ("name", "name_ar", "code", "notes", "is_active")} for y in (a, b))
+    return min(len(one), len(two)) >= 3 and len(one & two) * 4 >= 3 * max(len(one), len(two))
 
 
 def in_its_words(name: str) -> dict[str, Any]:
@@ -474,9 +493,13 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
                 meant = [t for t in ([plain] if plain in fields else [whole] if whole in fields else last.get(plain, [])) if t != n and not _under(t, n, tables)]
                 if len(meant) == 1:
                     x, spec = (y := link(n, meant[0], bool(spec.get("required")), x)), y["spec"]
+            if spec["type"] == "text" and not spec.get("values") and (place := PLACE.match(f)) and place[2] in fields and place[2] != n and not _under(place[2], n, tables):  # "origin city" as text: a city to choose
+                x, spec = (y := link(n, place[2], bool(spec.get("required")), x)), y["spec"]
             if spec["type"] == "text" and not spec.get("values") and f == _many(f) and f != _one(f) and tables[n]["kind"] != "list":  # "authorized cities" as one text: these are cities to choose
                 one = _one(f)
                 meant = [t for t in fields if one == t or one.endswith(f"_{t}")] or [t for t in last.get(one.split("_")[-1], []) if tables[t]["kind"] != "line" and not tables[t].get("under")]
+                often = sorted(meant, key=lambda t: -sum(y["spec"].get("to") == t for z in fields.values() for y in z.values()))
+                meant = often[:1]  # "categories" of a worker are those that most others point to
                 if len(meant) == 1 and meant[0] != n:
                     x, spec = (y := link(n, meant[0], False, x)), y["spec"]
             if f"{plain}_name" == f and (plain == n or n.endswith(f"_{plain}")) and "name" not in fields[n]:
@@ -506,12 +529,29 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
                 if x["spec"]["type"] == "text" and x["spec"].get("required") and x["spec"].get("length", 0) <= 255 and re.search(r"(^|_)(code|plate|plate_number|employee_number|serial_number|registration_number|licence_number)$", f):
                     x["spec"]["unique"] = True
         fields[n] = new
+    for n in list(fields):  # "leave" and "duty schedule" as text beside a name: periods, which then block a booking
+        away = {f: x for f, x in fields[n].items() if AWAY.match(f) and x["spec"]["type"] in ("text", "date", "datetime") and not x["spec"].get("values")}
+        new = f"{n}_absence"[:30]
+        if away and tables[n].get("under") in fields:  # the absence of a worker, repeated in the licence of the worker
+            fields[n] = {f: x for f, x in fields[n].items() if f not in away} or fields[n]
+            continue
+        if away and n not in design["flows"] and tables[n]["kind"] == "record" and new not in fields and len(fields[n]) > len(away) + 1:
+            fields[n] = {f: x for f, x in fields[n].items() if f not in away}
+            tables[new] = {"label": f"{tables[n]['label']} absence", "label_ar": f"غياب {tables[n]['label_ar']}" if tables[n]["label_ar"] else "", "plural": f"{tables[n]['label']} absences", "plural_ar": "", "kind": "record", "line_of": "", "under": n,
+                           "stores": f"when a {tables[n]['label'].lower()} is not free", "epic": tables[n]["epic"]}
+            kinds = {f.upper()[:30]: {k: v for k, v in x["shown"].items() if k in ("label", "label_ar")} for f, x in away.items()}
+            fields[new] = {n: link(new, n, True), "kind": {"spec": {"type": "text", "length": 30, "required": True, "values": list(kinds)}, "shown": {"label": "Kind", "label_ar": "النوع", "values": kinds}},
+                           "start_at": {"spec": {"type": "datetime", "required": True}, "shown": {"label": "From", "label_ar": "من"}}, "end_at": {"spec": {"type": "datetime", "required": True}, "shown": {"label": "To", "label_ar": "إلى"}},
+                           "notes": {"spec": {"type": "text", "length": 1000}, "shown": {"label": "Notes", "label_ar": "ملاحظات", "format": "multiline"}}}
     for n in list(fields):
         near = max((x for x in fields if n.startswith(f"{x}_")), key=len, default="")
         owner = tables[n].get("under") or (near if near and (tables[near]["epic"] == tables[n]["epic"] or any(x["spec"].get("to") == near for x in fields[n].values())) else "")
         if owner not in fields or n in design["flows"] and not tables[n].get("under"):
             continue
         mine = [w for w in n.split("_") if w not in owner.split("_")]
+        if PAPER.search("_".join(mine)):
+            theirs = [f for f in fields[n] if f in fields[owner] and re.match(r"(issue|issued|expir|valid)", f)]
+            fields[owner] = {f: x for f, x in fields[owner].items() if f not in theirs}
         few = tables[n]["kind"] == "line" and len(set(fields[n]) & set(fields[owner])) * 2 < len(fields[owner])  # a stop has a planned arrival of its own; a copy of the trip has everything
         own = {f: x for f, x in fields[n].items() if few or f not in fields[owner] or x["spec"].get("to") == owner or set(f.split("_")) & set(mine) or f in ("name", "code", "notes", "remarks", "description", "is_active")
                and tables[n]["kind"] == "list" or f in ("notes", "remarks")}
@@ -812,6 +852,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
 
         # 4. The fields of every table.
         passed: set[str] = set()
+        twice: set[str] = set()
         while waiting := [n for n in tables if n not in fields and n not in passed]:  # a link can bring one more table
             n, t = waiting[0], tables[waiting[0]]
             passed.add(n)
@@ -857,6 +898,19 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                       fields_of) or best.get("got")
             if got is None:
                 continue
+            for to in chosen_there(n, tables, epic, about_design):
+                if not any(x["spec"].get("to") == to for x in got.values()):
+                    got[to] = {"spec": {"type": "reference", "to": to}, "shown": {k: tables[to][k] for k in ("label", "label_ar") if tables[to][k]}}
+            same = next((m for m in fields if m not in twice and tables[m]["epic"] == t["epic"] and _alike(got, fields[m])), "")
+            if same:  # two tables with the same content: the one whose name fits less is asked once more, and then sees the other
+                less = min((n, same), key=lambda x: len(_stems(x.replace("_", " ")) & _stems(" ".join(got).replace("_", " "))))
+                twice |= {n, same}
+                if less == same:
+                    del fields[same]
+                    passed.discard(same)
+                else:
+                    passed.discard(n)
+                    continue
             fields[n] = got | {_name(x): in_its_words(x) for x in without_field(listed_there, got, tables, fields)}
             saved(table=n, fields=len(fields[n]))
 

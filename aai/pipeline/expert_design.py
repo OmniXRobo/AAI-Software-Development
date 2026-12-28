@@ -233,6 +233,8 @@ def names_and_forms(d: Design) -> None:
 def papers(d: Design) -> None:
     """The request speaks of an insurance that expires, and the car has only the text "insurance": the date is missing."""
     for n in d.tables:
+        if any("expir" in f and s["type"] == "date" and len(_tokens(f)) < 2 or f == "expiry_date" for f, s in d.spec(n).items()):
+            continue
         for f, s in list(d.spec(n).items()):
             word = _tokens(f)[0]
             if s["type"] != "text" or s.get("values") or len(word) < 5 or any(x.startswith(f"{word}_") and y["type"] == "date" for x, y in d.spec(n).items()):
@@ -611,6 +613,9 @@ def assistant(d: Design) -> None:
                  for h in mine if h["link"]]
         ready = next((k for k, t in flow["transitions"].items() if flow["initial"] in t["from"] and not FREE.search(t["to"])), None)
         people = sorted({r for t in flow["transitions"].values() for r in t["roles"]} | set(d.tables[n].get("access", {}).get("create", [])))
+        for s in spec.values():  # a choice that a sentence does not name starts with its first value
+            if s.get("values") and s.get("required") and s.get("default") is None:
+                s["default"] = s["values"][0]
         d.add(f"Assistant: prepares a {d.label(n)} from a sentence, never decides", lambda bp, n=n: bp.update(assistant={
             "roles": people, "see": d.roles(ADMIN), "prepare": {"entity": n, "fields": asked, **({"ready": ready} if ready else {}), **({"lines": lines} if lines else {})}}))  # noqa: B023
 

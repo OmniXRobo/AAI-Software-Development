@@ -372,3 +372,29 @@ def test_a_text_that_lists_records_becomes_links_and_what_is_chosen_has_a_name()
     tables, fields = bb.polish({"flows": {}, "tables": tables, "fields": fields})
     assert set(fields["team"]) == {"code", "own_rules"} and {"team_city", "team_car_kind"} <= set(fields)
     assert next(iter(fields["car_kind"])) == "name"
+
+
+def test_places_papers_and_absences_of_a_worker():
+    def table(label, **more):
+        return {"label": label, "label_ar": "", "plural": f"{label}s", "plural_ar": "", "kind": "record", "line_of": "", "under": "", "stores": label, "epic": "People"} | more
+
+    def field(kind="text", **more):
+        return {"spec": {"type": kind, **more}, "shown": {"label": "X"}}
+    tables = {"city": table("City", epic="Places"), "worker": table("Worker"), "worker_permit": table("Permit", under="worker"), "visit": table("Visit", epic="Visits")}
+    paper = {"permit_number": field(), "issue_date": field("date"), "expiry_date": field("date")}
+    fields = {"city": {"name": field()}, "worker": {"name": field(), "phone": field(), "leave": field(), "duty_schedule": field("datetime"), **paper}, "worker_permit": {"worker": field("reference", to="worker"), "leave": field(), **paper},
+              "visit": {"start_at": field("datetime"), "origin_city": field(required=True), "contact_name": field()}}
+    tables, fields = bb.polish({"flows": {}, "tables": tables, "fields": fields})
+    assert set(fields["worker"]) == {"name", "phone"} and {"issue_date", "expiry_date", "permit_number"} <= set(fields["worker_permit"])
+    assert "worker_permit_absence" not in fields and "leave" not in fields["worker_permit"]
+    assert fields["worker_absence"]["kind"]["spec"]["values"] == ["LEAVE", "DUTY_SCHEDULE"] and tables["worker_absence"]["under"] == "worker"
+    assert fields["visit"]["origin_city"]["spec"] == {"type": "reference", "to": "city", "required": True}
+
+
+def test_what_the_request_chooses_is_linked_and_twins_are_seen():
+    tables = {n: {"label": n.replace("_", " ").title(), "plural": f"{n.title()}s", "epic": e, "kind": "record", "under": u} for n, e, u in (("visit", "Visits", ""), ("purpose", "Settings", ""), ("visit_stop", "Visits", "visit"))}
+    about = {"project": {}, "entities": {n: {"label": t["label"], "plural": t["plural"]} for n, t in tables.items()}, "data_model": {"entities": tables}}
+    epic = {"title": "Visits", "functions": ["Select visit purpose", "Manage stops"], "data": [], "statuses": [], "rules": []}
+    assert bb.chosen_there("visit", tables, epic, about) == ["purpose"] and bb.chosen_there("visit_stop", tables, epic, about) == []
+    a, b = ({f: {"spec": {"type": "date"}} for f in x} for x in (("valid_from", "valid_to", "result"), ("valid_from", "valid_to", "result", "worker")))
+    assert bb._alike(a, b) and not bb._alike(a, {"valid_from": a["valid_from"]})
