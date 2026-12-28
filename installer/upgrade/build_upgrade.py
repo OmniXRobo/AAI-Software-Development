@@ -19,12 +19,12 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "installer")]
 
 from aai import __version__  # noqa: E402
-from aai.patches.manager import ALLOWED_ROOTS, build_patch  # noqa: E402
+from aai.patches.manager import ALLOWED_ROOTS, TYPES, build_patch  # noqa: E402
 from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E402
 
 RELEASE = "ce72234"
 COMPONENTS = [
-    {"type": "fix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
+    {"type": "bugfix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
     {"type": "feature", "description": "A redesign asks which changes are wanted, makes them, and names what it did not change"},
     {"type": "feature", "description": "ASP.NET Core applications on Microsoft SQL Server, with data limits, bookings, dashboards, Excel and PDF, defects, manual and assistant"},
     {"type": "feature", "description": "Application Designer: component library, form layouts, working preview with sample data, proposals for improvement"},
@@ -48,6 +48,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     ap.add_argument("--numbers", type=int, default=47, help="highest patch number to bundle (patch_tool.py expects 47)")
     args = ap.parse_args()
+    if wrong := [c["type"] for c in COMPONENTS if c["type"] not in TYPES]:
+        raise SystemExit(f"AAI refuses a patch with these component types: {wrong}. Use one of {sorted(TYPES)}.")
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")
     changed = [ln.split("\t")[:2] for ln in git("diff", "--no-renames", "--name-status", RELEASE, "HEAD").splitlines()]
