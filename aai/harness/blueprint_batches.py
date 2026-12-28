@@ -184,6 +184,14 @@ def parse_fields(text: str, table: str, tables: dict[str, Any], stated: bool, as
         kind = str(i.get("type") or "").lower().strip().replace(" ", "_")
         kind = KINDS.get(kind, kind)
         raw = str(i.get("name") or "")
+        whose = _whose(_name(raw), tables, tables[table].get("epic", ""))
+        if whose and _name(raw) not in (whose, f"{whose}_id"):
+            if whose != table and _name(raw).removesuffix("_id") not in tables:
+                continue  # area_name says something about the area, and this is the city
+            if whose == table and _name(raw) != table and _name(raw).removesuffix("_id") not in tables:
+                raw = _name(raw).removeprefix(f"{table}_")
+        elif whose == table and _name(raw) == f"{table}_id":
+            continue
         to = _find(i.get("to"), tables) if i.get("to") else ""
         if kind == "reference" or raw.lower().endswith("_id"):
             to = to or _find(re.sub(r"_id$", "", raw.lower()), tables)
@@ -265,12 +273,32 @@ def parse_fields(text: str, table: str, tables: dict[str, Any], stated: bool, as
     return out
 
 
+DATUM = re.compile(r"^`?([A-Za-z][\w ]{1,60}?)`?\s*(?:\([^)]*\))?:\s*(?:string|text|integer|int|number|decimal|float|boolean|bool|date|datetime|time|timestamp|enum|choice|list|array|map|reference|binary|file)\b", re.I)  # "plate_number: string, 20, mandatory"
+
+
+def _whose(field: str, tables: dict[str, Any], epic: str) -> str:
+    """The table of the same part of the request that a name such as station_area_id belongs to."""
+    return max((t for t, x in tables.items() if x.get("epic", "") == epic and (field == t or field.startswith(f"{t}_"))), key=len, default="")
+
+
+def only(table: str, tables: dict[str, Any], epic: Source) -> Source:
+    """What a part of the request says, without the data of its other tables."""
+    def fits(line: str) -> bool:
+        m = DATUM.match(line)
+        return not m or _whose(_name(m[1]), tables, epic["title"]) in ("", table)
+    return {**epic, "data": [x for x in epic["data"] if fits(x)]}
+
+
 def stated_data(table: str, tables: dict[str, Any], epic: Source) -> list[str]:
     """The data that the request itself lists for a table: "Record the distance, fuel and damages with remarks"."""
     t, out = tables[table], []
     words = {w.rstrip("s") for w in table.split("_")}
     alone = words <= {w.rstrip("s") for w in _name(epic["title"], "table").split("_")} or not [n for n, x in tables.items() if n != table and x["epic"] == t["epic"] and x["kind"] != "list"]
     for line in (*epic["functions"], *epic["data"]):
+        if m := DATUM.match(line):
+            if _whose(name := _name(m[1]), tables, epic["title"]) == table and not name.endswith("_id") and name.removeprefix(f"{table}_") != name:
+                out.append(blueprint.words(name.removeprefix(f"{table}_")).lower())
+            continue
         found = re.match(r"(?:record|enter|store|keep|hold|capture|register)\s+(.+)$", line, re.I) if alone else None
         found = found or re.search(rf"\b{re.escape(t['label'])}s?\s*(?:with|:|has|have|holds?)\s+(.+)$", line, re.I)
         parts = [re.sub(r"^(the|a|an|its|their|actual)\s+", "", x.strip(" .;:"), flags=re.I) for x in re.split(r",|;|\band\b|\bwith\b", found[1])] if found else []
@@ -679,12 +707,12 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         whole = request + "\n" + "\n".join(_brief(a, 100000) for a in plan)
         about_design = {"project": {}, "entities": {n: {k: t[k] for k in ("label", "plural")} for n, t in tables.items()}, "data_model": {"entities": tables}}
         lines = [x.strip() for x in whole.splitlines() if len(x.strip()) > 3]
-        found = [(x, expert_design.named(x, about_design)) for x in dict.fromkeys(lines)]
+        found = [(x, expert_design.named(x, about_design)) for x in dict.fromkeys(lines) if not DATUM.match(x.lstrip("- "))]
 
         def told(n: str, limit: int, also: str = "") -> str:
             """What the documents say about one table: its own epic first, then every other line that names it."""
             epic = next((a for a in plan if a["title"] == tables[n]["epic"]), plan[0])
-            first = _brief(epic, limit * 2 // 3)
+            first = _brief(only(n, tables, epic), limit * 2 // 3)
             out = first + "OTHER LINES THAT NAME IT\n"
             for x, names in found:
                 if (n in names or also and re.search(also, x, re.I)) and x not in first and len(out) + len(x) < limit:
@@ -783,7 +811,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             below = f" It is a line below {t['line_of']}." if t["line_of"] else f" It belongs to a {t['under']}." if t.get("under") else ""
             text, epic = told(n, room), next((a for a in plan if a["title"] == t["epic"]), plan[0])
             beside = "; ".join(f"{k} ({', '.join(fields[k]) if k in fields else x['stores']})" for k, x in tables.items() if k != n and (x["epic"] == t["epic"] or k == t.get("under")))
-            inside = _brief(epic, 100000)
+            inside = _brief(only(n, tables, epic), 100000)
             linked = {*expert_design.named(inside, about_design), *(k for k in tables if re.search(rf"\b{k.split('_')[-1]}s?\b", inside, re.I))}
             if n not in work["flows"] and (t["kind"] == "list" or CHOICES.match(n)) and not any(x.get("under") == n for x in tables.values()):
                 t["kind"] = "list"  # always the same fields, so nobody has to be asked

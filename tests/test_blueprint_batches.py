@@ -345,3 +345,16 @@ def test_a_task_waits_for_an_engine_that_is_gone_but_not_for_an_answer_that_neve
 def test_an_approval_is_a_step_and_no_table():
     reply = json.dumps({"functions": [{"function": "Approve", "kept_in": "order_approval"}], "tables": [{"name": "order_approval", "label": "Order approval"}, {"name": "order_authorization_attempt", "label": "Attempt"}, {"name": "building_approval", "label": "Building approval"}]})
     assert set(bb.parse_tables(reply, {"order": {"label": "Order", "plural": "Orders"}}, "Orders", ["Approve"])) == {"building_approval"}
+
+
+def test_each_table_gets_its_own_part_of_a_list_of_data():
+    """Detailed requirements list the data of a whole part of the request; a small model then writes all of it into every table."""
+    tables = {n: {"label": n.title(), "plural": f"{n.title()}s", "epic": "Places", "kind": "record", "under": "", "line_of": ""} for n in ("city", "street")}
+    epic = {"title": "Places", "functions": ["Maintain cities"], "rules": [], "statuses": [],
+            "data": ["city_id: integer, 10, mandatory", "city_name: string, 100, mandatory", "street_name: string, 100", "street_city_id: integer, lookup city_id", "opened_on: date, optional"]}
+    assert bb.only("city", tables, epic)["data"] == ["city_id: integer, 10, mandatory", "city_name: string, 100, mandatory", "opened_on: date, optional"]
+    assert bb.stated_data("street", tables, epic) == ["name"]
+    fields = [{"name": x, "type": "text"} for x in ("city_id", "city_name", "street_name", "street_city_id", "opened_on")]
+    assert set(bb.parse_fields(json.dumps({"fields": fields}), "city", tables, False)) == {"name", "opened_on"}
+    got = bb.parse_fields(json.dumps({"fields": fields}), "street", tables, False)
+    assert set(got) == {"name", "city", "opened_on"} and got["city"]["spec"]["to"] == "city"
