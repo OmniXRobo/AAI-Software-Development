@@ -16,9 +16,15 @@ other parts of the blueprint that its ASP.NET Core generator can use: no double 
 * **Requirements keep every operation of your request.** What the model leaves out three times is taken over in your words. A list of values, such as roles, no longer becomes one function for each value.
 * **"C# with React and TypeScript" means ASP.NET Core.** In the Fully automated mode AAI took PHP for such a request. A request that names SQL Server also gets SQL Server.
 * **PDF, Excel, charts, calendars and an assistant are no open points any more** when the blueprint has them, so no agent writes them a second time.
-
 * **A long task waits for the model.** When the local model stops or starts again during requirements, stories, tests, screens or the design, the task pauses and goes on by itself. Before, the delivery failed.
 * **Retry brings the delivery back.** After Retry of half-written requirements the delivery could stay on "needs attention" although the work was done.
+
+## Tested
+
+With gpt-oss-20b in llama.cpp on four processor cores, without a graphics card and without the internet: a request with 24 areas became requirements (65 minutes) and a design of 37 tables with one main workflow of 11 states.
+The generated ASP.NET Core application was built, passed its 21 tests, and 46 steps of real work were right: one record from its first to its last state, and every refusal that the request asks for, such as a double
+booking, an expired paper, a missing qualification, an approval by the maker and a wrong code. Compared with a design that a large cloud model wrote for the same request, it has the same roles and the same main workflow, but
+fewer small workflows, alerts and checks.
 
 ## Upgrade
 
