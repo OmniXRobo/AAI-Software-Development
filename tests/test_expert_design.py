@@ -138,3 +138,25 @@ def test_the_stops_of_a_journey_lie_inside_it():
     checks = {c["key"]: c for c in body["entities"]["visit_stop"]["checks"]}
     assert not left and set(checks) == {"inside", "apart"} and checks["inside"]["where"][0] == {"field": "planned_departure", "op": "<=", "path": "start_at"}
     assert "checks" not in expert_design.complete(bp, TEXT)[0]["entities"]["visit_stop"]
+
+
+def test_the_licence_must_fit_to_the_kind_of_the_work():
+    who = {"create": ["clerk"], "read": ["*"], "update": ["clerk"], "delete": ["clerk"]}
+
+    def link(to, **more):
+        return {"type": "reference", "to": to, **more}
+    bp = copy.deepcopy(RENTAL)
+    bp["data_model"]["entities"] |= {
+        "kind": {"description": "Kind", "fields": {"name": text(required=True)}, "access": who},
+        "operator": {"description": "Operator", "fields": {"name": text(required=True), "employee_number": text(required=True)}, "access": who},
+        "licence": {"description": "Licence", "fields": {"operator": link("operator", required=True), "expiry_date": {"type": "date", "required": True}}, "access": who},
+        "licence_kind": {"description": "Kinds of a licence", "fields": {"licence": link("licence", required=True, on_delete="cascade"), "kind": link("kind", required=True)}, "access": who}}
+    bp["data_model"]["entities"]["rental"]["fields"] |= {"operator": link("operator", required=True), "kind": link("kind")}
+    bp["entities"] |= {n: {"label": n.replace("_", " ").capitalize(), "plural": n + "s"} for n in ("kind", "operator", "licence", "licence_kind")}
+    body, _, left = expert_design.complete(bp, TEXT + "- An operator cannot be used twice at the same time\n- Block an operator without a valid licence from a rental\n", {"kind"})
+    check = next(c for c in body["entities"]["rental"]["checks"] if c["key"] == "licence_valid")
+    assert not left and check["where"] == [{"via": "licence_kind.licence", "all": [{"field": "kind", "op": "=", "path": "kind"}]}]
+    assert body["data_model"]["entities"]["rental"]["fields"]["kind"]["required"]
+    papers = body["data_model"]["entities"]["licence"]["access"]
+    assert papers["create"] == papers["update"] == ["admin"], "the clerk who plans the rental does not write the licence that it needs"
+    assert body["data_model"]["entities"]["operator"]["access"]["create"] == ["clerk"]

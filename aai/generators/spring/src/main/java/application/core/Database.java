@@ -172,6 +172,10 @@ public class Database {
                 throw new IllegalStateException(e);
             }
             int step = i;
+            if (!postgres && text.startsWith("PRAGMA foreign_keys=OFF")) {
+                remake(step, text.split(";\n\n"));
+                continue;
+            }
             transaction(() -> {
                 if (run("INSERT INTO sys_migrations (step, done_at) VALUES (?, ?) ON CONFLICT DO NOTHING", step, Definition.now()) == 1) {
                     for (String statement : text.split(";\n\n")) if (!statement.isBlank()) jdbc.execute(statement);
@@ -179,5 +183,33 @@ public class Database {
                 return null;
             });
         }
+    }
+
+    /** SQLite makes a changed table again. The links between the tables rest meanwhile, which is only possible outside of a transaction,
+     * so such a step has a transaction of its own. */
+    private void remake(int step, String[] statements) {
+        if (row("SELECT step FROM sys_migrations WHERE step = ?", step) != null) return;
+        jdbc.execute((java.sql.Connection connection) -> {
+            boolean begun = false;
+            try (var command = connection.createStatement(); var done = connection.prepareStatement("INSERT INTO sys_migrations (step, done_at) VALUES (?, ?)")) {
+                done.setInt(1, step);
+                done.setString(2, Definition.now());
+                try {
+                    for (String each : statements) {
+                        String text = each.trim();
+                        if (text.isEmpty()) continue;
+                        if (text.equals("COMMIT")) done.executeUpdate();
+                        command.execute(text);
+                        begun = text.equals("BEGIN IMMEDIATE") || begun && !text.equals("COMMIT");
+                    }
+                } catch (java.sql.SQLException e) {
+                    if (begun) command.execute("ROLLBACK");
+                    throw e;
+                } finally {
+                    command.execute("PRAGMA foreign_keys=ON");
+                }
+            }
+            return null;
+        });
     }
 }

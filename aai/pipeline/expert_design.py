@@ -26,6 +26,7 @@ APART = re.compile(r"follow (each other|one another)|one after (the other|anothe
 BLOCK = re.compile(r"\bblock|refus|eligib|only .*valid|cannot|must not|not permitted|\bcheck\b", re.I)
 REPORTERS = re.compile(r"manager|report|admin|supervisor|director", re.I)
 ADMIN = re.compile(r"admin", re.I)
+KEEPER = re.compile(r"manager|human.?resources|\bhr\b", re.I)  # who keeps the papers of people and things when no other role is named
 MAX_REPORTS, MAX_ALERTS = 80, 45
 
 
@@ -308,7 +309,13 @@ def _good(d: Design, r: str) -> tuple[str, list[Any]] | None:
 def _qualified(d: Design, h: dict[str, Any], c: str) -> list[dict[str, Any]] | None:
     """A record such as a qualification of a driver must fit to the category of the trip: driver -> qualification -> category."""
     used = {x["resource"] for x in holders(d)}
-    for q in {s["to"] for s in d.spec(c).values() if s["type"] == "reference"} - {h["resource"], h["owner"]}:
+    for j in d.tables:  # the licence names what it is good for in a table of its own: licence -> category <- trip
+        if j not in (h["table"], h["owner"]) and d.refs(j, c):
+            for f, s in d.spec(j).items():
+                if s.get("to") and s["to"] not in (c, h["resource"], h["owner"], *used) and (mine := d.refs(h["owner"], s["to"])):
+                    path = f"{h['link']}.{mine[0]}" if h["link"] else mine[0]
+                    return [{"via": f"{j}.{d.refs(j, c)[0]}", "all": [{"field": f, "op": "=", "path": path}]}]
+    for q in sorted({s["to"] for s in d.spec(c).values() if s["type"] == "reference"} - {h["resource"], h["owner"]}):
         for j in sorted(d.tables, key=lambda x: len(d.spec(x))):  # a table that only says what belongs together comes first
             if j in (c, h["owner"], h["table"]) or j in used or not d.refs(j, q) or d.refs(j, h["owner"]):  # where a car stands says nothing about what its driver may drive
                 continue
@@ -352,6 +359,10 @@ def fitness(d: Design) -> None:
             link = d.refs(c, r)[0]
             value = next(({"field": x, "op": "=", "value": v} for x, s in d.spec(c).items() for v in s.get("values", []) if GOOD.match(str(v).lower())), None)
             fits = _qualified(d, h, c)
+            if fits:  # without it nobody could say whether the paper fits
+                asks = fits[0]["all"][0]["path"].split(".")[-1]
+                d.add(f"{d.label(h['owner'])}: {d.label(h['owner'], asks)} is always needed, because the {d.label(c)} must fit to it",
+                      lambda bp, o=h["owner"], a=asks: bp["data_model"]["entities"][o]["fields"][a].update(required=True))
             where = [*([value] if value else []), *(fits or [])]
             check(f"{c}_valid", f"{d.label(n)}: the {what} needs a valid {d.label(c)}" + (" that fits" if fits else ""),
                   {"table": c, "match": {link: f}, "valid_to": until, **({"valid_from": since} if since else {}), **({"where": where} if where else {}), **({"latest": since} if since and not fits else {}), **span},
@@ -368,6 +379,26 @@ def fitness(d: Design) -> None:
                 have = [c for c in x.get("where", []) if c.get("field") != good[0]]  # noqa: B023
                 x.update(where=[*have, {"field": good[0], "op": "in", "value": good[1]}], offer_only=True)  # noqa: B023
             d.add(f"{d.label(n)}: the list offers only a {what} that may be used", offer)
+
+
+def keepers(d: Design) -> None:
+    """Who plans the work does not keep the papers that it is checked against, and nobody keeps the own ones."""
+    for h in holders(d):
+        makers = {r for t in (h["owner"], h["table"]) for r in d.tables[t].get("access", {}).get("create", [])}
+        for c in {c["table"] for c in d.bp["entities"].get(h["table"], {}).get("checks", []) if c.get("valid_to") and c["table"] in d.tables} - {h["resource"], h["owner"], h["table"]}:
+            now = d.tables[c].get("access", {})
+            wrong = {r for r in (*now.get("create", []), *now.get("update", [])) if r in makers and not ADMIN.search(r) or r == h["resource"]}
+            others = [r for r in dict.fromkeys((*now.get("create", []), *d.roles(ADMIN), *d.roles(KEEPER))) if r not in makers and r not in (h["resource"], "*")]
+            if not wrong or not others:
+                continue
+            below = [x for x in d.tables if d.above(x) and d.spec(x)[d.above(x)]["to"] == c]
+
+            def keep(bp: dict[str, Any], others: list[str] = others, tables: tuple[str, ...] = (c, *below)) -> None:
+                for t in tables:
+                    may = bp["data_model"]["entities"][t]["access"] = dict(bp["data_model"]["entities"][t]["access"])
+                    may.update({k: others for k in ("create", "update", "delete") if may.get(k) or k != "delete"})
+                    may["read"] = may["read"] if "*" in may.get("read", []) else list(dict.fromkeys([*may.get("read", []), *others]))
+            d.add(f"{d.label(c)}: kept by {', '.join(others)}, not by the one who plans the {d.label(h['owner'])} or whom it is about", keep)
 
 
 def data_limits(d: Design) -> None:
@@ -692,7 +723,7 @@ def administration(d: Design) -> None:
         d.add("Administrators change the settings", lambda bp: bp.update(settings_access={"read": admins, "change": admins, "confirm": admins}))
 
 
-PATTERNS = (papers, names_and_forms, times_in_order, lines_in_time, decisions, bookings, fitness, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
+PATTERNS = (papers, names_and_forms, times_in_order, lines_in_time, decisions, bookings, fitness, keepers, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
 
 
 def complete(bp: dict[str, Any], text: str, lists: set[str] | None = None) -> tuple[dict[str, Any], list[str], list[str]]:

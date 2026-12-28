@@ -18,12 +18,15 @@ other parts of the blueprint that its ASP.NET Core generator can use: no double 
 * **PDF, Excel, charts, calendars and an assistant are no open points any more** when the blueprint has them, so no agent writes them a second time.
 * **A long task waits for the model.** When the local model stops or starts again during requirements, stories, tests, screens or the design, the task pauses and goes on by itself. Before, the delivery failed.
 * **Retry brings the delivery back.** After Retry of half-written requirements the delivery could stay on "needs attention" although the work was done.
+* **An application on SQLite follows a change of its tables.** Generated .NET and Java applications did not start after such a change on SQLite, which AAI also uses for its own checks. PostgreSQL and SQL Server were not affected.
+* **The upgrade package is built only with types of changes that AAI accepts.**
 
 ## Tested
 
 With gpt-oss-20b in llama.cpp on four processor cores, without a graphics card and without the internet: a request with 24 areas became requirements (65 minutes) and a design of 37 tables with one main workflow of 11 states.
 The generated ASP.NET Core application was built, passed its 21 tests, and 46 steps of real work were right: one record from its first to its last state, and every refusal that the request asks for, such as a double
-booking, an expired paper, a missing qualification, an approval by the maker and a wrong code. Compared with a design that a large cloud model wrote for the same request, it has the same roles and the same main workflow, but
+booking, an expired paper, a missing qualification, an approval by the maker and a wrong code. The design was then repeated from the same requirements: 38 tables. It showed three more weak places, which fixed rules now correct
+(a licence that must fit to the kind of the work, statistics as fields, and a planner who keeps the papers against which the plan is checked); after that its application also passed all 46 steps. Compared with a design that a large cloud model wrote for the same request, it has the same roles and the same main workflow, but
 fewer small workflows, alerts and checks.
 
 ## Upgrade

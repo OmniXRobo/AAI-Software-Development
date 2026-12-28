@@ -407,3 +407,14 @@ def test_a_short_name_means_the_only_table_that_ends_with_it():
     tables = {n: {"label": n, "plural": f"{n}s", "epic": "Cars", "kind": "record", "under": "", "line_of": ""} for n in ("car_category", "skill_category")}
     got = bb.parse_fields(json.dumps({"fields": [{"name": "code", "type": "text"}, {"name": "category_id", "type": "reference", "to": "category"}]}), "skill_category", tables, False)
     assert got["category"]["spec"]["to"] == "car_category" and set(tables) == {"car_category", "skill_category"}
+
+
+def test_a_page_of_statistics_is_no_table():
+    def number(kind="integer"):
+        return {"spec": {"type": kind, "required": True}, "shown": {"label": "x"}}
+    tables = {n: {} for n in ("worker", "worker_group", "visit", "visit_report", "vehicle")}
+    page = {f: number() for f in ("total_workers", "available_workers", "workers_by_group")} | {"approved_reports_hours": number("decimal")}
+    assert list(bb._uncounted("worker_group", page, tables)) == ["name"]
+    assert list(bb._uncounted("worker_group", {"code": number("text"), **page}, tables)) == ["code"]
+    own = {f: number() for f in ("total_seats", "available_from", "free_text", "odometer")} | {"expired_vehicles": {"spec": {"type": "reference", "to": "vehicle"}, "shown": {}}}
+    assert bb._uncounted("vehicle", own, tables) == own

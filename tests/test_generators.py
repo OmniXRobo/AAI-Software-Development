@@ -221,6 +221,60 @@ def test_the_running_application_behaves_as_described(tmp_path, ref, stack):
     assert len(got) >= 19
 
 
+def shelf() -> dict:
+    """A table with lines below it, to be changed later."""
+    may = {op: ["keeper"] for op in ("read", "create", "update", "delete")}
+    text = {"type": "text", "length": 40, "required": True}
+    return {"format": 1, "project": {"name": "Shelf"}, "roles": [{"key": "keeper", "label": "Keeper"}], "data_model": {"entities": {
+        "box": {"access": may, "fields": {"name": text, "place": {"type": "text", "length": 40}}},
+        "item": {"access": may, "fields": {"box": {"type": "reference", "to": "box", "required": True, "on_delete": "cascade"}, "name": text}}}}}
+
+
+def test_a_step_without_a_change_of_the_tables_is_not_written():
+    bp, new = shelf(), shelf()
+    first = g.steps(bp, None, [])[0]
+    new["data_model"]["entities"]["box"]["fields"]["place"]["description"] = "Where it stands"
+    assert g.steps(new, bp, first)[0] == first
+    new["data_model"]["entities"]["box"]["fields"]["place"]["required"] = True
+    assert len(g.steps(new, bp, first)[0]) == 2
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+@pytest.mark.parametrize("stack", sorted(g.BACKENDS))
+def test_the_running_application_keeps_its_records_when_a_table_changes(tmp_path, stack):
+    s, bp = stacks.STACKS[stack], shelf()
+    if ONLY and f"shelf-{stack}" not in ONLY:
+        pytest.skip("not chosen")
+    if missing := [t for t in s.tools if not shutil.which(t)]:
+        pytest.skip(f"missing on this computer: {', '.join(missing)}")
+    if os.environ.get("AAI_REAL_DB") == "sqlsrv":
+        if stack not in g.MORE:
+            pytest.skip("not generated for SQL Server")
+        bp["stack"] = {"framework": stack, "database": "sqlserver"}
+    database, seen = _database(f"shelf-{stack}", tmp_path), {}
+    for change in (False, True, None):  # the first version, a changed table, and one more start
+        if change:
+            fields = bp["data_model"]["entities"]["box"]["fields"]
+            fields["place"]["required"] = True
+            fields["colour"] = {"type": "text", "length": 20}
+        if change is not None:
+            g.into(tmp_path, bp, stack)
+            for argv in [*s.install, *s.build]:
+                done = subprocess.run([shutil.which(argv[0]) or argv[0], *argv[1:]], cwd=tmp_path, capture_output=True, text=True, timeout=900)
+                assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+        with serve.running(tmp_path, stack, database, tmp_path / "server.log") as app:
+            if not seen:
+                c = conformance.World(app.base).person("keeper1", "A-SALES", "keeper")
+                box = c.new("box", name="A", place="Hall")["id"]
+                seen = {"box": box, "item": c.new("item", box=box, name="Lamp")["id"]}
+                continue
+            c = conformance.Client(app.base, "keeper1")
+            assert c.get("box", seen["box"])["values"]["place"] == "Hall"
+            assert c.get("item", seen["item"])["values"]["name"] == "Lamp", "the lines stay when the table above them is made again"
+            assert c.new("box", name="B", place="Yard", colour="red")
+            assert c.ask("POST", "records/item", {"values": {"box": 999, "name": "x"}})[0] == 422, "the links between the tables are watched again"
+
+
 # --- bookings: a resource is used once at a time ---------------------------------------------------------------------------------
 def fleet() -> dict:
     """Trips with a vehicle of their own and drivers in a table below; the workshop also takes vehicles."""

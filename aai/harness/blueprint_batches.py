@@ -38,6 +38,7 @@ KINDS = {"string": "text", "varchar": "text", "nvarchar": "text", "char": "text"
          "date_time": "datetime", "datetime2": "datetime", "enum": "choice", "select": "choice", "list": "choice", "foreign_key": "reference", "fk": "reference", "link": "reference", "lookup": "reference"}
 COUNTED = re.compile(r"(\w+_)?(availability|overlap\w*|conflict)(_(status|flag|check|result))?$|(\w+_)?(document_|file_)?attachments?(_files?)?$|\w+_(history|records?|logs?)$")  # the application finds this out or keeps it itself
 PLACE = re.compile(r"(origin|destination|from|to|pick_?up|drop_?off|start|end|home|current|main|first|second|departure|arrival|delivery|source|target)_(\w+)$")
+STATISTIC = re.compile(r"(total|number_of|count_of|available|unavailable|busy|free|on_leave|unfit|expiring|expired|overdue|delayed|medically_unfit)_(\w+)$|(\w+)_(by_\w+|count|total)$")  # "available_drivers", "drivers_by_group": a dashboard counts them
 AWAY = re.compile(r"(\w+_)?(leaves?|absences?|holidays?|vacations?|unavailab\w+|(duty|work|shift)_schedules?|schedules?|rosters?)$")  # times in which a person or a thing cannot be used
 PAPER = re.compile(r"licen[cs]e|permit|certificate|passport|visa|insurance|contract")  # its dates are its own, not those of its holder
 CHOICES = re.compile(r"(\w+_)?(type|reason|purpose|kind|class|nationality|unit|currency|priority|severity|colou?r)$")  # a table with such a name is a list to choose from
@@ -472,6 +473,19 @@ def parse_rules(text: str, table: str, fields: dict[str, Any], moves: list[str])
 
 
 # --- the blueprint -------------------------------------------------------------------------------------------------------------
+def _uncounted(n: str, new: dict[str, Any], tables: dict[str, Any]) -> dict[str, Any]:
+    """Without the numbers that only count the records of other tables; a dashboard and the reports show them."""
+    many = {_many(x) for t in tables for x in (t, t.split("_")[-1])} | {t for t in tables if "_" in t}
+
+    def counts(f: str) -> bool:
+        m = STATISTIC.match(f)
+        return bool(m) and (m[2] or m[3]) in many and new[f]["spec"]["type"] != "reference"
+    gone = {f for f in new if counts(f)}
+    if len(gone) > 2:  # a page of statistics that was taken for a table
+        gone |= {f for f, x in new.items() if x["spec"]["type"] in ("integer", "decimal") and set(f.split("_")) & many}
+    return {f: x for f, x in new.items() if f not in gone} or {"name": {"spec": {"type": "text", "length": 100, "required": True}, "shown": {"label": "Name", "label_ar": "الاسم"}}}
+
+
 def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """What small models mix up between tables, put right: (tables, fields). The given design stays as it is.
 
@@ -525,6 +539,7 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         if n in design["flows"]:  # the application counts these itself
             new = {f: x for f, x in new.items() if not re.match(rf"({n}_)?(reference|number|no|ref)(_(number|no))?$", f)} or new
         new = {f: x for f, x in new.items() if not COUNTED.match(f)} or new
+        new = _uncounted(n, new, tables)
         for f, x in new.items():
             if x["spec"]["type"] in ("text", "longtext") and re.search(r"(^|_)(descriptions?|notes?|remarks?|comments?|instructions?|details)$", f):
                 x["spec"].pop("required", None)  # words that explain are never needed to save
@@ -916,6 +931,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                       fields_of) or best.get("got")
             if got is None:
                 continue
+            failed.pop(f"{FIELDS} ({n})", None)  # the best of the answers is used
             for to in chosen_there(n, tables, epic, about_design):
                 if not any(x["spec"].get("to") == to for x in got.values()):
                     got[to] = {"spec": {"type": "reference", "to": to}, "shown": {k: tables[to][k] for k in ("label", "label_ar") if tables[to][k]}}

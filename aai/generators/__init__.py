@@ -34,6 +34,9 @@ class GeneratorError(Exception):
     """The application cannot be generated; the message says what to change."""
 
 
+FRAME = {"PRAGMA foreign_keys=OFF", "BEGIN IMMEDIATE", "PRAGMA foreign_key_check", "COMMIT", "PRAGMA foreign_keys=ON"}  # around every change on SQLite; alone it changes nothing
+
+
 def _script(statements: list[str]) -> str:
     return ";\n\n".join(statements) + ";\n\n"
 
@@ -96,7 +99,7 @@ def steps(bp: dict[str, Any], old: dict[str, Any] | None, before: list[dict[str,
     plans = {d: datamodel.migration(was, new, d) for d in wanted}
     if blocked := plans["postgresql"]["blocked"]:
         raise GeneratorError("The database cannot follow this change by itself: " + " ".join(blocked))
-    if not any(p["statements"] for p in plans.values()):
+    if not any(set(p["statements"]) - FRAME for p in plans.values()):
         return before, []
     return [*before, {d: _script(p["statements"]) for d, p in plans.items()}], plans["postgresql"]["loses"]
 
