@@ -567,7 +567,8 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         if not any(x["spec"].get("to") == owner for x in fields[n].values()):
             fields[n] = {owner: link(n, owner, True), **fields[n]}
         if mine and tables[n]["kind"] != "list" and len(fields[n]) > 2:
-            kept = {f: x for f, x in fields[owner].items() if not (f in fields[n] and set(f.split("_")) & set(mine)) and not re.match(rf"{'_'.join(mine)}(_|$)", f)}
+            kept = {f: x for f, x in fields[owner].items() if not (f in fields[n] and set(f.split("_")) & set(mine)) and (not re.match(rf"{'_'.join(mine)}(_|$)", f)
+                                                                         or x["spec"]["type"] == "reference" and x["spec"]["to"] != "_".join(mine) and f not in fields[n])}  # the group of vehicles stays chosen in the trip
             if any(x["spec"]["type"] != "reference" for x in kept.values()):
                 fields[owner] = kept
     for owner in {t["line_of"] for n, t in tables.items() if n in fields and t["line_of"] in fields}:  # the stops, vehicles and drivers of a trip each keep their own data

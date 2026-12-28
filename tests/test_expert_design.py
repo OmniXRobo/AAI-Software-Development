@@ -108,3 +108,20 @@ def test_decisions_belong_to_other_people_and_ask_for_a_code():
     flow = body["workflows"]["rental_status"]
     assert not left and flow["transitions"]["approve_rental"]["not_by"] == ["start"] and body["entities"]["rental"]["steps"]["approve_rental"]["code"] is True
     assert flow["transitions"]["cancel_rental"] == {"from": ["draft", "waiting"], "to": "cancelled", "roles": ["clerk"], "comment": True}
+    assert "cancelled" in body["entities"]["rental"]["bookings"][0]["free_states"]  # a cancelled rental gives the machine back
+
+
+def test_a_report_that_is_refused_goes_back_one_step():
+    plain = copy.deepcopy(RENTAL)
+    plain["data_model"]["entities"]["rental_report"] = {"description": "Report", "fields": {"rental": {"type": "reference", "to": "rental", "required": True}, "notes": {"type": "text", "length": 200}},
+                                                        "access": copy.deepcopy(plain["data_model"]["entities"]["rental"]["access"])}
+    flow = plain["workflows"]["rental_status"]
+    who = next(iter(flow["transitions"].values()))["roles"]
+    last = next(s for s, x in flow["states"].items() if x.get("final"))
+    before = next(t for t in flow["transitions"].values() if t["to"] == last)["from"][0]
+    flow["states"] |= {last: {}, "reported": {}, "closed": {"final": True}, "refused": {"final": True}}
+    flow["transitions"] |= {"send_report": {"from": [last], "to": "reported", "roles": who}, "approve_report": {"from": ["reported"], "to": "closed", "roles": who, "not_by": ["start"]},
+                            "refuse_report": {"from": ["reported"], "to": "refused", "roles": who, "comment": True}}
+    body, _, left = expert_design.complete(plain, TEXT)
+    moves = body["workflows"]["rental_status"]["transitions"]
+    assert not left and before and moves["refuse_report"]["to"] == last and moves["approve_report"]["not_by"] == ["send_report"]

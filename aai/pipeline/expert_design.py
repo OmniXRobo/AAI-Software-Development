@@ -280,9 +280,10 @@ def _good(d: Design, r: str) -> tuple[str, list[Any]] | None:
 
 def _qualified(d: Design, h: dict[str, Any], c: str) -> list[dict[str, Any]] | None:
     """A record such as a qualification of a driver must fit to the category of the trip: driver -> qualification -> category."""
+    used = {x["resource"] for x in holders(d)}
     for q in {s["to"] for s in d.spec(c).values() if s["type"] == "reference"} - {h["resource"], h["owner"]}:
-        for j in d.tables:
-            if j in (c, h["owner"], h["table"]) or not d.refs(j, q):
+        for j in sorted(d.tables, key=lambda x: len(d.spec(x))):  # a table that only says what belongs together comes first
+            if j in (c, h["owner"], h["table"]) or j in used or not d.refs(j, q) or d.refs(j, h["owner"]):  # where a car stands says nothing about what its driver may drive
                 continue
             for f, s in d.spec(j).items():
                 if s.get("to") and s["to"] not in (q, h["resource"]) and (mine := d.refs(h["owner"], s["to"])):
@@ -318,7 +319,7 @@ def fitness(d: Design) -> None:
                 asked.append(([{"field": x, "op": ">=", "now": {}}], f"{d.label(r, x)}: {{{x}}}.", f"{d.label(r, x, True)}: {{{x}}}."))
         for c in d.tables:
             until = next((x for x, s in d.spec(c).items() if s["type"] == "date" and EXPIRY.search(x)), None)
-            if c in (n, h["owner"], r) or not until or not d.refs(c, r) or not d.says(BLOCK, c):
+            if c in (n, h["owner"], r) or not until or not d.refs(c, r) or not (d.says(BLOCK, c) or any(BLOCK.search(x) and re.search(rf"\b{re.escape(d.label(c).split()[-1])}", x, re.I) for x, _ in d.about)):
                 continue
             since = next((a for a, b in periods(d.spec(c)) if b == until), None)
             link = d.refs(c, r)[0]
@@ -377,6 +378,12 @@ def _verb(step: str) -> str:
     return w[:max(4, len(w) - 2)] if len(w) > 4 else w
 
 
+def _object(d: Design, n: str, step: str) -> str:
+    """What a step decides about, when it is not the record itself: the report of a visit in "approve_report"."""
+    word = step.split("_", 1)[1] if "_" in step else ""
+    return word if word and word != n and any(t == word or t.endswith(f"_{word}") for t in d.tables) else ""
+
+
 def decisions(d: Design) -> None:
     """A cancellation, another person for each decision, and a code where a person must prove who it is: as the request says."""
     for key, w in list(d.bp["workflows"].items()):
@@ -395,6 +402,16 @@ def decisions(d: Design) -> None:
                                                         if not any(x["term"].lower() == t["term"].lower() for x in bp["terminology"]))
             if early:
                 d.add(f"{d.label(n)}: can be cancelled with a reason until it begins", cancel)
+        for k, t in w["transitions"].items():  # a report that is not right goes back to the one who wrote it; the visit itself does not start again
+            come = [x for x in w["transitions"].values() if x["to"] in t["from"] and not x.get("comment")]
+            if t.get("comment") and FREE.search(t["to"]) and _object(d, n, k) and len(come) == 1 and first not in t["from"]:
+                def one_back(bp: dict[str, Any], key: str = key, k: str = k, to: str = come[0]["from"][0], old: str = t["to"]) -> None:
+                    flow = bp["workflows"][key]
+                    flow["transitions"][k]["to"] = to
+                    if not any(old in (x["to"], *x["from"]) for x in flow["transitions"].values()):
+                        del flow["states"][old]
+                d.add(f"{d.label(n)}: {d.word(k)} returns it to the step before", one_back)
+        w = d.bp["workflows"][key]
         ends = [s for s, x in w["states"].items() if x.get("final") and re.search("reject|return|refus", s)]
         if ends and makers and any(re.search(r"(reject|refus|return)\w*\b.*\b(correct\w*|creator|maker)\b", x, re.I) and (n in m or not m) for x, m in d.about):
             def back(bp: dict[str, Any], key: str = key, n: str = n, ends: list[str] = ends, makers: list[str] = makers) -> None:
@@ -408,9 +425,11 @@ def decisions(d: Design) -> None:
         for k, t in d.bp["workflows"][key]["transitions"].items():
             if t.get("comment") or FREE.search(t["to"]):
                 continue
-            verb, wanted = _verb(k), list(t.get("not_by", []))
+            verb, wanted, about = _verb(k), list(t.get("not_by", [])), _object(d, n, k)
+            if about:  # another person than the one who handed the report in
+                wanted = [o for o, y in d.bp["workflows"][key]["transitions"].items() if y["to"] in t["from"] and not y.get("comment") and o != k] if d.says(r"separation of duties|different (people|persons)|four[- ]eyes") or wanted else []
             for x, _ in d.about:
-                if not re.search(rf"\b{verb}", x, re.I):
+                if about or not re.search(rf"\b{verb}", x, re.I):
                     continue
                 each = re.search(r"separation of duties|different (people|persons)|four[- ]eyes", x, re.I)
                 if each or re.search(r"\b(refus|never|not|nobody|no one)\w*\b.*\b(creator|maker|same person|own|who (created|made|entered))\b", x, re.I):
@@ -646,7 +665,7 @@ def administration(d: Design) -> None:
         d.add("Administrators change the settings", lambda bp: bp.update(settings_access={"read": admins, "change": admins, "confirm": admins}))
 
 
-PATTERNS = (papers, names_and_forms, times_in_order, bookings, fitness, data_limits, decisions, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
+PATTERNS = (papers, names_and_forms, times_in_order, decisions, bookings, fitness, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
 
 
 def complete(bp: dict[str, Any], text: str, lists: set[str] | None = None) -> tuple[dict[str, Any], list[str], list[str]]:
