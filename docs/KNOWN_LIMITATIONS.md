@@ -1,5 +1,11 @@
 # Known limitations
 
+## Version 2.2.2
+
+* The local model translates the words that one language lacks. Qwen3 4B translated a test list of 25 words, most of them well, but a few words wrongly (a name of a district became another word). Read the Arabic pages before you approve them. Correct a word with a wish, for example "the Arabic for Depot is المستودع".
+* Codes, dates and numbers are the same on both pages. The purpose of a screen and the hints below its fields are only on the English page.
+* Pages that AAI did not describe itself (older projects, pages loaded from files) are redesigned the older way: one page with both languages and a switch, one model call for each screen.
+
 ## Version 2.2.1
 
 * A redesign draft can change colours, theme, menu, spacing, corners, text size, titles, labels, new fields and buttons, the order of fields and the kind of screen. It cannot remove a field, move single parts freely, or use a logo or picture. Such wishes are listed under "Not changed".

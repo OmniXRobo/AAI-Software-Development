@@ -25,6 +25,7 @@ INPUTS = {"text", "number", "date", "time", "datetime", "email", "tel", "file", 
 LOOK = {"buttons": ("start", "end"), "button_size": ("normal", "large"), "density": design.DENSITY, "navigation": design.NAVIGATION, "corners": design.CORNERS,
         "theme": design.THEMES}
 OWN_CSS = {("buttons", "end"): ".acts{justify-content:flex-end}", ("button_size", "large"): ".btn{min-block-size:3.2rem;padding-inline:1.6rem;font-size:1.05rem}"}
+ARABIC = re.compile(r"[\u0600-\u06ff]")
 _STATUS = re.compile(r"^(?:\w+ )?(?:status|state)$|الحالة", re.I)
 _AMOUNT = re.compile(r"-?[\d,. ]*\d[\d,. ]*(?:%| ?[A-Z]{3})?|[A-Z]{3} ?-?[\d,.]+")
 
@@ -71,7 +72,8 @@ def _amount(value: str) -> float | None:
         return None
 
 
-def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, Any], app: dict[str, str], arabic: bool) -> str:
+def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, Any], app: dict[str, str], arabic: bool, words: dict[str, str] | None = None) -> str:
+    """``words`` holds the other language of options and sample values; a text that is not in it is shown as it is."""
     look = system(app["en"], screens, theme)
 
     def word(key: str) -> str:
@@ -80,14 +82,21 @@ def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, A
     def name(item: dict[str, Any], key: str = "label") -> str:
         return escape(str((item.get(f"{key}_ar") if arabic else "") or item[key]))
 
+    def say(value: str) -> str:
+        return words[value] if words and value in words and bool(ARABIC.search(value)) != arabic else value
+
+    def option(value: str) -> str:
+        shown = say(value)
+        return f"<option>{escape(value)}</option>" if shown == value else f'<option value="{escape(value, quote=True)}">{escape(shown)}</option>'
+
     def field(f: dict[str, Any]) -> str:
         fid = f'f-{f["testid"]}'
         attrs = f'id="{fid}" data-testid="{f["testid"]}"' + (" required" if f["required"] else "")
-        value = escape(f["sample"], quote=True)
+        value = escape(say(f["sample"]), quote=True)
         if f["type"] == "checkbox":
             return f'<label class="check"><input type="checkbox" {attrs}> <span>{name(f)}</span></label>'
         if f["type"] == "select":
-            options = "".join(f"<option>{escape(o)}</option>" for o in f["options"])
+            options = "".join(option(o) for o in f["options"])
             control = f"<select {attrs}><option value=\"\">{word('choose')}</option>{options}</select>"
         elif f["type"] == "textarea":
             control = f'<textarea rows="3" {attrs}>{value}</textarea>'
@@ -101,7 +110,7 @@ def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, A
         return f'<div class="{classes}"><label for="{fid}">{name(f)}</label>{control}{hint}</div>'
 
     def cell(n: int, value: str) -> str:
-        shown = f'<span class="chip {design.tone(value)}">{escape(value)}</span>' if n == status and value else escape(value)
+        shown = f'<span class="chip {design.tone(value)}">{escape(say(value))}</span>' if n == status and value else escape(say(value))
         return f'<td data-label="{name(columns[n])}"{" class=" + chr(34) + "end" + chr(34) if n in amounts else ""}>{shown}</td>'
 
     suffix = "-ar" if arabic else ""
@@ -117,7 +126,7 @@ def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, A
     if columns:
         if spec["layout"] == "analytics" and amounts:
             most = max(abs(_amount(r[amounts[0]]) or 0) for r in rows) or 1
-            lines = "".join(f'<span>{escape(r[0])}</span><span class="track"><i style="inline-size:{abs(_amount(r[amounts[0]]) or 0) / most * 100:.0f}%"></i></span>'
+            lines = "".join(f'<span>{escape(say(r[0]))}</span><span class="track"><i style="inline-size:{abs(_amount(r[amounts[0]]) or 0) / most * 100:.0f}%"></i></span>'
                             f"<b>{escape(r[amounts[0]])}</b>" for r in rows)
             body.append(f'<section class="card"><header><h2>{name(columns[amounts[0]])}</h2></header><div class="bars">{lines}</div></section>')
         find = ""
@@ -125,7 +134,7 @@ def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, A
             find = (f'<div class="field grow"><label for="find">{word("search")}</label><span class="with">{_icon("search")}'
                     f'<input id="find" type="search" data-testid="{sid}-search"></span></div>')
             if status is not None:
-                options = "".join(f"<option>{escape(v)}</option>" for v in dict.fromkeys(r[status] for r in rows))
+                options = "".join(option(v) for v in dict.fromkeys(r[status] for r in rows))
                 find += (f'<div class="field"><label for="only">{name(columns[status])}</label><select id="only" data-testid="{sid}-status-filter"><option value="">{word("all")}</option>'
                          f"{options}</select></div>")
             find = f'<div class="toolbar">{find}</div>'
@@ -134,7 +143,7 @@ def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, A
         body.append(f'<section class="card flush" aria-label="{word("records")}">{find}<div class="scroll"><table class="cards"><thead><tr>{head}</tr></thead>'
                     f"<tbody>{lines}</tbody></table></div></section>")
     if spec["fields"] and spec["layout"] == "details" and not any(f["editable"] for f in spec["fields"]):
-        shown = "".join(f'<div><dt>{name(f)}</dt><dd data-testid="{f["testid"]}">{escape(f["sample"]) or "—"}</dd></div>' for f in spec["fields"])
+        shown = "".join(f'<div><dt>{name(f)}</dt><dd data-testid="{f["testid"]}">{escape(say(f["sample"])) or "—"}</dd></div>' for f in spec["fields"])
         body.insert(0, f'<section class="card"><dl class="facts">{shown}</dl></section>')
     elif spec["fields"]:
         body.insert(0 if spec["layout"] == "form" else len(body), f'<form class="card"><div class="fields">{"".join(field(f) for f in spec["fields"])}</div>'

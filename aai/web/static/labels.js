@@ -189,7 +189,7 @@ Object.assign(window.I18N.en, { processors: "Processors", disk_used: "Disk used"
   llm_tier_light: "Simple work", llm_tier_strong: "Complex work and repeated failures", llm_same: "Same as below", llm_default_row: "Default (all agents without their own model)",
   ds_title: "UI/UX Design Studio", ds_preview: "Screen preview", ds_comparison: "Comparison", ds_original: "Current workspace", ds_draft: "Draft", ds_size: "Screen size", ds_desktop: "Desktop", ds_tablet: "Tablet", ds_mobile: "Mobile",
   ds_compare: "Compare with", ds_no_compare: "Compare with…", ds_full: "Full screen", ds_structure_ok: "Structure checks passed. A person still has to review the look and the workflow.", ds_no_screen: "This screen is not in this draft",
-  ds_find: "Find a screen", ds_version: "Design version", ds_screens: "screens", ds_remaining: "about {n} minutes left", ds_doc_ok: "The document is ready for review.", ds_doc_missing: "The document is missing or incomplete.",
+  ds_language: "Language of the preview", ds_words: "Translating missing words: {n} of {all}", ds_find: "Find a screen", ds_version: "Design version", ds_screens: "screens", ds_remaining: "about {n} minutes left", ds_doc_ok: "The document is ready for review.", ds_doc_missing: "The document is missing or incomplete.",
   ds_document: "Design document", ds_not_approved: "Drafts are not approved. Review them, then use the approval or change request of the project. Nothing is taken over automatically.",
   ds_create: "Create a redesign draft", ds_none: "There are no designed screens yet.", ds_map: "Map of connected items",
   ds_doc_warning: "The design document is missing or shortened. The screens are kept. Create a separate draft to repair it.",
@@ -199,17 +199,17 @@ Object.assign(window.I18N.en, { processors: "Processors", disk_used: "Disk used"
   dr_missing: "Write what should change, or choose “Redesign without changes”.", dr_earlier: "These are your changes from draft #{n}. The new draft starts from the approved screens again, so keep what you still want and add the rest.",
   dr_asked: "You asked", dr_done: "Changed", dr_not_done: "Not changed", dr_nothing: "None of your changes is in this draft. Try shorter, separate wishes.",
   dr_accent: "Buttons and highlights", dr_menu: "Colour of the menu", dr_header: "Colour of the top bar", dr_page: "Background", dr_card: "Colour of the panels", dr_theme: "Theme", dr_menu_position: "Menu", dr_spacing: "Spacing", dr_corners: "Corners", dr_text_size: "Text size", dr_form_columns: "Columns in forms", dr_brand: "Name above the menu",
-  dr_title_new: "Title", dr_label: "Label", dr_field: "New field", dr_button: "New button", dr_order: "Order of fields", dr_layout: "Kind of screen",
+  dr_languages: "Languages", dr_separate: "English menu and pages only in English, Arabic menu and pages only in Arabic", dr_title_new: "Title", dr_label: "Label", dr_field: "New field", dr_button: "New button", dr_order: "Order of fields", dr_layout: "Kind of screen",
   dr_dark: "dark", dr_other_side: "on the other side", dr_top: "at the top", dr_compact: "compact", dr_roomy: "roomy", dr_square: "square", dr_round: "round", dr_small: "small", dr_large: "large",
   dr_kind_form: "form", dr_kind_list: "list", dr_kind_details: "record with details", dr_kind_approval: "approval", dr_kind_analytics: "figures and charts",
   dr_why_not_possible: "too general, or a redesign cannot do it. Say it more exactly, or raise a change request", dr_why_not_understood: "not understood", dr_why_unknown_screen: "there is no such screen", dr_why_not_on_screen: "this text is not on the screen",
-  dr_why_already_there: "it is already on the screen", dr_why_no_form: "this screen has no form", dr_why_breaks_screen: "it did not pass the checks of the screen" });
+  dr_why_no_translation: "the local model gave no translation", dr_why_already_there: "it is already on the screen", dr_why_no_form: "this screen has no form", dr_why_breaks_screen: "it did not pass the checks of the screen" });
 Object.assign(window.I18N.ar, { processors: "المعالجات", disk_used: "القرص المستخدم", memory_used: "الذاكرة المستخدمة", free_of: "متاح من", llm_tier_title: "حجم النموذج لكل نوع من العمل",
   llm_tier_note: "اختر نموذجًا صغيرًا للأعمال البسيطة ونموذجًا أقوى للأعمال المعقدة أو عند تكرار الفشل. اترك الخيارين فارغين لاستخدام القائمة أدناه لكل شيء. الوكيل الذي له نموذج خاص يحتفظ به.",
   llm_tier_light: "الأعمال البسيطة", llm_tier_strong: "الأعمال المعقدة وتكرار الفشل", llm_same: "كما في الأسفل", llm_default_row: "الافتراضي (كل وكيل ليس له نموذج خاص)",
   ds_title: "استوديو تصميم الواجهات", ds_preview: "معاينة الشاشة", ds_comparison: "المقارنة", ds_original: "مساحة العمل الحالية", ds_draft: "مسودة", ds_size: "حجم الشاشة", ds_desktop: "حاسوب", ds_tablet: "جهاز لوحي", ds_mobile: "هاتف",
   ds_compare: "المقارنة مع", ds_no_compare: "قارن مع…", ds_full: "ملء الشاشة", ds_structure_ok: "نجحت فحوص البنية، ويبقى على شخص مراجعة الشكل وسير العمل.", ds_no_screen: "هذه الشاشة غير موجودة في هذه المسودة",
-  ds_find: "ابحث عن شاشة", ds_version: "إصدار التصميم", ds_screens: "شاشة", ds_remaining: "يتبقى نحو {n} دقيقة", ds_doc_ok: "الوثيقة جاهزة للمراجعة.", ds_doc_missing: "الوثيقة ناقصة أو غير موجودة.",
+  ds_language: "لغة المعاينة", ds_words: "ترجمة الكلمات الناقصة: {n} من {all}", ds_find: "ابحث عن شاشة", ds_version: "إصدار التصميم", ds_screens: "شاشة", ds_remaining: "يتبقى نحو {n} دقيقة", ds_doc_ok: "الوثيقة جاهزة للمراجعة.", ds_doc_missing: "الوثيقة ناقصة أو غير موجودة.",
   ds_document: "وثيقة التصميم", ds_not_approved: "المسودات غير معتمدة. راجعها ثم استخدم الموافقة أو طلب التغيير في المشروع. لا يُعتمد شيء تلقائيًا.",
   ds_create: "إنشاء مسودة تصميم جديدة", ds_none: "لا توجد شاشات مصممة بعد.", ds_map: "خريطة العناصر المترابطة",
   ds_doc_warning: "وثيقة التصميم ناقصة أو مختصرة. الشاشات محفوظة. أنشئ مسودة مستقلة لإصلاحها.",
@@ -219,11 +219,11 @@ Object.assign(window.I18N.ar, { processors: "المعالجات", disk_used: "ا
   dr_missing: "اكتب ما يجب تغييره، أو اختر «إعادة التصميم دون تغييرات».", dr_earlier: "هذه تغييراتك من المسودة رقم {n}. تبدأ المسودة الجديدة من الشاشات المعتمدة من جديد، فأبقِ ما تريده وأضف الباقي.",
   dr_asked: "طلبت", dr_done: "تم تغييره", dr_not_done: "لم يتغير", dr_nothing: "لا يوجد أي من تغييراتك في هذه المسودة. جرّب طلبات أقصر ومنفصلة.",
   dr_accent: "الأزرار والعناصر البارزة", dr_menu: "لون القائمة", dr_header: "لون الشريط العلوي", dr_page: "الخلفية", dr_card: "لون اللوحات", dr_theme: "المظهر", dr_menu_position: "القائمة", dr_spacing: "المسافات", dr_corners: "الزوايا", dr_text_size: "حجم النص", dr_form_columns: "أعمدة النماذج", dr_brand: "الاسم فوق القائمة",
-  dr_title_new: "العنوان", dr_label: "التسمية", dr_field: "حقل جديد", dr_button: "زر جديد", dr_order: "ترتيب الحقول", dr_layout: "نوع الشاشة",
+  dr_languages: "اللغات", dr_separate: "القائمة والصفحات الإنجليزية بالإنجليزية فقط، والقائمة والصفحات العربية بالعربية فقط", dr_title_new: "العنوان", dr_label: "التسمية", dr_field: "حقل جديد", dr_button: "زر جديد", dr_order: "ترتيب الحقول", dr_layout: "نوع الشاشة",
   dr_dark: "داكن", dr_other_side: "في الجهة الأخرى", dr_top: "في الأعلى", dr_compact: "ضيقة", dr_roomy: "واسعة", dr_square: "حادة", dr_round: "مستديرة", dr_small: "صغير", dr_large: "كبير",
   dr_kind_form: "نموذج", dr_kind_list: "قائمة", dr_kind_details: "سجل مع التفاصيل", dr_kind_approval: "موافقة", dr_kind_analytics: "أرقام ومخططات",
   dr_why_not_possible: "عام جداً أو لا يمكن لإعادة التصميم فعله. صفه بدقة أكثر، أو قدّم طلب تغيير", dr_why_not_understood: "غير مفهوم", dr_why_unknown_screen: "لا توجد شاشة بهذا الاسم", dr_why_not_on_screen: "هذا النص غير موجود على الشاشة",
-  dr_why_already_there: "موجود على الشاشة بالفعل", dr_why_no_form: "لا يوجد نموذج في هذه الشاشة", dr_why_breaks_screen: "لم يجتز فحوص الشاشة" });
+  dr_why_no_translation: "لم يقدّم النموذج المحلي ترجمة", dr_why_already_there: "موجود على الشاشة بالفعل", dr_why_no_form: "لا يوجد نموذج في هذه الشاشة", dr_why_breaks_screen: "لم يجتز فحوص الشاشة" });
 Object.assign(window.TEXT_AR, {
   "AI": "ذكاء اصطناعي", "Binary file": "ملف ثنائي", "Build, test and debug commands from the allowed list run in the project workspace (no shell).": "تعمل أوامر البناء والاختبار والتصحيح من القائمة المسموحة داخل مساحة عمل المشروع (دون سطر أوامر).",
   "Business functions (AI Application Operations Agent)": "وظائف الأعمال (وكيل تشغيل التطبيقات)", "Category": "الفئة", "Circular dependency detected": "تم اكتشاف اعتماد دائري",
