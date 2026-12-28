@@ -1,0 +1,24 @@
+# AAI Software Factory 2.3.0 (code patch-048)
+
+AAI designs a large application itself, with the local model and without the internet. It contains everything of [2.2.2](RELEASE_NOTES_V2.2.2.md).
+
+## What was wrong
+
+For a large request AAI wrote the requirements and stories, but its detailed design stopped there. It asked the local model for the whole data model in one answer, which no small model can write. Nothing wrote the
+other parts of the blueprint that its ASP.NET Core generator can use: no double bookings, valid papers, data limits, alerts, dashboards, reports, assistant, manual. A person or a cloud model had to write them by hand.
+
+## What changes for you
+
+* **The detailed design is written in pieces.** For a request with four or more epics, AAI asks the local model for the tables of one epic, the fields of one table, the steps of one workflow. Each answer is checked and saved.
+  A stopped task goes on where it was.
+* **Expert rules complete the design.** What follows from the tables and the request is added by fixed rules, without a model, and each addition is checked. See [APPLICATION_BLUEPRINT.md](APPLICATION_BLUEPRINT.md).
+* **Nothing is assumed silently.** Every addition, and every table that the model could not design, stands on the Blueprint page as an assumption that you can approve or reject.
+* **Requirements keep every operation of your request.** What the model leaves out three times is taken over in your words. A list of values, such as roles, no longer becomes one function for each value.
+* **"C# with React and TypeScript" means ASP.NET Core.** In the Fully automated mode AAI took PHP for such a request. A request that names SQL Server also gets SQL Server.
+* **PDF, Excel, charts, calendars and an assistant are no open points any more** when the blueprint has them, so no agent writes them a second time.
+
+## Upgrade
+
+`APPLY_PATCH.cmd`, from 1.0.26 or later. The database does not change. `ROLLBACK_PATCH.cmd` works. Press Ctrl+F5 once afterwards. A delivery that already has a data model or a blueprint keeps it.
+
+The whole list of limits: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).

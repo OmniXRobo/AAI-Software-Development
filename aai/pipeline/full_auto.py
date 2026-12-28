@@ -20,7 +20,10 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
+from ..generators import WORK
+from ..harness import blueprint_batches
 from ..storage.db import now_iso
+from . import blueprints
 
 log = logging.getLogger(__name__)
 
@@ -239,6 +242,14 @@ class FullAuto:
         if "proposals" not in ev:
             have = {"rules": bool(k.rules(pid)), "data_model": bool(k.models.versions(pid, "data_model")),
                     "workflow": bool(k.models.versions(pid, "workflow"))}
+            if k.models.versions(pid, "blueprint", blueprints.KEY):  # a design that is written already holds all three
+                have = dict.fromkeys(have, True)
+            elif self._designs(p) and not any(have.values()):
+                have = dict.fromkeys(have, True)
+                tasks["design"] = self.orch.create_task(
+                    project_id=pid, title="Write the detailed design: tables, fields, workflows and checks", agent_id="data_matrix", created_by=f"pipeline:{p['id']}", requires_approval=False,
+                    instructions=f"{blueprint_batches.MARK}: tables with their fields, workflows, access and checks, from the request, docs/aai/REQUIREMENTS.md and docs/aai/user_stories.json. AAI asks for one"
+                                 f" piece at a time, checks it and adds what follows from it.\n\nUSER REQUEST:\n{p['request']}")
             for kind, agent, title, tool, what in self.MODEL_TASKS:
                 if not have[kind] and agent in self.orch.catalog.agents:
                     tasks[kind] = self.orch.create_task(
@@ -251,8 +262,15 @@ class FullAuto:
         states = {kind: self.orch.task(t) for kind, t in tasks.items()}
         if any(t["status"] in ACTIVE for t in states.values()):
             return None
+
+        def written(kind: str) -> bool:
+            return bool(k.rules(pid) if kind == "rules" else k.models.versions(pid, "blueprint" if kind == "design" else kind))
         return [f"{kind.replace('_', ' ')} (task #{t['id']}: {str(t.get('error') or (t.get('result') or {}).get('summary') or t['status'])[:160]})"
-                for kind, t in states.items() if not (k.rules(pid) if kind == "rules" else k.models.versions(pid, kind))]
+                for kind, t in states.items() if not written(kind)]
+
+    def _designs(self, p: dict[str, Any]) -> bool:
+        """The application comes from a generator that knows the whole blueprint, and it is too large for one answer of a local model."""
+        return blueprints.technology(p["context"]) in WORK and blueprint_batches.fits(self._workspace(p), str(p["request"]))
 
     def _approve_drafts(self, p: dict[str, Any], auto: dict[str, Any]) -> list[str]:
         """Drafts that pass AAI's checks take effect, recorded as decided by the mode and not by a person. Returns what

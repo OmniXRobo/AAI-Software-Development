@@ -552,15 +552,16 @@ class NotExecuted(Exception):
 
 
 def _sample(f: dict[str, Any], refs: dict[str, int], variant: int, place: int) -> Any:
-    """A value that fits the field. The variants differ in the dates, because rules often compare them."""
+    """A value that fits the field. The variants differ in the dates, because rules often compare them; ``place`` counts the dates of the table."""
     if f["values"]:
         return f["values"][0]["value"]
     kind = f["type"]
     if kind == "reference":
         return refs.get(f["to"])
     if kind in ("date", "datetime"):
-        day = {0: "2030-06-01", 1: f"2030-{min(12, 1 + place):02d}-01", 2: f"2030-{max(1, 12 - place):02d}-01", 3: "2020-06-01"}[variant]
-        return day if kind == "date" else f"{day}T09:00:00"
+        day = {1: f"2030-{min(12, 1 + place):02d}-01", 2: f"2030-{max(1, 12 - place):02d}-01", 3: "2020-06-01"}.get(variant, "2030-06-01")
+        hour = {4: min(23, 6 + place), 5: max(0, 20 - place), 6: min(23, 6 + place)}.get(variant, 9)
+        return day if kind == "date" else f"{day}T{hour:02d}:00:00"
     if kind in ("integer", "decimal"):
         low, high = f["min"] if f["min"] is not None else 1, f["max"]
         number = max(low, 1) if high is None else min(max(low, 1), high)
@@ -586,8 +587,9 @@ def samples(c: Client, app: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], 
         name = min(ready, key=lambda n: sum(f["to"] in left and f["to"] != n for f in app["entities"][n]["fields"].values() if f["type"] == "reference"))
         left.remove(name)
         entity, refs = app["entities"][name], {k: v["id"] for k, v in made.items()}
-        for variant in range(4):
-            values = {n: _sample(f, refs, variant, i) for i, (n, f) in enumerate(entity["fields"].items()) if not f["given"]}
+        times = [n for n, f in entity["fields"].items() if f["type"] in ("date", "datetime") and not f["given"]]
+        for variant in range(7):  # the last one has only what is needed
+            values = {n: _sample(f, refs, variant, times.index(n) if n in times else 0) for n, f in entity["fields"].items() if not f["given"] and (variant < 6 or f["required"])}
             status, got = c.ask("POST", f"records/{name}", {"values": {k: v for k, v in values.items() if v is not None}})
             if status == 201:
                 made[name] = got
@@ -625,7 +627,8 @@ def every(w: World, app: dict[str, Any]) -> list[Check]:
         made.update(got)
         bad = {n: x for n, x in why.items() if x.startswith("5")}
         assert not bad, bad
-        why = {n: x for n, x in why.items() if app["entities"][n]["access"]["create"]}
+        # "Already used at that time" is the answer of a rule that works: the sample of another table used the same thing.
+        why = {n: x for n, x in why.items() if app["entities"][n]["access"]["create"] and not x.startswith('409 {"code": "booked"')}
         if why:
             raise NotExecuted(f"{len(made)} of {len(app['entities'])} tables got a sample record. Not: " + "; ".join(f"{n}: {x}" for n, x in why.items()))
 

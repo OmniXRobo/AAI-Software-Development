@@ -194,5 +194,19 @@ def test_a_delivery_with_a_large_request_uses_it_for_both_stages(factory, fake_s
     st = stage(factory, p, "user_stories")
     assert st["status"] == "succeeded" and "14 epics" in st["message"], st
     stories = json.loads((factory.orchestrator.workspace(pid) / "docs/aai/user_stories.json").read_text(encoding="utf-8"))
-    assert len(stories) == 28 and stories[0]["title"].startswith("Driver Management: Create")
+    assert len({s["epic"] for s in stories}) == 14 and stories[0]["title"].startswith("Driver Management: Create")
+    document = (factory.orchestrator.workspace(pid) / "docs/aai/REQUIREMENTS.md").read_text(encoding="utf-8")
+    for named in ("Station sequence", "Return for correction", "Bus release"):  # the model left them out, the request names them
+        assert f"- {named}" in document and any(named in s["title"] for s in stories), named
     assert stage(factory, p, "approve_stories")["status"] == "waiting"
+
+
+def test_values_of_a_list_do_not_become_functions():
+    cover = ["Maintain roles: Officer, Driver, Clerk, Manager", "Lock an account"]
+    functions = [*(f"Provide access to the {r} role" for r in ("Officer", "Driver", "Clerk", "Manager")), "Lock an account"]
+    assert rb._without_values(functions, cover) == cover
+    assert rb._without_values(["Create a trip", "Create a stop", "Create a route"], []) == ["Create a trip", "Create a stop", "Create a route"]
+
+
+def test_an_operation_of_the_request_is_asked_for():
+    assert rb._open(["Return for correction", "Approve"], "Approve the trip") == ["Return for correction"]

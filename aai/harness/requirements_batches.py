@@ -140,12 +140,36 @@ def _object(text: str, close: bool = False) -> dict[str, Any]:
     return data
 
 
-def _parse_section(text: str) -> dict[str, Any]:
+def _open(cover: list[str], told: str) -> list[str]:
+    """The operations of the request that a text does not mention."""
+    have = _stems(told)
+    return [c for c in cover if (w := _stems(c)) and len(w & have) * 2 < len(w)]
+
+
+def _without_values(functions: list[str], cover: list[str]) -> list[str]:
+    """Small models make one function of each value in a list: "Provide access to the role Driver", "Provide access to the
+    role ...". Four or more that begin alike, and that the request names together, become the line of the request."""
+    begin = [" ".join(re.findall(r"\w+", f.lower())[:3]) for f in functions]
+    out: list[str] = []
+    for f, b in zip(functions, begin, strict=True):
+        alike = [x for x, y in zip(functions, begin, strict=True) if y == b]
+        if len(alike) < 4:
+            out.append(f)
+            continue
+        common = set.intersection(*(_stems(x) for x in alike))
+        own = [_stems(x) - common for x in alike]
+        line = next((c for c in cover if sum(bool(w) and w <= _stems(c) for w in own) * 2 > len(own)), "")
+        out.append(line or f)
+    return list(dict.fromkeys(out))
+
+
+def _parse_section(text: str, cover: list[str] | None = None) -> dict[str, Any]:
     data = _object(text)
     out: dict[str, Any] = {k: _texts(data.get(k)) for k in PARTS}
     out["purpose"] = " ".join(_texts(data.get("purpose")))
     if len(out["purpose"]) < 40 or len(out["functions"]) < 2:
         raise ValueError("'purpose' needs at least one full sentence and 'functions' at least two operations")
+    out["functions"] = _without_values(out["functions"], cover or [])
     return out
 
 
@@ -172,8 +196,7 @@ def _parse_stories(text: str, epic: str, cover: list[str], titles: set[str]) -> 
         f"story {s['title']}: {x}" for s in out for x in template_text.item_problems("user_stories", s)]
     if problems:
         raise ValueError("; ".join(problems[:5]))
-    told = _stems(json.dumps(out, ensure_ascii=False))
-    return out, [c for c in cover if (w := _stems(c)) and len(w & told) * 2 < len(w)]
+    return out, _open(cover, json.dumps(out, ensure_ascii=False))
 
 
 def _parse_detail(text: str) -> dict[str, Any]:
@@ -288,15 +311,29 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             prompt = (SECTION + ". Return exactly one JSON object: {\"purpose\": \"2 to 4 sentences\", \"roles\": [], \"functions\":"
                       " [every operation, one sentence each], \"data\": [\"field: type, length, mandatory, validation\"], \"rules\":"
                       " [], \"statuses\": [\"from, action, role, to\"], \"exceptions\": [], \"integrations\": [], \"open_questions\":"
-                      " []}. Every list holds plain texts." + rules + f"\nEPIC\n{untrusted(_json(e))}\nOTHER EPICS (do not describe"
+                      " []}. Every list holds plain texts. 'functions' names every operation of the epic. Roles, types, groups and"
+                      " states that the request lists are values: write them as data or statuses, never one function for each." + rules + f"\nEPIC\n{untrusted(_json(e))}\nOTHER EPICS (do not describe"
                       f" them)\n{untrusted(', '.join(x['title'] for x in plan if x is not e)[:1500])}")
             state["step"] += 1
+            written: dict[str, Any] = {}
+
+            def section_of(reply: str) -> dict[str, Any]:
+                got = _parse_section(reply, e["cover"])  # noqa: B023
+                open_ = _open(e["cover"], _json(got))  # noqa: B023
+                if not written or len(open_) < len(written["open"]):  # noqa: B023
+                    written.update(section=got, open=open_)  # noqa: B023
+                if open_:
+                    raise ValueError("The request also names these operations, add them: " + "; ".join(open_))
+                return got
             try:
-                section = ask(prompt + source(asked, e, len(prompt)), _parse_section)
+                section = ask(prompt + source(asked, e, len(prompt)), section_of)
             except ValueError as why:
-                failed[e["title"]] = str(why)[:300]
-                hooks.emit("requirements_refused", {"epic": e["title"], "reason": str(why)[:300]})
-                continue
+                if not written:
+                    failed[e["title"]] = str(why)[:300]
+                    hooks.emit("requirements_refused", {"epic": e["title"], "reason": str(why)[:300]})
+                    continue
+                # What the model leaves out three times is taken over in the words of the request.
+                section = {**written["section"], "functions": [*written["section"]["functions"], *written["open"]]}
             if not work["sections"]:
                 index = "".join(f"{i}. **{x['title']}**\n" for i, x in enumerate(plan, 1))
                 save("requirements", f"# Requirements: {str(task.get('title') or '')[:120]}\n\n## Epics and modules\n\n{index}\n"

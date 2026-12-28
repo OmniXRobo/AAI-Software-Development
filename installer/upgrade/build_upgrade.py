@@ -24,6 +24,7 @@ from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E40
 
 RELEASE = "ce72234"
 COMPONENTS = [
+    {"type": "feature", "description": "The local model writes the detailed design of a large application piece by piece, and fixed rules complete it"},
     {"type": "fix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
     {"type": "feature", "description": "A redesign asks which changes are wanted, makes them, and names what it did not change"},
     {"type": "feature", "description": "ASP.NET Core applications on Microsoft SQL Server, with data limits, bookings, dashboards, Excel and PDF, defects, manual and assistant"},
@@ -46,7 +47,7 @@ def git(*args: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
-    ap.add_argument("--numbers", type=int, default=47, help="highest patch number to bundle (patch_tool.py expects 47)")
+    ap.add_argument("--numbers", type=int, default=48, help="highest patch number to bundle (patch_tool.py expects 48)")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")

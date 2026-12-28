@@ -218,6 +218,10 @@ class AgentRunner:
             what = requirements_batches.mode(agent, task, Path(ctx.policy.workspace))
             if what:
                 return requirements_batches.run(self, agent, task, ctx, hooks, resume_state, what)
+        if agent.id == "data_matrix":
+            from . import blueprint_batches
+            if blueprint_batches.mode(agent, task):
+                return blueprint_batches.run(self, agent, task, ctx, hooks, resume_state)
         result = self._run_task(agent, task, ctx, hooks, resume_state)
         if detail and result.status == "succeeded":
             return criteria_batches.run(self, agent, task, ctx, hooks, result.state or {"step": result.steps})
