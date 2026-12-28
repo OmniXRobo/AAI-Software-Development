@@ -152,17 +152,23 @@ def _find(name: Any, known: dict[str, Any]) -> str:
 
 
 # --- answers ----------------------------------------------------------------------------------------------------------------
+def _decision(name: str, tables: Any) -> bool:
+    """The approval of an order is a step of the order, with its person, time, reason, code and attempts, and no table."""
+    m = re.match(r"(.+?)_(approval|authori[sz]ation|rejection|cancell?ation|submission)(_\w+)?$", name)
+    return bool(m and m[1] in tables)
+
+
 def parse_tables(text: str, known: dict[str, Any], epic: str, functions: list[str] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {}
     kept = {_one(_name(k, "table")) for x in rb._object(text).get("functions") or [] if isinstance(x, dict) for k in _list(x.get("kept_in"))}
     for i in _items(text, "tables"):
         n = _one(_name(i.get("name"), "table"))
-        if not n or BUILT_IN.match(n) or _find(n, known) or n in out:
+        if not n or BUILT_IN.match(n) or _find(n, known) or n in out or _decision(n, {**known, **out}):
             continue
         kind = i.get("kind") if i.get("kind") in ("list", "record", "line") else "record"
         out[n] = {"label": _label(i, default=blueprint.words(n)), "label_ar": _arabic(i.get("label_ar")), "plural": _label(i, "plural", f"{blueprint.words(n)}s"), "plural_ar": _arabic(i.get("plural_ar")),
                   "kind": kind, "line_of": _name(i.get("line_of"), "table") if i.get("line_of") else "", "stores": _label(i, "stores"), "epic": epic}
-    kept = {n for n in kept - {"", "none"} if n not in out and not _find(n, known) and not BUILT_IN.match(n)}
+    kept = {n for n in kept - {"", "none"} if n not in out and not _find(n, known) and not BUILT_IN.match(n) and not _decision(n, {**known, **out})}
     if kept:
         raise ValueError(f"'functions' names {', '.join(sorted(kept))}, but 'tables' does not describe it")
     if not out and not known and not _items(text, "tables") and functions and (enter := [f for f in functions if ENTERS.match(f)]):

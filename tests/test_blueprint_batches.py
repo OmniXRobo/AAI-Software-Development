@@ -340,3 +340,8 @@ def test_a_task_waits_for_an_engine_that_is_gone_but_not_for_an_answer_that_neve
     from aai.harness.loop import model_down
     got, error = model_down(LLMError(f"All models failed for 'x': small attempt 1: {text}"))
     assert got == status and error.startswith("model_unavailable") == (status == "paused")
+
+
+def test_an_approval_is_a_step_and_no_table():
+    reply = json.dumps({"functions": [{"function": "Approve", "kept_in": "order_approval"}], "tables": [{"name": "order_approval", "label": "Order approval"}, {"name": "order_authorization_attempt", "label": "Attempt"}, {"name": "building_approval", "label": "Building approval"}]})
+    assert set(bb.parse_tables(reply, {"order": {"label": "Order", "plural": "Orders"}}, "Orders", ["Approve"])) == {"building_approval"}
