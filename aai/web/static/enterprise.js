@@ -2,7 +2,7 @@
    (requirements, reverse engineering, modernization, master data, architecture, UI/UX). Text uses textContent. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, agentName, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, projectPicker, projectScope, ALL_PROJECTS, PAGES } = window.AAI;
+  const { h, api, t, tr, label, agentName, dialog, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, projectPicker, projectScope, ALL_PROJECTS, PAGES } = window.AAI;
   const SVG = "http://www.w3.org/2000/svg";
 
   Object.assign(window.I18N.en, {
@@ -256,17 +256,23 @@
 
     // ---- progress of the drafts and the design document
     const progress = h("div"), documentBox = h("div"), docStatus = h("p", { class: "muted" });
-    const drawProgress = () => progress.replaceChildren(...(data.progress || []).filter((p) => String(p.task_id) === group.value || ["queued", "running", "paused", "waiting_approval"].includes(p.status)).map((p) =>
+    const newest = (data.progress || [])[0];
+    const drawProgress = () => progress.replaceChildren(...(data.progress || []).filter((p) => String(p.task_id) === group.value || ["queued", "running", "paused", "waiting_approval"].includes(p.status) || (p === newest && p.status === "failed")).map((p) =>
       h("div", { class: "notice" }, h("div", { class: "row" }, h("strong", {}, `${t("ds_draft")} #${p.task_id}`), pill(p.status), `${p.completed} / ${p.total} ${t("ds_screens")}`),
         h("progress", { max: p.total || 1, value: p.completed, "aria-label": `${t("ds_draft")} #${p.task_id}` }),
         h("p", { class: "muted small" }, [p.design_mode ? `${label("mode")}: ${label(p.design_mode.mode)}` : null, p.design_screen_started && p.completed < p.total ? p.design_screen_started.screen : null,
-          p.remaining_seconds_estimate === null ? null : words("ds_remaining", { n: Math.ceil(p.remaining_seconds_estimate / 60) })].filter(Boolean).join(" · ")))));
+          p.remaining_seconds_estimate === null ? null : words("ds_remaining", { n: Math.ceil(p.remaining_seconds_estimate / 60) })].filter(Boolean).join(" · ")),
+        p.status === "failed" && p.design_incomplete ? h("p", { dir: "auto", testid: "studio-error" }, p.design_incomplete.error) : null,
+        p.design_request ? wishes(p.design_request, p.status) : null)));
     const drawDocument = () => { documentBox.replaceChildren(); const d = (data.documents || []).find((x) => x.group === group.value); docStatus.textContent = t(d && d.valid ? "ds_doc_ok" : "ds_doc_missing"); };
     const docPanel = h("details", { class: "notice", ontoggle: () => { if (docPanel.open && !documentBox.firstChild) guarded(async () => { documentBox.replaceChildren(h("pre", {}, (await api("GET", `/api/projects/${pid}/design-document/${group.value}`)).content)); }); } },
       h("summary", {}, t("ds_document")), docStatus, h("p", {}, t("ds_not_approved")), documentBox);
     const create = can("task.create") ? h("button", { class: "btn primary", testid: "studio-redesign", disabled: !!data.active_design, onclick: () => guarded(async () => {
-      if (!await confirmed(t("ds_create_question"), t("ds_create"))) return;
-      const task = await api("POST", "/api/tasks", { project_id: pid, agent_id: "ui_ux_design", title: "Enterprise UI/UX redesign", instructions: REDESIGN });
+      const earlier = (data.progress || []).find((p) => String(p.task_id) === group.value && p.design_request);
+      const wish = await askChanges(pid, selected, earlier && { ...earlier.design_request, group: earlier.task_id });
+      if (!wish) return;
+      const task = await api("POST", "/api/tasks", { project_id: pid, agent_id: "ui_ux_design", title: "Enterprise UI/UX redesign",
+        instructions: wish.text ? `Changes requested by the person (screens: ${wish.screen || "all"}):\n${wish.text}\n[end of changes]\n\n${REDESIGN}` : REDESIGN });
       toast(`${t("ds_draft")} #${task.id}: ${label(task.status)}`); route(); }) }, t("ds_create")) : null;
     const choose = () => { drawGallery(); drawDocument(); drawProgress(); const first = data.screens.find((s) => s.group === group.value); if (first) view(first); };
     filter.addEventListener("input", drawGallery); group.addEventListener("change", choose);
@@ -274,6 +280,39 @@
     return h("div", { class: "card", testid: "design-studio" }, h("div", { class: "card-head" }, h("h3", {}, t("ds_title")), h("span", { class: "muted" }, `${data.screens.length} ${t("ds_screens")}`), h("span", { class: "spacer" }), create),
       data.document_warning ? h("p", { class: "notice" }, t("ds_doc_warning")) : null, progress,
       data.screens.length ? [h("div", { class: "row" }, group, filter), gallery, h("h4", {}, t("ds_preview")), tools, status, h("div", { class: "studio-frames" }, h("div", {}, frame), compareBox), docPanel] : empty(t("ds_none")));
+  }
+  /* What the person asked for a draft, what AAI did about it and what it could not do. */
+  function wishes(q, status) {
+    const where = (d) => (d.screen ? `${d.screen}: ` : "");
+    const over = !["queued", "running", "paused", "waiting_approval"].includes(status);
+    const list = (title, items, line, testid) => (items.length ? h("details", { open: items.length <= 8, testid }, h("summary", {}, `${title} (${items.length})`), h("ul", { class: "facts" }, items.map((d) => h("li", { dir: "auto" }, line(d))))) : null);
+    return h("div", { testid: "studio-request" }, h("p", { dir: "auto" }, h("strong", {}, `${t("dr_asked")}: `), q.text, q.screens ? h("span", { class: "muted" }, ` (${q.screens.join(", ")})`) : null),
+      over && !q.done.length ? h("p", { testid: "studio-nothing-done" }, t("dr_nothing")) : null,
+      list(t("dr_done"), q.done, (d) => `${where(d)}${t(`dr_${d.what}`)}: ${d.what === "layout" ? t(`dr_kind_${d.value}`) : ["theme", "menu_position", "spacing", "corners", "text_size"].includes(d.what) ? t(`dr_${d.value}`) : d.value}`, "studio-done"),
+      list(t("dr_not_done"), q.refused, (d) => `${where(d)}${d.text} – ${t(`dr_why_${d.why}`)}`, "studio-not-done"));
+  }
+  /* Asks what the new draft should change. Gives {text, screen}, or null when the person goes back. */
+  function askChanges(pid, screen, earlier) {
+    return new Promise((done) => {
+      let answer = null;
+      const text = h("textarea", { rows: 6, maxlength: 4000, dir: "auto", placeholder: t("dr_example"), testid: "redesign-changes" });
+      if (earlier) text.value = earlier.text;
+      const before = (earlier && earlier.screens && earlier.screens[0]) || "";
+      const only = h("select", { testid: "redesign-screens" }, h("option", { value: "" }, t("dr_all_screens")), [...new Set([screen && screen.name, before].filter(Boolean))].map((n) => h("option", { value: n }, `${t("dr_only")}: ${n}`)));
+      only.value = before;
+      const missing = h("p", { class: "notice bad hidden", role: "alert", testid: "redesign-missing" }, t("dr_missing"));
+      const el = dialog(t("dr_title"), h("form", { onsubmit: (e) => {
+        e.preventDefault();
+        if (!text.value.trim()) { missing.classList.remove("hidden"); text.focus(); return; }
+        answer = { text: text.value.trim(), screen: only.value }; el.close(); } },
+      h("label", {}, h("span", {}, t("dr_question")), text), earlier ? h("p", { class: "muted small", testid: "redesign-earlier" }, words("dr_earlier", { n: earlier.group })) : null,
+      window.AAI.voiceInput(text, { project_id: pid }), missing, h("p", { class: "muted small" }, t("dr_can")), field(t("dr_where"), only), h("p", { class: "muted small" }, t("dr_safe")),
+      h("div", { class: "row end" }, h("button", { class: "btn", type: "button", testid: "redesign-back", onclick: () => el.close() }, t("keep")),
+        h("button", { class: "btn", type: "button", testid: "redesign-plain", onclick: () => { answer = { text: "", screen: "" }; el.close(); } }, t("dr_plain")),
+        h("button", { class: "btn primary", type: "submit", testid: "redesign-create" }, t("ds_create")))), "redesign-dialog");
+      el.addEventListener("close", () => done(answer));
+      text.focus();
+    });
   }
   const REDESIGN = "Compose complete requirement-specific application screens using an enterprise design system, not a restyled form. For analytics use KPI summaries, charts and result tables only when supported by requirements, with clearly labeled sample data. For approvals use queue, detail and decision layout. For records use searchable tables and detail views. Use consistent navigation and stable selectors. Use requirement-specific layouts, tables for lists, clear section hierarchy, responsive forms and accessible navigation where supported by existing requirements. Do not invent data or actions. Preserve approved workflows, labels, language and selectors. Save separate draft and traceability document for human review.";
   function stagePage(key) {
