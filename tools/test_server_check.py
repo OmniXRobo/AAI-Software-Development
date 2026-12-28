@@ -51,7 +51,8 @@ def main() -> None:
     run("-Download")
     hosts = Path(r"C:\Windows\System32\drivers\etc\hosts")
     hosts.write_text(hosts.read_text() + "\n127.0.0.1 download.microsoft.com\n")
-    assert "downloaded" not in run("-AcceptSqlServerLicence"), "the installation used the internet"
+    assert "downloaded" not in run("-AcceptSqlServerLicence", "-SqlMemoryMB", "1024"), "the installation used the internet"
+    sql("IF 1024 <> (SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = 'max server memory (MB)') THROW 50000, 'the limit of the memory', 1")
     base = f"http://127.0.0.1:{PORT}"
     first = (home / "first-password.txt").read_text().split("Password: ")[1].split()[0]
     status, _ = conformance.Client(base, "admin", first).ask("POST", "password", {"old": first, "new": ADMIN})

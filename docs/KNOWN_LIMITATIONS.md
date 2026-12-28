@@ -2,7 +2,7 @@
 
 ## Version 2.2.0
 
-* `install-test-server.ps1` is for a test with ASP.NET Core and SQL Server. HTTPS and access from other computers are set up by a person.
+* `install-test-server.ps1` is for a test with ASP.NET Core and SQL Server. It needs 3 GB of free memory, or 2 GB with `-SqlMemoryMB 1024`; give this again with an update. HTTPS and access from other computers are set up by a person.
 * Dashboards, alerts, defects, the manual, rights of roles that administrators change, and the assistant are generated only with ASP.NET Core and are written in the blueprint. The Application Designer has no form for them. They were tested on SQLite and SQL Server 2022, not on PostgreSQL.
 * The assistant works without a language model from fixed words. With one, it was tried by hand only (Qwen 3.5 9B without a graphics card: right in English and Arabic, 35 to 40 seconds for a sentence). The first analysis of a defect by that model ran out of time, so the fixed rules answered.
 

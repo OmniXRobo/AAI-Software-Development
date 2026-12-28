@@ -15,6 +15,7 @@ It never changes another service, another database, a port that is in use, or th
 param(
     [switch]$Check, [switch]$Remove, [switch]$Backup, [switch]$Download, [switch]$AcceptSqlServerLicence,
     [string]$Name = 'NAME', [string]$Folder = 'C:\NAME', [int]$Port = 8085,
+    [ValidateRange(1024, 65536)][int]$SqlMemoryMB = 2048,             # the most that SQL Server keeps; 1024 on a small server, which then needs 2 GB of free memory instead of 3
     [string]$Program = (Join-Path $PSScriptRoot '..\backend\out'),   # a build for Windows: dotnet publish -r win-x64 --self-contained true
     [string]$SampleData = '',                                         # a .bak file with invented records; without it the database starts empty
     [string]$SqlServerSetup = ''                                      # SQLEXPR_x64_ENU.exe, when it lies in another place
@@ -28,7 +29,7 @@ $Collation = 'COLLATION'
 $Service = $Name
 $Engine = "MSSQL`$$Name"
 $Media = 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe'
-$Free = @{ memory = 3; disk = 8 }   # GB
+$Free = @{ memory = 1 + $SqlMemoryMB / 1024; disk = 8 }   # GB
 
 function Say($text) { Write-Output "$(Get-Date -Format 'HH:mm:ss')  $text" }
 function Ask-Sql($query, $at = 'master') {
@@ -66,7 +67,7 @@ function Server-Facts {
 function Problems($f) {
     if ($f.build -lt 14393) { 'Windows 10, Windows Server 2016 or newer is needed.' }
     if (-not $f.administrator) { 'Start PowerShell as administrator.' }
-    if (-not $f.engine_exists -and $f.memory_free -lt $Free.memory) { "At least $($Free.memory) GB of free memory are needed, and $($f.memory_free) GB are free." }
+    if (-not $f.engine_exists -and $f.memory_free -lt $Free.memory) { "At least $($Free.memory) GB of free memory are needed, and $($f.memory_free) GB are free. On a small server, -SqlMemoryMB 1024 needs 1 GB less." }
     if (-not $f.engine_exists -and $f.disk_free -lt $Free.disk) { "At least $($Free.disk) GB of free disk are needed, and $($f.disk_free) GB are free." }
     if (-not $f.engine_exists -and $f.disk_sector -gt 4096) { "This disk works with sectors of $($f.disk_sector) bytes, and SQL Server does not start on it without a setting of Windows and a restart: https://learn.microsoft.com/troubleshoot/sql/database-engine/database-file-operations/troubleshoot-os-4kb-disk-sector-size" }
     if ($f.port_in_use -and -not $f.service_exists) { "Another program uses port $Port. Choose another one with -Port." }
@@ -130,7 +131,7 @@ if (-not $facts.engine_exists) {
     Remove-Item $unpacked -Recurse -Force
 }
 if ((Get-Service $Engine).Status -ne 'Running') { Start-Service $Engine }
-Ask-Sql "EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure 'max server memory (MB)', 2048; RECONFIGURE" | Out-Null   # the other programs keep their memory
+Ask-Sql "EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure 'max server memory (MB)', $SqlMemoryMB; RECONFIGURE" | Out-Null   # the other programs keep their memory
 
 if ((Ask-Sql "SELECT DB_ID('$Database') AS id").Rows[0].id -is [DBNull]) {
     if ($SampleData) {
