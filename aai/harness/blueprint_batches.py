@@ -29,7 +29,7 @@ TABLES, FIELDS, ROLES, ACCESS = "Name the tables of ONE epic", "Write the fields
 STATES, STEPS, RULES, MERGE = "Find the records that go through states", "Write the steps of ONE workflow", "Write the checks of ONE table", "Find tables that stand twice in this list"
 # What every generated application has already.
 BUILT_IN = re.compile(r"^(app_|sys_)?(users?|user_accounts?|accounts?|roles?|permissions?|user_roles?|role_permissions?|user_\w+|role_\w+|sessions?|passwords?|logins?|login_\w+|sign_in_\w+|audits?|audit_\w+|\w+_audit|"
-                      r"\w*notifications?|alerts?|alert_\w+|\w+_alerts?|dashboards?|\w+_dashboards?|reports?|report_\w+|\w+_reports?|settings?|system_\w+|configurations?|\w+_settings?|defects?|defect_\w+|secrets?|secret_\w+|(password|security|system)_polic(y|ies)|polic(y|ies)_values?|\w*(parameters?|reference_formats?|alert_days?)|error_logs?|\w+_logs?|"
+                      r"\w*notifications?|alerts?|alert_\w+|\w+_alerts?|dashboards?|\w+_dashboards?|reports?|report_\w+|\w+_reports?|settings?|system_\w+|configurations?|\w+_settings?|defects?|defect_\w+|secrets?|secret_\w+|(password|security|system)_polic(y|ies)|(\w+_)?polic(y|ies)_values?|\w*(parameters?|reference_formats?|alert_days?)|error_logs?|\w+_logs?|"
                       r"(\w+_)?ai_\w+|assistant\w*|\w+_(availability|eligibility|block|blocking|blockage|conflict|validation|serviceability|condition|state|deactivation|activation)|\w+_history|status_\w+|\w+_status(es)?|\w*attachments?|\w+_(files?|photos?|pictures?)|\w+_documents?|documents?|languages?|themes?|translations?)$")
 OWN_FIELDS = re.compile(r"^(id|uuid|\w+_uuid|status|state|current_status|workflow_state|(created|updated|modified|changed|deleted)(_(at|on|by|date|time))?|(date|time)_(created|modified|updated)|version_no|row_version|attachments?|documents?|"
                         r"(submitted|approved|rejected|authorized|cancelled|archived)_(at|by|on|date))$")
@@ -593,6 +593,8 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         once = [x["spec"]["to"] for x in fields[owner].values() if x["spec"]["type"] == "reference"]
         fields[n] = {f: x for f, x in fields[n].items() if x["spec"].get("to") in (None, owner, thing) or once.count(x["spec"]["to"]) != 1}
         fields[n] = {f: x for f, x in fields[n].items() if not (owner in design["flows"] and re.match(rf"({owner}_)?(reference|number)(_(number|no))?$", f))}
+        if thing and owner in design["flows"] and len([f for f, x in fields[owner].items() if x["spec"]["type"] == "datetime"]) >= 2:  # it is needed as long as its record says
+            fields[n] = {f: x for f, x in fields[n].items() if not re.match(r"(start|end)(s|ed)?(_(at|on|date|time|datetime))?$", f)}
         if thing and not any(x["spec"].get("to") == thing for x in fields[n].values()):
             fields[n] = {**fields[n], thing: link(n, thing, True)}
     for n in list(fields):  # of two tables with the same content each keeps what carries its name: "fitness status" is of the medical fitness

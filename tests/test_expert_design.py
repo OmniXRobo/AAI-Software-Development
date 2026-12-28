@@ -125,3 +125,16 @@ def test_a_report_that_is_refused_goes_back_one_step():
     body, _, left = expert_design.complete(plain, TEXT)
     moves = body["workflows"]["rental_status"]["transitions"]
     assert not left and before and moves["refuse_report"]["to"] == last and moves["approve_report"]["not_by"] == ["send_report"]
+
+
+def test_the_stops_of_a_journey_lie_inside_it():
+    who = {"create": ["clerk"], "read": ["*"], "update": ["clerk"], "delete": ["clerk"]}
+    time = {"type": "datetime", "required": True}
+    bp = copy.deepcopy(RENTAL)
+    bp["data_model"]["entities"] |= {"visit": {"description": "Visit", "fields": {"name": {"type": "text", "length": 50, "required": True}, "planned_departure": time, "planned_arrival": time}, "access": who},
+                                     "visit_stop": {"description": "Stop", "fields": {"visit": {"type": "reference", "to": "visit", "required": True, "on_delete": "cascade"}, "start_at": time, "end_at": time}, "access": who}}
+    bp["entities"] |= {"visit": {"label": "Visit", "plural": "Visits"}, "visit_stop": {"label": "Visit stop", "plural": "Visit stops"}}
+    body, _, left = expert_design.complete(copy.deepcopy(bp), TEXT + "- Check that stops follow each other in time and lie inside the visit\n")
+    checks = {c["key"]: c for c in body["entities"]["visit_stop"]["checks"]}
+    assert not left and set(checks) == {"inside", "apart"} and checks["inside"]["where"][0] == {"field": "planned_departure", "op": "<=", "path": "start_at"}
+    assert "checks" not in expert_design.complete(bp, TEXT)[0]["entities"]["visit_stop"]

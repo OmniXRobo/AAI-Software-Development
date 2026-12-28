@@ -21,6 +21,8 @@ GOOD = re.compile(r"^(in_)?(serviceable|usable|active|available|operational|read
 FREE = re.compile(r"reject|refus|cancel|withdraw|declin|void|expired")
 LATE = re.compile(r"progress|complet|archiv|clos|finish|arriv|record|return|deliver|under_?way|started|running")
 BOOKED = re.compile(r"overlap|availab|double|at the same time|same time|twice|\bbusy\b|conflict", re.I)
+INSIDE = re.compile(r"\b(inside|within|lie in)\b", re.I)
+APART = re.compile(r"follow (each other|one another)|one after (the other|another)|\boverlap", re.I)
 BLOCK = re.compile(r"\bblock|refus|eligib|only .*valid|cannot|must not|not permitted|\bcheck\b", re.I)
 REPORTERS = re.compile(r"manager|report|admin|supervisor|director", re.I)
 ADMIN = re.compile(r"admin", re.I)
@@ -257,6 +259,31 @@ def times_in_order(d: Design) -> None:
             d.add(f"{d.label(n)}: {d.label(n, b)} must be after {d.label(n, a)}", lambda bp, n=n, b=b, rule=rule: bp["business_rules"].setdefault(f"TIME-{n}-{b}"[:60], rule))
 
 
+def _tells(d: Design, rx: re.Pattern[str], n: str) -> bool:
+    """Like ``says``, also when the request uses only the last word: "a valid licence" for the worker licence."""
+    return d.says(rx, n) or any(rx.search(x) and re.search(rf"\b{re.escape(d.label(n).split()[-1])}", x, re.I) for x, _ in d.about)
+
+
+def lines_in_time(d: Design) -> None:
+    """The stops of a journey lie inside the journey and follow each other, when the request says so."""
+    used = {h["table"] for h in holders(d)}
+    for n in d.tables:
+        own = booked_period(d, n) if n not in used else None  # a car of the journey is needed for the whole journey
+        for o in {s["to"] for s in d.spec(n).values() if s["type"] == "reference" and s.get("required") and s.get("on_delete") == "cascade"} if own else ():
+            whole, (a, b), link = booked_period(d, o), own, d.refs(n, o)[0]
+            if not whole or whole[0] in d.spec(n) and whole[1] in d.spec(n):
+                continue
+            name, name_ar = d.label(n), d.label(n, ar=True)
+            if _tells(d, INSIDE, n):
+                d.option(f"{name}: lies inside the time of the {d.label(o)}", n, "checks", [{"key": "inside", "table": o, "match": {"id": link}, "where": [
+                    {"field": whole[0], "op": "<=", "path": a}, {"field": whole[1], "op": ">=", "path": b}],
+                    "message": f"{name}: the time must lie inside the time of the {d.label(o)}.", "message_ar": f"{name_ar}: يجب أن يقع الوقت ضمن وقت {d.label(o, ar=True)}."}])
+            if _tells(d, APART, n):
+                d.option(f"{name}: one after the other", n, "checks", [{"key": "apart", "table": n, "match": {link: link}, "others": True, "at_most": 0, "where": [
+                    {"field": a, "op": "<", "path": b}, {"field": b, "op": ">", "path": a}],
+                    "message": f"{name}: the time overlaps another one.", "message_ar": f"{name_ar}: يتداخل الوقت مع وقت آخر."}])
+
+
 def bookings(d: Design) -> None:
     for h in holders(d):
         flow, r = d.flow(h["owner"]), h["resource"]
@@ -319,7 +346,7 @@ def fitness(d: Design) -> None:
                 asked.append(([{"field": x, "op": ">=", "now": {}}], f"{d.label(r, x)}: {{{x}}}.", f"{d.label(r, x, True)}: {{{x}}}."))
         for c in d.tables:
             until = next((x for x, s in d.spec(c).items() if s["type"] == "date" and EXPIRY.search(x)), None)
-            if c in (n, h["owner"], r) or not until or not d.refs(c, r) or not (d.says(BLOCK, c) or any(BLOCK.search(x) and re.search(rf"\b{re.escape(d.label(c).split()[-1])}", x, re.I) for x, _ in d.about)):
+            if c in (n, h["owner"], r) or not until or not d.refs(c, r) or not _tells(d, BLOCK, c):
                 continue
             since = next((a for a, b in periods(d.spec(c)) if b == until), None)
             link = d.refs(c, r)[0]
@@ -665,7 +692,7 @@ def administration(d: Design) -> None:
         d.add("Administrators change the settings", lambda bp: bp.update(settings_access={"read": admins, "change": admins, "confirm": admins}))
 
 
-PATTERNS = (papers, names_and_forms, times_in_order, decisions, bookings, fitness, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
+PATTERNS = (papers, names_and_forms, times_in_order, lines_in_time, decisions, bookings, fitness, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
 
 
 def complete(bp: dict[str, Any], text: str, lists: set[str] | None = None) -> tuple[dict[str, Any], list[str], list[str]]:
