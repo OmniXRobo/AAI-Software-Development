@@ -358,3 +358,17 @@ def test_each_table_gets_its_own_part_of_a_list_of_data():
     assert set(bb.parse_fields(json.dumps({"fields": fields}), "city", tables, False)) == {"name", "opened_on"}
     got = bb.parse_fields(json.dumps({"fields": fields}), "street", tables, False)
     assert set(got) == {"name", "city", "opened_on"} and got["city"]["spec"]["to"] == "city"
+
+
+def test_a_text_that_lists_records_becomes_links_and_what_is_chosen_has_a_name():
+    def table(label):
+        return {"label": label, "label_ar": "", "plural": f"{label}s", "plural_ar": "", "kind": "record", "line_of": "", "under": "", "stores": label, "epic": label}
+
+    def field(kind="text", **more):
+        return {"spec": {"type": kind, **more}, "shown": {"label": "X"}}
+    tables = {"city": table("City"), "car_kind": table("Car kind"), "team": table("Team")}
+    fields = {"city": {"name": field()}, "car_kind": {"seats": field("integer"), "team": field("reference", to="team")},
+              "team": {"code": field(), "authorized_cities": field(), "allowed_kinds": field(), "own_rules": field(), "state_history": field()}}
+    tables, fields = bb.polish({"flows": {}, "tables": tables, "fields": fields})
+    assert set(fields["team"]) == {"code", "own_rules"} and {"team_city", "team_car_kind"} <= set(fields)
+    assert next(iter(fields["car_kind"])) == "name"

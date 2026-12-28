@@ -36,7 +36,7 @@ OWN_FIELDS = re.compile(r"^(id|uuid|\w+_uuid|status|state|current_status|workflo
 KINDS = {"string": "text", "varchar": "text", "nvarchar": "text", "char": "text", "short_text": "text", "email": "text", "phone": "text", "url": "text", "longtext": "long_text", "memo": "long_text", "textarea": "long_text",
          "int": "integer", "number": "integer", "bigint": "integer", "float": "decimal", "double": "decimal", "money": "decimal", "currency": "decimal", "bool": "boolean", "yes_no": "boolean", "timestamp": "datetime",
          "date_time": "datetime", "datetime2": "datetime", "enum": "choice", "select": "choice", "list": "choice", "foreign_key": "reference", "fk": "reference", "link": "reference", "lookup": "reference"}
-COUNTED = re.compile(r"(\w+_)?(availability|overlap\w*|conflict)(_(status|flag|check|result))?$|(\w+_)?(document_|file_)?attachments?$")  # the application finds this out or keeps it itself
+COUNTED = re.compile(r"(\w+_)?(availability|overlap\w*|conflict)(_(status|flag|check|result))?$|(\w+_)?(document_|file_)?attachments?$|\w+_(history|records?|logs?)$")  # the application finds this out or keeps it itself
 CHOICES = re.compile(r"(\w+_)?(type|reason|purpose|kind|class|nationality|unit|currency|priority|severity|colou?r)$")  # a table with such a name is a list to choose from
 PLAIN = re.compile(r"(name|title|label|code|description|notes?|remarks?|is_active|active|sort_order|sequence)(_\w+)?$")  # the fields of a list to choose from
 ENTERS = re.compile(r"(maintain|create|register|record|add|enter|define|manage|assign)", re.I)
@@ -474,6 +474,11 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
                 meant = [t for t in ([plain] if plain in fields else [whole] if whole in fields else last.get(plain, [])) if t != n and not _under(t, n, tables)]
                 if len(meant) == 1:
                     x, spec = (y := link(n, meant[0], bool(spec.get("required")), x)), y["spec"]
+            if spec["type"] == "text" and not spec.get("values") and f == _many(f) and f != _one(f) and tables[n]["kind"] != "list":  # "authorized cities" as one text: these are cities to choose
+                one = _one(f)
+                meant = [t for t in fields if one == t or one.endswith(f"_{t}")] or [t for t in last.get(one.split("_")[-1], []) if tables[t]["kind"] != "line" and not tables[t].get("under")]
+                if len(meant) == 1 and meant[0] != n:
+                    x, spec = (y := link(n, meant[0], False, x)), y["spec"]
             if f"{plain}_name" == f and (plain == n or n.endswith(f"_{plain}")) and "name" not in fields[n]:
                 f = "name"
             f = re.sub(r"^(is_)?(active|enabled)(_flag|_value)?$", "is_active", f)
@@ -542,6 +547,10 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         fields[n] = {f: x for f, x in fields[n].items() if not (owner in design["flows"] and re.match(rf"({owner}_)?(reference|number)(_(number|no))?$", f))}
         if thing and not any(x["spec"].get("to") == thing for x in fields[n].values()):
             fields[n] = {**fields[n], thing: link(n, thing, True)}
+    chosen = {x["spec"]["to"] for f in fields.values() for x in f.values() if x["spec"]["type"] == "reference"}
+    for n, f in fields.items():  # what others choose needs something to choose by
+        if n in chosen and n not in design["flows"] and tables[n]["kind"] != "line" and not any(re.search(r"(^|_)(name|code|title|label|number)$", k) or x["spec"]["type"] in ("date", "datetime") for k, x in f.items()):
+            fields[n] = {"name": {"spec": {"type": "text", "length": 100, "required": True}, "shown": {"label": "Name", "label_ar": "الاسم"}}, **f}
     said = " ".join(str(x) for x in design.get("said", []))
     for n in list(fields):  # the driver of a trip stands in the trip or in its lines, not in both
         owner = tables[n]["line_of"]
@@ -826,6 +835,13 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             def fields_of(reply: str, n: str = n, stated: bool = stated, asked: set[str] = asked, linked: set[str] = linked, best: dict[str, Any] = best, listed_there: list[str] = listed_there) -> dict[str, Any]:
                 got = parse_fields(reply, n, tables, stated, asked, linked)
                 open_ = without_field([*rb._texts(rb._object(reply).get("named")), *listed_there], got, tables, fields)
+                owner = tables[n].get("under") or ""
+                again = [f for f, x in got.items() if f in fields.get(owner, {}) and x["spec"].get("to") != owner and f not in ("name", "notes", "remarks", "description", "is_active")]
+                if len(again) * 2 >= len(got) and len(again) > 2:  # the whole vehicle once more, in its maintenance
+                    got = {f: x for f, x in got.items() if f not in again}
+                    if not best:
+                        best.update(got=got, open=again)
+                    raise ValueError(f"{', '.join(again[:12])} are kept in {owner} and must not be repeated. Name only what is new for each {tables[n]['label']}: when it starts and ends, what kind it is, what was done or found")
                 if not best or len(open_) < len(best["open"]):
                     best.update(got=got, open=open_)
                 if open_:
