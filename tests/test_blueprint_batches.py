@@ -380,7 +380,7 @@ def test_places_papers_and_absences_of_a_worker():
 
     def field(kind="text", **more):
         return {"spec": {"type": kind, **more}, "shown": {"label": "X"}}
-    tables = {"city": table("City", epic="Places"), "worker": table("Worker"), "worker_permit": table("Permit", under="worker"), "visit": table("Visit", epic="Visits")}
+    tables = {"city": table("City", epic="Places"), "worker": table("Worker"), "worker_permit": table("Permit"), "visit": table("Visit", epic="Visits")}
     paper = {"permit_number": field(), "issue_date": field("date"), "expiry_date": field("date")}
     fields = {"city": {"name": field()}, "worker": {"name": field(), "phone": field(), "leave": field(), "duty_schedule": field("datetime"), **paper}, "worker_permit": {"worker": field("reference", to="worker"), "leave": field(), **paper},
               "visit": {"start_at": field("datetime"), "origin_city": field(required=True), "contact_name": field()}}
@@ -398,3 +398,9 @@ def test_what_the_request_chooses_is_linked_and_twins_are_seen():
     assert bb.chosen_there("visit", tables, epic, about) == ["purpose"] and bb.chosen_there("visit_stop", tables, epic, about) == []
     a, b = ({f: {"spec": {"type": "date"}} for f in x} for x in (("valid_from", "valid_to", "result"), ("valid_from", "valid_to", "result", "worker")))
     assert bb._alike(a, b) and not bb._alike(a, {"valid_from": a["valid_from"]})
+
+
+def test_a_short_name_means_the_only_table_that_ends_with_it():
+    tables = {n: {"label": n, "plural": f"{n}s", "epic": "Cars", "kind": "record", "under": "", "line_of": ""} for n in ("car_category", "skill_category")}
+    got = bb.parse_fields(json.dumps({"fields": [{"name": "code", "type": "text"}, {"name": "category_id", "type": "reference", "to": "category"}]}), "skill_category", tables, False)
+    assert got["category"]["spec"]["to"] == "car_category" and set(tables) == {"car_category", "skill_category"}

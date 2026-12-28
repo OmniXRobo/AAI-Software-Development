@@ -198,6 +198,8 @@ def parse_fields(text: str, table: str, tables: dict[str, Any], stated: bool, as
         to = _find(i.get("to"), tables) if i.get("to") else ""
         if kind == "reference" or raw.lower().endswith("_id"):
             to = to or _find(re.sub(r"_id$", "", raw.lower()), tables)
+            if not to and len(ends := [k for k in tables if k != table and k.endswith("_" + _one(_name(re.sub(r"_id$", "", str(i.get("to") or raw).lower()), "table")))]) == 1:
+                to = ends[0]  # "category" is the vehicle category, when there is no other
             if not to:
                 if BUILT_IN.match(_one(_name(i.get("to") or raw.lower().removesuffix("_id"), "table"))):  # an account: people of the application are user names
                     kind = "text"
@@ -277,6 +279,11 @@ def parse_fields(text: str, table: str, tables: dict[str, Any], stated: bool, as
 
 
 DATUM = re.compile(r"^`?([A-Za-z][\w ]{1,60}?)`?\s*(?:\([^)]*\))?:\s*(?:string|text|integer|int|number|decimal|float|boolean|bool|date|datetime|time|timestamp|enum|choice|list|array|map|reference|binary|file)\b", re.I)  # "plate_number: string, 20, mandatory"
+
+
+def _above(name: str, tables: dict[str, Any]) -> str:
+    """The table that a table belongs to: named by the model, or by its name in the same part of the request (worker_permit)."""
+    return tables[name].get("under") or max((t for t, x in tables.items() if name.startswith(f"{t}_") and x["epic"] == tables[name]["epic"]), key=len, default="")
 
 
 def _whose(field: str, tables: dict[str, Any], epic: str) -> str:
@@ -532,7 +539,7 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     for n in list(fields):  # "leave" and "duty schedule" as text beside a name: periods, which then block a booking
         away = {f: x for f, x in fields[n].items() if AWAY.match(f) and x["spec"]["type"] in ("text", "date", "datetime") and not x["spec"].get("values")}
         new = f"{n}_absence"[:30]
-        if away and tables[n].get("under") in fields:  # the absence of a worker, repeated in the licence of the worker
+        if away and _above(n, tables) in fields:  # the absence of a worker, repeated in the licence of the worker
             fields[n] = {f: x for f, x in fields[n].items() if f not in away} or fields[n]
             continue
         if away and n not in design["flows"] and tables[n]["kind"] == "record" and new not in fields and len(fields[n]) > len(away) + 1:
@@ -587,6 +594,12 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         fields[n] = {f: x for f, x in fields[n].items() if not (owner in design["flows"] and re.match(rf"({owner}_)?(reference|number)(_(number|no))?$", f))}
         if thing and not any(x["spec"].get("to") == thing for x in fields[n].values()):
             fields[n] = {**fields[n], thing: link(n, thing, True)}
+    for n in list(fields):  # of two tables with the same content each keeps what carries its name: "fitness status" is of the medical fitness
+        for m in list(fields):
+            if m != n and tables[m]["epic"] == tables[n]["epic"] and _alike(fields[n], fields[m]):
+                theirs = _stems(m.replace("_", " ")) - _stems(n.replace("_", " "))
+                left = {f: x for f, x in fields[n].items() if x["spec"]["type"] == "reference" or not _stems(f.replace("_", " ")) & theirs}
+                fields[n] = left if len(left) > 1 else fields[n]
     chosen = {x["spec"]["to"] for f in fields.values() for x in f.values() if x["spec"]["type"] == "reference"}
     for n, f in fields.items():  # what others choose needs something to choose by
         if n in chosen and n not in design["flows"] and tables[n]["kind"] != "line" and not any(re.search(r"(^|_)(name|code|title|label|number)$", k) or x["spec"]["type"] in ("date", "datetime") for k, x in f.items()):
@@ -751,7 +764,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             _merge(work, ask, untrusted)
             saved(tables=list(tables))
         for t in tables.values():
-            t["line_of"] = t["under"] = _find(t["line_of"], tables) if t["line_of"] else ""
+            t["line_of"] = _find(t["line_of"], tables) if t["line_of"] else ""
+            t["under"] = t["line_of"] or t.get("under", "")  # known already when a stopped task goes on
 
         whole = request + "\n" + "\n".join(_brief(a, 100000) for a in plan)
         about_design = {"project": {}, "entities": {n: {k: t[k] for k in ("label", "plural")} for n, t in tables.items()}, "data_model": {"entities": tables}}
@@ -876,7 +890,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             def fields_of(reply: str, n: str = n, stated: bool = stated, asked: set[str] = asked, linked: set[str] = linked, best: dict[str, Any] = best, listed_there: list[str] = listed_there) -> dict[str, Any]:
                 got = parse_fields(reply, n, tables, stated, asked, linked)
                 open_ = without_field([*rb._texts(rb._object(reply).get("named")), *listed_there], got, tables, fields)
-                owner = tables[n].get("under") or ""
+                owner = _above(n, tables)
                 again = [f for f, x in got.items() if f in fields.get(owner, {}) and x["spec"].get("to") != owner and f not in ("name", "notes", "remarks", "description", "is_active")]
                 if len(again) * 2 >= len(got) and len(again) > 2:  # the whole vehicle once more, in its maintenance
                     got = {f: x for f, x in got.items() if f not in again}
