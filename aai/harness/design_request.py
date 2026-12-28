@@ -125,6 +125,7 @@ PROMPT = (
     "add: screen, value (name of the new field or button), type (" + "|".join(TYPES) + "), after (name of the field before it), options (only for select)\n"
     "order: screen, labels (field names in the new order)\n"
     "kind: screen, value (form|list|details|approval|analytics)\n"
+    "languages: for a wish that the English pages and menu are only in English and the Arabic pages and menu only in Arabic\n"
     "impossible: only for a wish that fits none of the above, for example removing something, a logo, a new rule\n"
     "screen is an id from the list, or all. For new texts add translation: the same text in the other language (English/Arabic).\n"
     "Example request: Make it dark with red buttons. Rename trip-list to My trips and add a phone number after Name. Delete the date.\n"
@@ -133,6 +134,8 @@ PROMPT = (
     '{"quote":"add a phone number after Name","op":"add","screen":"trip-list","value":"Phone number","type":"tel","after":"Name","translation":"رقم الهاتف"},'
     '{"quote":"Delete the date","op":"impossible"}]}')
 PARTS = {"buttons": "accent", "button": "accent", "menu": "menu", "top bar": "header", "header": "header", "background": "page", "panels": "card", "panel": "card"}
+BOTH = re.compile(r"(?=.*(?:engl?ish|إنجليزي|انجليزي|إنكليزي))(?=.*(?:arabic|عربي))", re.I | re.S)
+ABOUT = re.compile(r"menu|pages?\b|screens?\b|language|قائمة|قوائم|القائمة|صفح|شاش|لغة|اللغ", re.I)
 SMALL = {"the", "a", "an", "and", "to", "of", "in", "on", "it", "is", "please", "make", "with", "i", "want", "for", "all", "be", "my", "should", "أريد", "في", "من", "على", "إلى", "و"}
 
 
@@ -151,11 +154,18 @@ def missed(request: str, changes: list[dict[str, Any]]) -> list[str]:
     return out
 
 
-def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[str, str]) -> dict[str, Any]:
-    """The request as changes of the look, of titles and of single screens. ``screens`` holds the approved pages by name."""
-    shown: dict[str, Any] = {n: {"title": heading(s), "fields": [f["label"] for f in fields(s)][:15]} for n, s in screens.items()}
+def separate(text: str) -> bool:
+    """Whether the text asks for pages or menus that keep English and Arabic apart."""
+    return bool(BOTH.search(text) and ABOUT.search(text))
+
+
+def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[str, Any]) -> dict[str, Any]:
+    """The request as changes of the look, of titles and of single screens. ``screens`` holds the approved pages by name, each as its source
+    or as {"title", "fields", "texts"}."""
+    known = {n: s if isinstance(s, dict) else {"title": heading(s), "fields": [f["label"] for f in fields(s)], "texts": texts(s)} for n, s in screens.items()}
+    shown: dict[str, Any] = {n: {"title": s["title"], "fields": s["fields"][:15]} for n, s in known.items()}
     if len(json.dumps(shown, ensure_ascii=False)) > 5000:
-        shown = {n: heading(s) for n, s in screens.items()}
+        shown = {n: s["title"] for n, s in known.items()}
     where = "\nScreens:\n" + wrap(json.dumps(shown, ensure_ascii=False)[:8000])
 
     def ask(text: str) -> list[dict[str, Any]]:
@@ -171,13 +181,17 @@ def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[
         except ValueError:
             pass
     look: dict[str, str] = {}
-    refused = [{"text": x[:200], "why": "not_understood"} for x in missed(request, changes)]
+    languages = separate(request)  # small models call this wish impossible or put it into other words
+    refused = [{"text": x[:200], "why": "not_understood"} for x in missed(request, changes) if not separate(x)]
     titles: dict[str, str] = {}
     spoken: dict[str, str] = {}
     pages: dict[str, dict[str, Any]] = {}
     for c in changes:
         op, value, quote = str(c.get("op") or "").strip().lower(), c.get("value"), clean(c.get("quote"), 200) or str(c.get("quote"))[:200]
         spoken.update(words({str(value): c.get("translation")}))
+        if op == "languages" or op in ("impossible", "") and separate(quote):
+            languages = True
+            continue
         if op == "impossible":
             refused.append({"text": quote, "why": "not_possible"})
             continue
@@ -188,12 +202,13 @@ def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[
             refused += [{"text": quote, "why": "not_understood"}] if bad else []
             continue
         name = str(c.get("screen") or "all").strip()
+        name = name if name in screens else name.removesuffix("-ar")
         if name != "all" and name not in screens:
             refused.append({"text": quote, "why": "unknown_screen"})
             continue
         # A change beside a named text belongs to the screens that have this text.
         near = c.get("old") if op == "label" else c.get("after") if op == "add" else None
-        on = [name] if name != "all" else [n for n in screens if near and any(same(str(near), x) for x in texts(screens[n]))] or list(screens)
+        on = [name] if name != "all" else [n for n in screens if near and any(same(str(near), x) for x in known[n]["texts"])] or list(screens)
         if op == "title" and clean(value) and len(on) == 1:
             titles[on[0]] = clean(value)
         elif op in ("label", "add", "order", "kind"):
@@ -209,7 +224,7 @@ def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[
                     page["layout"] = value
         else:
             refused.append({"text": quote, "why": "not_understood"})
-    return {"look": look, "titles": titles, "words": spoken, "refused": refused, "pages": pages}
+    return {"look": look, "titles": titles, "words": spoken, "refused": refused, "pages": pages, "languages": languages}
 
 
 def words(data: Any) -> dict[str, str]:

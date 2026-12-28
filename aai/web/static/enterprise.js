@@ -206,6 +206,11 @@
     const groupName = (g) => (g === "current" ? t("ds_original") : `${t("ds_draft")} #${g}`);
     const groups = [...new Set(data.screens.map((s) => s.group))];
     let selected = null, width = 1280, language = window.AAI.S.lang;
+    // A screen is one page with both languages, or an English page and its Arabic page (name-ar). It is one screen in the list either way.
+    const has = (g, n) => data.screens.find((s) => s.group === g && s.name === n);
+    const plain = (s) => (s.name.endsWith("-ar") && has(s.group, s.name.slice(0, -3)) ? s.name.slice(0, -3) : s.name);
+    const inLanguage = (s) => (language === "ar" && has(s.group, `${plain(s)}-ar`)) || has(s.group, plain(s));
+    const listed = (g) => data.screens.filter((s) => s.group === g && plain(s) === s.name);
 
     // ---- the preview, its size and what it is compared with
     const sizes = h("div", { class: "seg", role: "group", "aria-label": t("ds_size") }, [["ds_desktop", 1280], ["ds_tablet", 768], ["ds_mobile", 390]].map(([name, w]) =>
@@ -215,25 +220,29 @@
       if (!against.value) { compareBox.classList.add("hidden"); compare.src = "about:blank"; return; }
       compare.src = kind === "r:" ? url(selected, value) : url(data.screens[Number(value)]); compareBox.classList.remove("hidden"); } });
     const open = (format) => { if (selected) window.open(`${url(selected)}&format=${format}&width=${width}`, "_blank", "noopener"); };
-    const tools = h("div", { class: "row" }, sizes, against,
+    const tongues = h("div", { class: "seg", role: "group", "aria-label": t("ds_language"), testid: "studio-language" }, [["en", "English"], ["ar", "العربية"]].map(([code, name]) =>
+      h("button", { type: "button", lang: code, "data-code": code, onclick: () => { language = code; drawGallery(); if (selected) view(inLanguage(selected)); } }, name)));
+    const tools = h("div", { class: "row" }, tongues, sizes, against,
       h("button", { class: "btn", onclick: () => (frame.requestFullscreen ? frame.requestFullscreen().catch(() => open("preview")) : open("preview")) }, t("ds_full")),
       h("button", { class: "btn", onclick: () => open("html") }, `${t("rp_download")} HTML`), h("button", { class: "btn", onclick: () => open("png") }, `${t("rp_download")} PNG`));
     const view = (screen) => {
       selected = screen;
+      if (has(screen.group, `${plain(screen)}-ar`)) language = screen.name === plain(screen) ? "en" : "ar";
+      tongues.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.code === language)));
       frame.src = `${url(screen)}&format=interactive&language=${language}`;
       status.textContent = `${groupName(screen.group)} · ${screen.name} · ${screen.quality.length ? screen.quality.join(" · ") : t("ds_structure_ok")}`;
       against.replaceChildren(h("option", { value: "" }, t("ds_no_compare")), ...screen.versions.map((v) => h("option", { value: `r:${v}` }, `${label("version")} ${v.slice(0, 12)}`)),
         ...data.screens.map((s, i) => (s === screen ? null : h("option", { value: `s:${i}` }, `${groupName(s.group)} · ${s.name}`))).filter(Boolean));
       against.value = ""; compareBox.classList.add("hidden");
-      gallery.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.screen === screen.name)));
+      gallery.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.screen === plain(screen))));
     };
     const onPreviewMessage = (event) => {
       if (!document.contains(frame) && frame.dataset.shown) { window.removeEventListener("message", onPreviewMessage); return; }
       frame.dataset.shown = "1";
       if (event.source !== frame.contentWindow || event.origin !== "null" || !event.data || event.data.aaiPreview !== true || !selected) return;
-      if (event.data.type === "language" && ["en", "ar"].includes(event.data.value)) language = event.data.value;
+      if (event.data.type === "language" && ["en", "ar"].includes(event.data.value)) { language = event.data.value; tongues.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.code === language))); }
       if (event.data.type === "navigate") {
-        const next = data.screens.find((s) => s.group === selected.group && s.name === event.data.value);
+        const next = has(selected.group, event.data.value);
         if (next) view(next); else toast(t("ds_no_screen"), true);
       }
     };
@@ -247,10 +256,10 @@
     const fit = new ResizeObserver((list) => list.forEach(({ target }) => { target.firstChild.style.transform = `scale(${target.clientWidth / 1280})`; }));
     const drawGallery = () => {
       fit.disconnect();
-      gallery.replaceChildren(...data.screens.filter((s) => s.group === group.value && s.name.toLowerCase().includes(filter.value.toLowerCase())).map((s) => {
-        const thumb = h("div", { class: "thumb" }, h("iframe", { sandbox: "", loading: "lazy", tabindex: "-1", "aria-hidden": "true", title: s.name, src: url(s) }));
+      gallery.replaceChildren(...listed(group.value).filter((s) => s.name.toLowerCase().includes(filter.value.toLowerCase())).map((s) => {
+        const thumb = h("div", { class: "thumb" }, h("iframe", { sandbox: "", loading: "lazy", tabindex: "-1", "aria-hidden": "true", title: s.name, src: url(inLanguage(s)) }));
         fit.observe(thumb);
-        return h("button", { type: "button", "data-screen": s.name, "aria-pressed": String(s === selected), onclick: () => { view(s); tools.scrollIntoView({ block: "nearest" }); } }, thumb, s.name);
+        return h("button", { type: "button", "data-screen": s.name, "aria-pressed": String(!!selected && s.group === selected.group && s.name === plain(selected)), onclick: () => { view(inLanguage(s)); tools.scrollIntoView({ block: "nearest" }); } }, thumb, s.name);
       }));
     };
 
@@ -261,7 +270,8 @@
       h("div", { class: "notice" }, h("div", { class: "row" }, h("strong", {}, `${t("ds_draft")} #${p.task_id}`), pill(p.status), `${p.completed} / ${p.total} ${t("ds_screens")}`),
         h("progress", { max: p.total || 1, value: p.completed, "aria-label": `${t("ds_draft")} #${p.task_id}` }),
         h("p", { class: "muted small" }, [p.design_mode ? `${label("mode")}: ${label(p.design_mode.mode)}` : null, p.design_screen_started && p.completed < p.total ? p.design_screen_started.screen : null,
-          p.remaining_seconds_estimate === null ? null : words("ds_remaining", { n: Math.ceil(p.remaining_seconds_estimate / 60) })].filter(Boolean).join(" · ")),
+          p.design_words && !p.completed ? words("ds_words", { n: p.design_words.done, all: p.design_words.total }) : null,
+          !p.remaining_seconds_estimate ? null : words("ds_remaining", { n: Math.ceil(p.remaining_seconds_estimate / 60) })].filter(Boolean).join(" · ")),
         p.status === "failed" && p.design_incomplete ? h("p", { dir: "auto", testid: "studio-error" }, p.design_incomplete.error) : null,
         p.design_request ? wishes(p.design_request, p.status) : null)));
     const drawDocument = () => { documentBox.replaceChildren(); const d = (data.documents || []).find((x) => x.group === group.value); docStatus.textContent = t(d && d.valid ? "ds_doc_ok" : "ds_doc_missing"); };
@@ -269,15 +279,16 @@
       h("summary", {}, t("ds_document")), docStatus, h("p", {}, t("ds_not_approved")), documentBox);
     const create = can("task.create") ? h("button", { class: "btn primary", testid: "studio-redesign", disabled: !!data.active_design, onclick: () => guarded(async () => {
       const earlier = (data.progress || []).find((p) => String(p.task_id) === group.value && p.design_request);
-      const wish = await askChanges(pid, selected, earlier && { ...earlier.design_request, group: earlier.task_id });
+      const wish = await askChanges(pid, selected && plain(selected), earlier && { ...earlier.design_request, group: earlier.task_id });
       if (!wish) return;
       const task = await api("POST", "/api/tasks", { project_id: pid, agent_id: "ui_ux_design", title: "Enterprise UI/UX redesign",
         instructions: wish.text ? `Changes requested by the person (screens: ${wish.screen || "all"}):\n${wish.text}\n[end of changes]\n\n${REDESIGN}` : REDESIGN });
       toast(`${t("ds_draft")} #${task.id}: ${label(task.status)}`); route(); }) }, t("ds_create")) : null;
-    const choose = () => { drawGallery(); drawDocument(); drawProgress(); const first = data.screens.find((s) => s.group === group.value); if (first) view(first); };
+    const count = h("span", { class: "muted", testid: "studio-count" });
+    const choose = () => { drawGallery(); drawDocument(); drawProgress(); count.textContent = `${listed(group.value).length} ${t("ds_screens")}`; const first = listed(group.value)[0]; if (first) view(inLanguage(first)); };
     filter.addEventListener("input", drawGallery); group.addEventListener("change", choose);
     choose();
-    return h("div", { class: "card", testid: "design-studio" }, h("div", { class: "card-head" }, h("h3", {}, t("ds_title")), h("span", { class: "muted" }, `${data.screens.length} ${t("ds_screens")}`), h("span", { class: "spacer" }), create),
+    return h("div", { class: "card", testid: "design-studio" }, h("div", { class: "card-head" }, h("h3", {}, t("ds_title")), count, h("span", { class: "spacer" }), create),
       data.document_warning ? h("p", { class: "notice" }, t("ds_doc_warning")) : null, progress,
       data.screens.length ? [h("div", { class: "row" }, group, filter), gallery, h("h4", {}, t("ds_preview")), tools, status, h("div", { class: "studio-frames" }, h("div", {}, frame), compareBox), docPanel] : empty(t("ds_none")));
   }
@@ -288,7 +299,7 @@
     const list = (title, items, line, testid) => (items.length ? h("details", { open: items.length <= 8, testid }, h("summary", {}, `${title} (${items.length})`), h("ul", { class: "facts" }, items.map((d) => h("li", { dir: "auto" }, line(d))))) : null);
     return h("div", { testid: "studio-request" }, h("p", { dir: "auto" }, h("strong", {}, `${t("dr_asked")}: `), q.text, q.screens ? h("span", { class: "muted" }, ` (${q.screens.join(", ")})`) : null),
       over && !q.done.length ? h("p", { testid: "studio-nothing-done" }, t("dr_nothing")) : null,
-      list(t("dr_done"), q.done, (d) => `${where(d)}${t(`dr_${d.what}`)}: ${d.what === "layout" ? t(`dr_kind_${d.value}`) : ["theme", "menu_position", "spacing", "corners", "text_size"].includes(d.what) ? t(`dr_${d.value}`) : d.value}`, "studio-done"),
+      list(t("dr_done"), q.done, (d) => `${where(d)}${t(`dr_${d.what}`)}: ${d.what === "layout" ? t(`dr_kind_${d.value}`) : d.what === "languages" ? t("dr_separate") : ["theme", "menu_position", "spacing", "corners", "text_size"].includes(d.what) ? t(`dr_${d.value}`) : d.value}`, "studio-done"),
       list(t("dr_not_done"), q.refused, (d) => `${where(d)}${d.text} – ${t(`dr_why_${d.why}`)}`, "studio-not-done"));
   }
   /* Asks what the new draft should change. Gives {text, screen}, or null when the person goes back. */
@@ -298,7 +309,7 @@
       const text = h("textarea", { rows: 6, maxlength: 4000, dir: "auto", placeholder: t("dr_example"), testid: "redesign-changes" });
       if (earlier) text.value = earlier.text;
       const before = (earlier && earlier.screens && earlier.screens[0]) || "";
-      const only = h("select", { testid: "redesign-screens" }, h("option", { value: "" }, t("dr_all_screens")), [...new Set([screen && screen.name, before].filter(Boolean))].map((n) => h("option", { value: n }, `${t("dr_only")}: ${n}`)));
+      const only = h("select", { testid: "redesign-screens" }, h("option", { value: "" }, t("dr_all_screens")), [...new Set([screen, before].filter(Boolean))].map((n) => h("option", { value: n }, `${t("dr_only")}: ${n}`)));
       only.value = before;
       const missing = h("p", { class: "notice bad hidden", role: "alert", testid: "redesign-missing" }, t("dr_missing"));
       const el = dialog(t("dr_title"), h("form", { onsubmit: (e) => {

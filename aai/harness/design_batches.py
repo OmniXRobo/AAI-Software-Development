@@ -10,6 +10,7 @@ from ..security.redaction import redact_text
 from .loop import RunResult, untrusted
 from .qa_batches import _requirements_excerpt
 from .light_design import compose, repair_selectors, bilingual, choose_layout
+from . import design_pages as pairs
 from . import design_request as wishes
 
 def digest(s):
@@ -35,7 +36,9 @@ def eligible(task, ctx):
             and bool(existing_screens(ctx)))
 
 def progress(state, hooks):
-    n, total = len(state["completed"]), len(state["screens"])
+    # A screen is an English and an Arabic page: people count screens.
+    ids = {x for x in state["screens"] if not (x.endswith("-ar") and x[:-3] in state["screens"])}
+    n, total = len(ids & set(state["completed"])), len(ids)
     durations = [x["seconds"] for x in state["completed"].values()]
     eta = round(sum(durations)/len(durations)*(total-n)) if durations else None
     hooks.emit("design_progress", {"completed": n, "total": total, "percentage": round(100*n/total),
@@ -75,6 +78,13 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
             state = resume
         if not names:
             raise ValueError("No existing approved screens to redesign")
+        described = pairs.covered(ctx.policy.workspace, originals, chosen)
+        headings = {}
+        if not described:
+            originals, headings = pairs.single(originals)
+            names = list(originals)
+            chosen = chosen and list(dict.fromkeys(c if c in originals else c.removesuffix("-ar") for c in chosen))
+            state["screens"] = names
         folder = design_paths(ctx.policy.workspace, ctx.task_id, True)
         story_ids = {str(s["id"]) for s in stories}
         # Verify checkpointed files still exist and match their recorded content.
@@ -88,23 +98,36 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
         if asked and "request" not in state:
             state["request"] = {"text": asked, "screens": chosen, "done": [], "refused": []}
             tell(state, hooks)
-        wanted = [n for n in names if chosen is None or n in chosen] if asked else []
+        pages = pairs.described(described) or {n: originals[n] for n in names}
+        wanted = [n for n in pages if chosen is None or n in chosen or n + "-ar" in chosen] if asked else []
         if asked and not wanted:
             raise ValueError("None of the chosen screens is among the approved screens")
         if asked and "understood" not in state:
             try:
-                state["understood"] = wishes.understand(runner.gateway, agent, untrusted, asked, {n: originals[n] for n in wanted})
+                state["understood"] = wishes.understand(runner.gateway, agent, untrusted, asked, {n: pages[n] for n in wanted})
             except ValueError as e:
                 raise ValueError(f"The local model could not read the requested changes, so no draft was made: {e}") from None
             seen = state["understood"]
             state["request"]["done"] += [{"what": k, "value": v} for k, v in seen["look"].items()] + [{"what": "title_new", "value": v, "screen": k} for k, v in seen["titles"].items()]
+            if seen.get("languages") and not described:
+                seen["refused"].append({"text": "English pages only in English, Arabic pages only in Arabic", "why": "not_possible"})
             state["request"]["refused"] += seen["refused"]
+            state["told"] = {k: list(state["request"][k]) for k in ("done", "refused")}
+            if not (seen["look"] or seen["titles"] or seen["pages"] or seen.get("languages") and described):
+                del state["understood"]  # hours of work on a draft without any change help nobody; a retry asks the model again
+                tell(state, hooks)
+                raise ValueError("None of the requested changes was understood, so no draft was made. Write short, separate wishes that name what should change, for example: "
+                                 "green buttons; menu at the top; call the first screen Driver home")
             hooks.checkpoint(state["step"], state)
             tell(state, hooks)
         understood = state.get("understood") or {"look": {}, "titles": {}, "words": {}, "pages": {}}
         titles = understood["titles"]
+        if described and set(names) - set(state["completed"]):
+            hooks.emit("design_mode", {"mode": "saved-descriptions", "model_calls_per_screen": "0"})
+            if stop := pairs.redraw(runner, agent, ctx, hooks, state, described, originals, chosen, tell, progress, untrusted):
+                return RunResult("paused" if stop == "pause" else "cancelled", stop, state["step"], state=state)
         lightweight = True  # unified structured renderer on all hardware
-        hooks.emit("design_mode", {"mode":"compact-llm-components" if lightweight else "full-llm", "model_calls_per_screen":"1 (local fallback on failure)" if lightweight else "1-2"})
+        if not described: hooks.emit("design_mode", {"mode":"compact-llm-components" if lightweight else "full-llm", "model_calls_per_screen":"1 (local fallback on failure)" if lightweight else "1-2"})
         window = int((runner.gateway.model_for(agent.model_purpose) or {}).get("context_window",8192))
         output_budget = min(4096, max(1024, window//3))
         from . import design_engine as engine
@@ -136,7 +159,7 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
                 hooks.emit("design_cache",{"screen":name,"hit":False})
                 changed,other_layout,done,refused=old,None,[],[]
                 if name in titles: changed=wishes.retitle(changed,titles[name])
-                titled,translations=changed,dict(understood["words"])
+                titled,translations=changed,{**headings,**understood["words"]}
                 if name in understood["pages"]:
                     changed,other_layout,done,refused=wishes.change_screen(changed,understood["pages"][name])
                 layout=choose_layout(name,other_layout or 'form')
