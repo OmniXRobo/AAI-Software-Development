@@ -626,6 +626,7 @@ class PipelineEngine(FullAuto, Generation):
             self._revive_retried()
         except Exception:  # noqa: BLE001 - never stop the loop
             traceback.print_exc()
+        self._old_limits()
         for r in self.db.query("SELECT DISTINCT p.id FROM pipelines p WHERE p.status IN ('running','waiting')"
                                " OR (p.status='needs_attention' AND EXISTS (SELECT 1 FROM pipeline_stages s"
                                " JOIN tasks t ON s.task_id=t.id WHERE s.pipeline_id=p.id AND s.key IN ('test_design','ui_ux','development')"
@@ -865,7 +866,7 @@ class PipelineEngine(FullAuto, Generation):
             return (f"The development plan {ARTIFACTS['dev_plan']} has {len(plan)} item(s); the user stories have"
                     f" {need} epics, so plan at least one item per epic (module or screen) and build them all.")
         open_items = [f"{i.get('id')} {i.get('title')}" for i in plan
-                      if isinstance(i, dict) and i.get("status") != "done"]
+                      if isinstance(i, dict) and i.get("status") not in ("done", "later")]
         if open_items:
             return (f"{len(open_items)} plan item(s) are not done: {'; '.join(open_items[:8])}. Build them (and mark"
                     " them done in the plan) before finishing.")
@@ -1149,7 +1150,7 @@ class PipelineEngine(FullAuto, Generation):
                              " what fails, then call finish.")
                 else:
                     # Not "every item is done" when some are blocked (found on the intranet PC, #27).
-                    left = [f"{i.get('id')} ({i.get('status')})" for i in self._plan_items(p) if i.get("status") != "done"]
+                    left = [f"{i.get('id')} ({i.get('status')})" for i in self._plan_items(p) if i.get("status") not in ("done", "later")]
                     text += ("\n\nTHIS TASK: these plan items are not done: " + ", ".join(left[:12]) + ". Build them,"
                              " mark each one done in docs/aai/dev_plan.json, make the whole test suite pass, then call"
                              " finish.")
@@ -1319,7 +1320,7 @@ class PipelineEngine(FullAuto, Generation):
                                    " accept the claim: " + "; ".join(f["message"] for f in bad)[:400])
                     p["context"]["false_claims"] = p["context"].get("false_claims", 0) + 1
                     self._save_ctx(p["id"], p["context"])
-            open_items = [i for i in self._plan_items(p) if i.get("status") != "done"]
+            open_items = [i for i in self._plan_items(p) if i.get("status") not in ("done", "later")]
             finished = task["status"] == "succeeded" and not open_items and self._plan_problem(p) is None
             focus = ev.get("focus")
             moved_on = False

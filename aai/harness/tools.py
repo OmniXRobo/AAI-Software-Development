@@ -198,6 +198,24 @@ def _list_files(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     return ToolResult(True, "\n".join(out), {"count": len(out)})
 
 
+def _read_large(p: Path, args: dict[str, Any]) -> ToolResult:
+    """A part of a file that is too large to be read as a whole, line by line. The answer stays small, also when one line is very long."""
+    if "start_line" not in args and "end_line" not in args:
+        return ToolResult(False, "File larger than 2 MB; read a line range (start_line, end_line).")
+    start = max(1, int(args.get("start_line", 1)))
+    end, room, out, total = int(args.get("end_line", start + 399)), 200_000, [], 0
+    with p.open(encoding="utf-8", errors="replace") as f:
+        for total, line in enumerate(f, 1):  # noqa: B007 - the last number is the number of lines
+            if start <= total <= end and room > 0:
+                text = line.rstrip("\r\n")
+                out.append(f"{total:>5}| {text[:room]}" + ("..." if len(text) > room else ""))
+                room -= len(text) + 8
+    if not out:
+        return ToolResult(False, f"The file has {total} lines; there is no line {start}.")
+    last = start + len(out) - 1
+    return ToolResult(True, "\n".join(out) + (f"\n... ({total - last} more lines)" if last < total else ""), {"lines": total})
+
+
 def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     p = ctx.policy.resolve(args["path"])
     if ctx.services.get("source_only_generation"):
@@ -209,7 +227,7 @@ def _read_file(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         return ToolResult(False, f"File not found: {args['path']}" + (
             ". A file with this name is at: " + ", ".join(same[:5]) + " (read that path)" if same else ""))
     if p.stat().st_size > 2_000_000:
-        return ToolResult(False, "File larger than 2 MB; read a line range.")
+        return _read_large(p, args)
     lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
     start = max(1, int(args.get("start_line", 1)))
     end = min(len(lines), int(args.get("end_line", start + 399)))

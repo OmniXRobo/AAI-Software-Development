@@ -195,3 +195,52 @@ def test_real_application_from_the_idea_to_the_test_server(factory, fake_server,
             assert "Bearer" not in logs and "password=" not in logs.lower()
     finally:
         local_deploy.stop(ws / ".aai_deploy/test/server.json")
+
+
+def test_a_delivery_that_an_old_limit_sent_to_an_agent_comes_back_to_the_generator(factory, fake_server, env, without_builds, monkeypatch):  # noqa: F811
+    """An earlier version refused more than 5,000 acceptance criteria, so an agent began the application by hand."""
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    ready = P._blueprint_state
+    monkeypatch.setattr(P, "_blueprint_state", lambda *a: ("impossible", "acceptance_criteria: must have 0 to 5000 entries.", None), raising=False)
+    monkeypatch.setattr(P, "_generator_again", lambda *a: "no", raising=False)
+    p = P.start(project_id=pid, request="A visa processing system, made with C#.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    for _ in range(4):
+        drive(f)
+    ws, tech = f.orchestrator.workspace(pid), P.get(p)["context"]["technology"]
+    assert tech["generator"] is None and "5000" in tech["not_generated"]
+    old = stage(f, p, "development")["task_id"]
+    assert old and (ws / "frontend/src/sms.ts").is_file()
+    (ws / "notes of a person").mkdir()
+    # A new agent task waits when the new version of AAI starts.
+    f.db.execute("UPDATE pipeline_stages SET status='running' WHERE pipeline_id=? AND key='development'", (p,))
+    f.db.execute("UPDATE pipeline_stages SET status='pending' WHERE pipeline_id=? AND seq > (SELECT seq FROM pipeline_stages WHERE pipeline_id=? AND key='development')", (p, p))
+    f.db.execute("UPDATE tasks SET status='queued' WHERE id=?", (old,))
+    f.db.execute("UPDATE pipelines SET status='running' WHERE id=?", (p,))
+    monkeypatch.setattr(P, "_blueprint_state", ready, raising=False)
+    monkeypatch.delattr(P, "_generator_again")
+    drive(f)
+    assert f.orchestrator.task(old)["status"] == "cancelled"
+    ctx, dev = P.get(p)["context"], stage(f, p, "development")
+    assert ctx["technology"]["generator"] == "aspnet" and "not_generated" not in ctx["technology"]
+    assert dev["status"] == "succeeded" and dev["task_id"] is None, dev["message"]
+    assert output.record(ws)["stack"] == "aspnet" and (ws / "notes of a person").is_dir()
+    aside = ctx["generator_again"]["set_aside"]
+    assert "frontend" in aside and "docs" not in aside and "notes of a person" not in aside
+    assert len(list((ws / generation.ASIDE).glob("*/frontend/src/sms.ts"))) == 1 and not (ws / "frontend/src/sms.ts").exists()
+    assert stage(f, p, "requirements")["status"] == "succeeded" and ctx["history"][-1]["from"] == "engineering_model"
+
+
+def test_more_open_stories_than_an_agent_can_build_do_not_hold_up_the_application(factory, fake_server, env, without_builds, monkeypatch):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    monkeypatch.setattr("aai.pipeline.blueprints.MANY", 0)
+    fake_server.replies = model = Agents([*STORIES, SMS])
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A visa processing system, made with PHP.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    drive(f)
+    dev = stage(f, p, "development")
+    assert dev["status"] == "succeeded" and "1 stories may need more" in dev["message"], dev["message"]
+    assert "Build the application" not in model.seen

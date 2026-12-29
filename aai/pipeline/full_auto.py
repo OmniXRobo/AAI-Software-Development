@@ -242,9 +242,9 @@ class FullAuto:
         if "proposals" not in ev:
             have = {"rules": bool(k.rules(pid)), "data_model": bool(k.models.versions(pid, "data_model")),
                     "workflow": bool(k.models.versions(pid, "workflow"))}
-            if k.models.versions(pid, "blueprint", blueprints.KEY):  # a design that is written already holds all three
+            if blueprints.versions(k, pid):  # a design that is written already holds all three
                 have = dict.fromkeys(have, True)
-            elif self._designs(p) and not any(have.values()):
+            elif not have["data_model"] and not have["workflow"] and not k.runnable_rules(pid, drafts=True) and self._designs(p):  # rules in words only are read with the documents
                 have = dict.fromkeys(have, True)
                 tasks["design"] = self.orch.create_task(
                     project_id=pid, title="Write the detailed design: tables, fields, workflows and checks", agent_id="data_matrix", created_by=f"pipeline:{p['id']}", requires_approval=False,
@@ -264,7 +264,7 @@ class FullAuto:
             return None
 
         def written(kind: str) -> bool:
-            return bool(k.rules(pid) if kind == "rules" else k.models.versions(pid, "blueprint" if kind == "design" else kind))
+            return bool(k.rules(pid) if kind == "rules" else blueprints.versions(k, pid) if kind == "design" else k.models.versions(pid, kind))
         return [f"{kind.replace('_', ' ')} (task #{t['id']}: {str(t.get('error') or (t.get('result') or {}).get('summary') or t['status'])[:160]})"
                 for kind, t in states.items() if not written(kind)]
 

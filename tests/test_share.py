@@ -318,3 +318,12 @@ def test_the_page_of_the_api(world):
         assert c.get(f"/api/projects/{a}/share").status_code == 200 and c.get(f"/api/projects/{b}/share").status_code == 403
     assert {"share.start", "share.stop", "share.file", "share.send"} <= {r["action"] for r in f.audit.list(limit=100)}
     assert not re.search(KEY, json.dumps(f.audit.list(limit=100)))
+
+
+def test_large_documents_are_shared_and_the_folder_of_a_person_is_not_named(factory, tmp_path):
+    copy = share_mod.Copy(factory.db, {"id": 1, "name": "X"}, tmp_path, secrets=[], home=tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/stories.json").write_text('"a story",\n' * 400_000, encoding="utf-8")
+    assert copy._file("docs/stories.json", tmp_path / "docs/stories.json", tmp_path.resolve())[0] == ""
+    for text in (r"C:\Users\mary.k\AppData\x.cs", r"C:\\Users\\mary.k\\AppData\\x.cs", "D:/Users/mary.k/x.cs"):
+        assert "mary" not in copy.clean(text) and "<HOME>" in copy.clean(text), text

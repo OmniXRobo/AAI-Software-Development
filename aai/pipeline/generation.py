@@ -7,14 +7,19 @@ the agent writes the whole application as before, with the same technology, and 
 from __future__ import annotations
 
 import json
+import logging
+import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .. import generators
 from ..engineering import blueprint
 from ..generators import output, stacks
+from ..storage.db import now_iso
 from . import blueprints
 
+log = logging.getLogger(__name__)
 STACK_OF = {"php": "laravel", "java": "spring", "dotnet": "aspnet"}
 # What a generated application is. Another choice needs the development agent.
 FITS: dict[str, dict[str, tuple[str, ...]]] = {
@@ -26,6 +31,10 @@ FITS: dict[str, dict[str, tuple[str, ...]]] = {
     "authentication": dict.fromkeys(stacks.STACKS, ("Application accounts (hashed passwords)",)),
 }
 OWN_INTEGRATION = ("REST API with OpenAPI documentation", "No external integration", "File exchange (CSV / XML)")  # CSV is in every table
+
+# Why an application could not be generated although nothing was wrong with it: a limit of an earlier version of AAI.
+OLD_LIMIT = re.compile(r"must have \d+ to \d+ entries|The model is too large")
+ASIDE = ".aai/earlier_application"  # what the development agent had begun by hand
 
 INSTRUCTIONS = (
     "The application exists already: AAI made it from the approved blueprint (.aai/blueprint.json) with {technology_label}, and it builds, starts and has tests."
@@ -81,6 +90,75 @@ class Generation:
         self._save_ctx(p["id"], p["context"])
         self.audit.record(actor="pipeline", actor_type="system", action="pipeline.without_generator", project_id=p["project_id"], target=f"pipeline:{p['id']}",
                           details={"reason": reason[:500]})
+
+    def _old_limits(self) -> None:
+        """Deliveries that an earlier version could not generate go back to the design. One that stopped goes on by itself only in Full Auto."""
+        for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','needs_attention') AND context LIKE '%\"not_generated\"%'"):
+            try:
+                with self._lock:
+                    p = self.get(r["id"])
+                    stage = next((s for s in p["stages"] if s["key"] == "development"), None)
+                    if stage and stage["status"] not in ("succeeded", "skipped") and (p["status"] == "running" or self._autopilot(p)):
+                        self._generator_again(p, stage)
+            except Exception:  # noqa: BLE001 - never stop the loop
+                log.exception("Delivery %s could not go back to the generator", r["id"])
+
+    def _generator_again(self, p: dict[str, Any], stage: dict[str, Any]) -> str:
+        """An earlier version of AAI refused a large project, so an agent began to write the application by hand. This version can make
+        it: the delivery goes back to the design once. ``no``, ``waits`` (the agent stops first) or ``back``."""
+        tech = p["context"].get("technology") or {}
+        stack = chosen(str(tech.get("id")), tech.get("details") or {})
+        if tech.get("generator") or not stack or not OLD_LIMIT.search(str(tech.get("not_generated") or "")) or p["context"].get("generator_again"):
+            return "no"
+        own = [t["id"] for t in self.db.query("SELECT id FROM tasks WHERE project_id=? AND created_by=? AND agent_id IN ('autonomous_coding','technical_recovery')",
+                                              (p["project_id"], f"pipeline:{p['id']}"))]
+        if stage.get("task_id"):
+            state = self.orch.task(stage["task_id"])["status"]
+            if state in ("queued", "running", "paused", "pause_requested", "waiting_approval"):
+                self.orch.control(stage["task_id"], "cancel", f"pipeline:{p['id']}")
+                state = self.orch.task(stage["task_id"])["status"]
+            if state == "cancel_requested":  # its last step ends first, so that no file is in use
+                self._set_stage(stage["id"], "running", message=f"This version of AAI can make the application of this project. Task #{stage['task_id']} stops, then the design is made.")
+                return "waits"
+        ws, store, point = self._workspace(p), self.orch.services.get("checkpoints"), None
+        if store is not None:
+            point = store.create(p["project_id"], label="Before the application is generated", actor="pipeline")
+        moved = self._set_aside(ws, own)
+        why = tech.pop("not_generated")
+        tech.update(generator=stack, verify=stacks.commands(stack), label=f"{stacks.STACKS[stack].language}, {stacks.STACKS[stack].framework}, React + TypeScript")
+        p["context"]["generator_again"] = {"at": now_iso(), "because": why, "checkpoint": point, "set_aside": moved}
+        for key in ("items", "fix_notes", "false_claims", "set_aside", "recovery"):
+            p["context"].pop(key, None)  # about the code that was written by hand
+        (p["context"].get("prefer_model") or {}).pop("development", None)
+        p["context"]["fix_cycles"] = 0
+        self._save_ctx(p["id"], p["context"])
+        self.audit.record(actor="pipeline", actor_type="system", action="pipeline.generator_again", project_id=p["project_id"], target=f"pipeline:{p['id']}", details=p["context"]["generator_again"])
+        self._restart(p["id"], "engineering_model", actor="AAI", reason=f"This version of AAI can make the application. An earlier one could not: {why[:200]}")
+        return "back"
+
+    def _set_aside(self, ws: Path, tasks: list[int]) -> list[str]:
+        """The folders and files that the development agent began by hand go to a folder of their own; nothing is deleted. Only what its
+        tasks wrote or named in a command counts, never the documents."""
+        words = ""
+        for tid in tasks:
+            for e in self.orch.events(tid):
+                if e["kind"] in ("action", "observation") and (e.get("data") or {}).get("tool") in ("write_file", "edit_file", "run_command"):
+                    words += "\n" + json.dumps(e["data"].get("args") or {}, ensure_ascii=False)
+        moved, place = [], ws / ASIDE / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        for path in sorted(ws.iterdir()):
+            if path.name.startswith(".") or path.name == "docs" or path.is_symlink() or not re.search(rf"(?<![\w.-]){re.escape(path.name)}(?![\w-])", words):
+                continue
+            try:
+                place.mkdir(parents=True, exist_ok=True)
+                path.rename(place / path.name)
+                moved.append(path.name)
+            except OSError:  # in use by another program: it stays, and the generated application is written beside it
+                continue
+        plan = ws / "docs/aai/dev_plan.json"
+        if plan.is_file():
+            place.mkdir(parents=True, exist_ok=True)
+            plan.replace(place / plan.name)
+        return moved
 
     def _blueprint_state(self, p: dict[str, Any], stack: str, auto: dict[str, Any] | None) -> tuple[str, str, dict[str, Any] | None]:
         """``ready`` with the version, ``waiting`` for a person, or ``impossible``; and why."""
@@ -139,7 +217,10 @@ class Generation:
             self._block_on_prerequisites(p, {**stage, "evidence": {**(stage["evidence"] or {}), "generated": facts}}, tools["missing"],
                                          prereq_gate.guidance(tools["missing"], tools["auto_install"]))
             return False
-        todo = [i for i in self._plan_items(p) if i.get("status") != "done"]
+        items = self._plan_items(p)
+        todo = [i for i in items if i.get("status") not in ("done", "later")]
+        later = [i for i in items if i.get("status") == "later"]
+        facts["later"] = len(later)
         notes = [n for n in self._open_notes(p) if n.get("stage") not in ("development", None)]
         if todo or notes or ctx.get("change_requests"):
             ctx["generated"] = facts
@@ -147,8 +228,9 @@ class Generation:
         ctx["generated"] = facts
         self._save_ctx(p["id"], ctx)
         self._set_stage(stage["id"], "succeeded", evidence={"generated": facts},
-                        message=f"AAI made the application from blueprint version {version['version']}: {len(files)} files, {facts['framework']}. Every story is answered by the blueprint, so no"
-                                " agent had to write code. The next step builds, starts and checks it.")
+                        message=f"AAI made the application from blueprint version {version['version']}: {len(files)} files, {facts['framework']}. "
+                                + (f"{len(later)} stories may need more than the blueprint holds. They are in the plan as \"left for a person\": when the application is built, ask for what is missing"
+                                   " with a change request." if later else "Every story is answered by the blueprint, so no agent had to write code.") + " The next step builds, starts and checks it.")
         return True
 
     def _model_with_generator(self, p: dict[str, Any], stage: dict[str, Any], stack: str, auto: dict[str, Any] | None, default: list[list[str]]) -> tuple[bool, str]:

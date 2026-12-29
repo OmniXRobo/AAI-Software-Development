@@ -8,7 +8,9 @@ that would make the blueprint wrong is left out, and every addition is named, so
 from __future__ import annotations
 
 import copy
+import pickle  # nosec B403 - only copies objects of this process
 import re
+from functools import lru_cache
 from typing import Any, Callable
 
 from ..engineering import blueprint, form_review
@@ -30,6 +32,7 @@ KEEPER = re.compile(r"manager|human.?resources|\bhr\b", re.I)  # who keeps the p
 MAX_REPORTS, MAX_ALERTS = 80, 45
 
 
+@lru_cache(maxsize=20000)
 def _singular(text: str) -> str:
     return " " + " ".join(w[:-3] + "y" if w.endswith("ies") else w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in re.findall(r"[^\W_]+", text.lower())) + " "
 
@@ -110,7 +113,7 @@ class Design:
 
     # --- writing ---
     def add(self, note: str, change: Callable[[dict[str, Any]], None]) -> bool:
-        new = copy.deepcopy(self.bp)
+        new = pickle.loads(pickle.dumps(self.bp, -1))  # nosec B301 - a copy, many times faster than deepcopy with 170 tables
         change(new)
         if wrong := blueprint.problems(new):
             self.left_out.append(f"{note}: {wrong[0]}")
@@ -627,6 +630,8 @@ def reports(d: Design) -> None:
         if d.is_list(n) or d.above(n) and not d.flow(n)["states"]:
             continue
         columns = [f for f, s in d.spec(n).items() if d.bp["fields"].get(n, {}).get(f, {}).get("format") != "multiline"][:8]
+        if not columns:
+            continue
         add(f"list_{n}", f"{d.label(n)} register", f"سجل {d.plural(n, True)}", n, chart="list", columns=columns, sort=columns[0], **({"period": timed[n][0]} if n in timed else {}))
     for h in holders(d):
         add(f"use_{h['resource']}", f"Use of {d.plural(h['resource'])}", f"استخدام {d.plural(h['resource'], True)}", h["table"], group_by=h["field"], chart="table", every=[],
@@ -723,15 +728,72 @@ def administration(d: Design) -> None:
         d.add("Administrators change the settings", lambda bp: bp.update(settings_access={"read": admins, "change": admins, "confirm": admins}))
 
 
+PAPERS = re.compile(r"licen[cs]e|permit|medical|certificate|qualification|inspection|insurance|document")
+ABSENT = re.compile(r"leave|sick|block|absence|vacation|training|_stop$|closure|work_order|repair")
+
+
+def stated_use(d: Design) -> None:
+    """For a design that the documents describe table by table. The nurse and the car of a visit (visit_nurse, visit_car) are not used
+    twice at one time, are in a state in which they may be used, have valid papers and are not absent. Other tables that name a nurse
+    are no use of the nurse, so nothing is added there."""
+    for owner in d.tables:
+        when = booked_period(d, owner)
+        if not when or not d.flow(owner)["states"] or d.above(owner):
+            continue
+        flow, steps = d.flow(owner), _before_start(d, owner)
+        for r in d.tables:
+            n = f"{owner}_{r}"
+            f = next(iter(d.refs(n, r)), "") if n in d.tables else ""
+            link = d.above(n) if f else ""
+            if not link or d.spec(n)[link]["to"] != owner or d.is_list(r):
+                continue
+            what, what_ar = d.label(r), d.label(r, ar=True)
+            gap = d.setting(f"{r}_gap"[:30], f"Minutes between two uses: {what}", f"الدقائق بين استخدامين: {what_ar}", 0, 0, 2880)
+            d.option(f"{what}: never used twice at the same time ({d.label(n)})", n, "bookings", [{
+                "resource": f, "from": when[0], "to": when[1], "gap_setting": gap, "period_of": link, "draft_states": [flow["initial"]],
+                **({"free_states": free} if (free := [s for s in flow["states"] if FREE.search(s) or s == "deleted"]) else {})}])
+            at = {"above_steps": steps, "above": link} if steps else {}
+
+            def check(key: str, note: str, more: dict[str, Any], text: str, text_ar: str) -> None:
+                d.option(f"{d.label(n)}: {note}", n, "checks", [{"key": key[:30], **more, **at, "message": text, "message_ar": text_ar}])  # noqa: B023
+            if good := [s for s in d.flow(r)["states"] if GOOD.match(s)]:
+                check(f"{r}_usable", f"only a {what} that may be used ({', '.join(good)})", {"table": r, "match": {"id": f}, "where": [{"field": "sys_state", "op": "in", "value": good}]},
+                      f"{what} {{{f}}} may not be used at present.", f"{what_ar} {{{f}}} غير متاح للاستخدام حالياً.")
+            start, end = f"{link}.{when[0]}", f"{link}.{when[1]}"
+            for c in d.tables:
+                mine = next(iter(d.refs(c, r)), "")
+                if not mine or c == n or d.spec(c).get(owner):
+                    continue
+                name, name_ar, spec = d.label(c), d.label(c, ar=True), d.spec(c)
+                until = next((x for x, s in spec.items() if s["type"] == "date" and (EXPIRY.search(x) or x == "valid_until")), "")
+                if ABSENT.search(c):
+                    pair = next((x for x in periods(spec) if not re.search("actual|real|expected", x[0])), None) or next(((a, b) for a in spec for b in spec if a == "start_at" and b == "return_at"), None)
+                    if not pair:
+                        continue
+                    states = list(d.flow(c)["states"])
+                    counts = [s for s in states if re.search("approved|in_force|active", s)] or [s for s in states if not FREE.search(s) and not re.search(r"^(refus|clos|ended|done|releas)", s)]
+                    check(f"{r}_{c.removeprefix(f'{r}_')}", f"not during a {name}", {"table": c, "match": {mine: f}, "valid_from": pair[0], "valid_to": pair[1], "from": end, "to": start, "at_most": 0,
+                                                                                    **({"where": [{"field": "sys_state", "op": "in", "value": counts}]} if counts else {})},
+                          f"{what} {{{f}}} is not available: {name}.", f"{what_ar} {{{f}}} غير متاح: {name_ar}.")
+                elif until and PAPERS.search(c):
+                    # A certificate for a kind of work must be the one that the visit needs.
+                    fits = [{"field": x, "op": "=", "path": f"{link}.{y}"} for x, s in spec.items() for y, z in d.spec(owner).items()
+                            if s["type"] == z["type"] == "reference" and s["to"] == z["to"] and s["to"] != r and s.get("required") and z.get("required")]
+                    check(f"{c}_valid", f"the {what} needs a valid {name}{' that fits' if fits else ''}", {"table": c, "match": {mine: f}, "valid_to": until, "from": start, "to": end, **({"where": fits} if fits else {})},
+                          f"{what} {{{f}}} has no valid {name} for this time.", f"لا يوجد لـ{what_ar} {{{f}}} {name_ar} صالح لهذا الوقت.")
+
+
+STATED = (names_and_forms, times_in_order, stated_use, steps, messages, alerts, reports, files_and_copies, assistant, manual, administration)
 PATTERNS = (papers, names_and_forms, times_in_order, lines_in_time, decisions, bookings, fitness, keepers, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
 
 
-def complete(bp: dict[str, Any], text: str, lists: set[str] | None = None) -> tuple[dict[str, Any], list[str], list[str]]:
-    """(the blueprint with everything that could be added, what was added, what did not fit and why). The given one stays as it is."""
+def complete(bp: dict[str, Any], text: str, lists: set[str] | None = None, stated: bool = False) -> tuple[dict[str, Any], list[str], list[str]]:
+    """(the blueprint with everything that could be added, what was added, what did not fit and why). The given one stays as it is.
+    ``stated``: the documents describe the tables themselves, so only what follows surely from them is added."""
     if blueprint.problems(bp):
         return bp, [], []
     d = Design(bp, text, lists)
-    for pattern in PATTERNS:
+    for pattern in STATED if stated else PATTERNS:
         pattern(d)
     for part in ("entities", "fields", "screens", "settings", "workflows", "business_rules", "reports", "alerts", "notifications", "dashboards", "manual"):
         if not d.bp[part]:
