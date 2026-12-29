@@ -212,7 +212,10 @@ def test_a_delivery_that_an_old_limit_sent_to_an_agent_comes_back_to_the_generat
     ws, tech = f.orchestrator.workspace(pid), P.get(p)["context"]["technology"]
     assert tech["generator"] is None and "5000" in tech["not_generated"]
     old = stage(f, p, "development")["task_id"]
-    assert old and (ws / "frontend/src/sms.ts").is_file()
+    assert old
+    f.orchestrator.add_event(old, "action", {"tool": "write_file", "args": {"path": "frontend/src/sms.ts"}})
+    (ws / "frontend/src").mkdir(parents=True, exist_ok=True)  # without the .NET tools the agent stops before it writes
+    (ws / "frontend/src/sms.ts").write_text("export {}\n", encoding="utf-8")
     (ws / "notes of a person").mkdir()
     # A new agent task waits when the new version of AAI starts.
     f.db.execute("UPDATE pipeline_stages SET status='running' WHERE pipeline_id=? AND key='development'", (p,))
