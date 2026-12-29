@@ -47,6 +47,7 @@ kbd { font: inherit; font-size: .78rem; background: var(--surface-2); border: 1p
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn[aria-busy="true"] { cursor: progress; }
 input, select, textarea { width: 100%; min-height: var(--control); padding: .35rem .65rem; border: 1px solid var(--border-strong); border-radius: var(--radius-s); background: var(--surface); color: var(--text); font: inherit; }
+select:not([multiple]) { padding-block: 0; } /* WebKit adds its own room to it: a list was 6 px higher than the field beside it */
 input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; min-height: 0; flex: none; margin: 0; accent-color: var(--primary); }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 textarea { min-height: 6rem; resize: vertical; }
