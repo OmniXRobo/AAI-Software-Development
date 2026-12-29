@@ -266,7 +266,7 @@ def member_detail(e: Records, member_id: int) -> dict[str, Any]:
 
 def activity(e: Records, team: dict[str, Any], *, target: str = "", member: str = "", limit: int = 100, before: int = 0) -> list[dict[str, Any]]:
     """The audit log of the team, newest first: who did what, when, on which branch, with which result."""
-    sql, params = "SELECT id, ts, actor, actor_type, action, target, result, details FROM audit_log WHERE project_id=? AND action LIKE 'team.%'", [team["project_id"]]
+    sql, params = "SELECT id, ts, actor, actor_type, action, target, result, details FROM audit WHERE project_id=? AND action LIKE 'team.%'", [team["project_id"]]
     if target:
         sql, params = sql + " AND target=?", [*params, target]
     if member:
