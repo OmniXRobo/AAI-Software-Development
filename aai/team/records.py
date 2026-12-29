@@ -195,7 +195,7 @@ class Records:
         """A notification for the person who started the team."""
         if important or team["settings"]["notify"] == "all":
             self.notifier.send(recipient_type="user", recipient=team["created_by"], kind="team", title=redact_text(title)[:300],
-                               body=redact_text(body)[:2000], project_id=team["project_id"], link=f"#{page}", dedupe_hours=1)
+                               body=redact_text(body)[:2000], project_id=team["project_id"], link=f"#/{page}", dedupe_hours=1)
 
     def _note(self, team: dict[str, Any], text: str) -> None:
         """What the whole team waits for, shown at the top of its pages."""

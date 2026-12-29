@@ -61,6 +61,7 @@ class TeamIn(BaseModel):
     request: str = Field("", max_length=200_000)
     settings: SettingsIn = SettingsIn()
     confirmed: bool = False
+    language: str = Field("", max_length=40)  # for a project that has none yet
 
 
 class TeamActionIn(BaseModel):
@@ -168,7 +169,8 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
     @app.post("/api/projects/{pid}/team")
     def create(pid: int, body: TeamIn, ctx: Any = Depends(manage)) -> dict[str, Any]:
         check_project(ctx, pid)
-        team = e.create(pid, [m.model_dump() for m in body.members], user=ctx.user, request=body.request, settings=body.settings.model_dump(), confirmed=body.confirmed)
+        team = e.create(pid, [m.model_dump() for m in body.members], user=ctx.user, request=body.request, settings=body.settings.model_dump(), confirmed=body.confirmed,
+                        language=body.language)
         return views._team(team)
 
     @app.post("/api/projects/{pid}/team/control")

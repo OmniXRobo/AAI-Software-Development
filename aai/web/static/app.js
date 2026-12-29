@@ -22,6 +22,7 @@
   const MENU = [
     ["g_overview", "overview", [["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
     ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"]]],
+    ["g_team", "team", [["team", "project.read"], ["team-manager", "project.read"], ["team-board", "project.read"], ["team-code", "project.read"], ["team-defects", "project.read"], ["team-messages", "project.read"], ["team-activity", "project.read"]]],
     ["g_design", "design", [["requirements", "project.read"], ["blueprint", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["datamodel", "project.read"], ["flows", "project.read"], ["matrix", "project.read"],
       ["masterdata", "project.read"], ["applications", "project.read"], ["reverse", "project.read"], ["modernization", "project.read"], ["graph", "project.read"], ["maps", "project.read"]]],
     ["g_quality", "quality", [["testing", "project.read"], ["defects", "project.read"], ["security", "project.read"], ["performance", "project.read"], ["cicd", "project.read"],
@@ -51,8 +52,11 @@
     }
     markNav();
   }
+  // A page without an entry of its own in the menu belongs to another page.
+  const PARENT = { "team-task": "team-board", "team-member": "team", "team-merge": "team-code", "team-setup": "projects" };
+  const menuKey = (key) => PARENT[key] || key;
   function markNav() {
-    const [key] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
+    const key = menuKey((location.hash.replace(/^#\//, "") || "dashboard").split("/")[0]);
     document.querySelectorAll("#nav a").forEach((a) => {
       const on = a.dataset.route === key;
       a.classList.toggle("active", on);
@@ -111,7 +115,7 @@
     const [key, arg] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
     const mine = ++visit;
     markNav();
-    const group = MENU.find(([, , items]) => items.some(([k]) => k === key));
+    const group = MENU.find(([, , items]) => items.some(([k]) => k === menuKey(key)));
     $("page-title").textContent = t(key);
     $("page-group").textContent = group ? t(group[0]) : "";
     document.title = `${t(key)} · ${t("product")}`;
@@ -146,9 +150,9 @@
   }
 
   // ---------------- projects ----------------
-  PAGES.projects = (page, arg) => projectScope(page, async (pid, body, projects) => {
+  PAGES.projects = async (page, arg) => (arg === "new" && can("project.create") ? window.AAI.projectWizard(page) : projectsPage(page, arg));
+  const projectsPage = (page, arg) => projectScope(page, async (pid, body, projects) => {
     const add = can("project.create") ? h("button", { class: "btn primary", testid: "project-new-button", onclick: newProject }, t("new_project")) : null;
-    if (arg === "new" && add) { history.replaceState(null, "", "#/projects"); newProject(); }
     if (pid || Number(arg)) {
       return projectDetail(body, pid || Number(arg), add);
     }
@@ -157,28 +161,7 @@
         : empty(t("first_project"))));
     return null;
   }, { wanted: Number(arg) || null, first: ALL });
-  function newProject() {
-    const choice = (name, values, testid) => h("select", { name, testid }, values.map((s) => h("option", { value: s }, label(s))));
-    const about = h("textarea", { name: "description", testid: "project-description" });
-    const f = h("form", { testid: "project-form" },
-      h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "project-name" })),
-      h("div", { class: "field" }, h("label", {}, h("span", {}, t("description")), about), voiceInput(about)),
-      h("div", { class: "two" },
-        h("label", {}, h("span", {}, t("scenario")), choice("scenario", ["new_application", "maintenance", "integration", "modernization"], "project-scenario")),
-        h("label", {}, h("span", {}, t("program_language")), choice("language", ["java", "dotnet", "php", "python", "javascript", "typescript", "other"], "project-language")),
-        h("label", {}, h("span", {}, t("mode")), choice("automation_mode", ["semi_automatic", "fully_automatic", "autopilot"], "project-mode")),
-        h("label", {}, h("span", {}, t("department")), h("input", { name: "department", testid: "project-department" }))),
-      h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path", dir: "ltr" })),
-      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create"))));
-    const box = dialog(t("new_project"), f, "project-dialog");
-    f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
-      const fd = new FormData(f);
-      const p = await api("POST", "/api/projects", { name: fd.get("name"), scenario: fd.get("scenario"), description: fd.get("description"),
-        automation_mode: fd.get("automation_mode"), technology: { language: fd.get("language") }, source_path: fd.get("source_path") || null,
-        department: fd.get("department") || null });
-      useProject(p.id); box.close(); location.hash = `#/projects/${p.id}`;
-    }); });
-  }
+  const newProject = () => { location.hash = "#/projects/new"; };
 
   async function projectDetail(page, pid, add) {
     const [p, tasks, pipelines] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/tasks?project_id=${pid}&view=list`), api("GET", `/api/pipelines?project_id=${pid}`)]);
@@ -188,8 +171,9 @@
     page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status), h("span", { class: "spacer" }), add),
       p.description ? longText(p.description, "project-about") : null,
       h("dl", { class: "facts-grid" }, fact(t("scenario"), label(p.scenario)), fact(t("mode"), label(p.automation_mode)), fact(t("technology_word"), show(p.technology)),
+        fact(t("developed_by"), p.execution_mode === "team" ? h("a", { href: "#/team", testid: "project-team-link" }, t("tw_team")) : t("tw_single")),
         fact(t("source_code"), `${num(k.files)} ${t("files_word")} · ${num(k.lines)} ${t("lines_word")} · ${num(k.symbols)} ${t("symbols_word")}`), fact(t("folder"), h("code", { dir: "ltr" }, p.workspace))),
-      h("div", { class: "row" }, go("pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"),
+      h("div", { class: "row" }, go(p.execution_mode === "team" ? "team" : "pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"), p.execution_mode !== "team" && can("task.create") ? h("a", { class: "btn", href: `#/team-setup/${pid}`, testid: "project-to-team" }, t("tm_set_up")) : null,
         can("knowledge.index") ? h("button", { class: "btn", testid: "project-index-button", onclick: () => guarded(async () => {
           const s = await api("POST", `/api/projects/${pid}/index`); toast(show(s)); route(); }) }, t("index_code")) : null), window.AAI.approvalMode(p, route)), live.el);
     await live.update();
@@ -390,6 +374,7 @@
       a.criteria_tree && a.criteria_tree.stories.length ? h("div", {}, h("h4", {}, t("ac_title")), criteriaTree(a.criteria_tree)) : null,
       (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), documentText(d.path, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
+      (a.documents || []).length || !a.diff ? null : h("div", { testid: "approval-diff" }, h("h4", {}, t("change_word")), window.AAI.patchView(a.diff)),
       a.automatic ? h("p", { class: "notice", testid: "approval-automatic" }, t("approved_automatically_by").replace("{by}", () => a.automatic.by), ` · ${fmt(a.automatic.at)}`) : null,
       a.decisions.length ? table(["username", ...(a.decisions.some((x) => x.on_behalf_of) ? ["on_behalf_of"] : []), "role", "decision", "comment", "ts"], a.decisions) : null,
       a.status === "pending" && can("approval.decide") ? h("div", {},

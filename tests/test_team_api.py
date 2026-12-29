@@ -54,7 +54,7 @@ def test_wizard_calls_and_dashboard_numbers(crew):
     assert task["runs"] and task["checks"][0]["status"] == "passed" and task["history"][0]["details"]["after"] == "completed"
     mid = task["merges"][0]["id"]
     assert "shop/products.py" in c.get(f"/api/team/merges/{mid}").json()["diff"]
-    assert "passed" in c.get(f"/api/team/checks/{task['checks'][0]['id']}").json()["output"]
+    assert "passed" in c.get(f"/api/team/checks/{task['checks'][1]['id']}").json()["output"]
     code = c.get(f"/api/projects/{pid}/team/code").json()
     assert code["commits"] and not code["error"]
     assert "## Members" in c.get(f"/api/projects/{pid}/team/report").text

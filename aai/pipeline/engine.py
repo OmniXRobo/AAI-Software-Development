@@ -398,8 +398,10 @@ class PipelineEngine(FullAuto, Generation):
                              (project_id,))
         if active:
             raise PipelineError(f"Project already has an active pipeline (#{active['id']}). Use a change request.")
+        title = title or request.strip().split("\n")[0][:120]
+        request = request.strip() + self.orch.facts(project_id)
         opts = options or {}
-        context = {"request": request.strip(), "options": opts, "tfs": {"user_stories": {}, "test_cases": {}},
+        context = {"request": request, "options": opts, "tfs": {"user_stories": {}, "test_cases": {}},
                    "deployments": {}, "change_requests": [], "fix_notes": [], "fix_cycles": 0, "history": []}
         marker = Path(self.orch.workspace(project_id)) / "docs/aai/requirements/loaded.json"
         if marker.is_file():  # requirements a person loaded before this delivery was started; used once
@@ -409,7 +411,7 @@ class PipelineEngine(FullAuto, Generation):
         with self.db.transaction() as tx:  # the runner must never see a delivery with only some of its stages
             cur = tx.execute("INSERT INTO pipelines (project_id, template, title, request, status, context, created_by,"
                              " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                             (project_id, template, title or request.strip().split("\n")[0][:120], request.strip(),
+                             (project_id, template, title, request,
                               "running", dumps(context), created_by, now, now))
             pid = int(cur.lastrowid)
             for i, st in enumerate(TEMPLATES[template]):

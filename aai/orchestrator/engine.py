@@ -50,6 +50,11 @@ STATUSES = ("queued", "waiting_approval", "running", "paused", "succeeded", "fai
 FINAL = {"succeeded", "failed", "cancelled", "rejected", "blocked"}
 
 
+# The facts of a project from the wizard, with the names the agents read.
+PROFILE = {"type": "Type of application", "domain": "Business domain", "stack": "Technology stack", "database": "Database",
+           "complexity": "Expected complexity", "priority": "Priority"}
+
+
 class OrchestratorError(Exception):
     pass
 
@@ -166,6 +171,12 @@ class Orchestrator:
             raise OrchestratorError("Project not found")
         row["technology"], row["profile"] = loads(row["technology"], {}), loads(row["profile"], {})
         return row
+
+    def facts(self, project_id: int) -> str:
+        """What the person chose for the project in the wizard, as text for the agents. Empty for a project without it."""
+        chosen = self.project(project_id)["profile"]
+        lines = [f"- {name}: {chosen[key]}" for key, name in PROFILE.items() if chosen.get(key)]
+        return "\n\nPROJECT FACTS:\n" + "\n".join(lines) if lines else ""
 
     def projects(self) -> list[dict[str, Any]]:
         rows = self.db.query("SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id) AS tasks,"

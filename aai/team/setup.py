@@ -78,7 +78,7 @@ class Setup(Records):
         return {"delivery": p, "running": bool(p) and p["status"] not in ("completed", "cancelled"), "tasks": n, "begun": bool(p or n)}
 
     def create(self, project_id: int, members: list[dict[str, Any]], *, user: Any, request: str = "",
-               settings: dict[str, Any] | None = None, confirmed: bool = False) -> dict[str, Any]:
+               settings: dict[str, Any] | None = None, confirmed: bool = False, language: str = "") -> dict[str, Any]:
         """Set up a team for a project and start it. A project that already has work is changed over only when a person
         confirmed it: its documents, finished items, tasks and history stay."""
         self._decider(user)
@@ -94,11 +94,15 @@ class Setup(Records):
         if before["begun"] and not confirmed:
             raise TeamError("This project already has work of a single agent. Confirm that it changes over to a team: what is"
                             " finished stays.")
+        if language.strip() and not self.technology(project_id)["id"]:
+            self.db.execute("UPDATE projects SET technology=? WHERE id=?", (dumps({**project["technology"], "language": language.strip()}), project_id))
         if not self.technology(project_id)["id"]:
             raise TeamError("Choose the programming language of the project first.")
         text = (request or (before["delivery"] or {}).get("request") or project["description"] or "").strip()
         if len(text) < 10:
             raise TeamError("Describe what the project must do (at least 10 characters): the business analyst starts from it.")
+        facts = self.orch.facts(project_id)
+        text += facts if facts.strip() not in text else ""
         extra = self._settings(settings or {})
         with self._lock:
             if before["running"]:
