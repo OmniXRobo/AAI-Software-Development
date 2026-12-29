@@ -760,7 +760,8 @@ def _search_code(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     from .source_generation import excluded
     source_only = ctx.services.get("source_only_generation", False)
     knowledge = ctx.services.get("knowledge")
-    if not source_only and knowledge is not None and ctx.project_id is not None:
+    # The index describes the project folder, not the branch of a team member: that one is read as it is.
+    if not source_only and knowledge is not None and ctx.project_id is not None and "team" not in ctx.services:
         if ctx.services.pop("index_stale", False):  # files were written since: only those are read again
             knowledge.index(ctx.project_id, ctx.policy.workspace, embed=False)
         hits = [h for h in knowledge.search(ctx.project_id, args["query"], limit=int(args.get("limit", 20)))

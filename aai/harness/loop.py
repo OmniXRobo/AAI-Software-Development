@@ -22,6 +22,7 @@ from .development_progress import WorkspaceFingerprint, plan_context, read_plan
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from ..agents.contracts import DELIVERY
 from ..llm.json_repair import parse_lenient
 from ..llm.stop import Stopped
 from ..llm.types import ChatMessage, ChatRequest, LLMError, ToolCall, estimate_tokens
@@ -361,7 +362,7 @@ class AgentRunner:
         native = bool(model.get("native_tools"))
         window = int(model.get("context_window", 8192))
         budget = max(512, min(int(window * 0.65), 14000))
-        if (agent.id == "test_case_generation" and str(task.get("created_by", "")).startswith("pipeline:")
+        if (agent.id == "test_case_generation" and str(task.get("created_by", "")).startswith(DELIVERY)
                 and "docs/aai/user_stories.json" in task.get("instructions", "")):
             from .qa_batches import run_qa_batches
             return run_qa_batches(self, agent, task, ctx, hooks, resume_state)
@@ -397,7 +398,7 @@ class AgentRunner:
                                "docs/aai/UI_UX_DESIGN.md and docs/aai/mockups/*.html. "
                                "An empty draft directory is expected. Do not search it repeatedly: create the first screen using "
                                "save_artifact kind mockup, name screen-id, content full HTML. Draft screens are inside mockups/.")
-            ctx.services["design_draft"] = not str(task.get("created_by", "")).startswith("pipeline:")
+            ctx.services["design_draft"] = not str(task.get("created_by", "")).startswith(DELIVERY)
             if ctx.services["design_draft"]:
                 system.content += f"\nStandalone design drafts are saved under docs/aai/design_drafts/{ctx.task_id}/. Never overwrite approved design."
             system.content += ("\nDesign one screen per save_artifact call. Use compact reusable CSS and "

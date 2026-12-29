@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from ..agents.catalog import AgentCatalog
-from ..agents.contracts import gave_up, missing_deliverable
+from ..agents.contracts import DELIVERY, gave_up, missing_deliverable
 from ..approvals.engine import ApprovalEngine, artifact_hash
 from ..harness import design_master
 from ..harness.action_log import ActionLog
@@ -123,6 +123,9 @@ class Orchestrator:
         self._stop = threading.Event()
         self._work_ready = threading.Event()
         self.lifecycle_listeners: list[Any] = []
+        # Callable (task) -> {"workspace", "tools", "services", "guard", "context"} for a task with its own folder of the
+        # project (a member of an AI team works on its own branch); set by aai.team.
+        self.worktree_profile: Any = None
         self._threads: list[threading.Thread] = []
         self.worker_prefix = socket.gethostname()
 
@@ -177,7 +180,8 @@ class Orchestrator:
     def create_task(self, *, project_id: int, title: str, agent_id: str, instructions: str = "",
                     stage: str | None = None, priority: int = 5, depends_on: list[int] | None = None,
                     verify_commands: list[list[str]] | None = None, created_by: str, parent_id: int | None = None,
-                    max_attempts: int = 2, requires_approval: bool | None = None, prefer_model: str | None = None) -> int:
+                    max_attempts: int = 2, requires_approval: bool | None = None, prefer_model: str | None = None,
+                    worktree: str | None = None) -> int:
         project = self.project(project_id)
         if agent_id not in self.catalog.agents:
             raise OrchestratorError(f"Unknown agent '{agent_id}'")
@@ -195,10 +199,10 @@ class Orchestrator:
         status = "waiting_approval" if requires_approval else "queued"
         cur = self.db.execute("INSERT INTO tasks (project_id, parent_id, title, instructions, agent_id, stage, status,"
                               " priority, depends_on, verify_commands, requires_approval, max_attempts, created_by,"
-                              " created_at, prefer_model) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                              " created_at, prefer_model, worktree) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (project_id, parent_id, title, instructions, agent_id, stage, status, priority,
                                dumps(depends_on or []), dumps(verify_commands or []), int(requires_approval),
-                               max_attempts, created_by, now_iso(), prefer_model))
+                               max_attempts, created_by, now_iso(), prefer_model, worktree))
         tid = int(cur.lastrowid)
         if requires_approval:
             aid = self.approvals.request(project_id=project_id, stage=stage, title=f"Task #{tid}: {title}",
@@ -435,15 +439,15 @@ class Orchestrator:
             self.sync_approvals()
             self._block_dependents()
             self.resume_after_model_outage()
-            busy_writers = {r["project_id"] for r in self.db.query(
-                "SELECT t.project_id, t.agent_id FROM tasks t WHERE t.status IN ('running','cancel_requested',"
+            busy_writers = {(r["project_id"], r["worktree"]) for r in self.db.query(
+                "SELECT t.project_id, t.agent_id, t.worktree FROM tasks t WHERE t.status IN ('running','cancel_requested',"
                 "'pause_requested')") if not self.catalog.agents.get(r["agent_id"], {}).get("read_only")}
             # Without the instructions: with hundreds of queued tasks they are megabytes, and only one is started.
             held = self.holds()
-            queued = self.db.query("SELECT id, project_id, agent_id, created_by, depends_on FROM tasks"
+            queued = self.db.query("SELECT id, project_id, agent_id, created_by, depends_on, worktree FROM tasks"
                                    " WHERE status='queued' ORDER BY priority ASC, id ASC")
             for t in queued:
-                if t["project_id"] in held:
+                if t["project_id"] in held and not t["worktree"]:
                     continue  # a person is editing this project's code
                 # Old superseded design tasks may remain queued after a previous
                 # pipeline-wide retry. Block only exact duplicates with a currently
@@ -471,7 +475,7 @@ class Orchestrator:
                     if done < len(deps):
                         continue
                 writer = not self.catalog.agents.get(t["agent_id"], {}).get("read_only")
-                if writer and t["project_id"] in busy_writers:
+                if writer and (t["project_id"], t["worktree"]) in busy_writers:
                     continue
                 if self._take(t, worker, writer):
                     return self.task(t["id"])
@@ -488,11 +492,11 @@ class Orchestrator:
     def _take(self, t: dict[str, Any], worker: str, writer: bool) -> bool:
         """Start this task, unless another server did, or started another writer of the same project, meanwhile."""
         with self._one_server():
-            if t["project_id"] in self.holds():
+            if t["project_id"] in self.holds() and not t["worktree"]:
                 return False
             if writer and any(not self.catalog.agents.get(r["agent_id"], {}).get("read_only") for r in self.db.query(
-                    "SELECT agent_id FROM tasks WHERE project_id=? AND status IN ('running','cancel_requested',"
-                    "'pause_requested')", (t["project_id"],))):
+                    "SELECT agent_id FROM tasks WHERE project_id=? AND COALESCE(worktree,'')=? AND status IN ('running',"
+                    "'cancel_requested','pause_requested')", (t["project_id"], t["worktree"] or ""))):
                 return False
             return self.db.execute(
                 "UPDATE tasks SET status='running', worker=?, started_at=COALESCE(started_at, ?), heartbeat_at=?,"
@@ -503,7 +507,7 @@ class Orchestrator:
     def _deliverable_check(self, task_id: int) -> str | None:
         """Asked when an agent calls finish, and again when its task would succeed."""
         t = self.db.one("SELECT agent_id, created_by FROM tasks WHERE id=?", (task_id,))
-        if not t or t["created_by"].startswith("pipeline:"):
+        if not t or t["created_by"].startswith(DELIVERY):
             return None  # a pipeline checks the document of its stage itself
         done = [loads(r["data"], {}) for r in self.db.query(
             "SELECT data FROM task_events WHERE task_id=? AND kind='observation'", (task_id,))]
@@ -557,12 +561,22 @@ class Orchestrator:
             return self._finish(task, "failed", error=f"Agent needs adapters that are not configured in this build:"
                                                        f" {missing}. See KNOWN_LIMITATIONS.md.", retry=False)
         agent = self.catalog.spec(task["agent_id"], self.harness_cfg)
-        policy = Policy(self.workspace(task["project_id"]), agent.tools,
-                        set(self.harness_cfg.get("allowed_executables", [])),
+        profile: dict[str, Any] = {}
+        if task.get("worktree"):
+            try:
+                profile = self.worktree_profile(task) if self.worktree_profile else {}
+            except (OSError, ValueError) as e:
+                return self._finish(task, "failed", error=f"The working folder of this task is not usable: {e}", retry=False)
+            if not profile:
+                return self._finish(task, "failed", error="The working folder of this task is gone.", retry=False)
+            agent.tools = (agent.tools | profile["tools"]) - profile["without"]
+        policy = Policy(profile.get("workspace") or self.workspace(task["project_id"]), agent.tools,
+                        set(self.harness_cfg.get("allowed_executables", [])) - ({"git"} if profile else set()),
                         int(self.harness_cfg.get("command_timeout_seconds", 600)),
                         int(self.harness_cfg.get("max_output_chars", 20000)), read_only=agent.read_only,
                         limits=Limits.of(self.harness_cfg))
         # Cancel and the kill switch stop a running build now, not when it ends. A pause waits for the command.
+        policy.guard = profile.get("guard")
         policy.interrupted = lambda: self.kill_switch() or hooks.control() == "cancel"
         policy.record = ActionLog(self.db, project_id=task["project_id"], actor=f"agent:{agent.id}", task_id=tid, approval_id=task.get("approval_id"))
         if self.harness_cfg.get("reuse_results", True):
@@ -571,11 +585,13 @@ class Orchestrator:
         ctx = ToolContext(policy, task_id=tid, project_id=task["project_id"],
                           services={**self.services, "knowledge": self.knowledge, "orchestrator": self,
                                     "solutions": SolutionMemory(self.db),
-                                    "cleanups": []})
+                                    "cleanups": [], **profile.get("services", {})})
         checkpoint = self.db.one("SELECT state FROM checkpoints WHERE task_id=?", (tid,))
         resume = loads(checkpoint["state"]) if checkpoint else None
         run_task = dict(task)
-        if not resume:
+        if not resume and profile:
+            run_task["context"] = profile.get("context", "")
+        elif not resume:
             try:
                 # The agents search and the context come from the index: bring it up to date first (unchanged files are
                 # not read). Embeddings stay with "Index project", which may take long on a local model.
@@ -589,7 +605,7 @@ class Orchestrator:
             if before:
                 run_task["context"] = before + "\n" + run_task["context"]
         cps = self.services.get("checkpoints")
-        if cps is not None and not resume and not cps.for_task(tid):
+        if cps is not None and not resume and not profile and not cps.for_task(tid):  # a branch keeps its own history
             try:  # the review baseline for this task's changes (Development Workspace)
                 cps.create(task["project_id"], label=f"Before task #{tid} {task['title']}"[:200],
                            actor=f"agent:{agent.id}", task_id=tid)
@@ -636,7 +652,7 @@ class Orchestrator:
             if missing:
                 return self._finish(task, "failed", result=payload, error=f"Nothing was delivered: {missing}",
                                     retry=agent.id != "ui_ux_design")
-            undone = None if result.verification or str(task["created_by"]).startswith("pipeline:") else gave_up(result.summary)
+            undone = None if result.verification or str(task["created_by"]).startswith(DELIVERY) else gave_up(result.summary)
             if undone:
                 return self._finish(task, "failed", result=payload, error=f"Not done: {undone}")
             return self._finish(task, "succeeded", result=payload)
@@ -674,7 +690,8 @@ class Orchestrator:
             held = self.holds().get(project_id)
             if held is None:
                 held = {"by": actor, "at": now_iso(), "tasks": []}
-            running = self.db.query("SELECT id FROM tasks WHERE project_id=? AND status='running'", (project_id,))
+            running = self.db.query("SELECT id FROM tasks WHERE project_id=? AND status='running' AND worktree IS NULL",
+                                    (project_id,))  # a member of an AI team works in its own folder and goes on
             held["tasks"] = sorted({*held["tasks"], *(r["id"] for r in running)})
             self.db.execute("INSERT INTO system_state (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key)"
                             " DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
@@ -797,8 +814,8 @@ class Orchestrator:
 
     def busy_task(self, project_id: int) -> int | None:
         """The task currently changing this project's workspace, if any."""
-        row = self.db.one("SELECT id FROM tasks WHERE project_id=? AND status IN ('running','pause_requested',"
-                          "'cancel_requested') LIMIT 1", (project_id,))
+        row = self.db.one("SELECT id FROM tasks WHERE project_id=? AND worktree IS NULL AND status IN ('running',"
+                          "'pause_requested','cancel_requested') LIMIT 1", (project_id,))
         return row["id"] if row else None
 
     def stats(self, project_id: int | None = None) -> dict[str, Any]:
