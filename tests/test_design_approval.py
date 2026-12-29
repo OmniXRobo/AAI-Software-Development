@@ -166,6 +166,9 @@ def test_the_button_in_the_studio(module, browser):  # noqa: F811
     f.approvals.autopilot.set(project, "autopilot", user=users["product_owner"])
     f.pipelines._set_stage(stage(f, p, "ui_ux")["id"], "failed", message="Task #120 failed: create-file: Duplicate data-testid: create-file-language")
     f.pipelines._set_stage(stage(f, p, "approve_design")["id"], "pending", approval_id=None)
+    held = f.pipelines.get(p)["context"]
+    held["set_aside"] = {"ui_ux": {"reason": "Duplicate data-testid", "tried": ["retry"], "at": "2026-12-29T00:00:00+00:00", "checked": "2026-12-29T00:00:00+00:00", "blocked_on": None}}
+    f.pipelines._save_ctx(p, held, "needs_attention")  # as on the person's computer
     old = draft(ws, project)
     (ws / f"docs/aai/design_drafts/{old}/design_screens.json").unlink()  # made by 2.3.0
     tid = draft(ws, project)
