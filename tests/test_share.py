@@ -321,7 +321,7 @@ def test_the_page_of_the_api(world):
 
 
 def test_large_documents_are_shared_and_the_folder_of_a_person_is_not_named(factory, tmp_path):
-    copy = share_mod.Copy(factory.db, {"id": 1, "name": "X"}, tmp_path, secrets=[], home=tmp_path)
+    copy = share_mod.ProjectCopy(factory.db, {"id": 1, "name": "X"}, tmp_path, secrets=[], home=tmp_path)
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/stories.json").write_text('"a story",\n' * 400_000, encoding="utf-8")
     assert copy._file("docs/stories.json", tmp_path / "docs/stories.json", tmp_path.resolve())[0] == ""

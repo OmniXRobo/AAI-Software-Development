@@ -25,6 +25,7 @@ from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E40
 RELEASE = "ce72234"
 DEBUGGERS = "aai/workspace/debugger_files/"  # once in the package, not in every patch number
 COMPONENTS = [
+    {"type": "bugfix", "description": "Very large projects: more than 5,000 acceptance criteria, files over 2 MB, the design read from detailed requirements, and back to the generator without starting again"},
     {"type": "feature", "description": "Development Workspace: code editor with formatting, an assistant that proposes and applies code changes, debugging for PHP and .NET, projects in subfolders"},
     {"type": "feature", "description": "Every page aligned; pasted prompts, task results and documents shown with headings, lists, tables and code"},
     {"type": "feature", "description": "Share with Claude: a copy of one project, without passwords, in the owner's private GitHub repository or as one file"},
@@ -53,7 +54,7 @@ def git(*args: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
-    ap.add_argument("--numbers", type=int, default=52, help="highest patch number to bundle (patch_tool.py expects 52)")
+    ap.add_argument("--numbers", type=int, default=53, help="highest patch number to bundle (patch_tool.py expects 53)")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")
