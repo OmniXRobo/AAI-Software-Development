@@ -3,7 +3,7 @@
 ## Version 2.4.1
 
 * Formatted text knows headings, lists, check lists, tables, code, quotes, bold, italic and links. Pictures and HTML inside a pasted text are shown as text.
-* The alignment was measured in Chromium. Firefox, WebKit and Edge run the same check on GitHub.
+* The alignment was measured in Chromium and Firefox. WebKit and Microsoft Edge run the same check on GitHub.
 * On a telephone, wide tables are scrolled sideways inside their card.
 
 ## Version 2.4.0
