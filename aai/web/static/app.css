@@ -47,6 +47,7 @@ kbd { font: inherit; font-size: .78rem; background: var(--surface-2); border: 1p
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn[aria-busy="true"] { cursor: progress; }
 input, select, textarea { width: 100%; min-height: var(--control); padding: .35rem .65rem; border: 1px solid var(--border-strong); border-radius: var(--radius-s); background: var(--surface); color: var(--text); font: inherit; }
+select:not([multiple]) { padding-block: 0; }  /* Safari adds it to the height of the list; the text stands in the middle anyway */
 input[type="checkbox"], input[type="radio"] { width: 1.1rem; height: 1.1rem; min-height: 0; flex: none; margin: 0; accent-color: var(--primary); }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 textarea { min-height: 6rem; resize: vertical; }
@@ -761,7 +762,7 @@ td > .btn + .btn, td > div > .btn + .btn { margin-inline-start: .35rem; } td > .
 .bp-stack { display: flex; flex-direction: column; align-items: flex-start; } .bp-stack > .btn:last-child { margin-top: auto; }
 .card:has(> div:empty:only-child) { display: none; }
 /* the same room under a field in every browser: each one leaves a different gap below a line with a field on it */
-textarea { vertical-align: top; }
+textarea, label > :is(select, input:not([type="checkbox"], [type="radio"])) { vertical-align: top; }
 :is(#page, dialog) :is(textarea, input):not(.ide *, .row > *) + :is(.row, .voice, .btn, label.check), :is(#page, dialog) .voice:not(.ide *) + :is(.row, .btn, textarea), :is(#page, dialog) textarea:not(.ide *) + label.check + .row { margin-top: .65rem; }
 .ds-rights + select, .ds-rows b + select { margin-top: .4rem; }
 @media (min-width: 901px) { .tabs:not(.ide .tabs) { flex-wrap: wrap; overflow: visible; } }
