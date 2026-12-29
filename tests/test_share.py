@@ -106,6 +106,7 @@ class FakeGitHub:
 @pytest.fixture
 def world(factory):
     f, hub = factory, FakeGitHub()
+    f.secrets._keyring = None  # on Windows the credential store belongs to the account: keys of an earlier test would still be there
     f.share.transport = httpx.MockTransport(hub)
     a = f.orchestrator.create_project(name="City Buses", created_by="admin")
     b = f.orchestrator.create_project(name="Private Clinic ZX", created_by="admin")
