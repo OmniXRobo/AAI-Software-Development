@@ -83,6 +83,8 @@ DEFAULTS: dict[str, Any] = {
         "max_output_chars": 20000,
         # Reuse a build or test that passed while the source, the command and the tools are unchanged.
         "reuse_results": True, "reuse_results_hours": 12,
+        # A new design and a redesign make one screen first and wait until a person approves it; then all the others are made like it.
+        "design_master_first": True,
         # An orchestrating agent may split work: levels, sub-tasks of one task, sub-tasks of one piece of work.
         "delegation": {"max_depth": 3, "max_children": 25, "max_total": 60},
         "allowed_executables": [

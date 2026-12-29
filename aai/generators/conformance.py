@@ -140,7 +140,7 @@ def security(w: World, app: dict[str, Any]) -> list[Check]:
         me = next(u for u in w.admin.ask("GET", "users")[1] if u["username"] == "admin")
         refused(w.admin.ask("PUT", f"users/{me['id']}", {"name": "admin", "roles": [{"role": next(iter(app["roles"]))}]}), 403)
         assert "pbkdf2" not in json.dumps(w.admin.ask("GET", "users")[1]), "a password hash is shown"
-        assert any(a["action"] == "sign_in_failed" for a in w.admin.ask("GET", "audit")[1]["items"]), "failed sign-in is not recorded"
+        assert any(a["action"] == "sign_in_failed" for a in w.admin.ask("GET", "audit?action=sign_in_failed")[1]["items"]), "failed sign-in is not recorded"
 
     def passwords() -> None:
         role = next(iter(app["roles"]))

@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const { S, $, h, t, tr, label, agentName, fmt, num, size, ago, api, toast, guarded, dialog, confirmed, icon, pill, skeleton, empty, show, readable, rowOpens, table, can,
-    localGet, localSet } = window.AAI;
+    localGet, localSet, markdown, longText, documentText } = window.AAI;
 
   // ---------------- language / theme ----------------
   function applyLang() {
@@ -22,11 +22,12 @@
   const MENU = [
     ["g_overview", "overview", [["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
     ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"]]],
+    ["g_team", "team", [["team", "project.read"], ["team-manager", "project.read"], ["team-board", "project.read"], ["team-code", "project.read"], ["team-defects", "project.read"], ["team-messages", "project.read"], ["team-activity", "project.read"]]],
     ["g_design", "design", [["requirements", "project.read"], ["blueprint", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["datamodel", "project.read"], ["flows", "project.read"], ["matrix", "project.read"],
       ["masterdata", "project.read"], ["applications", "project.read"], ["reverse", "project.read"], ["modernization", "project.read"], ["graph", "project.read"], ["maps", "project.read"]]],
     ["g_quality", "quality", [["testing", "project.read"], ["defects", "project.read"], ["security", "project.read"], ["performance", "project.read"], ["cicd", "project.read"],
       ["deployments", "project.read"], ["support", "project.read"]]],
-    ["g_connect", "connect", [["integration", "project.read"], ["tfs", "project.read"], ["database", "project.read"]]],
+    ["g_connect", "connect", [["integration", "project.read"], ["share", "integrations.manage"], ["tfs", "project.read"], ["database", "project.read"]]],
     ["g_meetings", "meet", [["standup", "project.read"], ["blockers", "project.read"], ["identities", "dashboard.view"], ["notifications", "dashboard.view"]]],
     ["g_ai", "ai", [["agents", "dashboard.view"], ["llm", "dashboard.view"], ["gpu", "dashboard.view"], ["voice", "task.create"], ["scheduler", "project.read"]]],
     ["g_admin", "admin", [["health", "dashboard.view"], ["backup", "system.control"], ["technology", "dashboard.view"], ["versions", "dashboard.view"], ["users", "users.manage"],
@@ -51,8 +52,11 @@
     }
     markNav();
   }
+  // A page without an entry of its own in the menu belongs to another page.
+  const PARENT = { "team-task": "team-board", "team-member": "team", "team-merge": "team-code", "team-setup": "projects" };
+  const menuKey = (key) => PARENT[key] || key;
   function markNav() {
-    const [key] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
+    const key = menuKey((location.hash.replace(/^#\//, "") || "dashboard").split("/")[0]);
     document.querySelectorAll("#nav a").forEach((a) => {
       const on = a.dataset.route === key;
       a.classList.toggle("active", on);
@@ -111,7 +115,7 @@
     const [key, arg] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
     const mine = ++visit;
     markNav();
-    const group = MENU.find(([, , items]) => items.some(([k]) => k === key));
+    const group = MENU.find(([, , items]) => items.some(([k]) => k === menuKey(key)));
     $("page-title").textContent = t(key);
     $("page-group").textContent = group ? t(group[0]) : "";
     document.title = `${t(key)} · ${t("product")}`;
@@ -146,51 +150,30 @@
   }
 
   // ---------------- projects ----------------
-  PAGES.projects = (page, arg) => projectScope(page, async (pid, body, projects) => {
+  PAGES.projects = async (page, arg) => (arg === "new" && can("project.create") ? window.AAI.projectWizard(page) : projectsPage(page, arg));
+  const projectsPage = (page, arg) => projectScope(page, async (pid, body, projects) => {
     const add = can("project.create") ? h("button", { class: "btn primary", testid: "project-new-button", onclick: newProject }, t("new_project")) : null;
-    if (arg === "new" && add) { history.replaceState(null, "", "#/projects"); newProject(); }
     if (pid || Number(arg)) {
-      if (add) body.append(h("div", { class: "row end" }, add));
-      return projectDetail(body, pid || Number(arg));
+      return projectDetail(body, pid || Number(arg), add);
     }
     body.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("projects")), add),
       projects.length ? table(["name", "scenario", "automation_mode", "tasks", "open_tasks", "created_at"], projects, (p) => { location.hash = `#/projects/${p.id}`; }, "projects-table")
         : empty(t("first_project"))));
     return null;
   }, { wanted: Number(arg) || null, first: ALL });
-  function newProject() {
-    const choice = (name, values, testid) => h("select", { name, testid }, values.map((s) => h("option", { value: s }, label(s))));
-    const about = h("textarea", { name: "description", testid: "project-description" });
-    const f = h("form", { testid: "project-form" },
-      h("label", {}, h("span", {}, t("name")), h("input", { name: "name", required: true, testid: "project-name" })),
-      h("div", { class: "field" }, h("label", {}, h("span", {}, t("description")), about), voiceInput(about)),
-      h("div", { class: "two" },
-        h("label", {}, h("span", {}, t("scenario")), choice("scenario", ["new_application", "maintenance", "integration", "modernization"], "project-scenario")),
-        h("label", {}, h("span", {}, t("program_language")), choice("language", ["java", "dotnet", "php", "python", "javascript", "typescript", "other"], "project-language")),
-        h("label", {}, h("span", {}, t("mode")), choice("automation_mode", ["semi_automatic", "fully_automatic", "autopilot"], "project-mode")),
-        h("label", {}, h("span", {}, t("department")), h("input", { name: "department", testid: "project-department" }))),
-      h("label", {}, h("span", {}, t("source_path")), h("input", { name: "source_path", testid: "project-source-path", dir: "ltr" })),
-      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", testid: "project-create-button" }, t("create"))));
-    const box = dialog(t("new_project"), f, "project-dialog");
-    f.addEventListener("submit", (e) => { e.preventDefault(); guarded(async () => {
-      const fd = new FormData(f);
-      const p = await api("POST", "/api/projects", { name: fd.get("name"), scenario: fd.get("scenario"), description: fd.get("description"),
-        automation_mode: fd.get("automation_mode"), technology: { language: fd.get("language") }, source_path: fd.get("source_path") || null,
-        department: fd.get("department") || null });
-      useProject(p.id); box.close(); location.hash = `#/projects/${p.id}`;
-    }); });
-  }
+  const newProject = () => { location.hash = "#/projects/new"; };
 
-  async function projectDetail(page, pid) {
+  async function projectDetail(page, pid, add) {
     const [p, tasks, pipelines] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/tasks?project_id=${pid}&view=list`), api("GET", `/api/pipelines?project_id=${pid}`)]);
     const live = window.AAI.liveBox(pid);
     const k = p.knowledge, go = (key) => h("a", { class: "btn", href: `#/${key}` }, t(key));
     const fact = (name, value) => h("div", {}, h("dt", {}, name), h("dd", { dir: "auto" }, value || "—"));
-    page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status)),
-      p.description ? h("p", { dir: "auto" }, p.description) : null,
+    page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status), h("span", { class: "spacer" }), add),
+      p.description ? longText(p.description, "project-about") : null,
       h("dl", { class: "facts-grid" }, fact(t("scenario"), label(p.scenario)), fact(t("mode"), label(p.automation_mode)), fact(t("technology_word"), show(p.technology)),
+        fact(t("developed_by"), p.execution_mode === "team" ? h("a", { href: "#/team", testid: "project-team-link" }, t("tw_team")) : t("tw_single")),
         fact(t("source_code"), `${num(k.files)} ${t("files_word")} · ${num(k.lines)} ${t("lines_word")} · ${num(k.symbols)} ${t("symbols_word")}`), fact(t("folder"), h("code", { dir: "ltr" }, p.workspace))),
-      h("div", { class: "row" }, go("pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"),
+      h("div", { class: "row" }, go(p.execution_mode === "team" ? "team" : "pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"), p.execution_mode !== "team" && can("task.create") ? h("a", { class: "btn", href: `#/team-setup/${pid}`, testid: "project-to-team" }, t("tm_set_up")) : null,
         can("knowledge.index") ? h("button", { class: "btn", testid: "project-index-button", onclick: () => guarded(async () => {
           const s = await api("POST", `/api/projects/${pid}/index`); toast(show(s)); route(); }) }, t("index_code")) : null), window.AAI.approvalMode(p, route)), live.el);
     await live.update();
@@ -309,8 +292,8 @@
         h("p", { class: "muted" }, [label(task.agent_id), label(task.stage), `${t("attempts")} ${task.attempts}/${task.max_attempts}`, `${label("model")}: ${task.model_used || "—"}`,
           task.checkpoint ? `${t("saved_step")} ${task.checkpoint.step}` : null].filter(Boolean).join(" · ")),
         progress ? progress.el : null,
-        task.instructions ? h("details", {testid:"task-instructions",open:instructionsOpen}, h("summary", {}, t("instructions")), h("pre", {}, task.instructions)) : null,
-        task.result ? h("p", {}, h("strong", {}, `${label("summary")}: `), task.result.summary || "", " ", task.result.verified === false ? h("span", { class: "pill danger" }, t("not_verified")) : null) : null,
+        task.instructions ? h("details", {testid:"task-instructions",open:instructionsOpen}, h("summary", {}, t("instructions")), markdown(task.instructions, { class: "md-doc" })) : null,
+        task.result ? h("div", {}, h("strong", {}, `${label("summary")} `), task.result.verified === false ? h("span", { class: "pill danger" }, t("not_verified")) : null, markdown(task.result.summary || "")) : null,
         task.error ? h("p", { class: "error" }, task.error) : null,
         ...verification,
         h("h3", {}, `${t("events")} · ${t("newest_first")}`), timeline].filter(Boolean));
@@ -389,8 +372,10 @@
       a.current_sha && a.current_sha !== a.artifact_hash ? h("div", { class: "notice", role: "alert" }, t("changed_since")) : null,
       a.artifact ? readable(a.artifact) : null,
       a.criteria_tree && a.criteria_tree.stories.length ? h("div", {}, h("h4", {}, t("ac_title")), criteriaTree(a.criteria_tree)) : null,
-      (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), h("pre", {}, d.content),
+      (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), documentText(d.path, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
+      (a.mockups || []).length ? window.AAI.teamMockups(a.team_merge, a.mockups) : null,
+      (a.documents || []).length || !a.diff ? null : h("div", { testid: "approval-diff" }, h("h4", {}, t("change_word")), window.AAI.patchView(a.diff)),
       a.automatic ? h("p", { class: "notice", testid: "approval-automatic" }, t("approved_automatically_by").replace("{by}", () => a.automatic.by), ` · ${fmt(a.automatic.at)}`) : null,
       a.decisions.length ? table(["username", ...(a.decisions.some((x) => x.on_behalf_of) ? ["on_behalf_of"] : []), "role", "decision", "comment", "ts"], a.decisions) : null,
       a.status === "pending" && can("approval.decide") ? h("div", {},
@@ -574,7 +559,7 @@
       parts.push(h("div", { class: "card", testid: "support-channels" }, h("h3", {}, t("support_widget")),
         h("p", { class: "muted" }, t("support_widget_intro")),
         table(["id", "name", "allowed_origins", "enabled", "created_by"], data.channels.map((c) => ({ ...c, allowed_origins: c.allowed_origins.join(", ") })), null, "channels-table"),
-        name, origins, h("div", { class: "row" }, h("button", { class: "btn", testid: "channel-create", onclick: () => guarded(async () => {
+        h("label", {}, h("span", {}, t("name")), name), h("label", {}, h("span", {}, label("allowed_origins")), origins), h("div", { class: "row" }, h("button", { class: "btn", testid: "channel-create", onclick: () => guarded(async () => {
           const r = await api("POST", `/api/projects/${pid}/support/channels`, { name: name.value, allowed_origins: origins.value.split(/[\s,]+/).filter(Boolean) });
           const snippet = `<script src="${location.origin}/static/support-widget.js" data-aai-channel="${r.token}" data-title="Help" defer></script>`;
           out.replaceChildren(h("div", { class: "notice" }, t("support_token_once")), h("pre", { testid: "channel-snippet-code" }, snippet));
@@ -614,9 +599,11 @@
   // ---------------- delivery pipeline (request -> production) ----------------
   PAGES.pipeline = async (page, arg) => projectPicker(page, async (pid, body) => {
     const list = await api("GET", `/api/pipelines?project_id=${pid}`);
-    const parts = [h("div", { class: "card" }, window.AAI.approvalMode(await api("GET", `/api/projects/${pid}`), route))];
+    const project = await api("GET", `/api/projects/${pid}`), team = project.execution_mode === "team";
+    const parts = [h("div", { class: "card" }, window.AAI.approvalMode(project, route))];
+    if (team) parts.unshift(h("div", { class: "card", testid: "pipeline-team" }, h("h3", {}, t("tm_works")), h("p", { class: "muted" }, t("tm_works_text")), h("a", { class: "btn primary", href: "#/team", onclick: () => useProject(pid) }, t("team"))));
     const active = list.find((p) => !["completed", "cancelled"].includes(p.status));
-    if (!active && can("task.create")) {
+    if (!active && !team && can("task.create")) {
       const req = h("textarea", { rows: 6, testid: "pipeline-request", placeholder: t("pipeline_request_hint") });
       parts.push(h("div", { class: "card", testid: "pipeline-start" }, h("h3", {}, t("start_pipeline")),
         h("p", { class: "muted" }, t("pipeline_intro")), voiceInput(req), req,
@@ -627,7 +614,7 @@
     const live = window.AAI.liveBox(pid, { quiet: true });
     parts.push(live.el);
     if (chosen) parts.push(await pipelineView(chosen.id));
-    if (can("task.create")) parts.push(requirementsPackage(pid));
+    if (!team && can("task.create")) parts.push(requirementsPackage(pid));
     if (list.length > 1) parts.push(h("div", { class: "card" }, h("h3", {}, t("history")),
       table(["id", "title", "status", "cycle", "created_at"], list, (p) => { location.hash = `#/pipeline/${p.id}`; }, "pipelines-table")));
     body.replaceChildren(...parts);
@@ -695,6 +682,8 @@
             post("answer", payload);
           } }, t("answer"))));
       }
+      if (s.status === "running" && (s.evidence || {}).master_screen) acts.push(h("div", { class: "row" },
+        h("a", { class: "btn primary", href: "#/uiux", testid: "open-first-screen" }, t("dm_open"))));
       if (s.type === "design_review" && ["waiting", "failed"].includes(s.status)) {
         const fb = h("textarea", { rows: 3, placeholder: t("design_feedback_hint"), testid: "design-feedback" });
         const files = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", multiple: true, testid: "design-upload" });
@@ -791,7 +780,7 @@
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
     const view = h("div", { testid: "pipeline-view" }, head.el, report,
-      h("div", { class: "card" }, h("h3", {}, t("all_stages")), h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
+      h("div", { class: "card" }, h("h3", {}, t("all_stages")), h("details", {}, h("summary", {}, t("request")), markdown(p.request, { class: "md-doc" })),
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
       verCard, repairs,
@@ -1001,8 +990,8 @@
               return link && can("integrations.manage") ? h("a", { class: "btn small", href: link, testid: `agent-setup-${a.id}` }, tr("Set up")) : ""; })()))))))]
         : h("p", {}, tr("Every agent has what it needs."))));
     page.append(h("div", { class: "card" }, h("h3", {}, tr("What each agent is responsible for")),
-      table(["agent_group", "name", "responsibility", "inputs", "outputs", "succeeds_with", "permissions", "available", "stage", "model_purpose", "version"], agents.map((a) => ({ ...a, agent_group: a.contract.lead ? `${tr(a.contract.group_name)} ★` : tr(a.contract.group_name), name: agentName(a), ...a.contract, responsibility: tr(a.contract.responsibility), succeeds_with: tr(a.contract.succeeds_with), permissions: a.contract.permissions.map(tr) }))
-        .sort((x, y) => x.agent_group.localeCompare(y.agent_group)), null, "agents-table"),
+      table(["agent_group", "name", "responsibility", "stage", "available", "version"], agents.map((a) => ({ ...a, agent_group: a.contract.lead ? `${tr(a.contract.group_name)} ★` : tr(a.contract.group_name), name: agentName(a), ...a.contract, responsibility: tr(a.contract.responsibility), succeeds_with: tr(a.contract.succeeds_with), permissions: a.contract.permissions.map(tr) }))
+        .sort((x, y) => x.agent_group.localeCompare(y.agent_group)), (a) => { dialog(a.name, readable(Object.fromEntries(["agent_group", "responsibility", "inputs", "outputs", "succeeds_with", "permissions", "stage", "model_purpose", "available", "version"].map((k) => [k, a[k]]))), "agent-dialog"); }, "agents-table"),
       h("p", { class: "muted small" }, tr("★ leads the group. AAI enforces what an agent may do and what it must deliver."))),
       h("div", { class: "card" }, h("h3", {}, tr("Tools")), table(["name", "mode", "description"], tools)));
   };
@@ -1159,13 +1148,13 @@
         await api("POST", "/api/access-policies", { resource: res.value, roles: [...roleSel.selectedOptions].map((o) => o.value), condition,
           hidden_fields: hidden.value.split(",").map((x) => x.trim()).filter(Boolean), description: desc.value });
         toast(t("saved")); route(); }) }, t("create")),
-      d.policies.length ? h("table", { class: "table", testid: "policies-table" }, h("thead", {}, h("tr", {}, ["id", "resource", "roles", "condition", "hidden_fields", "description", "enabled", ""].map((c) => h("th", {}, label(c))))),
+      d.policies.length ? h("div", { class: "table-wrap" }, h("table", { testid: "policies-table" }, h("thead", {}, h("tr", {}, ["id", "resource", "roles", "condition", "hidden_fields", "description", "enabled", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, rows.map((p) => h("tr", {}, h("td", {}, p.id), h("td", {}, p.resource), h("td", {}, p.roles), h("td", {}, p.condition), h("td", {}, p.hidden_fields),
           h("td", {}, p.description), h("td", {}, p.enabled ? "\u2714" : "\u2014"),
           h("td", {}, h("button", { class: "btn small", testid: `policy-toggle-${p.id}`, onclick: () => guarded(async () => {
             await api("POST", `/api/access-policies/${p.id}/enabled`, { enabled: !p.enabled }); route(); }) }, p.enabled ? t("disable") : t("enable")),
             h("button", { class: "btn small", testid: `policy-delete-${p.id}`, onclick: () => guarded(async () => {
-              if (!await confirmed(`${t("delete")}: ${p.description || label(p.resource)}?`, t("delete"))) return; await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete"))))))) : h("p", { class: "muted" }, t("no_data")));
+              if (!await confirmed(`${t("delete")}: ${p.description || label(p.resource)}?`, t("delete"))) return; await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete")))))))) : h("p", { class: "muted" }, t("no_data")));
   }
   PAGES.audit = (page) => projectScope(page, async (pid, body) => audit(body, pid), { first: ALL });
   async function audit(page, pid) {

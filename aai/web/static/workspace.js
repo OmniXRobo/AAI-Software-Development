@@ -1,10 +1,10 @@
-/* Development Workspace: file explorer, editor with syntax highlighting, search (text, files, symbols), dependencies,
+/* Development Workspace: file explorer, code editor (editor.js), search (text, files, symbols), dependencies,
    agent chat (one agent or a group, voice or text, confirmed orchestrator plans), change review against checkpoints
    (side by side, accept / reject / accept selected blocks / revert), terminal, task checklist and execution logs.
    All text is inserted with textContent. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, toast, guarded, projectPicker, voiceInput, can, every, PAGES, taskForm, dialog, byActivity, useProject, liveBox, runPanel, workspacePanels, icon, num } = window.AAI;
+  const { h, api, t, tr, label, confirmed, rowOpens, show, readable, empty, pill, fmt, toast, guarded, projectPicker, voiceInput, can, every, PAGES, taskForm, dialog, byActivity, useProject, liveBox, runPanel, workspacePanels, icon, num, codeEditor, formatCode, canFormat, squeezed } = window.AAI;
 
   Object.assign(window.I18N.en, {
     ws_files: "Files", ws_search: "Search", ws_text: "Text", ws_filenames: "File names", ws_symbols: "Symbols",
@@ -23,6 +23,13 @@
     ws_conflict: "Your text was not saved", ws_conflict_text: "Somebody changed this file after you opened it. Your text is still in the editor.", ws_mine: "Save my text over it", ws_theirs: "Open the new version (my text is lost)", ws_keep_editing: "Keep editing",
     ws_assistant: "Assistant", ws_agents: "Agents", ws_structure: "Structure", ws_close_tab: "Close", ws_close_question: "{file} has changes that are not saved. Close it and lose them?", ws_open_files: "Open files", ws_not_saved: "not saved", ws_output: "Panels",
     ws_line: "Line", ws_mark: "Stop here when debugging", ws_choose: "Choose a project to open its files, or see below what is going on in all of them.", ws_open_project: "Open the workspace",
+    ws_format: "Format", ws_format_hint: "Put the code in order (Shift+Alt+F)", ws_formatted: "The code is in order. Save to keep it.", ws_in_order: "The code was in order already.", ws_find: "Find", ws_find_hint: "Find and replace in this file (Ctrl+F)",
+    ws_shown_formatted: "The lines of this file are squeezed together, so it is shown in order. The file itself changes only when you save.", ws_as_stored: "Show it as it is stored",
+    ws_do: "What to do", ws_do_code: "Fix or change code", ws_do_talk: "Talk to the agents", ws_ask_code: "For example: the total is wrong when there is a discount, fix it", ws_ask_agent: "For example: Development Agent, what are you working on?",
+    ws_sees: "The assistant sees", ws_sees_nothing: "Open a file, so that the assistant knows what you mean.", ws_sees_lines: "lines {a} to {b}", ws_sees_run: "the last failed run",
+    ws_code_start: "Write what is wrong or what you want. The assistant shows its change first; the file changes only when you accept it.", ws_phase_reading: "Reads the files", ws_phase_thinking: "The local model thinks", ws_phase_checking: "Compiles the change in a copy", ws_phase_correcting: "Corrects its change",
+    ws_accept: "Accept the change", ws_refuse: "Refuse", ws_undo: "Take it back", ws_stop: "Stop", ws_check_passed: "Compiled in a copy of the project without errors.", ws_check_failed: "In a copy of the project this does not compile", ws_check_none: "The change was not compiled.", ws_new: "new file",
+    ws_applied: "Accepted and saved", ws_declined: "Refused; nothing was changed", ws_undone: "Taken back", ws_hand_over: "Give this to the development agent", ws_handed_over: "The development agent got the task", ws_by_model: "Model", ws_reload_lost: "These open files have text that is not saved. Save or close them first",
   });
   Object.assign(window.I18N.ar, {
     ws_files: "الملفات", ws_search: "بحث", ws_text: "نص", ws_filenames: "أسماء الملفات", ws_symbols: "الرموز",
@@ -41,86 +48,22 @@
     ws_conflict: "لم يُحفظ النص", ws_conflict_text: "غيّر شخص ما هذا الملف بعد فتحه. ما زال نصك في المحرر.", ws_mine: "حفظ نصي بدلاً منه", ws_theirs: "فتح النسخة الجديدة (سيُفقد نصي)", ws_keep_editing: "متابعة التعديل",
     ws_assistant: "المساعد", ws_agents: "الوكلاء", ws_structure: "البنية", ws_close_tab: "إغلاق", ws_close_question: "في {file} تغييرات غير محفوظة. هل تريد إغلاقه وفقدانها؟", ws_open_files: "الملفات المفتوحة", ws_not_saved: "غير محفوظ", ws_output: "اللوحات",
     ws_line: "السطر", ws_mark: "التوقف هنا عند تتبع الأخطاء", ws_choose: "اختر مشروعاً لفتح ملفاته، أو تابع أدناه ما يجري في جميع المشاريع.", ws_open_project: "فتح مساحة العمل",
+    ws_format: "تنسيق", ws_format_hint: "ترتيب الكود (Shift+Alt+F)", ws_formatted: "تم ترتيب الكود. احفظه للإبقاء عليه.", ws_in_order: "الكود مرتب بالفعل.", ws_find: "بحث", ws_find_hint: "البحث والاستبدال في هذا الملف (Ctrl+F)",
+    ws_shown_formatted: "أسطر هذا الملف مضغوطة معاً، لذلك يُعرض مرتباً. لا يتغير الملف نفسه إلا عند الحفظ.", ws_as_stored: "عرضه كما هو مخزن",
+    ws_do: "المطلوب", ws_do_code: "إصلاح الكود أو تغييره", ws_do_talk: "التحدث إلى الوكلاء", ws_ask_code: "مثال: المجموع خاطئ عند وجود خصم، أصلحه", ws_ask_agent: "مثال: وكيل التطوير، على ماذا تعمل الآن؟",
+    ws_sees: "يرى المساعد", ws_sees_nothing: "افتح ملفاً ليعرف المساعد ما تقصده.", ws_sees_lines: "الأسطر {a} إلى {b}", ws_sees_run: "آخر تشغيل فاشل",
+    ws_code_start: "اكتب ما هو الخطأ أو ما تريده. يعرض المساعد تغييره أولاً، ولا يتغير الملف إلا عند قبولك.", ws_phase_reading: "يقرأ الملفات", ws_phase_thinking: "النموذج المحلي يفكر", ws_phase_checking: "يجمّع التغيير في نسخة", ws_phase_correcting: "يصحح تغييره",
+    ws_accept: "قبول التغيير", ws_refuse: "رفض", ws_undo: "التراجع عنه", ws_stop: "إيقاف", ws_check_passed: "تم تجميعه في نسخة من المشروع دون أخطاء.", ws_check_failed: "لا يمكن تجميعه في نسخة من المشروع", ws_check_none: "لم يتم تجميع التغيير.", ws_new: "ملف جديد",
+    ws_applied: "تم القبول والحفظ", ws_declined: "تم الرفض ولم يتغير شيء", ws_undone: "تم التراجع", ws_hand_over: "إسناده إلى وكيل التطوير", ws_handed_over: "استلم وكيل التطوير المهمة", ws_by_model: "النموذج", ws_reload_lost: "في هذه الملفات المفتوحة نص غير محفوظ. احفظها أو أغلقها أولاً",
   });
 
-  // ---------------- syntax highlighting (no external library) ----------------
-  const KW = {
-    python: "def class return if elif else for while in import from as with try except finally raise pass break continue lambda yield None True False and or not is async await global",
-    java: "public private protected class interface enum extends implements static final void return if else for while do switch case break continue new try catch finally throw throws import package this super null true false int long double boolean char byte short float var",
-    csharp: "public private protected internal class interface enum struct static readonly void return if else for foreach while do switch case break continue new try catch finally throw using namespace this base null true false int long double bool char string var async await get set",
-    javascript: "function const let var return if else for while do switch case break continue new try catch finally throw class extends import from export default this null true false undefined async await typeof instanceof of in",
-    php: "function class public private protected static return if else elseif foreach for while switch case break continue new try catch finally throw namespace use echo null true false array",
-    sql: "select from where and or not insert into values update set delete create table view index join left right inner outer on group by order having as null is in like between distinct union all primary key foreign references begin end declare procedure function return",
-  };
-  KW.typescript = KW.javascript + " interface type enum implements private public readonly";
-  const kwSets = Object.fromEntries(Object.entries(KW).map(([k, v]) => [k, new Set(v.split(" "))]));
   // links that act as buttons (the CSP blocks javascript: URLs)
   const A = (attrs, ...kids) => h("a", { ...attrs, href: "#", role: "button", onclick: (e) => { e.preventDefault(); attrs.onclick(e); } }, ...kids);
-  function highlight(code, lang) {
-    const frag = document.createDocumentFragment();
-    if (code.length > 300000 || !kwSets[lang] && !["html", "xml", "json", "css"].includes(lang)) { frag.append(code); return frag; }
-    const hash = ["python", "shell", "yaml"].includes(lang), dash = lang === "sql";
-    const rx = new RegExp([
-      hash ? "#[^\\n]*" : dash ? "--[^\\n]*" : "\\/\\/[^\\n]*", "\\/\\*[\\s\\S]*?\\*\\/", "<!--[\\s\\S]*?-->",
-      "\"(?:\\\\.|[^\"\\\\\\n])*\"", "'(?:\\\\.|[^'\\\\\\n])*'", "`(?:\\\\.|[^`\\\\])*`", "\\b\\d+(?:\\.\\d+)?\\b", "[A-Za-z_][A-Za-z0-9_]*",
-    ].join("|"), "g");
-    const kws = kwSets[lang] || new Set();
-    let last = 0, m;
-    while ((m = rx.exec(code))) {
-      if (m.index > last) frag.append(code.slice(last, m.index));
-      const s = m[0];
-      let cls = null;
-      if (/^(\/\/|#|--|\/\*|<!--)/.test(s)) cls = "tk-c";
-      else if (/^["'`]/.test(s)) cls = "tk-s";
-      else if (/^\d/.test(s)) cls = "tk-n";
-      else if (kws.has(lang === "sql" ? s.toLowerCase() : s)) cls = "tk-k";
-      frag.append(cls ? h("span", { class: cls }, s) : s);
-      last = m.index + s.length;
-    }
-    frag.append(code.slice(last));
-    return frag;
-  }
-  /* marks: a Set with the lines where the debugger stops (it moves with the text); onMark(line) switches one. */
-  function editor(content, lang, readOnly, marks, onMark) {
-    const pre = h("pre", { class: "ed-hl", "aria-hidden": "true" }), nums = h("div", { class: "ed-nums", "aria-hidden": "true", testid: "ws-lines" });
-    const ta = h("textarea", { class: "ed-ta", spellcheck: "false", testid: "ws-editor", readonly: readOnly || null, wrap: "off", "aria-label": t("code") });
-    ta.value = content;
-    const count = () => ta.value.split("\n").length;
-    const caret = () => ta.value.slice(0, ta.selectionStart).split("\n").length;
-    let rows = 0, stand = 0;
-    const lines = () => { const set = marks(); [...nums.children].forEach((x, i) => { x.className = `${set.has(i + 1) ? "mark" : ""}${stand === i + 1 ? " now" : ""}`; }); };
-    const scroll = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; nums.scrollTop = ta.scrollTop; };
-    const paint = () => {
-      pre.replaceChildren(highlight(ta.value + "\n", lang));
-      const now = count();
-      if (now !== rows) {
-        const by = rows ? now - rows : 0, from = caret() - Math.max(by, 0), set = marks(), moved = [...set].filter((n) => n <= from || n + by > from).map((n) => (n > from ? n + by : n));
-        if (by && set.size) { set.clear(); moved.forEach((n) => set.add(n)); }
-        nums.replaceChildren(...Array.from({ length: now }, (_, i) => h("div", { title: onMark ? t("ws_mark") : null }, i + 1)));
-        rows = now;
-        lines();
-      }
-      scroll();
-    };
-    ta.addEventListener("input", paint);
-    ta.addEventListener("scroll", scroll);
-    nums.addEventListener("click", (e) => { const n = Number(e.target.textContent); if (onMark && n && e.target !== nums) onMark(n); });
-    ta.addEventListener("keydown", (e) => {
-      if (e.key === "Tab" && !readOnly) { e.preventDefault(); ta.setRangeText("    ", ta.selectionStart, ta.selectionEnd, "end"); paint(); }
-      if (e.key === "F9" && onMark) { e.preventDefault(); onMark(caret()); }
-    });
-    paint();
-    return { el: h("div", { class: "ed" }, nums, pre, ta), ta, lines, caret, stand(line) { stand = line; lines(); }, goto(line) {
-      const all = ta.value.split("\n"); let pos = 0;
-      for (let i = 0; i < Math.max(0, line - 1) && i < all.length; i++) pos += all[i].length + 1;
-      ta.focus(); ta.setSelectionRange(pos, pos); ta.scrollTop = Math.max(0, (line - 5) * 19.5); scroll(); } };
-  }
-
   // ---------------- page ----------------
   /* The open files of each project, with text that is not saved. They stay when the person visits another page. */
   const kept = new Map();
   window.addEventListener("beforeunload", (e) => { if ([...kept.values()].some((files) => [...files.values()].some(dirty))) e.preventDefault(); });
-  const dirty = (f) => Boolean(f && f.ed && !f.ed.ta.readOnly && f.ed.ta.value !== f.saved);
+  const dirty = (f) => Boolean(f && f.ed && !f.ed.readOnly && f.ed.text !== f.saved);
   /* All projects: what goes on in each of them. The editor works on one project. */
   async function overview(body, projects) {
     const live = liveBox(null);
@@ -172,7 +115,7 @@
       tree.scrollTop=scroll;
       // An agent changed the open file: show the new text, unless the person has text there that is not saved.
       const here = S.at, now = here && d.files.find((f) => f.path === here.path);
-      if (here && now && now.size !== here.info.size && !dirty(here)) { const top = here.ed ? here.ed.ta.scrollTop : 0; await openFile(here.path); if (S.ed) S.ed.ta.scrollTop = top; }
+      if (here && now && now.size !== here.info.size && !dirty(here)) { const top = here.ed ? here.ed.top : 0; await openFile(here.path); if (S.ed) S.ed.top = top; }
       return d;
     }
     /* Folders open and close; the ones with the open file are always open. */
@@ -201,17 +144,17 @@
     const marksOf = (path) => { if (!marks.has(path)) marks.set(path, new Set()); return marks.get(path); };
     /* Saves the text of an open file. The server says so when somebody changed the file in the meantime. */
     async function save(file = S.at, over) {
-      const text = file.ed.ta.value, path = file.path;
+      const text = file.ed.text, path = file.path;
       let r;
       try { r = await api("PUT", `/api/projects/${pid}/ws/file`, { path, content: text, ...(over ? {} : { base_sha: file.sha }) }); } catch (e) {
         if (e.status !== 409) throw e;
         const box = dialog(t("ws_conflict"), [h("p", { dir: "auto" }, `${path}: ${t("ws_conflict_text")}`), h("div", { class: "row end" },
           h("button", { class: "btn", testid: "ws-keep-editing", onclick: () => box.close() }, t("ws_keep_editing")),
-          h("button", { class: "btn", testid: "ws-theirs", onclick: () => guarded(async () => { box.close(); file.saved = file.ed.ta.value; await openFile(path); }) }, t("ws_theirs")),
+          h("button", { class: "btn", testid: "ws-theirs", onclick: () => guarded(async () => { box.close(); file.saved = file.ed.text; await openFile(path); }) }, t("ws_theirs")),
           h("button", { class: "btn danger", testid: "ws-mine", onclick: () => guarded(async () => { box.close(); await save(file, true); }) }, t("ws_mine")))], "ws-conflict");
         return false;
       }
-      file.saved = text; file.sha = r.sha; file.info.size = new Blob([text]).size; toast(`${t("ws_saved")} #${r.checkpoint}`);
+      file.saved = text; file.sha = r.sha; file.neat = false; file.stored = null; file.info.size = new Blob([text]).size; toast(`${t("ws_saved")} #${r.checkpoint}`);
       await Promise.all([loadCps(), loadTree()]); drawHead(); drawTabs();
       return true;
     }
@@ -226,7 +169,7 @@
       edTabs.hidden = !files.size;
       const on = edTabs.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-    function showNothing() { S.at = null; edHead.replaceChildren(); side.replaceChildren(h("p", { class: "empty" }, t("ws_open"))); edBox.replaceChildren(h("p", { class: "empty" }, t("ws_open"))); drawTabs(); markTree(); }
+    function showNothing() { S.at = null; edHead.replaceChildren(); side.replaceChildren(h("p", { class: "empty" }, t("ws_open"))); edBox.replaceChildren(h("p", { class: "empty" }, t("ws_open"))); drawTabs(); markTree(); drawSees(); }
     const markTree = () => tree.querySelectorAll(".ws-file").forEach((a) => a.classList.toggle("active", a.dataset.testid === `ws-file-${S.file}`));
     async function closeFile(f, gone) {
       if (!gone && dirty(f) && !await confirmed(t("ws_close_question").replace("{file}", () => f.path), t("ws_discard"))) return;
@@ -238,11 +181,19 @@
     function drawHead() {
       const d = S.at.info, hand = (S.byHand || {})[S.file];
       edHead.replaceChildren(h("span", { class: "ws-where" }, h("bdi", { testid: "ws-path", dir: "ltr" }, S.file), h("span", { class: "muted small" }, ` ${d.language || ""} · ${num(d.size)} B`)),
-        h("span", { class: "row" }, write && d.editable ? h("button", { class: "btn small primary", testid: "ws-save", title: "Ctrl+S", onclick: () => guarded(() => save()) }, t("ws_save")) : null,
+        h("span", { class: "row" }, S.ed ? h("button", { class: "btn small", testid: "ws-find", title: t("ws_find_hint"), onclick: () => S.ed.find() }, t("ws_find")) : null,
+          write && d.editable && canFormat(S.file, d.language) ? h("button", { class: "btn small", testid: "ws-format", title: t("ws_format_hint"), onclick: () => guarded(format) }, t("ws_format")) : null,
+          write && d.editable ? h("button", { class: "btn small primary", testid: "ws-save", title: "Ctrl+S", onclick: () => guarded(() => save()) }, t("ws_save")) : null,
           write ? h("button", { class: "btn small danger", testid: "ws-delete", onclick: () => guarded(remove) }, t("ws_delete_file")) : null),
         hand ? h("div", { class: "ws-note small", testid: "ws-by-hand" }, h("span", { dir: "auto" }, `✎ ${t("ws_by_hand").replace("{by}", () => hand.by)}`), " ",
           write ? h("button", { class: "btn small", testid: "ws-hand-back", onclick: () => guarded(async () => { await api("POST", `/api/projects/${pid}/ws/hand-back?path=${encodeURIComponent(S.file)}`); toast(t("ws_handed_back")); await loadTree(); drawHead(); }) }, t("ws_hand_back")) : null) : "",
+        S.at.neat ? h("p", { class: "ws-note muted small", testid: "ws-shown-formatted" }, t("ws_shown_formatted"), " ", h("button", { class: "rn-link", type: "button", testid: "ws-as-stored", onclick: () => { const f = S.at; f.neat = false; f.saved = f.stored; f.ed.replace(f.stored); f.keep = true; drawHead(); drawTabs(); } }, t("ws_as_stored"))) : "",
         !d.binary && !d.editable ? h("p", { class: "ws-note muted small" }, t("ws_read_only")) : "");
+    }
+    async function format() {
+      const f = S.at, before_ = f.ed.text, neat = await formatCode(f.info.language, before_).catch((e) => { if (e.line && S.at === f) f.ed.goto(e.line); throw e; });
+      if (S.at !== f || f.ed.text !== before_) return;  // the person went on typing
+      f.ed.replace(neat); toast(t(neat === before_ ? "ws_in_order" : "ws_formatted"));
     }
     async function remove() {
       const file = S.at, path = file.path;
@@ -266,7 +217,7 @@
       if (f && f === S.at && f.ed && (quiet || dirty(f))) { if (line) f.ed.goto(line); return; }
       if (!f || !f.ed || !dirty(f)) {
         const d = await api("GET", `/api/projects/${pid}/ws/file?path=${encodeURIComponent(path)}`);
-        if (!f || f.sha !== d.sha || d.binary) { f = f || { path }; Object.assign(f, { info: d, sha: d.sha, ed: null }); if (!d.binary) edit(f, d.content, d.content); }
+        if (!f || f.sha !== d.sha || d.binary) { f = f || { path }; Object.assign(f, { info: d, sha: d.sha, ed: null, neat: false }); if (!d.binary) await edit(f, d.content, d.content); }
         f.info = d; files.set(path, f);
       }
       S.at = f;
@@ -276,20 +227,32 @@
       edBox.replaceChildren(f.ed ? f.ed.el : h("p", { class: "empty" }, tr("Binary file")));
       if (f.ed) { f.ed.lines(); f.ed.stand(S.stand && S.stand.file === path ? S.stand.line : 0); if (line) f.ed.goto(line); }
       files.last = path;
-      markTree();
+      markTree(); drawSees();
       const deps = await api("GET", `/api/projects/${pid}/ws/deps?path=${encodeURIComponent(path)}`);
       if (S.at !== f) return;
       side.replaceChildren(h("h4", {}, t("ws_outline")),
         outlineView(f.info, deps), h("h4", {}, t("ws_deps")), depsView(deps));
     }
     const outlineView = (d, deps) => ((d.outline || []).length ? h("ul", { class: "ws-list" }, d.outline.map((s) => h("li", {}, A({ onclick: () => S.ed && S.ed.goto(s.line) }, `${s.kind} ${s.name}`), h("span", { class: "muted small" }, ` :${s.line}`)))) : h("p", { class: "muted small" }, deps.indexed ? "—" : t("ws_not_indexed")));
-    function edit(f, text, saved) {
+    /* A squeezed file is shown in order; what is stored stays until the person saves. */
+    async function edit(f, text, saved) {
       const d = f.info;
-      f.ed = editor(text, d.language, !write || !d.editable, () => marksOf(f.path), ["python", "java"].includes(d.language) ? (n) => guarded(() => run.mark(f.path, n)) : null);
-      f.saved = saved === text ? f.ed.ta.value : saved;
+      text = text.replace(/\r\n?/g, "\n"); saved = saved.replace(/\r\n?/g, "\n");
+      if (!f.keep && write && d.editable && text === saved && canFormat(f.path, d.language) && squeezed(text, d.language)) {
+        const neat = await formatCode(d.language, text).catch(() => null);
+        if (neat && neat !== text) { f.neat = true; f.stored = text; text = saved = neat; }
+      }
+      f.ed = codeEditor({ text, lang: d.language, readOnly: !write || !d.editable, marks: () => marksOf(f.path), onMark: ["python", "java", "csharp", "vb", "php"].includes(d.language) ? (n) => guarded(() => run.mark(f.path, n)) : null });
+      f.saved = saved;
       let was = dirty(f);
-      f.ed.ta.addEventListener("input", () => { if (dirty(f) !== was) { was = !was; drawTabs(); } });
-      f.ed.ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); const b = edHead.querySelector("[data-testid=ws-save]"); if (b) b.click(); } });
+      f.ed.onChange(() => { if (dirty(f) !== was) { was = !was; drawTabs(); } drawSees(); });
+      f.ed.view.dom.addEventListener("mouseup", () => setTimeout(drawSees)); f.ed.view.dom.addEventListener("keyup", () => drawSees());
+      f.ed.onKey((e) => {
+        const press = (id) => { e.preventDefault(); const b = edHead.querySelector(`[data-testid=${id}]`); if (b) b.click(); };
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s") press("ws-save");
+        else if (e.shiftKey && e.altKey && e.code === "KeyF") press("ws-format");
+      });
+      f.ed.problems((S.problems || []).filter((p) => p.file === f.path));
     }
     function depsView(d) {
       if (!d.indexed) return h("div", {}, h("p", { class: "muted small" }, t("ws_not_indexed")),
@@ -317,7 +280,7 @@
     const convSel = h("select", { testid: "ws-conv" });
     const target = h("select", { testid: "ws-target" });
     const chatLog = h("div", { class: "chat-log", testid: "ws-chat-log" });
-    const msg = h("textarea", { rows: 2, testid: "ws-msg", placeholder: "Development Agent, ..." });
+    const msg = h("textarea", { rows: 2, testid: "ws-msg", placeholder: t("ws_ask_code"), "aria-label": t("ws_assistant") });
     const partSel = h("select", { multiple: true, size: 5, testid: "ws-participants" }, ids.map((i) => h("option", { value: i.agent_id }, `${i.display_name} (${i.agent_id})`)));
     async function loadConvs(select) {
       const cs = await api("GET", `/api/projects/${pid}/ws/conversations`);
@@ -328,27 +291,85 @@
       else {  // no conversation yet: pick any agent; the first message starts a conversation with it
         S.conv = null;
         target.replaceChildren(...ids.map((i) => h("option", { value: i.agent_id }, i.display_name)));
-        chatLog.replaceChildren(h("p", { class: "empty" }, t("no_data")));
+        chatLog.replaceChildren(h("p", { class: "empty" }, t("ws_code_start")));
       }
     }
+    // ---- the assistant that changes code
+    const doing = h("select", { testid: "ws-do", "aria-label": t("ws_do") }, h("option", { value: "code" }, t("ws_do_code")), h("option", { value: "talk" }, t("ws_do_talk")));
+    const sees = h("div", { class: "ws-sees small muted", testid: "ws-sees" }), talkRow = h("div", { class: "row" }, h("span", {}, t("ws_to")), target);
+    const withRun = h("input", { type: "checkbox", checked: true, testid: "ws-with-run" });
+    let seen = "";
+    function drawSees() {
+      const sel = S.ed && S.ed.selection(), failed = run.failed(), sig = JSON.stringify([S.file, sel && [sel.from, sel.to], failed, doing.value]);
+      if (sig === seen) return;
+      seen = sig;
+      const code = doing.value === "code";
+      talkRow.hidden = code; sees.hidden = !code; msg.placeholder = t(code ? "ws_ask_code" : "ws_ask_agent");
+      sees.replaceChildren(...(S.file ? [h("span", {}, `${t("ws_sees")}: `), h("bdi", { dir: "ltr" }, S.file.split("/").at(-1)), sel ? h("span", {}, ` · ${t("ws_sees_lines").replace("{a}", () => num(sel.from)).replace("{b}", () => num(sel.to))}`) : ""] : [t("ws_sees_nothing")]),
+        failed ? h("label", { class: "inline" }, withRun, ` ${t("ws_sees_run")}`) : "");
+    }
+    doing.addEventListener("change", drawSees);
+    const diffView = (text) => h("pre", { class: "ws-term ws-patch ws-change", dir: "ltr", tabindex: "0" }, text.split("\n").filter((l) => !/^(---|\+\+\+) /.test(l)).map((l) => h("div", { class: l.startsWith("+") ? "d-add" : l.startsWith("-") ? "d-del" : l.startsWith("@@") ? "d-at" : null }, l || " ")));
+    async function settle(c) {  // after files changed: show the new text
+      drawConv(c); await Promise.all([loadCps(), loadTree()]);
+      const here = S.file;
+      for (const f of [...files.values()]) if (!dirty(f)) f.sha = "";
+      if (here) await openFile(here);
+      drawTabs(); guarded(more.problems);
+    }
+    function proposal(m) {
+      const p = m.plan, act = (path, body) => guarded(async () => {
+        const open = p.files.map((f) => f.path).filter((x) => dirty(files.get(x)));
+        if (open.length && (path === "/undo" || body.accept)) throw new Error(`${t("ws_reload_lost")}: ${open.join(", ")}`);
+        const c = await api("POST", `/api/ws/messages/${m.id}/code${path}`, body); if (path || body.accept) await settle(c); else drawConv(c); });
+      if (m.status === "working") return h("div", { class: "row", testid: "ws-working" }, h("span", { class: "pill s-running" }, t(`ws_phase_${p.phase || "thinking"}`)), chatOk ? h("button", { class: "btn small", testid: "ws-code-stop", onclick: () => guarded(async () => { await api("POST", `/api/ws/messages/${m.id}/code/stop`); }) }, t("ws_stop")) : null);
+      const check = p.check, human = [...S.conv.messages].reverse().find((x) => x.id < m.id && x.author_type === "human");
+      return h("div", { class: "ws-proposal" },
+        p.files.map((f) => h("details", { open: p.files.length < 3 && m.status === "proposed" }, h("summary", {}, h("button", { class: "rn-link", type: "button", dir: "ltr", onclick: (e) => { e.preventDefault(); if (!f.is_new || m.status === "applied") guarded(() => openFile(f.path)); } }, f.path), f.is_new ? ` (${t("ws_new")})` : ""), diffView(f.diff))),
+        check && p.files.length ? h("p", { class: `small ${check.state === "passed" ? "ws-good" : check.state === "failed" ? "error" : "muted"}`, testid: "ws-check", dir: "auto" }, t(`ws_check_${check.state}`), check.error ? `: ${check.error}` : "") : null,
+        m.status === "proposed" && write ? h("div", { class: "row" }, h("button", { class: "btn small primary", testid: `ws-code-yes-${m.id}`, onclick: () => act("", { accept: true }) }, t("ws_accept")), h("button", { class: "btn small", testid: `ws-code-no-${m.id}`, onclick: () => act("", { accept: false }) }, t("ws_refuse"))) : null,
+        ["applied", "declined", "undone"].includes(m.status) ? h("div", { class: "row small" }, h("b", { testid: "ws-code-state" }, t(`ws_${m.status}`)), m.status === "applied" && write ? h("button", { class: "btn small", testid: `ws-code-undo-${m.id}`, onclick: () => act("/undo", {}) }, t("ws_undo")) : null) : null,
+        chatOk && human && ["failed", "declined", "undone"].includes(m.status) ? h("button", { class: "btn small", testid: `ws-hand-over-${m.id}`, onclick: () => guarded(async () => {
+          const task = await api("POST", "/api/tasks", { project_id: pid, agent_id: "autonomous_coding", title: human.text.split("\n")[0].slice(0, 200), instructions: `A developer asked for this in the workspace${human.evidence.length ? `, with the file ${human.evidence[0]} open` : ""}:\n${human.text}\n\nFind the cause, change the code and check it. Do not weaken or remove tests.` });
+          toast(`${t("ws_handed_over")}: #${task.id}`); }) }, t("ws_hand_over")) : null,
+        p.model ? h("div", { class: "muted small", dir: "auto" }, `${t("ws_by_model")}: ${p.model}`) : null);
+    }
+    async function askCode(text, job) {
+      for (const f of files.values()) if (dirty(f) && !await save(f)) return;
+      if (!S.conv) await loadConvs((await api("POST", `/api/projects/${pid}/ws/conversations`, { title: t("ws_do_code"), participants: ["autonomous_coding"] })).id);
+      drawConv(await api("POST", `/api/ws/conversations/${S.conv.id}/code`, { text, path: S.file || "", selection: S.ed && S.ed.selection(), job: job ?? null }));
+      showRight("chat");
+    }
+    every(1500, async () => {
+      if (!chatLog.isConnected || !S.conv || !S.conv.messages.some((m) => m.status === "working")) return;
+      const id = S.conv.id, c = await api("GET", `/api/ws/conversations/${id}`);
+      if (S.conv.id === id) drawConv(c);
+    });
+    let drawn = "";
     function drawConv(c) {
       S.conv = c;
+      const sig = JSON.stringify([c.id, c.messages.map((m) => [m.id, m.status, m.plan && m.plan.phase])]);
+      if (sig === drawn && chatLog.childElementCount) return;
+      drawn = sig;
+      const chosen = target.value;
       target.replaceChildren(h("option", { value: "all" }, t("ws_everyone")), ...c.participants.map((p) => h("option", { value: p }, nameOf[p] || p)));
       chatLog.replaceChildren(...c.messages.map((m) => h("div", { class: `chat-msg ${m.author_type === "human" ? "user" : "bot"}`, testid: `ws-msg-${m.id}` },
         h("div", { class: "small" }, h("b", {}, m.author_name), m.author_type === "agent" ? h("span", { class: "su-ai" }, tr("AI")) : null,
-          h("span", { class: "muted" }, ` ${m.target && m.author_type === "human" ? "→ " + (nameOf[m.target] || m.target) + " · " : ""}${fmt(m.ts)}`)),
-        h("div", { dir: "auto" }, m.text),
-        m.evidence.length ? h("div", { class: "muted small" }, m.evidence.join(" · ")) : null,
-        m.status === "proposed" && chatOk ? h("div", { class: "row" },
+          h("span", { class: "muted" }, ` ${m.target && m.target !== "code" && m.author_type === "human" ? "→ " + (nameOf[m.target] || m.target) + " · " : ""}${fmt(m.ts)}`)),
+        m.text ? h("div", { dir: "auto" }, m.text) : null,
+        m.plan && m.plan.kind === "code" ? proposal(m) : m.evidence.length ? h("div", { class: "muted small" }, m.evidence.join(" · ")) : null,
+        m.plan && m.plan.kind === "code" ? null : m.status === "proposed" && chatOk ? h("div", { class: "row" },
           h("button", { class: "btn small primary", testid: `ws-plan-yes-${m.id}`, onclick: () => guarded(async () => { drawConv(await api("POST", `/api/ws/messages/${m.id}/plan`, { accept: true })); }) }, t("ws_confirm")),
           h("button", { class: "btn small", testid: `ws-plan-no-${m.id}`, onclick: () => guarded(async () => { drawConv(await api("POST", `/api/ws/messages/${m.id}/plan`, { accept: false })); }) }, t("ws_decline"))) :
           m.plan ? h("div", { class: "muted small" }, pill(m.status), ` ${m.plan.planner}`) : null)));
+      if ([...target.options].some((o) => o.value === chosen)) target.value = chosen;
       chatLog.scrollTop = chatLog.scrollHeight;
     }
     async function loadConv(id) { drawConv(await api("GET", `/api/ws/conversations/${id}`)); }
     convSel.addEventListener("change", () => guarded(() => loadConv(Number(convSel.value))));
     const send = () => guarded(async () => {
       if (!msg.value.trim()) return;
+      if (doing.value === "code") { const failed = run.failed(); await askCode(msg.value.trim(), failed && withRun.checked ? failed : null); msg.value = ""; return; }
       if (!S.conv) {
         const who = target.value;
         const nc = await api("POST", `/api/projects/${pid}/ws/conversations`, { title: nameOf[who] || who, participants: [who] });
@@ -359,7 +380,7 @@
     });
     msg.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); });
     const chat = h("div", { class: "ws-chat", testid: "ws-chat" }, h("div", { class: "row" }, convSel),
-      chatLog, chatOk ? [h("div", { class: "row" }, h("span", {}, t("ws_to")), target), voiceInput(msg, { project_id: pid, get: () => (S.conv ? { bind_type: "workspace_chat", bind_id: S.conv.id, agent_id: target.value !== "all" ? target.value : null } : { agent_id: target.value !== "all" ? target.value : null }) }), msg,
+      chatLog, chatOk ? [doing, talkRow, sees, voiceInput(msg, { project_id: pid, get: () => (S.conv ? { bind_type: "workspace_chat", bind_id: S.conv.id, agent_id: target.value !== "all" ? target.value : null } : { agent_id: target.value !== "all" ? target.value : null }) }), msg,
         h("button", { class: "btn primary", testid: "ws-send", onclick: send }, t("ws_send")),
         h("details", {}, h("summary", { testid: "ws-new-conv" }, t("ws_new_conv")), h("label", {}, h("span", {}, t("ws_participants")), partSel),
           h("button", { class: "btn small", testid: "ws-conv-create", onclick: () => guarded(async () => {
@@ -460,13 +481,13 @@
         h("h4", {}, tr("Requirements, stories, tests and decisions (traceability documents)")),
         docs.length ? h("ul", { class: "ws-list" }, docs.map((f) => h("li", {}, A({ onclick: () => guarded(() => openFile(f.path)) }, f.path)))) : h("p", { class: "empty" }, t("no_data")));
     }
-    const run = runPanel({ pid, marks, files: () => S.paths, current: () => S.file, open: openFile, alive: () => live.el.isConnected,
+    const run = runPanel({ pid, marks, files: () => S.paths, current: () => S.file, open: openFile, alive: () => live.el.isConnected, ask: chatOk ? askCode : null, changed: () => drawSees(),
       save: async () => { for (const f of files.values()) if (dirty(f) && !await save(f)) throw new Error(t("ws_conflict")); },
       marked: (file) => { const f = files.get(file); if (f && f.ed) f.ed.lines(); },
       now: (file, line) => { S.stand = file ? { file, line } : null; if (S.ed) S.ed.stand(file === S.file ? line : 0); } });
     const runTab = async () => { panel.replaceChildren(run.el); await run.load(); };
     const count = h("span", { class: "tab-count", hidden: true });
-    const more = workspacePanels({ pid, open: openFile, count: (n) => { count.hidden = !n; count.textContent = num(n); }, again: () => show(activeTab) });
+    const more = workspacePanels({ pid, open: openFile, count: (n) => { count.hidden = !n; count.textContent = num(n); }, found: (rows) => { S.problems = rows; for (const f of files.values()) if (f.ed) f.ed.problems(rows.filter((p) => p.file === f.path)); }, again: () => show(activeTab) });
     const draw = (key) => async () => { const parts = await more[key](); if (activeTab === key) panel.replaceChildren(...parts); };
     const TABS = { run: ["rn_tab", runTab], problems: ["wp_problems", draw("problems")], terminal: ["ws_terminal", terminalTab], changes: ["ws_changes", changesTab], git: ["wp_git", draw("git")],
       tasks: ["ws_tasks", tasksTab], trace: ["wp_trace", draw("trace")], logs: ["ws_logs", logsTab], context: ["ws_context", contextTab] };
@@ -495,7 +516,7 @@
       h("section", { class: "ws-right", "aria-label": t("ws_assistant") }, rightTabs, rightBox)));
     drawTabs();
     // Files that were open before the person went to another page come back, with the text that was not saved.
-    for (const f of before ? before.values() : []) { const x = { path: f.path, info: f.info, sha: f.sha, ed: null }; files.set(f.path, x); if (f.ed) edit(x, f.ed.ta.value, dirty(f) ? f.saved : f.ed.ta.value); }
+    for (const f of before ? before.values() : []) { const x = { path: f.path, info: f.info, sha: f.sha, ed: null }; files.set(f.path, x); if (f.ed) { x.keep = true; await edit(x, f.ed.text, f.saved); Object.assign(x, { neat: f.neat, stored: f.stored, keep: f.keep }); } }
     kept.set(owner, files);
     await Promise.all([loadTree(), progress.update(), live.update()]);
     await loadConvs();

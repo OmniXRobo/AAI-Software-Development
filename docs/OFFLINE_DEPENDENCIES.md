@@ -25,6 +25,14 @@ downloaded at install time or run time. The dashboard uses no CDN (all CSS/JS/ic
 | tzdata | 2026.6 | Apache-2.0. Time zones for stand-up schedules (Windows has no IANA database) |
 | python-tds, oracledb, pg8000, PyMySQL | 1.17.1, 26.2.0, 1.31.7, 1.2.4 | MIT / Apache-2.0 or UPL / BSD-3 / MIT. Database connections; pure Python or self-contained (Oracle thin mode), no database client install |
 
+## Bundled debuggers and code editor
+
+| Part | Version | Licence | From |
+|---|---|---|---|
+| netcoredbg (Windows, 64-bit) | 3.2.0-1092 | MIT | the release on github.com/Samsung/netcoredbg |
+| Xdebug (Windows, 64-bit, PHP 8.0 to 8.5) | 3.5.3 | Xdebug License 1.03. This product includes Xdebug software, freely available from https://xdebug.org/ | xdebug.org, checked against the SHA-256 published there |
+| CodeMirror, Prettier and their packages | see `aai/web/static/vendor/LICENSES.txt` | MIT, Apache-2.0 | npm, built by `tools/editor_build` |
+
 ## Bundled runtime (Windows)
 
 CPython 3.12.10 x64 from the official NuGet `python` package, extracted to `runtime/python`. Its SHA-256 is

@@ -71,7 +71,7 @@ def review(bp: dict[str, Any], entity: str) -> dict[str, Any]:
 
     before = len(changes)
     for f, s in e["fields"].items():
-        if s["type"] != "reference" or s["to"] not in entities:
+        if s["type"] != "reference" or s["to"] not in entities or s.get("on_delete") == "cascade":  # the record above is given, not chosen
             continue
         x, target = facts.get(f, {}), entities[s["to"]]["fields"]
         parents = [(p, link) for p, o in e["fields"].items() if p != f and o["type"] == "reference" for link, t in target.items() if t["type"] == "reference" and t["to"] == o["to"]]

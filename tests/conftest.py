@@ -107,6 +107,7 @@ def home(tmp_path: Path) -> Path:
 def make_settings(home: Path, **override: Any) -> Settings:
     data = deep_merge(DEFAULTS, override)
     data["llm"] = llm_config()
+    data["harness"]["design_master_first"] = False  # tests/test_design_master.py covers it; no person is there in the others
     data["harness"]["allowed_executables"] = sorted(set(data["harness"]["allowed_executables"]) |
                                                     {Path(sys.executable).name})
     s = Settings(home, data)

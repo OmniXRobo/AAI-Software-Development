@@ -30,6 +30,8 @@ class Overview:
     # ------------------------------------------------------------------ deliveries
     def deliveries(self, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Every project with its delivery: the open one, or else the latest that was finished. Open deliveries come first."""
+        teams = [self._team(p) for p in projects if p.get("execution_mode") == "team"][:SHOWN]
+        projects = [p for p in projects if p.get("execution_mode") != "team"]
         known = {p["id"]: p for p in projects}
         latest: dict[int, dict[str, Any]] = {}
         for r in self.db.query("SELECT id, project_id, status FROM pipelines WHERE status<>'cancelled' ORDER BY"
@@ -37,7 +39,17 @@ class Overview:
             if r["project_id"] in known:
                 latest.setdefault(r["project_id"], r)
         rows = [self._delivery(known[r["project_id"]], self.pipelines.get(r["id"])) for r in list(latest.values())[:SHOWN]]
-        return rows + [{"project_id": p["id"], "project": p["name"], "id": None} for p in projects if p["id"] not in latest][:SHOWN - len(rows)]
+        rows = teams + rows
+        return rows + [{"project_id": p["id"], "project": p["name"], "id": None} for p in projects if p["id"] not in latest][:max(0, SHOWN - len(rows))]
+
+    def _team(self, project: dict[str, Any]) -> dict[str, Any]:
+        """A project of an AI team: how much of its planned work is finished, from its own tasks."""
+        team = self.db.one("SELECT id, status FROM teams WHERE project_id=?", (project["id"],)) or {"id": 0, "status": "setup"}
+        n = self.db.one("SELECT COALESCE(SUM(weight),0) AS planned, COALESCE(SUM(CASE WHEN status='completed' THEN weight ELSE 0 END),0) AS done, COUNT(*) AS tasks,"
+                        " COALESCE(SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END),0) AS finished,"
+                        " COALESCE(SUM(CASE WHEN status IN ('blocked','failed') THEN 1 ELSE 0 END),0) AS stuck FROM team_tasks WHERE team_id=? AND status<>'cancelled'", (team["id"],))
+        return {"project_id": project["id"], "project": project["name"], "id": None, "team": True, "status": team["status"],
+                "percent": int(100 * n["done"] / n["planned"]) if n["planned"] else 0, "tasks": n["tasks"], "finished": n["finished"], "stuck": n["stuck"]}
 
     def _delivery(self, project: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         pr = progress(self.db, p, self.orch.workspace(project["id"]))

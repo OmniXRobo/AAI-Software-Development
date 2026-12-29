@@ -16,14 +16,24 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "installer")]
+sys.path[:0] = [str(ROOT), str(ROOT / "installer"), str(HERE)]
 
 from aai import __version__  # noqa: E402
 from aai.patches.manager import ALLOWED_ROOTS, build_patch  # noqa: E402
 from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E402
+from patch_tool import LAST  # noqa: E402
 
 RELEASE = "ce72234"
+DEBUGGERS = "aai/workspace/debugger_files/"  # once in the package, not in every patch number
 COMPONENTS = [
+    {"type": "feature", "description": "Optional AI development team: members with separate roles and Git branches, an AI project manager, independent testing and dashboards"},
+    {"type": "migration", "description": "Database version 25: tables and columns for AI teams are added, nothing is removed"},
+    {"type": "bugfix", "description": "Very large projects: more than 5,000 acceptance criteria, files over 2 MB, the design read from detailed requirements, and back to the generator without starting again"},
+    {"type": "feature", "description": "Development Workspace: code editor with formatting, an assistant that proposes and applies code changes, debugging for PHP and .NET, projects in subfolders"},
+    {"type": "feature", "description": "Every page aligned; pasted prompts, task results and documents shown with headings, lists, tables and code"},
+    {"type": "feature", "description": "Share with Claude: a copy of one project, without passwords, in the owner's private GitHub repository or as one file"},
+    {"type": "feature", "description": "One master screen first, then all screens like it in bulk; a redesign draft can be approved; all screens as one PDF"},
+    {"type": "bugfix", "description": "A field named Language no longer stops the design; no French or Arabic titles on English pages"},
     {"type": "feature", "description": "The local model writes the detailed design of a large application piece by piece, and fixed rules complete it"},
     {"type": "bugfix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
     {"type": "feature", "description": "A redesign asks which changes are wanted, makes them, and names what it did not change"},
@@ -47,12 +57,12 @@ def git(*args: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
-    ap.add_argument("--numbers", type=int, default=48, help="highest patch number to bundle (patch_tool.py expects 48)")
+    ap.add_argument("--numbers", type=int, default=LAST, help="highest patch number to bundle (default: the one patch_tool.py expects)")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")
     changed = [ln.split("\t")[:2] for ln in git("diff", "--no-renames", "--name-status", RELEASE, "HEAD").splitlines()]
-    inside = [(s, f) for s, f in changed if f.startswith(ALLOWED_ROOTS) and not f.startswith("docs/verification/")]
+    inside = [(s, f) for s, f in changed if f.startswith(ALLOWED_ROOTS) and not f.startswith(("docs/verification/", DEBUGGERS))]
     files, gone = [f for s, f in inside if s != "D"], [f for s, f in inside if s == "D"]
 
     name = f"AAI_V{__version__}_Upgrade_Installer"
@@ -66,6 +76,7 @@ def main() -> int:
         shutil.copy2(HERE / f, stage / f)
     bundle_vc_runtime(stage / "vcruntime", "3.12", "win_amd64", args.out)
     shutil.rmtree(args.out / "vcruntime")
+    shutil.copytree(ROOT / DEBUGGERS, stage / "debuggers")
     for n in range(1, args.numbers + 1):
         build_patch(n, ROOT, files, stage / "patches" / f"{n:03d}", title=f"AAI Software Factory {__version__}: engineering upgrade",
                     components=COMPONENTS, requires={"min_version": "1.0.26", "max_version": __version__},

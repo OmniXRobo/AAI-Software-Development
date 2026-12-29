@@ -149,7 +149,7 @@
         const s1 = h("input", { type: "date", testid: "sprint-start" }), s2 = h("input", { type: "date", testid: "sprint-end" });
         parts.push(h("div", { class: "card", testid: "su-sprints" }, h("h3", {}, t("su_sprints")),
           table(["id", "name", "goal", "start_date", "end_date", "status"], d.sprints),
-          h("div", { class: "two" }, sn, sg, s1, s2),
+          h("div", { class: "two" }, [["name", sn], ["goal", sg], ["start_date", s1], ["end_date", s2]].map(([k, el]) => h("label", {}, h("span", {}, label(k)), el))),
           h("button", { class: "btn", testid: "sprint-create", onclick: () => guarded(async () => {
             await api("POST", `/api/projects/${pid}/sprints`, { name: sn.value, goal: sg.value, start_date: s1.value, end_date: s2.value }); route(); }) }, t("su_new_sprint"))));
         const tm = h("input", { value: "09:00", testid: "sched-time" }), tz = h("input", { value: "Asia/Dubai", testid: "sched-tz" });
@@ -381,8 +381,8 @@
               .then((ok) => { if (!ok) toast(t("su_voice_none"), true); }); } }, `▶ ${label("voice")}`))));
     };
     page.append(h("div", { class: "card", testid: "id-list" }, h("p", { class: "muted" }, t("id_note")),
-      manage ? h("button", { class: "btn", testid: "id-example", onclick: () => guarded(async () => {
-        const r = await api("POST", "/api/agents/identities-example-team"); toast(`${r.applied.length}`); route(); }) }, t("id_example")) : null,
+      manage ? h("div", { class: "row" }, h("button", { class: "btn", testid: "id-example", onclick: () => guarded(async () => {
+        const r = await api("POST", "/api/agents/identities-example-team"); toast(`${r.applied.length}`); route(); }) }, t("id_example"))) : null,
       h("div", { class: "su-grid" }, list.map((a) => h("div", { class: `su-card${manage ? " clickable" : ""}`, testid: `id-card-${a.agent_id}`, ...(manage ? { ...rowOpens(() => { edit(a); editor.scrollIntoView({ block: "nearest" }); }), class: "su-card clickable", role: "button" } : {}) },
         avatar(a), h("div", { class: "su-name" }, a.display_name, h("span", { class: "su-ai" }, t("su_ai"))),
         h("div", { class: "su-role" }, a.role_title), h("div", { class: "muted small" }, a.agent_id))))), editor);

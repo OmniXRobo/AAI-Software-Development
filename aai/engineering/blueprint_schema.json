@@ -23,7 +23,7 @@
         "impact": {"enum": ["low", "medium", "high"]}, "covers": {"type": "array", "items": {"type": "string"}}
       }
     },
-    "statements": {"type": "array", "maxItems": 5000, "items": {"$ref": "#/$defs/statement"}},
+    "statements": {"type": "array", "maxItems": 50000, "items": {"$ref": "#/$defs/statement"}},
     "condition": {
       "type": "object", "additionalProperties": false,
       "properties": {

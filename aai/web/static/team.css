@@ -1,0 +1,54 @@
+/* The project wizard and the pages of an AI team. Colours and sizes come from app.css. */
+.tw { max-width: 1080px; margin-inline: auto; }
+.tw h2 { font-size: 1.25rem; font-weight: 600; outline: none; }
+.tw-steps { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; margin: 0 0 1.4rem; padding: 0 0 .9rem; border-bottom: 1px solid var(--border); }
+.tw-steps li { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
+.tw-steps .n { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--surface-3); font-size: .85rem; font-weight: 700; }
+.tw-steps .now { color: var(--text); font-weight: 600; } .tw-steps .now .n { background: var(--primary); color: var(--primary-text); }
+.tw-steps .done .n { background: var(--ok-soft); color: var(--ok); }
+.tw-body { display: grid; gap: .2rem; } .tw-body > * { min-width: 0; } .tw-body form { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.1rem 1.2rem .4rem; }
+.tw-more { border-top: 1px solid var(--border); padding-block: .7rem; } .tw-more > summary { cursor: pointer; font-weight: 600; } .tw-more[open] > summary { margin-bottom: .8rem; }
+.tw-foot { display: flex; gap: .6rem; align-items: center; padding: .9rem 0; position: sticky; bottom: 0; background: var(--bg); z-index: 2; border-top: 1px solid var(--border); margin-top: .9rem; }
+.tw-body > .error { margin: .4rem 0 0; min-height: 0; }
+.tw-modes { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); margin-bottom: 1rem; }
+.tw-mode { display: flex; flex-direction: column; gap: .7rem; margin: 0; padding: 1.2rem; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; font-weight: 400; position: relative; }
+.tw-mode:hover { border-color: var(--primary); } .tw-mode.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); background: var(--primary-soft); }
+.tw-mode.off { cursor: not-allowed; } .tw-mode:focus-within { outline: 2px solid var(--info); outline-offset: 2px; }
+.tw-mode input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tw-mode-head { display: flex; align-items: center; gap: .6rem; font-size: 1.1rem; min-height: 1.8rem; } .tw-mode-head .icon { width: 1.6rem; height: 1.6rem; color: var(--primary); } .tw-mode-head .pill { margin-inline-start: auto; }
+.tw-points { display: grid; gap: .35rem; } .tw-points > span { display: flex; gap: .5rem; } .tw-points .icon { color: var(--ok); margin-top: .1rem; }
+.tw-roles { list-style: none; margin: 0 0 1rem; padding: 0 1.1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.tw-roles li { display: flex; align-items: center; justify-content: space-between; gap: 1.2rem; padding: .75rem 0; border-bottom: 1px solid var(--border); } .tw-roles li:last-child { border: 0; } .tw-roles code { color: var(--muted); }
+.tw-count { display: flex; gap: .3rem; align-items: center; flex: none; } .tw-count input { width: 4.2rem; text-align: center; }
+.tw-count .btn { width: var(--control); padding: 0; min-height: var(--control); font-size: 1.05rem; }
+.tw-members { margin-bottom: .8rem; } .tw-member { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: .5rem; padding: .65rem 1rem; }
+.tw-member > summary { cursor: pointer; } .tw-member > summary > * { margin-inline-end: .8rem; } .tw-member[open] > summary { margin-bottom: .9rem; }
+.tw-load { min-width: 9rem; } .tw-load .tm-bar { display: inline-block; width: 6rem; margin-inline-end: .5rem; }
+.notice.info { border-inline-start-color: var(--info); }
+
+.tm-percent { display: flex; align-items: center; gap: .6rem; min-width: 7rem; margin-block: .2rem; } .tm-percent progress { flex: 1; min-width: 3rem; } .tm-percent b { font-weight: 600; min-width: 2.8rem; text-align: end; font-variant-numeric: tabular-nums; }
+.tm-cell { min-width: 9rem; }
+.tm-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; } .tm-bars li { display: grid; grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr) auto; gap: .7rem; align-items: center; }
+.tm-bar-name { overflow-wrap: anywhere; } .tm-bar-n { font-variant-numeric: tabular-nums; min-width: 1.6rem; }
+.tm-bar { display: block; height: .7rem; background: var(--surface-2); border-radius: 0 4px 4px 0; } [dir="rtl"] .tm-bar { border-radius: 4px 0 0 4px; }
+.tm-bar > span { display: block; height: 100%; min-width: 0; background: var(--good-mark); border-radius: inherit; } .tm-bar > .bad { background: var(--bad-mark); } .tm-bar > .good { background: var(--ok); } .tm-bar > .warn { background: var(--warn); } .tm-bar > .quiet { background: var(--border-strong); }
+.tm-modules { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; } .tm-pair { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center; gap: .6rem; }
+.tm-line { position: relative; height: 120px; border-bottom: 1px solid var(--border-strong); border-top: 1px dashed var(--border); touch-action: pan-y; } .tm-line:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.tm-line svg { width: 100%; height: 100%; display: block; } .tm-line path { fill: none; stroke: var(--good-mark); stroke-width: 2; stroke-linejoin: round; }
+.tm-cross { position: absolute; inset-block: 0; width: 1px; background: var(--border-strong); } .tm-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--good-mark); border: 2px solid var(--surface); }
+.tm-axis { text-align: left; } [dir="rtl"] .tm-axis { text-align: right; } .tm-ends { display: flex; justify-content: space-between; gap: 1rem; margin: .25rem 0 .6rem; }
+.tm-list { list-style: none; margin: 0; padding: 0; } .tm-list li { padding: .5rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; } .tm-list li:last-child { border: 0; }
+.tm-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 270px); gap: .8rem; overflow-x: auto; padding-bottom: .6rem; scrollbar-width: thin; } .tm-step h4 { margin: 0 0 .5rem; color: var(--muted); } .tm-step { min-width: 0; }
+.tm-steps .task-card, .tm-lanes .task-card { display: grid; gap: .4rem; color: inherit; text-decoration: none; overflow-wrap: anywhere; margin-bottom: .5rem; } .tm .task-card .t { margin: 0; } .tm-lanes progress { height: .35rem; }
+.tm-tools { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; } .tm-tools label { margin: 0; }
+.tm-messages { list-style: none; margin: 0; padding: 0; } .tm-messages li { padding: .7rem 0; border-bottom: 1px solid var(--border); } .tm-messages li:last-child { border: 0; } .tm-from { display: flex; gap: .3rem .6rem; align-items: center; flex-wrap: wrap; margin-bottom: .3rem; }
+.tm-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 .4rem; }
+.tm-output, .tm-patch { max-height: 65vh; } .tm-part { border-bottom: 1px solid var(--border); margin-bottom: .8rem; }
+.tm .grid-2 { align-items: start; margin-bottom: 0; } .tm-activity li { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .tw-roles li { flex-wrap: wrap; } .tm-pair { grid-template-columns: 5rem minmax(0, 1fr); } .tm-bars li { grid-template-columns: 6rem minmax(0, 1fr) auto; } }
+.tm .card > .row { margin-block: .7rem; } .tm .card > .notice { margin-block: .6rem; } .tm .card > .facts-grid { margin-top: .9rem; }
+.tm td bdi, .tm td > a { white-space: nowrap; } .tm .small bdi { white-space: normal; overflow-wrap: anywhere; } .tm td[dir="auto"] > a { white-space: normal; }
+.tw-mode > span { font-weight: 400; } .tw-mode-head b { font-weight: 600; } .tm .grid-2 .card > div > h4:first-child { margin-top: 0; font-size: 1rem; font-weight: 600; }
+.pill.s-merged { background: var(--ok-soft); color: var(--ok); } .pill.s-working { background: var(--info-soft); color: var(--info); } .pill:is(.s-changes_requested, .s-conflict, .s-waiting_defects, .s-needs_person) { background: var(--warn-soft); color: var(--warn); }
+.tw-body > .row { margin-bottom: .7rem; } .tw-body > .card { margin-bottom: .8rem; }
+.tw-count .btn { margin: 0 !important; } /* a button beside a number is not the button below a field */

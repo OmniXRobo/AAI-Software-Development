@@ -32,7 +32,9 @@ _PATTERNS: list[tuple[re.Pattern[str], Any]] = [
                 r"(?=[^\s\"',;}()]*[0-9!@#$%^&*+/])(?![^\s\"',;}()]*[.(])([^\s\"',;}()]{6,})(?=[\s,;}]|$)"),
      lambda m: m.group(1) + REDACTED),
     (re.compile(r"(?i)(\w+://[^:/\s]+:)([^@\s]+)(@)"), lambda m: m.group(1) + REDACTED + m.group(3)),
-    (re.compile(r"\b(ghp|gho|github_pat|glpat|xox[abp])[_-][A-Za-z0-9_]{16,}\b"), REDACTED),
+    (re.compile(r"\b(gh[pousr]|github_pat|glpat|xox[abprs])[_-][A-Za-z0-9_-]{16,}"), REDACTED),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{20,}|\bAIza[A-Za-z0-9_-]{35}"), REDACTED),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), REDACTED),  # a signed web token (JWT)
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), REDACTED),
 ]
 

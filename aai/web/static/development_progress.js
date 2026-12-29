@@ -15,7 +15,7 @@
     dp_calls:"Model calls", dp_tokens:"Prompt tokens", dp_model_time:"Model time", dp_tool_time:"Tool time",
     dp_last_event:"Last activity", dp_checkpoint:"Saved checkpoint", dp_open:"Open task", dp_refresh_error:"Progress temporarily unavailable. Refreshing automatically.",
     dp_no_task:"No development task for this project", dp_paused:"Paused", dp_cancelled:"Cancelled",
-    dp_blocked:"Blocked", dp_queued:"Queued", dp_requested:"Stopping or pausing safely"
+    dp_blocked:"Blocked", dp_later:"Left for a person", dp_queued:"Queued", dp_requested:"Stopping or pausing safely"
   });
   Object.assign(window.I18N.ar, {
     dp_title:"تقدم التطوير المباشر", dp_done:"تم", dp_doing:"قيد التنفيذ", dp_todo:"متبقي",
@@ -30,7 +30,7 @@
     dp_calls:"طلبات النموذج", dp_tokens:"رموز الإدخال", dp_model_time:"وقت النموذج", dp_tool_time:"وقت الأدوات",
     dp_last_event:"آخر نشاط", dp_checkpoint:"نقطة الاستعادة", dp_open:"فتح المهمة", dp_refresh_error:"التقدم غير متاح مؤقتاً. سيتم التحديث تلقائياً.",
     dp_no_task:"لا توجد مهمة تطوير لهذا المشروع", dp_paused:"متوقف مؤقتاً", dp_cancelled:"ملغى",
-    dp_blocked:"محظور", dp_queued:"في الانتظار", dp_requested:"جارٍ الإيقاف الآمن"
+    dp_blocked:"محظور", dp_later:"متروك لشخص", dp_queued:"في الانتظار", dp_requested:"جارٍ الإيقاف الآمن"
   });
   const count = n => n === null || n === undefined ? "—" : Number(n).toLocaleString(S.lang === "ar" ? "ar-AE" : "en-GB");
   const seconds = n => n === null || n === undefined ? "—" : Number(n).toFixed(1)+" s";
@@ -50,7 +50,7 @@
       h("div",{},h("h3",{},t("dp_title")," · #"+d.task_id),h("p",{class:"muted dp-note"},mode)),
       h("a",{class:"btn small",href:"#/workflow/"+d.task_id,testid:"dp-open-task"},t("dp_open")));
     const summary=h("div",{class:"dp-metrics"},
-      ...["done","doing","todo"].concat(d.counts.blocked?["blocked"]:[]).map(s=>h("div",{class:"dp-metric dp-"+s,testid:"dp-count-"+s},
+      ...["done","doing","todo"].concat(["blocked","later"].filter(s=>d.counts[s])).map(s=>h("div",{class:"dp-metric dp-"+s,testid:"dp-count-"+s},
         h("b",{dir:"ltr"},count(d.counts[s])),h("span",{},t("dp_"+s)))),
       h("div",{class:"dp-metric",testid:"dp-verification"},h("b",{class:"dp-verify-"+d.verification},t("dp_"+d.verification)),h("span",{},t("dp_verification"))));
     const activity=h("div",{class:"dp-activity",testid:"dp-activity"},
@@ -58,7 +58,7 @@
       h("div",{class:"dp-target",dir:"auto"},(d.action&&d.status==="running")?t("dp_last_tool")+": "+d.action+(d.target?" · "+d.target:""):""),
       h("div",{class:"muted small"},t("dp_step")+": "+count(d.step)+(d.step_limit?" / "+count(d.step_limit):""),
         " · "+t("dp_checkpoint")+": "+count(d.checkpoint.step)," · "+t("dp_last_event")+": "+(d.last_event_at?fmt(d.last_event_at):"—")));
-    const groups=["blocked","doing","todo","done"].filter(s=>d.plan.some(p=>p.status===s)).map(s=>
+    const groups=["blocked","doing","todo","later","done"].filter(s=>d.plan.some(p=>p.status===s)).map(s=>
       h("section",{},h("h4",{},t("dp_"+s)),h("ul",{},d.plan.filter(p=>p.status===s).map((p,i)=>
         h("li",{class:"dp-item dp-"+s,testid:"dp-"+s+"-"+i},
           h("span",{class:"dp-dot"},s==="done"?"✓":s==="doing"?"◉":s==="blocked"?"✕":"○"),h("span",{dir:"auto"},p.id+" · "+p.title))))));

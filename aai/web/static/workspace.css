@@ -1,0 +1,16 @@
+/* Development Workspace: the code editor's colours (editor.js draws inside a shadow root and reads these), the proposals of
+   the assistant, and the row of buttons above a file. */
+:root { --code-comment: #5b6f84; --code-string: #0f7040; --code-number: #a04a05; --code-keyword: #1d4ed8; --code-type: #7a3fb0; --code-name: #0b6b80; }
+[data-theme="dark"] { --code-comment: #8fa3b8; --code-string: #86efac; --code-number: #fcd34d; --code-keyword: #93c5fd; --code-type: #d8b4fe; --code-name: #7dd3e8; }
+.ed { height: 100%; min-width: 0; overflow: hidden; direction: ltr; background: var(--surface); }
+.ws-edhead .row { flex-wrap: wrap; gap: .4rem; margin: 0; }
+.ws-sees { display: flex; flex-wrap: wrap; gap: .1rem .5rem; align-items: center; overflow-wrap: anywhere; }
+.ws-proposal { display: grid; gap: .5rem; margin-top: .5rem; min-width: 0; }
+.ws-proposal > * { min-width: 0; margin: 0; }
+.ws-proposal summary { cursor: pointer; overflow-wrap: anywhere; }
+.ws-change { margin: .4rem 0 0; max-height: 45vh; font-size: .76rem; line-height: 1.5; }
+.ws-change .d-add { background: rgba(74, 222, 128, .16); color: #b7f5cb; } .ws-change .d-del { background: rgba(248, 113, 113, .17); color: #fecaca; } .ws-change .d-at { color: #9fb4d0; }
+.ws-good { color: var(--ok); }
+.ide .chat-msg { max-width: 100%; } .ide .chat-msg.bot { align-self: stretch; }
+.ide .chat-msg.user :is(.muted, .small) { color: inherit; opacity: .85; }
+.rn-bar + p { margin-top: .5rem; }

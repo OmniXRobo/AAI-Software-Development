@@ -13,6 +13,7 @@ import copy
 import hashlib
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -301,8 +302,7 @@ def _given(bp: dict, entity: str, field: str) -> bool:
 
 
 def _doubles(items: list) -> list:
-    return sorted({i for i in items if i is not None and items.count(i) > 1}) if len(items) < 2000 else [
-        i for i in set(items) if i is not None and sum(1 for x in items if x == i) > 1]
+    return sorted(i for i, n in Counter(items).items() if i is not None and n > 1)
 
 
 def _twice(where: str, items: list) -> list[str]:

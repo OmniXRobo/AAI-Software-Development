@@ -42,16 +42,27 @@ The address is `/mcp` on AAI's address, with the token that is shown once. The g
 Files for keys and passwords are refused. Nothing on the list can approve, deploy, delete a project or change a setting. "Pause all agents" stops connected programs too. It supports
 [MCP revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog) and the older ones that begin with `initialize`.
 
-## 5. Offline packages
+## 5. Share with Claude
+
+This is the only part of AAI that sends project content to the internet by itself. It is off until a person with the permission for connections (`integrations.manage`) switches it on for one project.
+
+* It calls only `https://api.github.com`, for the one repository that was named. Before every send, and again before the commit, GitHub is asked whether the repository is private. A public one gets nothing.
+* The key is kept in the secret store, never shown again, never in a message or the audit log, and used only for the repository it was given for. Switching off deletes it.
+* Not sent: other projects, users, connections, support conversations, database contents, files for keys and passwords, CSV, Office and PDF files, and links that lead out of the project folder.
+* Stored passwords and everything `aai/security/redaction.py` recognises are replaced. This is a filter, not a guarantee.
+* Switching on, switching off, saving the file, each send with changes and each new error are in the audit log.
+* To forbid it, block `api.github.com` for AAI's account in the firewall, or do not give anyone the permission.
+
+## 6. Offline packages
 
 Checksums for every file, a signature (Ed25519), and refusal of unsigned packages once you trust a key. [OFFLINE_DEPLOYMENT.md](OFFLINE_DEPLOYMENT.md).
 
-## 6. Generated applications
+## 7. Generated applications
 
 Default deny on the server; password hashing of the framework; lock after wrong passwords; HttpOnly session cookies; parameterised database access; version check on each
 change; change record that cannot be changed through the application. Generated code contains no passwords; the first one comes from an environment variable and is used once. **HTTPS is your part.**
 
-## 7. Hardening checklist
+## 8. Hardening checklist
 
 - [ ] AAI runs under its own account without administrator rights.
 - [ ] Second factor for administrators and release managers (`security.second_factor_roles`).

@@ -2,7 +2,7 @@
    (requirements, reverse engineering, modernization, master data, architecture, UI/UX). Text uses textContent. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, agentName, dialog, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, projectPicker, projectScope, ALL_PROJECTS, PAGES } = window.AAI;
+  const { h, api, t, tr, label, agentName, dialog, confirmed, rowOpens, show, readable, documentText, empty, pill, fmt, guarded, table, can, toast, projectPicker, projectScope, ALL_PROJECTS, PAGES } = window.AAI;
   const SVG = "http://www.w3.org/2000/svg";
 
   Object.assign(window.I18N.en, {
@@ -150,21 +150,23 @@
     approval: "#6d4c41", tfs_work_item: "#455a64" };
   function drawGraph(g, focus, onPick) {
     const W = 900, H = 560, cx = W / 2, cy = H / 2;
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "map-box", role: "group", "aria-label": t("ds_map") });
+    const svg = svgEl("svg", { class: "map-box graph-box", role: "group", "aria-label": t("ds_map") });
     const pos = {};
     const center = focus && g.nodes.find((n) => n.id === focus);
     const ring = g.nodes.filter((n) => n !== center);
     if (center) pos[center.id] = [cx, cy];
     const rings = [ring.slice(0, 24), ring.slice(24, 72), ring.slice(72, 160)];
     rings.forEach((r, i) => r.forEach((n, j) => { const a = (2 * Math.PI * j) / r.length; const rad = 120 + i * 95; pos[n.id] = [cx + rad * Math.cos(a), cy + rad * Math.sin(a)]; }));
+    const reach = 45 + (rings[2].length ? 310 : rings[1].length ? 215 : ring.length ? 120 : 0); // only as high as the drawing needs
+    svg.setAttribute("viewBox", `0 ${cy - reach} ${W} ${2 * reach}`); svg.style.height = `${Math.min(2 * reach, 620)}px`;
     g.edges.forEach((e) => { if (!pos[e.from] || !pos[e.to]) return;
-      const l = svgEl("line", { x1: pos[e.from][0], y1: pos[e.from][1], x2: pos[e.to][0], y2: pos[e.to][1], stroke: e.verified ? "#7a8899" : "#b0b8c4", "stroke-width": e.verified ? 1.4 : 1, "stroke-dasharray": e.verified ? "" : "4 3" });
+      const l = svgEl("line", { x1: pos[e.from][0], y1: pos[e.from][1], x2: pos[e.to][0], y2: pos[e.to][1], stroke: "currentColor", "stroke-opacity": e.verified ? 0.6 : 0.4, "stroke-width": e.verified ? 1.4 : 1, "stroke-dasharray": e.verified ? "" : "4 3" });
       l.append(svgEl("title", {}, `${e.rel} (${e.verified ? t("kg_verified") : t("kg_inferred")}): ${e.evidence}`)); svg.append(l); });
     g.nodes.forEach((n) => { if (!pos[n.id]) return;
       const grp = svgEl("g", { class: "kg-node", tabindex: "0", role: "button", "aria-label": `${label(n.kind)}: ${n.label}` });
       grp.addEventListener("keydown", (e) => { if (e.key === "Enter") onPick(n.id); });
       grp.append(svgEl("circle", { cx: pos[n.id][0], cy: pos[n.id][1], r: n === center ? 11 : 7, fill: COLORS[n.kind] || "#888" }));
-      grp.append(svgEl("text", { x: pos[n.id][0] + 10, y: pos[n.id][1] + 4, "font-size": 10, fill: "currentColor" }, n.label.length > 32 ? n.label.slice(0, 30) + "…" : n.label));
+      grp.append(svgEl("text", { x: pos[n.id][0] + 12, y: pos[n.id][1] + 4, "font-size": 13, fill: "currentColor" }, n.label.length > 32 ? n.label.slice(0, 30) + "…" : n.label));
       grp.append(svgEl("title", {}, `${n.kind}: ${n.label}`));
       grp.addEventListener("click", () => onPick(n.id)); svg.append(grp); });
     return svg;
@@ -263,11 +265,18 @@
       }));
     };
 
+    const pdf = h("button", { class: "btn", testid: "studio-pdf", onclick: () => guarded(async () => {
+      pdf.disabled = true; pdf.textContent = t("ds_pdf_busy");
+      try {
+        const name = `design-${group.value}.pdf`, r = await fetch(`/api/projects/${pid}/design-studio/${group.value}.pdf`, { credentials: "same-origin" });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+        const link = h("a", { href: URL.createObjectURL(await r.blob()), download: name }); link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      } finally { pdf.disabled = false; pdf.textContent = t("ds_pdf"); } }) }, t("ds_pdf"));
     // ---- progress of the drafts and the design document
     const progress = h("div"), documentBox = h("div"), docStatus = h("p", { class: "muted" });
     const newest = (data.progress || [])[0];
     const drawProgress = () => progress.replaceChildren(...(data.progress || []).filter((p) => String(p.task_id) === group.value || ["queued", "running", "paused", "waiting_approval"].includes(p.status) || (p === newest && p.status === "failed")).map((p) =>
-      h("div", { class: "notice" }, h("div", { class: "row" }, h("strong", {}, `${t("ds_draft")} #${p.task_id}`), pill(p.status), `${p.completed} / ${p.total} ${t("ds_screens")}`),
+      h("div", { class: "notice" }, h("div", { class: "row" }, h("strong", {}, `${t("ds_draft")} #${p.task_id}`), pill((data.first || []).some((x) => x.task === p.task_id) ? "waiting" : p.status), `${p.completed} / ${p.total} ${t("ds_screens")}`),
         h("progress", { max: p.total || 1, value: p.completed, "aria-label": `${t("ds_draft")} #${p.task_id}` }),
         h("p", { class: "muted small" }, [p.design_mode ? `${label("mode")}: ${label(p.design_mode.mode)}` : null, p.design_screen_started && p.completed < p.total ? p.design_screen_started.screen : null,
           p.design_words && !p.completed ? words("ds_words", { n: p.design_words.done, all: p.design_words.total }) : null,
@@ -275,7 +284,7 @@
         p.status === "failed" && p.design_incomplete ? h("p", { dir: "auto", testid: "studio-error" }, p.design_incomplete.error) : null,
         p.design_request ? wishes(p.design_request, p.status) : null)));
     const drawDocument = () => { documentBox.replaceChildren(); const d = (data.documents || []).find((x) => x.group === group.value); docStatus.textContent = t(d && d.valid ? "ds_doc_ok" : "ds_doc_missing"); };
-    const docPanel = h("details", { class: "notice", ontoggle: () => { if (docPanel.open && !documentBox.firstChild) guarded(async () => { documentBox.replaceChildren(h("pre", {}, (await api("GET", `/api/projects/${pid}/design-document/${group.value}`)).content)); }); } },
+    const docPanel = h("details", { class: "notice", ontoggle: () => { if (docPanel.open && !documentBox.firstChild) guarded(async () => { documentBox.replaceChildren(documentText("design.md", (await api("GET", `/api/projects/${pid}/design-document/${group.value}`)).content)); }); } },
       h("summary", {}, t("ds_document")), docStatus, h("p", {}, t("ds_not_approved")), documentBox);
     const create = can("task.create") ? h("button", { class: "btn primary", testid: "studio-redesign", disabled: !!data.active_design, onclick: () => guarded(async () => {
       const earlier = (data.progress || []).find((p) => String(p.task_id) === group.value && p.design_request);
@@ -285,12 +294,39 @@
         instructions: wish.text ? `Changes requested by the person (screens: ${wish.screen || "all"}):\n${wish.text}\n[end of changes]\n\n${REDESIGN}` : REDESIGN });
       toast(`${t("ds_draft")} #${task.id}: ${label(task.status)}`); route(); }) }, t("ds_create")) : null;
     const count = h("span", { class: "muted", testid: "studio-count" });
-    const choose = () => { drawGallery(); drawDocument(); drawProgress(); count.textContent = `${listed(group.value).length} ${t("ds_screens")}`; const first = listed(group.value)[0]; if (first) view(inLanguage(first)); };
+    // ---- the decision about a finished draft
+    const decision = h("div");
+    const firstScreen = (first) => {
+      if (!can("approval.decide")) return h("p", { class: "notice" }, t("da_not_you"));
+      const text = h("textarea", { rows: 3, maxlength: 4000, dir: "auto", placeholder: t("dr_example"), "aria-label": t("dm_change"), testid: "first-changes" });
+      const send = (changes) => guarded(async () => {
+        await api("POST", `/api/projects/${pid}/design-studio/${first.task}/first-screen`, { changes });
+        toast(t(changes ? "dm_changing" : "dm_going")); route(); });
+      return h("div", { class: "notice", testid: "first-screen" }, h("p", {}, h("strong", {}, t("dm_title"))), h("p", {}, words("dm_ask", { screen: first.screen })),
+        h("div", { class: "row" }, h("button", { class: "btn primary", testid: "first-approve", onclick: () => send("") }, t("dm_approve"))),
+        h("details", { testid: "first-other" }, h("summary", {}, t("dm_change")), text, window.AAI.voiceInput(text, { project_id: pid }),
+          h("div", { class: "row end" }, h("button", { class: "btn", testid: "first-send", onclick: () => (text.value.trim() ? send(text.value) : text.focus()) }, t("dm_send")))));
+    };
+    const drawDecision = () => {
+      const g = group.value, first = (data.first || []).find((x) => String(x.task) === g);
+      if (first) return decision.replaceChildren(firstScreen(first));
+      const mark = data.approved, done = (data.progress || []).some((p) => String(p.task_id) === g && p.status === "succeeded");
+      if (mark && (g === String(mark.draft) || g === "current")) return decision.replaceChildren(h("p", { class: "notice good", testid: "studio-approved" }, words("da_approved", { n: mark.draft, who: mark.by, when: fmt(mark.at) })));
+      if (g === "current" || !done) return decision.replaceChildren();
+      if (!data.approvable.includes(g)) return decision.replaceChildren(h("p", { class: "notice", testid: "studio-too-old" }, t("da_too_old")));
+      return decision.replaceChildren(can("approval.decide") ? h("div", { class: "notice row" }, h("span", {}, t("da_ask")), h("span", { class: "spacer" }),
+        h("button", { class: "btn primary", testid: "studio-approve", onclick: () => guarded(async () => {
+          if (!await confirmed(words("da_sure", { n: g }), t("da_approve"))) return;
+          const r = await api("POST", `/api/projects/${pid}/design-studio/${g}/approve`, {});
+          toast(r.missing.length ? words("da_missing", { n: r.missing.length }) : r.note ? `${t("da_wait")} ${r.note}` : t(r.pipeline ? "da_done" : "da_done_alone"));
+          if (r.pipeline) location.hash = `#/pipeline/${r.pipeline}`; else route(); }) }, t("da_approve"))) : h("p", { class: "notice" }, t("da_not_you")));
+    };
+    const choose = () => { drawGallery(); drawDocument(); drawProgress(); drawDecision(); count.textContent = `${listed(group.value).length} ${t("ds_screens")}`; const first = listed(group.value)[0]; if (first) view(inLanguage(first)); };
     filter.addEventListener("input", drawGallery); group.addEventListener("change", choose);
     choose();
     return h("div", { class: "card", testid: "design-studio" }, h("div", { class: "card-head" }, h("h3", {}, t("ds_title")), count, h("span", { class: "spacer" }), create),
-      data.document_warning ? h("p", { class: "notice" }, t("ds_doc_warning")) : null, progress,
-      data.screens.length ? [h("div", { class: "row" }, group, filter), gallery, h("h4", {}, t("ds_preview")), tools, status, h("div", { class: "studio-frames" }, h("div", {}, frame), compareBox), docPanel] : empty(t("ds_none")));
+      data.document_warning && !(data.first || []).length ? h("p", { class: "notice" }, t("ds_doc_warning")) : null, progress, decision,
+      data.screens.length ? [h("div", { class: "row" }, group, filter, pdf), gallery, h("h4", {}, t("ds_preview")), tools, status, h("div", { class: "studio-frames" }, h("div", {}, frame), compareBox), docPanel] : empty(t("ds_none")));
   }
   /* What the person asked for a draft, what AAI did about it and what it could not do. */
   function wishes(q, status) {
@@ -330,7 +366,7 @@
     return (page) => projectPicker(page, async (pid, body) => {
       const [d, { agents }] = await Promise.all([api("GET", `/api/projects/${pid}/stage/${key}`), api("GET", "/api/agents")]);
       const docs = d.documents.length ? d.documents.map((doc) => h("details", { class: "card" }, h("summary", { dir: "ltr" }, `${doc.path} (${doc.size} B)`),
-        doc.content === null ? h("p", { class: "muted" }, "…") : h("pre", { class: "log" }, doc.content))) : [h("p", { class: "empty" }, t("st_none"))];
+        doc.content === null ? h("p", { class: "muted" }, "…") : documentText(doc.path, doc.content))) : [h("p", { class: "empty" }, t("st_none"))];
       const kids = [h("div", { class: "card" }, h("h3", {}, t("st_docs")), ...docs), h("div", { class: "card" }, h("h3", {}, t("st_tasks")),
         table(["id", "title", "agent_id", "status", "created_at"], d.tasks, (r) => { location.hash = `#/workflow/${r.id}`; }))];
       if (can("task.create")) {

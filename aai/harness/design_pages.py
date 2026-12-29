@@ -17,20 +17,23 @@ from ..pipeline.artifacts import quality_checks, validate
 from ..security.redaction import redact_text
 from ..storage.files import write_whole
 from . import design_request as wishes
-from . import screen_batches, screen_html
+from . import design_master, screen_batches, screen_html
 from .java_ui import app_names
 from .light_design import WORDS
 
 ARABIC = screen_html.ARABIC
 CACHE = "docs/aai/.design_cache_v20/words.json"
-AT_ONCE, SAMPLES = 25, 120
+SIZES, SAMPLES = (20, 6, 1), 120
+CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+OTHER_LETTERS = re.compile(r"[à-öø-ÿœ\u0370-\u05ff\u0900-\u0dff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", re.I)
+OTHER_WORDS = re.compile(r"\b(?:des|les|du|de la|une|et|pour|avec|aux|dans|liste|nouveau|nouvelle|los|las|del|para|und|der|das|für)\b", re.I)
 STATES = {"active": "نشط", "inactive": "غير نشط", "draft": "مسودة", "pending": "قيد الانتظار", "pending approval": "بانتظار الموافقة", "submitted": "مقدّم", "approved": "معتمد",
           "rejected": "مرفوض", "completed": "مكتمل", "in progress": "قيد التنفيذ", "open": "مفتوح", "closed": "مغلق", "cancelled": "ملغى", "expired": "منتهي الصلاحية",
           "expiring soon": "تنتهي صلاحيته قريباً", "valid": "ساري", "suspended": "موقوف", "yes": "نعم", "no": "لا", "male": "ذكر", "female": "أنثى", "failed": "فشل",
           "returned": "مُعاد", "new": "جديد", "all": "الكل"}
 PLACES = {"depot": "المستودع", "shift": "الوردية", "driver": "السائق", "al quoz": "القوز", "jebel ali": "جبل علي", "al qusais": "القصيص", "al khawaneej": "الخوانيج",
           "deira": "ديرة", "bur dubai": "بر دبي", "dubai": "دبي", "abu dhabi": "أبوظبي", "sharjah": "الشارقة"}  # small models get these wrong
-COMMON = {**{en.casefold(): ar for ar, en in WORDS.items()}, **WORDS, **STATES, **PLACES}
+COMMON = {**{ar: en.capitalize() for en, ar in {**STATES, **PLACES}.items()}, **{en.casefold(): ar for ar, en in WORDS.items()}, **WORDS, **STATES, **PLACES}
 GROUPS = (("fields", "label"), ("columns", "label"), ("actions", "label"), ("messages", "text"))
 
 
@@ -42,7 +45,7 @@ def covered(ws: Path, originals: dict[str, str], chosen: list[str] | None) -> li
         return []
     try:
         for s in specs:
-            drawn(s, specs, theme_of(ws), "", app_names(ws), {}, originals)
+            drawn(s, specs, theme_of(ws), app_names(ws), {}, originals)
     except (ValueError, KeyError, TypeError):
         return []
     return specs
@@ -76,17 +79,45 @@ def _texts(specs: list[dict[str, Any]], app: dict[str, str]) -> list[tuple[dict[
     return [(app, "label"), *((s, "title") for s in specs), *((i, k) for s in specs for part, k in GROUPS for i in s[part])]
 
 
+def foreign(text: str) -> bool:
+    """Whether a text that should be English is in a third language. Small models change into French or Chinese now and then."""
+    return bool(OTHER_LETTERS.search(text) or OTHER_WORDS.search(text))
+
+
+def usable(text: str, arabic: bool) -> bool:
+    """Whether a text can stand on an Arabic (or an English) page."""
+    if arabic:
+        return bool(ARABIC.search(text)) and not CJK.search(text)
+    return bool(re.search(r"[A-Za-z]", text)) and not ARABIC.search(text) and not foreign(text)
+
+
+def _has_words(text: str) -> bool:
+    return bool(re.search(r"[^\W\d_]{2}", text)) and not re.fullmatch(r"[A-Z]{2,5}", text)  # PDF, SMS and AED are the same in both
+
+
+def not_english(specs: list[dict[str, Any]], app: dict[str, str]) -> list[str]:
+    """Every text of the English pages that is in another language, each once."""
+    out = [_say(item, key)[0] for item, key in _texts(specs, app_item(app))]
+    out += [s["purpose"] for s in specs] + [f["validation"] for s in specs for f in s["fields"]]
+    return [t for t in dict.fromkeys(out) if _has_words(t) and not usable(t, False)]
+
+
 def lacking(specs: list[dict[str, Any]], app: dict[str, str]) -> list[str]:
-    """Every text that has no form in the other language, each once."""
+    """Every text that the Arabic pages lack, and the states and choices that one of the languages lacks, each once."""
     out: list[str] = []
     for item, key in _texts(specs, app_item(app)):
         en, ar = _say(item, key)
-        if ARABIC.search(en) or not ARABIC.search(ar):
+        if not usable(ar, True):
             out.append(en)
     for s in specs:
         at = next((n for n, c in enumerate(s["columns"]) if screen_html._STATUS.search(c["label"])), None)
         out += [o for f in s["fields"] for o in f["options"]] + ([r[at] for r in s["rows"]] if at is not None else [])
-    return [t for t in dict.fromkeys(out) if re.search(r"[^\W\d_]{2}", t)]
+    return [t for t in dict.fromkeys(out) if _has_words(t)]
+
+
+def found(text: str, known: dict[str, str]) -> bool:
+    """Whether ``known`` has the text in the language that it lacks."""
+    return usable(known.get(text, ""), not (ARABIC.search(text) or foreign(text)))
 
 
 def app_item(app: dict[str, str]) -> dict[str, str]:
@@ -104,49 +135,72 @@ def pairs(specs: list[dict[str, Any]], app: dict[str, str]) -> dict[str, str]:
     out: dict[str, str] = {}
     for item, key in _texts(specs, app_item(app)):
         en, ar = _say(item, key)
-        if ARABIC.search(ar) and en and not ARABIC.search(en):
+        if usable(ar, True) and usable(en, False):
             out.setdefault(en, ar)
             out.setdefault(ar, en)
     return out
 
 
-def translate(gateway: Any, agent: Any, wrap: Any, needed: list[str], known: dict[str, str], hooks: Any, again: bool = True) -> str:
-    """Add the missing words to ``known``: a text to the same text in the other language. A word that the model does not give stays out.
-    Returns "pause" or "cancel" when a person asked for that."""
+def translate(gateway: Any, agent: Any, wrap: Any, needed: list[str], known: dict[str, str], hooks: Any, sizes: tuple[int, ...] = SIZES) -> str:
+    """Add the missing words to ``known``: a text to the same text in the other language. What the model left out is asked for again in smaller
+    parts (``sizes``). A word that it does not give stays out. Returns "pause" or "cancel" when a person asked for that."""
     for text in needed:
-        if text not in known and (word := COMMON.get(text.casefold())):
+        if not found(text, known) and (word := COMMON.get(text.casefold())):
             known[text] = word
-    system = ('Translate short texts of a business application. Return JSON {"translations": {"text": "translation"}} with every text of the list, unchanged, as a key.'
-              " English texts become Modern Standard Arabic, Arabic texts become English. Write names of people and places in the letters of the other language."
-              " Give only the translation.")
-    for _ in range(2 if again else 1):
-        missing = [t for t in needed if t not in known]
-        for n in range(0, len(missing), AT_ONCE):
-            if (control := hooks.control()) in ("pause", "cancel"):
-                return control
-            hooks.emit("design_words", {"done": n, "total": len(missing)})
-            part = missing[n:n + AT_ONCE]
-            try:
-                got = wishes._ask(gateway, agent, system, wrap(json.dumps(part, ensure_ascii=False)), 1800)
-            except ValueError:
-                continue
-            got = got["translations"] if isinstance(got.get("translations"), dict) else got
-            for text in part:
-                word = wishes.clean(got.get(text), 240)
-                if word and bool(ARABIC.search(word)) != bool(ARABIC.search(text)):
-                    known[text] = word
+    for size in sizes:
+        missing = [t for t in needed if not found(t, known)]
+        done = 0
+        for arabic in (False, True):
+            texts = [t for t in missing if bool(ARABIC.search(t) or foreign(t)) != arabic]
+            system = ('Translate short texts of a business application into ' + ("Modern Standard Arabic" if arabic else "English")
+                      + '. You get a JSON object of numbers and texts. Return a JSON object {"translations": {"1": "translation", ...}} with every number.'
+                      " Write names of people and places in the letters of that language. Give only the translation.")
+            while texts:
+                if (control := hooks.control()) in ("pause", "cancel"):
+                    return control
+                hooks.emit("design_words", {"done": done, "total": len(missing)})
+                part = [t for n, t in enumerate(texts[:size]) if not n or sum(map(len, texts[:n + 1])) < 1500]
+                texts = texts[len(part):]
+                done += len(part)
+                try:
+                    got = wishes._ask(gateway, agent, system, wrap(json.dumps(dict(enumerate(part, 1)), ensure_ascii=False)), 3000)
+                except ValueError:
+                    continue
+                got = got["translations"] if isinstance(got.get("translations"), dict) else got
+                for n, text in enumerate(part, 1):
+                    word = wishes.clean(got.get(str(n)), 600)
+                    if usable(word, arabic):
+                        known[text] = word
     return ""
 
 
-def complete(specs: list[dict[str, Any]], app: dict[str, str], known: dict[str, str]) -> None:
-    """Put the found words where a language lacked them."""
+def english(specs: list[dict[str, Any]], app: dict[str, str], known: dict[str, str]) -> None:
+    """Take every other language out of the English texts, as far as the words are known."""
     named = app_item(app)
     for item, key in _texts(specs, named):
         en, ar = _say(item, key)
-        if ARABIC.search(en):
-            item[f"{key}_ar"], item[key] = ar if ARABIC.search(ar) else en, known.get(en, en)
-        elif not ARABIC.search(ar):
-            item[f"{key}_ar"] = known.get(en, "")
+        if not en or usable(en, False) or not _has_words(en):
+            continue
+        if ARABIC.search(en) and not usable(ar, True):
+            item[f"{key}_ar"] = en
+        if found(en, known):
+            item[key] = known[en]
+        elif "layout" in item:  # a screen: its id is English
+            item[key] = item["id"].replace("-", " ").capitalize()
+    for s in specs:
+        for item, key in [(s, "purpose"), *((f, "validation") for f in s["fields"])]:
+            if item[key] and _has_words(item[key]) and not usable(item[key], False):
+                item[key] = known[item[key]] if found(item[key], known) else ""  # better no hint than one in the wrong language
+    app.update(en=named["label"], ar=named["label_ar"] or named["label"])
+
+
+def complete(specs: list[dict[str, Any]], app: dict[str, str], known: dict[str, str]) -> None:
+    """Put the found Arabic words where they are missing."""
+    named = app_item(app)
+    for item, key in _texts(specs, named):
+        en, ar = _say(item, key)
+        if not usable(ar, True):
+            item[f"{key}_ar"] = known[en] if found(en, known) else ""
     app.update(en=named["label"], ar=named["label_ar"] or named["label"])
 
 
@@ -260,15 +314,13 @@ def theme_of(ws: Path) -> dict[str, Any]:
     return {**(screen_batches._direction(ws) or {}), **(own if isinstance(own, dict) else {}), **screen_batches._saved_specs(ws)[1]}
 
 
-def drawn(spec: dict[str, Any], specs: list[dict[str, Any]], theme: dict[str, Any], css: str, app: dict[str, str], known: dict[str, str],
+def drawn(spec: dict[str, Any], specs: list[dict[str, Any]], theme: dict[str, Any], app: dict[str, str], known: dict[str, str],
           originals: dict[str, str]) -> dict[str, str]:
     """The English and the Arabic page of a screen by name; ValueError when a page lost a control of the approved one or fails a check."""
     pages = {}
     for arabic in (False, True):
         name = spec["id"] + ("-ar" if arabic else "")
-        html = screen_html.page(spec, specs, theme, app, arabic, known)
-        if css:
-            html = html.replace("</style>", css + "</style>", 1)
+        html = screen_html.dressed(spec, specs, theme, app, arabic, known)
         controls = [set(re.findall(r'data-testid="([^"]+)"', x)) for x in (originals[name], html)]
         lost = sorted(x for x in controls[0] - controls[1] if not x.startswith("nav-"))
         if problems := validate("mockup", html) + quality_checks(html) + ([f"Original selectors lost: {', '.join(lost[:5])}"] if lost else []):
@@ -277,16 +329,55 @@ def drawn(spec: dict[str, Any], specs: list[dict[str, Any]], theme: dict[str, An
     return pages
 
 
+def dress(s: dict[str, Any], base: dict[str, Any], look: dict[str, str]) -> None:
+    """Give a screen the wished look, on top of the one that it has."""
+    now = {**base, **(s.get("look") or {})}
+    theme, css = themed(now, look)
+    s["look"] = {**(s.get("look") or {}), **{k: v for k, v in theme.items() if now.get(k) != v}}
+    s["css"] = str(s.get("css") or "") + css
+
+
+def with_wishes(spec: dict[str, Any], state: dict[str, Any], base: dict[str, Any], app: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
+    """(the first screen of a new design with what a person asked for, the name of the application); see design_master."""
+    asked, one = state.get("understood"), deepcopy(spec)
+    if not asked:
+        return one, dict(app)
+    if asked["look"]:
+        dress(one, base, asked["look"])
+    if title := asked["titles"].get(one["id"]):
+        _put(one, "title", title, asked["words"])
+    done, refused = change(one, asked["pages"].get(one["id"]) or {}, asked["words"])
+    state["request"].update(done=state["told"]["done"] + done, refused=state["told"]["refused"] + refused)
+    named = app_item(app)
+    if asked["look"].get("brand"):
+        _put(named, "label", asked["look"]["brand"], asked["words"])
+    return one, {"en": named["label"], "ar": named["label_ar"]}
+
+
+def speak(runner: Any, agent: Any, ctx: Any, hooks: Any, wrap: Any, specs: list[dict[str, Any]], app: dict[str, str], known: dict[str, str]) -> str:
+    """Every text of these screens in both languages, each word asked for once. "pause" or "cancel" when a person asked for that."""
+    stopped = translate(runner.gateway, agent, wrap, not_english(specs, app), known, hooks)
+    if not stopped:
+        english(specs, app, known)
+        stopped = translate(runner.gateway, agent, wrap, lacking(specs, app), known, hooks)
+        complete(specs, app, known)
+    write_whole(ctx.policy.resolve(CACHE, for_write=True), json.dumps(known, ensure_ascii=False, indent=1))
+    return stopped
+
+
 def redraw(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any], specs: list[dict[str, Any]], originals: dict[str, str],
            chosen: list[str] | None, tell: Any, progress: Any, wrap: Any) -> str:
-    """Write every page of the draft and note it in ``state["completed"]``. Returns "pause" or "cancel" when a person asked for that."""
+    """Write every page of the draft and note it in ``state["completed"]``. Returns "pause" or "cancel" when a person asked for that, and "master"
+    when a person has to look at the first page before the others are made (see design_master)."""
     ws, start = ctx.policy.workspace, time.monotonic()
-    specs, app = deepcopy(specs), dict(app_names(ws))
+    specs, app = deepcopy(specs), screen_batches.shown_names(ws)
     asked = state.get("understood") or {}
     wanted = [s["id"] for s in specs if asked and (chosen is None or {s["id"], s["id"] + "-ar"} & set(chosen))]
     base, spoken = theme_of(ws), asked.get("words") or {}
     look = asked.get("look") or {}
-    theme, css = themed(base, look)
+    for s in specs:
+        if s["id"] in wanted and look:
+            dress(s, base, look)
     if look.get("brand"):
         name: dict[str, Any] = {}
         _put(name, "label", look["brand"], spoken)
@@ -303,7 +394,7 @@ def redraw(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any],
             new = deepcopy(s)
             good, bad = change(new, data, spoken)
             try:
-                drawn(new, specs, theme, css, app, {}, originals)
+                drawn(new, specs, base, app, {}, originals)
                 specs[n] = new
             except ValueError as e:  # the draft still gets the screen, and the person is told
                 hooks.emit("design_change_refused", {"screen": s["id"], "reason": redact_text(str(e))[:300]})
@@ -315,12 +406,26 @@ def redraw(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any],
             refused = [x for x in refused if (x["text"], x["why"]) != (item["text"], item["why"])] + [{"text": item["text"], "why": item["why"]}]
 
     known = {**pairs(specs, app), **known_words(ws), **{t: w for ar, en in spoken.items() for t, w in ((ar, en), (en, ar))}}
-    needed = lacking(specs, app)
-    stopped = translate(runner.gateway, agent, wrap, needed, known, hooks) or translate(runner.gateway, agent, wrap, samples(specs)[:SAMPLES], known, hooks, again=False)
+    first = state.get("master")
+    if first is None and design_master.enabled(ctx) and (len(wanted) if asked else len(specs)) >= design_master.MIN:
+        can = [s for s in specs if s["id"] in wanted] or specs  # the one that shows most
+        first = state["master"] = design_master.new(max(can, key=lambda s: min(len(s["fields"]), 8) + min(len(s["columns"]), 8))["id"])
+    menu = [s if first and s["id"] == first["screen"] else {**s, **dict.fromkeys(("fields", "columns", "rows", "actions", "messages"), [])} for s in specs]
+    waits = bool(first and not first["approved"])
+    if waits:  # only the words of this page and of its menu
+        specs = menu
+    foreigners = not_english(specs, app)
+    needed: list[str] = []
+    stopped = translate(runner.gateway, agent, wrap, foreigners, known, hooks)
+    if not stopped:
+        english(specs, app, known)
+        needed = lacking(specs, app)
+        stopped = (translate(runner.gateway, agent, wrap, needed, known, hooks)
+                   or translate(runner.gateway, agent, wrap, samples(specs)[:SAMPLES], known, hooks, SIZES[:1]))
     write_whole(ctx.policy.resolve(CACHE, for_write=True), json.dumps(known, ensure_ascii=False, indent=1))  # a paused draft goes on from here
     if stopped:
         return stopped
-    state["untranslated"] = [t for t in needed if t not in known]
+    state["untranslated"] = [t for t in dict.fromkeys(foreigners + needed) if not found(t, known)]
     complete(specs, app, known)
     if request:
         told = state.get("told") or request  # after a pause this starts again
@@ -336,16 +441,26 @@ def redraw(runner: Any, agent: Any, ctx: Any, hooks: Any, state: dict[str, Any],
         state["completed"][name] = {"sha256": hashlib.sha256(html.encode()).hexdigest(), "story_ids": stories, "notes": note, "seconds": round(time.monotonic() - start, 3)}
         start = time.monotonic()
 
+    if waits:
+        one = next(s for s in specs if s["id"] == first["screen"])
+        for name, html in drawn(one, specs, base, app, known, originals).items():
+            save(name, html, [str(x) for x in one["stories"]], "The first page, for the decision of a person.")
+        first["ready"] = True
+        progress(state, hooks)
+        return "master"
     for s in specs:
         if (control := hooks.control()) in ("pause", "cancel"):
             return control
-        mine = s["id"] in wanted
-        for name, html in drawn(s, specs, theme if mine else base, css if mine else "", app, known, originals).items():
+        for name, html in drawn(s, specs, base, app, known, originals).items():
             changes = "".join(f" {d['what']}: {d['value']}." for d in done if d.get("screen") == s["id"])
             save(name, html, [str(x) for x in s["stories"]], ("Arabic" if name != s["id"] else "English") + f" page, drawn from AAI's description of the screen. Layout: {s['layout']}.{changes}")
         state["step"] += 1
         hooks.checkpoint(state["step"], state)
         progress(state, hooks)
+    # What a person approves with this draft (see design_approval): the next design and the next redesign start from it.
+    file = f"docs/aai/design_drafts/{ctx.task_id}/{Path(screen_batches.SPECS).name}"
+    write_whole(ctx.policy.resolve(file, for_write=True), json.dumps(
+        {**screen_batches._design(ws), "screens": specs, "app": app, "approved": None}, ensure_ascii=False, indent=1) + "\n")
     for name in originals:  # AAI has no description of these
         if name not in state["completed"]:
             save(name, originals[name], [], "Copied from the approved design without a change: AAI has no description of this page.")

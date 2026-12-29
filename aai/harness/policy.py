@@ -51,6 +51,8 @@ class Policy:
     record: Callable[..., None] | None = None
     # Memory and processors for each command (aai.limits); None: no limits.
     limits: Any = None
+    # Asked with the path (relative to the workspace) before a file is written: a reason refuses it. None: no such limit.
+    guard: Callable[[str], str | None] | None = None
 
     def __post_init__(self) -> None:
         self.workspace = Path(self.workspace).resolve()
@@ -95,6 +97,8 @@ class Policy:
             # Found when the Bus Trip run resumed: the coding agent started editing the reviewed security kit.
             raise PolicyError("The security foundation kit is reviewed code and read-only: use it from your own"
                               " files (import it; see its README.md), do not change it.")
+        if for_write and self.guard and (why := self.guard(rel.as_posix())):
+            raise PolicyError(why)
         return full
 
     # --- commands ------------------------------------------------------------
@@ -124,6 +128,7 @@ class Policy:
         env["NO_PROXY"] = "localhost,127.0.0.1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["AAI_SANDBOX"] = "workspace"
+        env["NuGetAudit"] = "false"  # asks the internet for known faults on every restore, and without internet the build fails
         return env
 
 

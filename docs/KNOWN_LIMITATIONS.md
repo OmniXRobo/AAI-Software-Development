@@ -1,5 +1,56 @@
 # Known limitations
 
+## Version 2.6.0
+
+* The AI team was tested with members that follow a script, and one developer and one reviewer through the real agent loop with a scripted model server. It was not yet run with a real local model, and not on Windows.
+* How many members work at the same time depends on the workers and on the places of the model. With one place the team works in turns and takes longer than a single agent, because it also plans, reviews and tests. Use a team for larger projects.
+* A team needs Git on the AAI computer. Without it the choice is not available.
+* The project folder shows the result of the team only after the merge into the main branch. Until then look at the page Code integration.
+* Files that were changed in the project folder and not committed can hold up the last merge. The page says so.
+* The project manager PM-01 follows fixed rules. It does not judge whether a requirement is sensible, and it cannot estimate days.
+* In the mode "Fully automated" nobody reads the documents, and the merge into the main branch is approved automatically too.
+* A performance tester needs a connected test server. Without one its task waits.
+* Reasons and messages that AAI or a member wrote are shown in English on the Arabic pages.
+* The work of a team ends with the merge into the main branch. Test server and production release belong to a delivery: hand the finished project over to a single agent and start one. That delivery goes through its own steps from the beginning.
+* A single agent and a team never work on a project at the same time.
+
+## Version 2.5.1
+
+* AAI reads the design from the requirements when they hold tables that name each table with its columns and types (at least 5 tables and 20 columns). Other documents are designed by the local model as before.
+* Steps that the documents give to "the system" are done by a person in the application. The design names each of them.
+* Names of tables and fields are in the language of the documents. Arabic names that the documents do not give stay in the other language until a person writes them on the Blueprint page.
+* When more than 40 stories need something that the generator does not make, AAI finishes the application first and lists these stories in the plan as "left for a person". Ask for them with change requests.
+
+## Version 2.5.0
+
+* The assistant that changes code was tested with a scripted model, not with a real local model. How good its changes are depends on the model. A change that does not fit the file is refused, and nothing is written without your yes.
+* Before a proposal is shown, AAI compiles a copy of the project. The assistant does not run the tests; use **Run all tests** after you accept.
+* The debuggers for .NET (netcoredbg 3.2.0) and PHP (Xdebug 3.5.3, PHP 8.0 to 8.5, 64-bit) come with AAI for Windows. On Linux they must be installed. The debugger of .NET does not see values of optimised (Release) code, so AAI builds Debug for it.
+* **Format** knows HTML, CSS, JavaScript, TypeScript, JSON, XML, Java, PHP and C#. Python, SQL, Visual Basic and templates that mix two languages (Blade, Razor, JSP) are not formatted.
+* Debugging Node.js applications is not possible. The new parts were not yet run on Windows.
+
+## Version 2.4.1
+
+* Formatted text knows headings, lists, check lists, tables, code, quotes, bold, italic and links. Pictures and HTML inside a pasted text are shown as text.
+* The alignment was measured in Chromium and Firefox. WebKit and Microsoft Edge run the same check on GitHub.
+* On a telephone, wide tables are scrolled sideways inside their card.
+
+## Version 2.4.0
+
+* Share with Claude was tested against a stand-in for GitHub that keeps real git objects, not with a real private repository. The first real send happens on your computer.
+* Passwords are found by their form, by the name of their field, and by comparison with the ones AAI stores. One that stands in an ordinary sentence or in a picture can stay. Look at the file ("Save as one file") before you switch sharing on.
+* GitHub keeps earlier versions. What was sent once stays in the history of the repository until you delete the repository.
+* Only github.com, not a GitHub server of your own. The model's single calls are not shared, because AAI does not record for which project they were made; the times of the tasks are.
+* It is one direction. Claude sees the copy and cannot start, approve or change anything in AAI.
+
+## Version 2.3.1
+
+* A new design and a redesign wait for a person after the first screen, also in the mode "Fully automated". Without a decision the delivery stays there. `"harness": {"design_master_first": false}` in the settings switches this off. With fewer than three screens to make there is no first screen.
+* The screens after the first one are described in a short form: fields, columns, buttons and two messages. Hints below the fields and roles that the stories do not name are missing. What the stories name and a screen does not show is listed at the top of the design document.
+* A redesign draft made before 2.3.1 cannot be approved, because AAI did not keep its descriptions. Create a new draft.
+* The local model translates. Qwen3 4B wrote most words well and a few wrongly. Read the Arabic pages before you approve them; ask for another word with a wish.
+* The PDF holds pictures of the screens, so its text cannot be searched. It needs Microsoft Edge or Chrome on the AAI computer.
+
 ## Version 2.3.0
 
 * The detailed design in pieces works for ASP.NET Core only. The other generators do not know bookings, limits, alerts, dashboards and the assistant.
@@ -111,7 +162,7 @@ Stated plainly so nobody relies on something that has not been proven. Brought u
 * **Fully automated mode is only as good as the model.** Nobody reads the requirements, stories, tests and design before they
   are used. AAI checks their form and sends a thin breakdown back, but it cannot know what you meant. Failed builds, tests
   and security checks still stop the work.
-* The debugger stops at lines in Java and Python only. Lines inside a nested Java class cannot be chosen. Java test
+* Before 2.5.0 the debugger stopped at lines in Java and Python only. Lines inside a nested Java class cannot be chosen. Java test
   debugging was tried with Maven 3.9 and Surefire 3.2, on Linux.
 * Runs from the workspace use a copy of the project and end when AAI stops. An application or debugger that nobody looks at
   for four hours is stopped.
@@ -227,7 +278,7 @@ Stated plainly so nobody relies on something that has not been proven. Brought u
     non-commercial (en_US-ryan: CC BY-NC-SA 4.0): legal review before AAI is distributed outside the organisation.
 29. Development Workspace: verified in Chromium with a scripted model; not yet on Windows 11 or with a real local
     model. Chat instructions were verified with the rule planner (no model); the local-model planner's quality is
-    unknown. There is no step debugger, no graphical dependency graph and no live terminal streaming. Files over
+    unknown. There is no graphical dependency graph and no live terminal streaming. Files over
     5 MB are not opened or checkpointed. Edits are refused while an agent task of the project runs (no merging).
 30. Windows: the package was tested once on Windows Server 2022 (CPU only, llama.cpp, 1.5B model). The fixes from
     that test (wheels, C++ runtime, browser detection, unattended install, uninstaller) were verified on the Linux

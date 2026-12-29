@@ -18,6 +18,7 @@ from .enterprise.catalog import AppCatalog
 from .harness.tools import builtin_registry
 from .integrations.gateway import ToolGateway
 from .integrations.git import GitService
+from .integrations.share import ProjectShare
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
 from .integrations import ci as ci_adapter
@@ -28,6 +29,8 @@ from .integrations import messaging as messaging_adapter
 from .integrations import tfs as tfs_adapter
 from .operations import registry as ops_registry
 from .support import agent_tools as support_tools
+from .team import tools as team_tools
+from .team.engine import TeamEngine
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
 from .llm.benchmark import BenchmarkEngine
@@ -46,7 +49,7 @@ from .patches.manager import PatchManager
 from .pipeline.engine import PipelineEngine
 from .pipeline.requirements_package import RequirementsPackages
 from .quality import defects as defects_mod
-from .quality.security import SecurityScanner
+from .quality.security import SecurityScanner, builtin_scan
 from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
@@ -64,6 +67,7 @@ from .voice.speech import SpeechService
 from .voice.engines import EngineHub
 from .voice.orchestrator import VoiceOrchestrator
 from .voice.transcriber import VoiceService
+from .workspace.assistant import CodeAssistant
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
 from .workspace.diagnostics import Diagnostics
@@ -102,6 +106,7 @@ class Factory:
         artifacts_mod.register(self.registry)
         defects_mod.register(self.registry)
         graph_mod.register(self.registry)
+        team_tools.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
@@ -129,6 +134,8 @@ class Factory:
         self.orchestrator.services.update({"connections": self.connections, "audit": self.audit})
         self.gateway_mcp = ToolGateway(self.db, registry=self.registry, orchestrator=self.orchestrator, knowledge=self.knowledge, audit=self.audit)
         self.scheduler = Scheduler(self.db, self.orchestrator, self.audit)
+        self.share = ProjectShare(self.db, secrets=self.secrets, audit=self.audit, orchestrator=self.orchestrator, home=settings.home, llm=lambda: settings.data["llm"])
+        self.scheduler.extra_ticks.append(self.share.tick)
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
                                         max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 5)))
@@ -159,6 +166,9 @@ class Factory:
         self.orchestrator.services["graph"] = self.graph
         self.git = GitService(workspace_of=self.orchestrator.workspace, approvals=self.approvals, audit=self.audit,
                               busy=self.orchestrator.busy_task)
+        self.teams = TeamEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals, audit=self.audit, git=self.git,
+                                defects=self.defects, notifier=self.notifier, pipelines=self.pipelines, security_scan=builtin_scan,
+                                workers=lambda: settings.get("workers.count", 2))
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,
@@ -184,6 +194,8 @@ class Factory:
         self.diagnostics = Diagnostics(self.db, workspace_of=self.orchestrator.workspace, jobs=self.jobs)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
+        self.assistant = CodeAssistant(self.db, chat=self.chat, files=self.ws_files, checkpoints=self.checkpoints, jobs=self.jobs,
+                                       gateway=self.gateway, audit=self.audit, problems=self.diagnostics)
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
                               audit=self.audit, reload=self.reload_llm)
         self.benchmarks = BenchmarkEngine(self.db, self.gateway, self.llm, self.catalog, self.audit)

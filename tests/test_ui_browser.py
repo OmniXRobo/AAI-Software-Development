@@ -99,12 +99,13 @@ def test_go_to_finds_pages_and_tasks_with_the_keyboard(page):
     page.wait_for_selector(BY("task-pause-button"))
 
 
-def test_create_a_project_in_the_dialog(app, page):
+def test_create_a_project_for_one_agent(app, page):
     go(page, "projects")
     page.click(BY("project-new-button"))
     page.fill(BY("project-name"), "Parking permits")
     page.fill(BY("project-description"), "Staff ask for a permit.")
     page.select_option(BY("project-language"), "python")
+    page.click(BY("wizard-next"))
     page.click(BY("project-create-button"))
     page.wait_for_selector(BY("project-summary"))
     assert "Parking permits" in page.inner_text(BY("project-summary"))
@@ -174,23 +175,23 @@ def test_files_stay_open_in_tabs_and_text_is_not_lost(page):
     go(page, "projects/1")  # the project opened last is the one the next screens use
     page.locator(BY("project-summary")).get_by_role("link", name="Development Workspace").click()
     page.click(BY("ws-file-src/trip.py"))
-    box = page.locator(".ed-ta")
+    box = page.locator(BY("ws-editor"))
     box.wait_for()
     box.press("End")
     box.type("# seats")
     page.click(BY("ws-file-README.md"))
     page.locator(BY("ws-path"), has_text="README.md").wait_for()
-    assert "seats" not in box.input_value() and page.locator(".ed-tab.dirty").count() == 1
+    assert "seats" not in box.inner_text() and page.locator(".ed-tab.dirty").count() == 1
     # another page and back: the open files and the text that was not saved are still there
     go(page, "help")
     page.wait_for_selector(BY("ws-open-files"), state="detached")
     go(page, "workspace")
     page.click(BY("ws-open-src/trip.py"))
     page.locator(BY("ws-path"), has_text="src/trip.py").wait_for()
-    assert "seats" in box.input_value()
+    assert "seats" in box.inner_text()
     page.click(BY("ws-close-src/trip.py"))  # closing it would lose the text: AAI asks
     page.click(BY("confirm-no"))
-    assert "seats" in box.input_value()
+    assert "seats" in box.inner_text()
     box.press("Control+s")
     page.wait_for_selector(BY("toast"))
     page.locator(".ed-tab.dirty").wait_for(state="detached")

@@ -15,7 +15,7 @@ LAYERS = [
     {"approvals", "engineering", "generators"},
     {"harness", "quality", "knowledge", "integrations", "operations", "enterprise", "agents"},
     {"pipeline", "orchestrator", "workspace", "standup", "support", "management", "reports", "voice", "demo", "maps",
-     "patches", "notify", "backup"},
+     "patches", "notify", "backup", "team"},
     {"app"},
     {"web", "cli", "acceptance", "__main__"},
 ]

@@ -2,12 +2,12 @@
 
 ## Upgrade
 
-1. Finish or pause running tasks. 2. Unpack `AAI_V2.3.0_Upgrade_Installer.zip`. 3. Double-click `APPLY_PATCH.cmd` (Linux: `bash apply.sh /path/to/AAI`).
+1. Finish or pause running tasks. 2. Unpack `AAI_V2.6.0_Upgrade_Installer.zip`. 3. Double-click `APPLY_PATCH.cmd` (Linux: `bash apply.sh /path/to/AAI`).
 4. Press Ctrl+F5 in the browser.
 
 It is the same tool as before. It checks its files and the database, makes a backup, installs, starts AAI and says SUCCESS or FAILED. Running it again does no harm.
 
-New in the database: migration 24 only adds two tables (record of actions, access of connected programs). Before it runs, AAI also keeps a copy of the data file as `aai.db.before-v24`. A delivery that is running keeps the way it began: generators are used from the next delivery on, or when you choose a
+New in the database: migration 25 only adds tables and columns for AI teams, and existing projects stay with a single agent. Before it runs, AAI also keeps a copy of the data file as `aai.db.before-v25`. A delivery that is running keeps the way it began: generators are used from the next delivery on, or when you choose a
 generated technology in the Application Designer.
 
 ## Back to the earlier version

@@ -13,7 +13,7 @@
     hq_unreachable: "not reachable", hq_reachable: "reachable", hq_agents: "Agents", hq_agents_on: "ready to work", hq_agents_off: "paused by an administrator", hq_workers_off: "no worker is running", hq_disk: "Free disk space",
     hq_audit: "Audit record", hq_audit_ok: "complete, {n} entries", hq_audit_bad: "damaged at entry {n}", hq_answer: "Model answer time (24 h)", hq_calls: "{n} calls, {f} failed", hq_no_calls: "no calls",
     hq_trend: "Tasks finished in the last 14 days", hq_succeeded: "Succeeded", hq_failed: "Failed", hq_no_trend: "No task was finished in the last 14 days.", hq_as_table: "Show as a table", hq_day: "Day",
-    hq_min: "about {n} min", hq_hours: "about {n} h", hq_seconds: "{n} s", hq_tps: "{n} tokens per second", hq_more: "{n} more",
+    hq_min: "about {n} min", hq_hours: "about {n} h", hq_seconds: "{n} s", hq_tps: "{n} tokens per second", hq_more: "{n} more", hq_team_tasks: "{a} of {b} tasks finished", hq_team_stuck: "{n} blocked or failed",
   });
   Object.assign(window.I18N.ar, {
     hq_deliveries: "المشاريع وعمليات التسليم", hq_progress: "التقدم", hq_step: "الخطوة الحالية", hq_tests: "الاختبارات", hq_left: "العمل المتبقي", hq_released: "أُطلق إلى",
@@ -24,7 +24,7 @@
     hq_unreachable: "لا يمكن الوصول إليه", hq_reachable: "متاح", hq_agents: "الوكلاء", hq_agents_on: "جاهزون للعمل", hq_agents_off: "أوقفهم المسؤول مؤقتاً", hq_workers_off: "لا يوجد عامل قيد التشغيل", hq_disk: "المساحة الحرة على القرص",
     hq_audit: "سجل التدقيق", hq_audit_ok: "مكتمل، {n} سجل", hq_audit_bad: "تالف عند السجل {n}", hq_answer: "زمن إجابة النموذج (24 ساعة)", hq_calls: "{n} طلب، فشل منها {f}", hq_no_calls: "لا توجد طلبات",
     hq_trend: "المهام المنتهية خلال آخر 14 يوماً", hq_succeeded: "ناجحة", hq_failed: "فاشلة", hq_no_trend: "لم تنتهِ أي مهمة خلال آخر 14 يوماً.", hq_as_table: "عرض كجدول", hq_day: "اليوم",
-    hq_min: "حوالي {n} دقيقة", hq_hours: "حوالي {n} ساعة", hq_seconds: "{n} ث", hq_tps: "{n} رمز في الثانية", hq_more: "{n} أخرى",
+    hq_min: "حوالي {n} دقيقة", hq_hours: "حوالي {n} ساعة", hq_seconds: "{n} ث", hq_tps: "{n} رمز في الثانية", hq_more: "{n} أخرى", hq_team_tasks: "انتهت {a} من {b} مهام", hq_team_stuck: "{n} متوقفة أو فاشلة",
   });
   const fill = (key, values) => Object.entries(values).reduce((s, [k, v]) => s.replace(`{${k}}`, () => v), t(key));
   const SEVERITIES = ["critical", "high", "medium", "low"];
@@ -39,6 +39,10 @@
 
   function deliveries(rows) {
     const line = (d) => {
+      if (d.team) return h("tr", { ...rowOpens(() => { window.AAI.useProject(d.project_id); location.hash = "#/team"; }), testid: `live-project-${d.project_id}` },
+        h("td", {}, h("a", { href: `#/projects/${d.project_id}`, dir: "auto" }, d.project), h("div", { class: "muted small" }, t("g_team"))),
+        h("td", { class: "cc-progress" }, h("div", { class: "cc-percent" }, h("progress", { max: 100, value: d.percent, "aria-label": d.project }), h("b", { dir: "ltr" }, `${num(d.percent)}%`))),
+        h("td", {}, fill("hq_team_tasks", { a: num(d.finished), b: num(d.tasks) }), d.stuck ? h("div", { class: "error small" }, fill("hq_team_stuck", { n: num(d.stuck) })) : null), h("td", {}, "—"), h("td", {}, "—"), h("td", {}, pill(d.status)));
       if (!d.id) return h("tr", { testid: `live-project-${d.project_id}` }, h("td", {}, h("a", { href: `#/projects/${d.project_id}`, dir: "auto" }, d.project)), h("td", { colspan: 4, class: "muted" }, t("hq_no_delivery")),
         h("td", {}, h("a", { class: "btn small", href: "#/pipeline", onclick: () => window.AAI.useProject(d.project_id) }, t("hq_start"))));
       const released = Object.keys(d.deployed || {}).map(label);

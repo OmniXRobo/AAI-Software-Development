@@ -198,7 +198,7 @@ class AgentChat:
 
     def confirm(self, message_id: int, *, actor: str, roles: list[str], accept: bool) -> dict[str, Any]:
         m = self.db.one("SELECT * FROM ws_messages WHERE id=?", (message_id,))
-        if not m or m["status"] != "proposed":
+        if not m or m["status"] != "proposed" or "steps" not in loads(m["plan"], {}):
             raise ChatError("No pending plan in this message")
         c = self.get(m["conversation_id"])
         if not accept:

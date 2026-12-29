@@ -1012,6 +1012,184 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL
     )
     """,
+    # 25: an optional AI development team for a project: members, their work, messages, merges, checks and history
+    """
+    ALTER TABLE projects ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'single';
+    ALTER TABLE projects ADD COLUMN profile TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE tasks ADD COLUMN worktree TEXT;
+    ALTER TABLE defects ADD COLUMN priority INTEGER NOT NULL DEFAULT 3;
+    ALTER TABLE defects ADD COLUMN story_id TEXT;
+    ALTER TABLE defects ADD COLUMN team_task_id INTEGER;
+    ALTER TABLE defects ADD COLUMN assignee_id INTEGER;
+    ALTER TABLE defects ADD COLUMN reporter_id INTEGER;
+    ALTER TABLE defects ADD COLUMN accepted_by TEXT;
+    ALTER TABLE defects ADD COLUMN accepted_reason TEXT;
+    ALTER TABLE defects ADD COLUMN accepted_at TEXT;
+    CREATE TABLE teams (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id),
+        status TEXT NOT NULL DEFAULT 'setup',
+        message TEXT NOT NULL DEFAULT '',
+        request TEXT NOT NULL DEFAULT '',
+        settings TEXT NOT NULL DEFAULT '{}',
+        context TEXT NOT NULL DEFAULT '{}',
+        main_branch TEXT NOT NULL DEFAULT 'main',
+        integration_branch TEXT NOT NULL DEFAULT 'integration',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT
+    );
+    CREATE TABLE team_roles (
+        key TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        prefix TEXT NOT NULL,
+        base TEXT NOT NULL,
+        specialization TEXT NOT NULL DEFAULT '',
+        skills TEXT NOT NULL DEFAULT '[]',
+        responsibilities TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE team_members (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id INTEGER NOT NULL REFERENCES teams(id),
+        code TEXT NOT NULL,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        specialization TEXT NOT NULL DEFAULT '',
+        skills TEXT NOT NULL DEFAULT '[]',
+        responsibilities TEXT NOT NULL DEFAULT '',
+        modules TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL,
+        last_activity_at TEXT,
+        removed_at TEXT,
+        UNIQUE(team_id, code)
+    );
+    CREATE TABLE team_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id INTEGER NOT NULL REFERENCES teams(id),
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        code TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        area TEXT NOT NULL,
+        epic TEXT NOT NULL DEFAULT '',
+        module TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL,
+        skill TEXT NOT NULL DEFAULT '',
+        member_id INTEGER REFERENCES team_members(id),
+        priority INTEGER NOT NULL DEFAULT 3,
+        weight INTEGER NOT NULL DEFAULT 1,
+        start_condition TEXT NOT NULL DEFAULT '',
+        deliverable TEXT NOT NULL DEFAULT '',
+        criteria TEXT NOT NULL DEFAULT '[]',
+        stories TEXT NOT NULL DEFAULT '[]',
+        data TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'backlog',
+        blocked_reason TEXT NOT NULL DEFAULT '',
+        review_status TEXT NOT NULL DEFAULT '',
+        rounds INTEGER NOT NULL DEFAULT 0,
+        branch TEXT,
+        parent_id INTEGER,
+        defect_id INTEGER,
+        due_at TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        worked_at TEXT,
+        checked_at TEXT,
+        approved_at TEXT,
+        completed_at TEXT,
+        UNIQUE(team_id, code)
+    );
+    CREATE INDEX idx_team_tasks_status ON team_tasks(team_id, status);
+    CREATE TABLE team_task_deps (
+        task_id INTEGER NOT NULL REFERENCES team_tasks(id),
+        depends_on INTEGER NOT NULL REFERENCES team_tasks(id),
+        PRIMARY KEY (task_id, depends_on)
+    );
+    CREATE TABLE team_task_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id INTEGER NOT NULL REFERENCES teams(id),
+        team_task_id INTEGER NOT NULL REFERENCES team_tasks(id),
+        member_id INTEGER REFERENCES team_members(id),
+        task_id INTEGER REFERENCES tasks(id),
+        kind TEXT NOT NULL,
+        merge_id INTEGER,
+        message_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'queued',
+        result TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_team_runs_task ON team_task_runs(team_task_id, id);
+    CREATE INDEX idx_team_runs_agent ON team_task_runs(task_id);
+    CREATE TABLE team_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id INTEGER NOT NULL REFERENCES teams(id),
+        team_task_id INTEGER,
+        sender TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        body TEXT NOT NULL,
+        reply_to INTEGER,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at TEXT NOT NULL,
+        handled_at TEXT
+    );
+    CREATE INDEX idx_team_messages ON team_messages(team_id, id);
+    CREATE TABLE team_merges (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id INTEGER NOT NULL REFERENCES teams(id),
+        team_task_id INTEGER REFERENCES team_tasks(id),
+        member_id INTEGER REFERENCES team_members(id),
+        reviewer_id INTEGER REFERENCES team_members(id),
+        source TEXT NOT NULL,
+        target TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        head_sha TEXT,
+        base_sha TEXT,
+        merged_sha TEXT,
+        files TEXT NOT NULL DEFAULT '[]',
+        additions INTEGER NOT NULL DEFAULT 0,
+        deletions INTEGER NOT NULL DEFAULT 0,
+        conflicts TEXT NOT NULL DEFAULT '[]',
+        verdict TEXT NOT NULL DEFAULT '',
+        reviewed_by TEXT,
+        review_notes TEXT NOT NULL DEFAULT '',
+        approval_id INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        merged_at TEXT
+    );
+    CREATE INDEX idx_team_merges ON team_merges(team_id, status);
+    CREATE TABLE team_checks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id INTEGER NOT NULL REFERENCES teams(id),
+        team_task_id INTEGER,
+        merge_id INTEGER,
+        defect_id INTEGER,
+        kind TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        commit_sha TEXT,
+        status TEXT NOT NULL,
+        command TEXT NOT NULL DEFAULT '',
+        output TEXT NOT NULL DEFAULT '',
+        reused INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_team_checks ON team_checks(team_id, id);
+    CREATE TABLE team_snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        team_id INTEGER NOT NULL REFERENCES teams(id),
+        ts TEXT NOT NULL,
+        data TEXT NOT NULL
+    )
+    """,
 ]
 
 
