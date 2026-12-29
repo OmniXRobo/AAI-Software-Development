@@ -2,9 +2,8 @@
 
     python installer/upgrade/build_upgrade.py --out dist
 
-Every bundled patch number holds the same files: everything under aai/, docs/ and installer/scripts/ that changed since the
-1.0.26 release (commit ce72234). So the upgrade fits every 1.0.26 PC, whatever patches it has; patch_tool.py picks the number
-that follows the PC's own history. The build needs the full git history and internet (one Microsoft runtime package)."""
+The package holds everything under aai/, docs/ and installer/scripts/ that changed since the 1.0.26 release (commit ce72234).
+So the upgrade fits every 1.0.26 PC, whatever patches it has; patch_tool.py gives it the number that follows the PC's own history. The build needs the full git history and internet (one Microsoft runtime package)."""
 from __future__ import annotations
 
 import argparse
@@ -21,10 +20,10 @@ sys.path[:0] = [str(ROOT), str(ROOT / "installer"), str(HERE)]
 from aai import __version__  # noqa: E402
 from aai.patches.manager import ALLOWED_ROOTS, build_patch  # noqa: E402
 from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E402
-from patch_tool import LAST, PACKAGES  # noqa: E402
+from patch_tool import FILES, LAST, PACKAGES  # noqa: E402
 
 RELEASE = "ce72234"
-DEBUGGERS = "aai/workspace/debugger_files/"  # once in the package, not in every patch number
+DEBUGGERS = "aai/workspace/debugger_files/"  # they go into development_tools, not into the patch
 COMPONENTS = [
     {"type": "bugfix", "description": "Builds without internet: the npm and NuGet packages of generated ASP.NET Core applications; missing packages no longer go to agents"},
     {"type": "feature", "description": "Optional AI development team: members with separate roles and Git branches, an AI project manager, independent testing and dashboards"},
@@ -58,7 +57,6 @@ def git(*args: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
-    ap.add_argument("--numbers", type=int, default=LAST, help="highest patch number to bundle (default: the one patch_tool.py expects)")
     ap.add_argument("--packages", type=Path, help="folder made by tools/make_app_packages.py: goes into the installer")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
@@ -79,10 +77,12 @@ def main() -> int:
     bundle_vc_runtime(stage / "vcruntime", "3.12", "win_amd64", args.out)
     shutil.rmtree(args.out / "vcruntime")
     shutil.copytree(ROOT / DEBUGGERS, stage / "debuggers")
-    for n in range(1, args.numbers + 1):
-        build_patch(n, ROOT, files, stage / "patches" / f"{n:03d}", title=f"AAI Software Factory {__version__}: engineering upgrade",
-                    components=COMPONENTS, requires={"min_version": "1.0.26", "max_version": __version__},
-                    sets_version=__version__, delete=gone)
+    made, _ = build_patch(LAST, ROOT, files, stage / "patches", title=f"AAI Software Factory {__version__}: engineering upgrade",
+                          components=COMPONENTS, requires={"min_version": "1.0.26", "max_version": __version__},
+                          sets_version=__version__, delete=gone)
+    (stage / "patches" / f"{made.name}.sha256").unlink()
+    made = made.rename(made.with_name(FILES.name))
+    (stage / "patches" / f"{made.name}.sha256").write_text(f"{sha256(made)}  {made.name}\n")
     if args.packages:
         if args.packages.name != PACKAGES:
             raise SystemExit(f"The folder must be {PACKAGES}")
@@ -93,7 +93,7 @@ def main() -> int:
             if p.is_file():
                 z.write(p, f"{name}/{p.relative_to(stage).as_posix()}")
     (args.out / f"{name}.zip.sha256").write_text(f"{sha256(target)}  {target.name}\n")
-    print(f"Built {target} ({target.stat().st_size // 1024} KB; {len(files)} files in each patch, {len(gone)} deleted)")
+    print(f"Built {target} ({target.stat().st_size // 1024} KB; {len(files)} files, {len(gone)} deleted)")
     return 0
 
 

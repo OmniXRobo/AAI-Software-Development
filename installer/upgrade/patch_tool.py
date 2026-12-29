@@ -20,16 +20,20 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 TARGET = "2.6.2"
-# Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
-# PC's own patch history. LAST is the number of this release; build_upgrade.py and the message below use it too.
+# The number of a patch only has to follow this PC's own patch history; the files are always the same. So the package holds
+# them once, and numbered() makes the patch with the number this PC needs. LAST is the number of this release.
 LAST = 56
-CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, LAST + 1)}
+FILES = HERE / "patches" / "AAI_Upgrade_Files.zip"
+MANIFEST = "patch.json"
 PACKAGES = "AAI_App_Packages_DotNet_Windows_x64"  # npm and NuGet packages of generated applications, when this package holds them
 LOG: list[str] = []
 
@@ -78,16 +82,37 @@ def published(p: Path) -> str:
     return (p.parent / (p.name + ".sha256")).read_text(encoding="utf-8").split()[0].lower()
 
 
-def check_package() -> dict[str, str]:
-    shas = {}
-    for n, z in CHOICES.items():
-        if not z.exists():
-            raise Stop(f"{z.name} is missing from this package. Unpack the whole ZIP again.")
-        if sha(z) != published(z):
-            raise Stop(f"{z.name} does not match its checksum: the package was damaged in copying. Copy it again.")
-        shas[published(z)] = n
+def manifest(z: Path) -> dict[str, Any]:
+    try:
+        with zipfile.ZipFile(z) as f:
+            return json.loads(f.read(MANIFEST))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return {}
+
+
+def check_package() -> dict[str, Any]:
+    """What this upgrade installs: the list of its files with their checksums."""
+    if not FILES.exists():
+        raise Stop(f"{FILES.name} is missing from this package. Unpack the whole ZIP again.")
+    if sha(FILES) != published(FILES):
+        raise Stop(f"{FILES.name} does not match its checksum: the package was damaged in copying. Copy it again.")
+    ours = manifest(FILES)
+    if not ours.get("files"):
+        raise Stop(f"{FILES.name} has no list of its files. Copy the package again.")
     say("1. Patch files checked against their SHA-256: OK")
-    return shas
+    return ours
+
+
+def numbered(n: int, folder: Path) -> Path:
+    """The upgrade as patch number n. The files are copied as they are; only the number in the list is another one."""
+    made = folder / f"AAI_Software_Factory_Patch_{n:03d}.zip"
+    with zipfile.ZipFile(FILES) as old, zipfile.ZipFile(made, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name == MANIFEST:
+                data = json.dumps({**json.loads(data), "patch": n}, indent=2).encode()
+            new.writestr(name, data)
+    return made
 
 
 def stop_aai(root: Path) -> None:
@@ -166,7 +191,7 @@ def apply(root: Path) -> int:
     check_database(root)
     rows = history(root)
     applied = [r for r in rows if r["status"] == "applied"]
-    mine = [r for r in applied if _row_sha(root, r) in ours]
+    mine = [r for r in applied if _is_ours(root, r, ours)]
     if mine:
         # The number is this PC's own patch sequence, not the code version (prereq_gate patch-NNN, step 7).
         say(f"3. This upgrade is already installed: it is patch {max(int(r['version']) for r in mine):03d} in this PC's"
@@ -177,12 +202,10 @@ def apply(root: Path) -> int:
         return 0 if start_aai(root, TARGET) else 1
     last = max((int(r["version"]) for r in applied), default=0)
     nxt = last + 1
-    if nxt not in CHOICES:
-        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to {LAST:03d} only. Send this"
-                   " message and a matching patch will be built.")
-    z = CHOICES[nxt]
-    say(f"3. Last patch on this PC: {f'{last:03d}' if last else 'none'} -> installing {z.name}")
-    code, out = aai(root, "patch", "upload", str(z), "--sha256", published(z))
+    with tempfile.TemporaryDirectory() as folder:
+        z = numbered(nxt, Path(folder))
+        say(f"3. Last patch on this PC: {f'{last:03d}' if last else 'none'} -> installing {z.name}")
+        code, out = aai(root, "patch", "upload", str(z), "--sha256", sha(z))
     res = as_json(out)
     if res.get("status") != "verified":
         raise Stop("AAI refused the patch: " + "; ".join(res.get("problems") or [out[-800:]]))
@@ -279,12 +302,10 @@ def runtime_report(root: Path) -> None:
         say("   " + line)
 
 
-def _row_sha(root: Path, row: dict) -> str:
-    try:
-        from_store = root / "home" / "patches" / row["file_name"]
-        return sha(from_store) if from_store.exists() else ""
-    except OSError:
-        return ""
+def _is_ours(root: Path, row: dict, ours: dict[str, Any]) -> bool:
+    """Whether a patch in this PC's history is this upgrade, whatever number it has there."""
+    kept = manifest(root / "home" / "patches" / row["file_name"])
+    return bool(kept) and {**kept, "patch": 0} == {**ours, "patch": 0}
 
 
 def rollback(root: Path) -> int:
@@ -294,7 +315,7 @@ def rollback(root: Path) -> int:
     if not rows:
         raise Stop("No patch is applied on this PC, so there is nothing to undo.")
     last = max(rows, key=lambda r: int(r["version"]))
-    if _row_sha(root, last) not in ours:
+    if not _is_ours(root, last, ours):
         raise Stop(f"The last patch on this PC ({int(last['version']):03d}) is not this upgrade, so it is not undone"
                    " here. Use: runtime\\venv\\Scripts\\python.exe -m aai --home home patch rollback <id>")
     code, out = aai(root, "patch", "rollback", str(last["id"]))

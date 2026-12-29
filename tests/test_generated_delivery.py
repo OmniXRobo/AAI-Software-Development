@@ -54,6 +54,7 @@ def without_builds(factory, monkeypatch):
     """The programs count as installed; the builds and the test of the deployed application are replaced."""
     factory.pipelines._tools = lambda p, commands: {"missing": [], "tools": [], "auto_install": []}
     monkeypatch.setattr("aai.harness.loop.AgentRunner._verify", lambda self, ctx, commands: [{"argv": c, "ok": True, "exit_code": 0, "output": "ok"} for c in commands])
+    monkeypatch.setattr("aai.harness.build_packages.lacking", lambda ws, env=None: [])
     monkeypatch.setattr(performance, "possible", lambda ws, url: "The deployed application is a stand-in.")
     monkeypatch.setattr("aai.quality.system_test.run", lambda ws, url, commands=None: ("PASS", "VERDICT: PASS\n\nThe checks on the test server are replaced in this test.\n", {}))
 

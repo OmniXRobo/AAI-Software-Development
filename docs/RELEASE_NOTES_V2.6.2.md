@@ -15,6 +15,7 @@ A computer without internet can build the ASP.NET Core applications that AAI mak
 * **A delivery that had this problem repairs itself once.** What the agents changed since then goes to the folder `.aai\earlier_application` of the project, with a checkpoint before it, and the application is written again as it was made. Files of people stay.
 * **No agent can delete the packages** of the computer (`npm cache clean`, `dotnet nuget locals --clear` and similar).
 * **Applications that an agent builds on Windows start.** They were built with the settings for Linux and stopped with "The time zone ID was not found".
+* **Smaller upgrade package:** it holds the files once and no longer once for every patch number.
 * **Redesign:** the wishes "icons in the menu" and "premium" (also "enterprise", "professional") are done. Far fewer menu entries have the plain folder icon.
 
 ## What was tested
