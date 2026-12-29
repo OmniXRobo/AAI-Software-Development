@@ -164,7 +164,7 @@ class Orchestrator:
         row = self.db.one("SELECT * FROM projects WHERE id=?", (project_id,))
         if not row:
             raise OrchestratorError("Project not found")
-        row["technology"] = loads(row["technology"], {})
+        row["technology"], row["profile"] = loads(row["technology"], {}), loads(row["profile"], {})
         return row
 
     def projects(self) -> list[dict[str, Any]]:
@@ -173,7 +173,7 @@ class Orchestrator:
                              " ('queued','running','waiting_approval','paused')) AS open_tasks FROM projects p"
                              " ORDER BY p.id DESC")
         for r in rows:
-            r["technology"] = loads(r["technology"], {})
+            r["technology"], r["profile"] = loads(r["technology"], {}), loads(r["profile"], {})
         return rows
 
     # --- tasks ------------------------------------------------------------------

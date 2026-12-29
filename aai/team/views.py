@@ -148,7 +148,7 @@ def manager(e: Any, team: dict[str, Any]) -> dict[str, Any]:
             "blockers": [t for t in b["tasks"] if t["status"] in ("blocked", "failed")], "late": [t for t in b["tasks"] if t["late"]],
             "unassigned": [t for t in b["tasks"] if not t["member_id"] and t["status"] not in FINISHED],
             "failed_checks": failed, "conflicts": [m for m in merges(e, team) if m["status"] == "conflict"],
-            "approvals": e.db.query("SELECT id, title, stage, created_at FROM approvals WHERE project_id=? AND requested_by=? AND status='pending' ORDER BY id",
+            "approvals": e.db.query("SELECT id, title, stage, requested_at FROM approvals WHERE project_id=? AND requested_by=? AND status='pending' ORDER BY id",
                                     (team["project_id"], f"team:{team['id']}")),
             "questions": e.db.query("SELECT * FROM team_messages WHERE team_id=? AND recipient=? AND status='open' ORDER BY id", (team["id"], OWNER)),
             "critical_defects": [d for d in defects if d["open"] and d["severity"] == "critical"],

@@ -183,6 +183,8 @@ def _default_verify(option_id: str) -> list[list[str]]:
     return next((o["verify"] for o in TECH_OPTIONS if o["id"] == option_id), [])
 
 
+TEAM_WORKS = "An AI team works on this project. Add a task on the team's board, or cancel the team first."
+
 _RULES = ("Work only from the files in the workspace and the information in this task. Mark anything you"
           " assume as ASSUMPTION. Never invent data, results or test outcomes.")
 
@@ -390,7 +392,8 @@ class PipelineEngine(FullAuto, Generation):
             raise PipelineError(f"Unknown pipeline template '{template}'")
         if not request.strip():
             raise PipelineError("The request is empty")
-        self.orch.project(project_id)
+        if self.orch.project(project_id)["execution_mode"] == "team":
+            raise PipelineError(TEAM_WORKS)
         active = self.db.one("SELECT id FROM pipelines WHERE project_id=? AND status NOT IN ('completed','cancelled')",
                              (project_id,))
         if active:
@@ -2700,6 +2703,8 @@ class PipelineEngine(FullAuto, Generation):
         p = self.get(pid)
         if p["status"] == "cancelled":
             raise PipelineError("The pipeline is cancelled")
+        if self.orch.project(p["project_id"])["execution_mode"] == "team":
+            raise PipelineError(TEAM_WORKS)
         dev = next(s for s in p["stages"] if s["key"] == "development")
         if dev["status"] != "succeeded" and p["status"] != "completed":
             raise PipelineError("Change requests start once the first version is built. Until then, edit the"
