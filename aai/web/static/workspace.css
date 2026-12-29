@@ -12,3 +12,5 @@
 .ws-change .d-add { background: rgba(74, 222, 128, .16); color: #b7f5cb; } .ws-change .d-del { background: rgba(248, 113, 113, .17); color: #fecaca; } .ws-change .d-at { color: #9fb4d0; }
 .ws-good { color: var(--ok); }
 .ide .chat-msg { max-width: 100%; } .ide .chat-msg.bot { align-self: stretch; }
+.ide .chat-msg.user :is(.muted, .small) { color: inherit; opacity: .85; }
+.rn-bar + p { margin-top: .5rem; }

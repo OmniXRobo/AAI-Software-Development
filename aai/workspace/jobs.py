@@ -43,6 +43,7 @@ IDLE_SECONDS = 4 * 3600  # an application or debugger nobody looks at
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 EVENT = re.compile("\x1e(.*?)\x1f", re.S)
 MARKS = 200
+TEST_ENDINGS = {"python": (".py",), "java": (".java",), "dotnet": (".cs", ".vb", ".fs"), "php": (".php",)}  # what the test command of the project can run alone
 COPIED = {"node_modules", "vendor", "bin", "obj", "target", "out", ".git"}  # no project file of the person is in there
 
 
@@ -758,7 +759,7 @@ class Jobs:
         debug = lang in ("python", "java", "dotnet", "php")
         missing = self._missing(lang) if debug else ""
         return {"language": lang, "start": bool(cfg), "debug_missing": debuggers.how(missing) if missing else "", "debug_test": debug, "debug_app": debug and bool(cfg),
-                "tests": [p.relative_to(ws).as_posix() for p in evidence._test_files(ws)][:500],
+                "tests": [p.relative_to(ws).as_posix() for p in evidence._test_files(ws) if p.suffix in TEST_ENDINGS.get(lang, (p.suffix,))][:500],
                 "users": [{k: u.get(k) for k in ("role", "username", "password")} for u in cfg.get("users") or []
                           if isinstance(u, dict)]}
 

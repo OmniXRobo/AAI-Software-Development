@@ -656,7 +656,7 @@ table.report td:nth-child(2) { white-space: nowrap; }
 #page:has(.ide) { max-width: none; padding-bottom: 1rem; }
 .page-workspace:has(.ide) { position: relative; }
 .ws-busy:has(.notice) + .ide { height: calc(100vh - 11.4rem); }
-.page-workspace > .picker { margin-inline-end: 14rem; }
+@media (min-width: 901px) { .page-workspace > .picker { margin-inline-end: 14rem; } }
 .ws-busy:not(:has(.notice)) { position: absolute; top: 0; inset-inline-end: 0; margin: 0; } .ws-busy:not(:has(.notice)) .row { margin: 0; }
 .ide .chat-log { flex: 1; max-height: none; min-height: 6rem; }
 .card-tabs { margin: -.4rem 0 1rem; padding: 0; }

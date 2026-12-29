@@ -38,7 +38,7 @@ paste an error message. AAI says what it found and proposes a correction. A corr
 
 ## 5. Workspace
 
-Files, editor, chat with agents, run and debug, checkpoints, comparison and Git: [DEVELOPMENT_WORKSPACE.md](DEVELOPMENT_WORKSPACE.md).
+Files, editor with **Format** and **Find**, an assistant that changes code after your yes, run and debug for Java, .NET, PHP and Python, checkpoints, comparison and Git: [DEVELOPMENT_WORKSPACE.md](DEVELOPMENT_WORKSPACE.md).
 
 ## 6. Share with Claude
 
