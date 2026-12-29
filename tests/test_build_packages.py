@@ -60,3 +60,9 @@ def test_what_is_missing_is_named_and_found_when_it_comes(tmp_path, monkeypatch)
     assert bp.lacking(ws, env) == []
     assert pr.environment(env)[0]["RestoreAdditionalProjectSources"] == str(feed.resolve())
     assert bp.lacking(tmp_path, env) == [] and bp.lacking(None, env) == []  # not made by AAI
+
+
+def test_builds_of_agents_know_the_system(tmp_path, monkeypatch):
+    """Without the variable OS, MSBuild on Windows took the settings for Linux, and the application did not know its time zone."""
+    monkeypatch.setenv("OS", "Windows_NT")
+    assert Policy(tmp_path, set()).command_env()["OS"] == "Windows_NT"

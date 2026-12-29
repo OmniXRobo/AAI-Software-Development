@@ -125,7 +125,7 @@ class Policy:
     def command_env(self) -> dict[str, str]:
         keep = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "JAVA_HOME", "DOTNET_ROOT",
                 "MAVEN_HOME", "GRADLE_HOME", "PYTHONPATH", "COMSPEC", "PATHEXT", "LOCALAPPDATA", "APPDATA",
-                "PROGRAMFILES", "NUGET_PACKAGES")
+                "PROGRAMFILES", "NUGET_PACKAGES", "OS")  # OS: MSBuild reads from it whether this is Windows
         env = {k: v for k, v in os.environ.items() if k.upper() in keep}
         # No proxy for child tools: package managers must use approved offline repositories.
         for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
