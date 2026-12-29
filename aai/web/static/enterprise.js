@@ -263,11 +263,18 @@
       }));
     };
 
+    const pdf = h("button", { class: "btn", testid: "studio-pdf", onclick: () => guarded(async () => {
+      pdf.disabled = true; pdf.textContent = t("ds_pdf_busy");
+      try {
+        const name = `design-${group.value}.pdf`, r = await fetch(`/api/projects/${pid}/design-studio/${group.value}.pdf`, { credentials: "same-origin" });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+        const link = h("a", { href: URL.createObjectURL(await r.blob()), download: name }); link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      } finally { pdf.disabled = false; pdf.textContent = t("ds_pdf"); } }) }, t("ds_pdf"));
     // ---- progress of the drafts and the design document
     const progress = h("div"), documentBox = h("div"), docStatus = h("p", { class: "muted" });
     const newest = (data.progress || [])[0];
     const drawProgress = () => progress.replaceChildren(...(data.progress || []).filter((p) => String(p.task_id) === group.value || ["queued", "running", "paused", "waiting_approval"].includes(p.status) || (p === newest && p.status === "failed")).map((p) =>
-      h("div", { class: "notice" }, h("div", { class: "row" }, h("strong", {}, `${t("ds_draft")} #${p.task_id}`), pill(p.status), `${p.completed} / ${p.total} ${t("ds_screens")}`),
+      h("div", { class: "notice" }, h("div", { class: "row" }, h("strong", {}, `${t("ds_draft")} #${p.task_id}`), pill((data.first || []).some((x) => x.task === p.task_id) ? "waiting" : p.status), `${p.completed} / ${p.total} ${t("ds_screens")}`),
         h("progress", { max: p.total || 1, value: p.completed, "aria-label": `${t("ds_draft")} #${p.task_id}` }),
         h("p", { class: "muted small" }, [p.design_mode ? `${label("mode")}: ${label(p.design_mode.mode)}` : null, p.design_screen_started && p.completed < p.total ? p.design_screen_started.screen : null,
           p.design_words && !p.completed ? words("ds_words", { n: p.design_words.done, all: p.design_words.total }) : null,
@@ -285,12 +292,39 @@
         instructions: wish.text ? `Changes requested by the person (screens: ${wish.screen || "all"}):\n${wish.text}\n[end of changes]\n\n${REDESIGN}` : REDESIGN });
       toast(`${t("ds_draft")} #${task.id}: ${label(task.status)}`); route(); }) }, t("ds_create")) : null;
     const count = h("span", { class: "muted", testid: "studio-count" });
-    const choose = () => { drawGallery(); drawDocument(); drawProgress(); count.textContent = `${listed(group.value).length} ${t("ds_screens")}`; const first = listed(group.value)[0]; if (first) view(inLanguage(first)); };
+    // ---- the decision about a finished draft
+    const decision = h("div");
+    const firstScreen = (first) => {
+      if (!can("approval.decide")) return h("p", { class: "notice" }, t("da_not_you"));
+      const text = h("textarea", { rows: 3, maxlength: 4000, dir: "auto", placeholder: t("dr_example"), "aria-label": t("dm_change"), testid: "first-changes" });
+      const send = (changes) => guarded(async () => {
+        await api("POST", `/api/projects/${pid}/design-studio/${first.task}/first-screen`, { changes });
+        toast(t(changes ? "dm_changing" : "dm_going")); route(); });
+      return h("div", { class: "notice", testid: "first-screen" }, h("p", {}, h("strong", {}, t("dm_title"))), h("p", {}, words("dm_ask", { screen: first.screen })),
+        h("div", { class: "row" }, h("button", { class: "btn primary", testid: "first-approve", onclick: () => send("") }, t("dm_approve"))),
+        h("details", { testid: "first-other" }, h("summary", {}, t("dm_change")), text, window.AAI.voiceInput(text, { project_id: pid }),
+          h("div", { class: "row end" }, h("button", { class: "btn", testid: "first-send", onclick: () => (text.value.trim() ? send(text.value) : text.focus()) }, t("dm_send")))));
+    };
+    const drawDecision = () => {
+      const g = group.value, first = (data.first || []).find((x) => String(x.task) === g);
+      if (first) return decision.replaceChildren(firstScreen(first));
+      const mark = data.approved, done = (data.progress || []).some((p) => String(p.task_id) === g && p.status === "succeeded");
+      if (mark && (g === String(mark.draft) || g === "current")) return decision.replaceChildren(h("p", { class: "notice good", testid: "studio-approved" }, words("da_approved", { n: mark.draft, who: mark.by, when: fmt(mark.at) })));
+      if (g === "current" || !done) return decision.replaceChildren();
+      if (!data.approvable.includes(g)) return decision.replaceChildren(h("p", { class: "notice", testid: "studio-too-old" }, t("da_too_old")));
+      return decision.replaceChildren(can("approval.decide") ? h("div", { class: "notice row" }, h("span", {}, t("da_ask")), h("span", { class: "spacer" }),
+        h("button", { class: "btn primary", testid: "studio-approve", onclick: () => guarded(async () => {
+          if (!await confirmed(words("da_sure", { n: g }), t("da_approve"))) return;
+          const r = await api("POST", `/api/projects/${pid}/design-studio/${g}/approve`, {});
+          toast(r.missing.length ? words("da_missing", { n: r.missing.length }) : r.note ? `${t("da_wait")} ${r.note}` : t(r.pipeline ? "da_done" : "da_done_alone"));
+          if (r.pipeline) location.hash = `#/pipeline/${r.pipeline}`; else route(); }) }, t("da_approve"))) : h("p", { class: "notice" }, t("da_not_you")));
+    };
+    const choose = () => { drawGallery(); drawDocument(); drawProgress(); drawDecision(); count.textContent = `${listed(group.value).length} ${t("ds_screens")}`; const first = listed(group.value)[0]; if (first) view(inLanguage(first)); };
     filter.addEventListener("input", drawGallery); group.addEventListener("change", choose);
     choose();
     return h("div", { class: "card", testid: "design-studio" }, h("div", { class: "card-head" }, h("h3", {}, t("ds_title")), count, h("span", { class: "spacer" }), create),
-      data.document_warning ? h("p", { class: "notice" }, t("ds_doc_warning")) : null, progress,
-      data.screens.length ? [h("div", { class: "row" }, group, filter), gallery, h("h4", {}, t("ds_preview")), tools, status, h("div", { class: "studio-frames" }, h("div", {}, frame), compareBox), docPanel] : empty(t("ds_none")));
+      data.document_warning && !(data.first || []).length ? h("p", { class: "notice" }, t("ds_doc_warning")) : null, progress, decision,
+      data.screens.length ? [h("div", { class: "row" }, group, filter, pdf), gallery, h("h4", {}, t("ds_preview")), tools, status, h("div", { class: "studio-frames" }, h("div", {}, frame), compareBox), docPanel] : empty(t("ds_none")));
   }
   /* What the person asked for a draft, what AAI did about it and what it could not do. */
   function wishes(q, status) {

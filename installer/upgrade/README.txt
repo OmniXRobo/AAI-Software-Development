@@ -4,7 +4,7 @@ AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.4.0 (code patch-050)
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.3.0 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.3.1 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -19,6 +19,8 @@ deployment. Whoever started a delivery cannot approve its production release, an
 without a person. If you work alone, add a second user with the role Release manager.
 NEW IN 2.4.0: the page Connections > Share with Claude. Switched on by you for one project, it keeps a copy of the history and
 the application in your private GitHub repository, so that Claude can look at errors without screenshots. It is off until then.
+SINCE 2.3.1: a design makes ONE screen first. Look at it on the page UI/UX Design, change it or approve it, and AAI makes all
+the others like it, several at a time. A redesign draft can be approved there, and all its screens can be saved as one PDF.
 SINCE 2.3.0: AAI writes the detailed design of a large application itself, with the local model and without internet:
 tables, fields, workflows, access, checks, alerts, reports and manual.
 SINCE 2.2.2: a redesign keeps the English menu and pages in English and the Arabic menu and pages in Arabic, with one

@@ -1,6 +1,6 @@
 # AAI Software Factory 2.4.0 (code patch-050)
 
-Claude can look at a project without screenshots. It contains everything of [2.3.0](RELEASE_NOTES_V2.3.0.md).
+Claude can look at a project without screenshots. It contains everything of [2.3.1](RELEASE_NOTES_V2.3.1.md).
 
 ## Share with Claude
 

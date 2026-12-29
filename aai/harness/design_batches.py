@@ -10,6 +10,7 @@ from ..security.redaction import redact_text
 from .loop import RunResult, model_down, untrusted
 from .qa_batches import _requirements_excerpt
 from .light_design import compose, repair_selectors, bilingual, choose_layout
+from . import design_master
 from . import design_pages as pairs
 from . import design_request as wishes
 
@@ -120,11 +121,23 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
                                  "green buttons; menu at the top; call the first screen Driver home")
             hooks.checkpoint(state["step"], state)
             tell(state, hooks)
+        if state.get("master") and state["master"]["used"] < len(state["master"]["changes"]):  # the person saw the first page and wants it otherwise
+            first = state["master"]["screen"]
+            design_master.take_changes(state, runner.gateway, agent, untrusted, {n: x for n, x in pages.items() if n == first})
+            for name in list(state["completed"]):
+                del state["completed"][name]
+            hooks.checkpoint(state["step"], state)
+            tell(state, hooks)
+        elif design_master.waits(state):
+            return RunResult("paused", "The first screen waits for a person", state["step"], error=f"{design_master.WAITS}: {state['master']['screen']}", state=state)
         understood = state.get("understood") or {"look": {}, "titles": {}, "words": {}, "pages": {}}
         titles = understood["titles"]
         if described and set(names) - set(state["completed"]):
             hooks.emit("design_mode", {"mode": "saved-descriptions", "model_calls_per_screen": "0"})
             if stop := pairs.redraw(runner, agent, ctx, hooks, state, described, originals, chosen, tell, progress, untrusted):
+                if stop == "master":
+                    hooks.checkpoint(state["step"], state)
+                    return RunResult("paused", "The first screen waits for a person", state["step"], error=f"{design_master.WAITS}: {state['master']['screen']}", state=state)
                 return RunResult("paused" if stop == "pause" else "cancelled", stop, state["step"], state=state)
         lightweight = True  # unified structured renderer on all hardware
         if not described: hooks.emit("design_mode", {"mode":"compact-llm-components" if lightweight else "full-llm", "model_calls_per_screen":"1 (local fallback on failure)" if lightweight else "1-2"})

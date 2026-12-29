@@ -41,7 +41,7 @@ from . import recovery as recovery_mod
 from . import delivery_report as report_mod
 from .full_auto import FullAuto
 from .generation import Generation
-from ..harness import prereq_gate
+from ..harness import design_master, prereq_gate, screen_batches
 from ..harness.loop import BUILD_AGENTS
 from .. import generators, kits, starters
 from ..generators import stacks
@@ -1217,6 +1217,8 @@ class PipelineEngine(FullAuto, Generation):
         f = self._workspace(p) / ARTIFACTS[d["artifact"]] if mark else None
         if f is None or not f.is_file():
             return False
+        if d["artifact"] == "ui_ux_design" and screen_batches.uncovered(self._workspace(p)):
+            return False  # the approved screens stay; the agent makes those that are missing
         content = f.read_text(encoding="utf-8")
         bad = validate(d["artifact"], content) or template_text.problems(d["artifact"], content)
         if not bad and d["artifact"] == "test_cases":  # the stories may have been written again since
@@ -1225,11 +1227,22 @@ class PipelineEngine(FullAuto, Generation):
         if bad:
             return False
         changed = hashlib.sha256(f.read_bytes()).hexdigest() != mark["sha"]
-        self._set_stage(stage["id"], "succeeded", message=f"Loaded by {mark['by']} from {mark['name']}. No agent wrote it."
+        self._set_stage(stage["id"], "succeeded", message=(f"Design draft #{mark['draft']}, approved by {mark['by']}." if mark.get("draft") else
+                                                           f"Loaded by {mark['by']} from {mark['name']}. No agent wrote it.")
                         + (" The file was changed after it was loaded." if changed else ""),
                         evidence={"artifact": ARTIFACTS[d["artifact"]], "loaded": mark,
                                   "artifact_sha256": hashlib.sha256(content.encode()).hexdigest()})
         return True
+
+    def _tell_master(self, stage: dict[str, Any], task: dict[str, Any]) -> None:
+        """Say on the step of the design that a person has to look at the first screen, as long as the task waits for that (harness/design_master.py)."""
+        ev = stage.get("evidence") or {}
+        waits = task["status"] == "paused" and str(task.get("error") or "").startswith(design_master.WAITS)
+        if waits != bool(ev.get("master_screen")):
+            screen = str(task.get("error") or "").partition(": ")[2]
+            self._set_stage(stage["id"], "running", evidence={**ev, "master_screen": screen if waits else None},
+                            message=f"The first screen ({screen}) is ready. Look at it and approve it: AAI then makes all the others like it." if waits
+                            else f"Task #{task['id']}: the first screen was decided, the work goes on.")
 
     def _run_agent(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         if stage["status"] == "pending" and self._take_loaded(p, stage, d):
@@ -1280,6 +1293,7 @@ class PipelineEngine(FullAuto, Generation):
             return False
         task = self.orch.task(stage["task_id"])
         if task["status"] in ("queued", "running", "paused", "pause_requested", "waiting_approval", "cancel_requested"):
+            self._tell_master(stage, task)
             return False
         if self._prereq_blocked(task):
             err = str(task.get("error") or "")
@@ -2347,6 +2361,7 @@ class PipelineEngine(FullAuto, Generation):
             entry = {"by": user.username, "at": now_iso(), "text": text.strip()[:4000], "files": saved,
                      "described": [d for d in described if d]}
             p["context"].setdefault("design_feedback", []).append(entry)
+            (p["context"].get("loaded") or {}).pop("ui_ux_design", None)  # an approved draft is worked on again
             self._save_ctx(pid, p["context"])
             if stage["approval_id"]:
                 self.approvals.invalidate_if_changed(stage["approval_id"], "redesign-requested")

@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..generators.extras import LOADS
+from ..pipeline import design_approval
 from ..quality import performance as performance_tests
 
 
@@ -648,7 +649,46 @@ def register_enterprise(app: FastAPI, f: Any, *, need: Callable[[str], Any], che
                     if latest:
                         record[kind] = json.loads(latest["data"])
                 progress.append(record)
-        return {"screens": screens, "document_warning": warning, "progress": progress, "documents": documents, "active_design": active_design}
+        done = {str(p["task_id"]) for p in progress if p["status"] == "succeeded"}
+        return {"screens": screens, "document_warning": warning, "progress": progress, "documents": documents, "active_design": active_design,
+                "approvable": [g for g, _ in groups if g in done and design_approval.ready(ws, g)], "approved": design_approval.current(ws),
+                "first": design_approval.waiting(f.pipelines, pid)}
+
+    @app.post("/api/projects/{pid}/design-studio/{draft}/approve")
+    def approve_design_draft(pid: int, draft: int, ctx: Any = Depends(need("approval.decide"))) -> dict[str, Any]:
+        check_project(ctx, pid)
+        return design_approval.approve(f.pipelines, pid, draft, ctx.user)
+
+    @app.post("/api/projects/{pid}/design-studio/{task}/first-screen")
+    def decide_first_screen(pid: int, task: int, body: dict[str, Any], ctx: Any = Depends(need("approval.decide"))) -> dict[str, Any]:
+        """{"changes": "..."} asks for another first screen; without changes it is approved and the others are made like it."""
+        check_project(ctx, pid)
+        return design_approval.decide_master(f.pipelines, pid, task, ctx.user, str(body.get("changes") or ""))
+
+    @app.get("/api/projects/{pid}/design-studio/{group}.pdf")
+    def studio_pdf(pid: int, group: str, language: str = "both", ctx: Any = Depends(need("project.read"))) -> Response:
+        """Every screen of the current design or of one draft: a page for each, the English one before the Arabic one."""
+        import re
+        from fastapi import HTTPException
+        from ..pipeline.artifacts import MOCKUP_NAME
+        from ..reports.pdf import PdfError, screens_to_pdf
+        check_project(ctx, pid)
+        if group != "current" and not re.fullmatch(r"[0-9]{1,15}", group):
+            raise HTTPException(404, "Unknown design")
+        ws = f.orchestrator.workspace(pid).resolve()
+        folder = ws / "docs/aai" if group == "current" else ws / "docs/aai/design_drafts" / group
+        names = {fp.stem: fp for fp in (folder / "mockups").glob("*.html") if MOCKUP_NAME.fullmatch(fp.stem) and fp.resolve().is_relative_to(ws) and fp.stat().st_size <= 300000}
+        single = {n.removesuffix("-ar") if n.removesuffix("-ar") in names else n for n in names}
+        chosen = [n for s in sorted(single) for n in ((s, s + "-ar") if language == "both" else (s + "-ar" if s + "-ar" in names else s,) if language == "ar" else (s,)) if n in names][:400]
+        if not chosen:
+            raise HTTPException(404, "This design has no screens")
+        project = f.orchestrator.project(pid)["name"]
+        label = "Approved design" if group == "current" else f"Design draft #{group}"
+        try:
+            pdf = screens_to_pdf(f"{project} · {label}", [(n, names[n].read_text(encoding="utf-8", errors="replace")) for n in chosen])
+        except PdfError as e:
+            raise HTTPException(503, f"The PDF needs Microsoft Edge or Chrome on the AAI computer. {e}"[:500]) from None
+        return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="design-{group}.pdf"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/projects/{pid}/design-document/{group}")
     def studio_document(pid: int, group: str, ctx: Any = Depends(need("project.read"))):

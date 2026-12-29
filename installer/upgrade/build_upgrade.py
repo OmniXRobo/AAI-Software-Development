@@ -25,6 +25,8 @@ from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E40
 RELEASE = "ce72234"
 COMPONENTS = [
     {"type": "feature", "description": "Share with Claude: a copy of one project, without passwords, in the owner's private GitHub repository or as one file"},
+    {"type": "feature", "description": "One master screen first, then all screens like it in bulk; a redesign draft can be approved; all screens as one PDF"},
+    {"type": "bugfix", "description": "A field named Language no longer stops the design; no French or Arabic titles on English pages"},
     {"type": "feature", "description": "The local model writes the detailed design of a large application piece by piece, and fixed rules complete it"},
     {"type": "bugfix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
     {"type": "feature", "description": "A redesign asks which changes are wanted, makes them, and names what it did not change"},

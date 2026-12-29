@@ -8,6 +8,14 @@
 * Only github.com, not a GitHub server of your own. The model's single calls are not shared, because AAI does not record for which project they were made; the times of the tasks are.
 * It is one direction. Claude sees the copy and cannot start, approve or change anything in AAI.
 
+## Version 2.3.1
+
+* A new design and a redesign wait for a person after the first screen, also in the mode "Fully automated". Without a decision the delivery stays there. `"harness": {"design_master_first": false}` in the settings switches this off. With fewer than three screens to make there is no first screen.
+* The screens after the first one are described in a short form: fields, columns, buttons and two messages. Hints below the fields and roles that the stories do not name are missing. What the stories name and a screen does not show is listed at the top of the design document.
+* A redesign draft made before 2.3.1 cannot be approved, because AAI did not keep its descriptions. Create a new draft.
+* The local model translates. Qwen3 4B wrote most words well and a few wrongly. Read the Arabic pages before you approve them; ask for another word with a wish.
+* The PDF holds pictures of the screens, so its text cannot be searched. It needs Microsoft Edge or Chrome on the AAI computer.
+
 ## Version 2.3.0
 
 * The detailed design in pieces works for ASP.NET Core only. The other generators do not know bookings, limits, alerts, dashboards and the assistant.

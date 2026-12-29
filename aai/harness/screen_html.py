@@ -34,10 +34,17 @@ def slug(text: str) -> str:
 
 
 def give_test_ids(spec: dict[str, Any]) -> None:
-    """Give every field and action its data-testid: <screen>-<label>, unique on the screen."""
-    seen: set[str] = {f"{spec['id']}-search", f"{spec['id']}-status-filter"}
+    """Give every field and action its data-testid: <screen>-<label>, unique on the screen. One that it has already stays, because tests use it."""
+    seen: set[str] = {f"{spec['id']}-{own}" for own in ("search", "status-filter", "language", *(f"theme-{t}" for t in design.THEMES))}  # of the page itself
+    for item in [*spec["fields"], *spec["actions"]]:
+        if item.get("testid") in seen:
+            del item["testid"]
+        elif item.get("testid"):
+            seen.add(item["testid"])
     for part, name in (("fields", "field"), ("actions", "action")):
         for n, item in enumerate(spec[part], 1):
+            if item.get("testid"):
+                continue
             base = f"{spec['id']}-{slug(item['label'])[:40].strip('-') or f'{name}-{n}'}"
             value, i = base, 1
             while value in seen:
@@ -167,6 +174,12 @@ def page(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, A
              + "".join(f"\n:root:has(#t-{t}:checked){{{design.variables(look, t)}color-scheme:{'dark' if t == 'dark' else 'light'}}}" for t in design.THEMES))
     return (f'<!DOCTYPE html>\n<html lang="{"ar" if arabic else "en"}" dir="{"rtl" if arabic else "ltr"}" data-theme="{look["theme"]}">\n<head>\n<meta charset="utf-8">\n'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>{title}</title>\n<style>{style}</style>\n</head>\n{content}\n</html>\n')
+
+
+def dressed(spec: dict[str, Any], screens: list[dict[str, Any]], theme: dict[str, Any], app: dict[str, str], arabic: bool, words: dict[str, str] | None = None) -> str:
+    """The page with the look that a person chose for this screen in a redesign (see design_pages)."""
+    html = page(spec, screens, {**theme, **(spec.get("look") or {})}, app, arabic, words)
+    return html.replace("</style>", spec["css"] + "</style>", 1) if spec.get("css") else html
 
 
 def _cell(value: Any) -> str:

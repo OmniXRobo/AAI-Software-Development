@@ -695,6 +695,8 @@
             post("answer", payload);
           } }, t("answer"))));
       }
+      if (s.status === "running" && (s.evidence || {}).master_screen) acts.push(h("div", { class: "row" },
+        h("a", { class: "btn primary", href: "#/uiux", testid: "open-first-screen" }, t("dm_open"))));
       if (s.type === "design_review" && ["waiting", "failed"].includes(s.status)) {
         const fb = h("textarea", { rows: 3, placeholder: t("design_feedback_hint"), testid: "design-feedback" });
         const files = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", multiple: true, testid: "design-upload" });
