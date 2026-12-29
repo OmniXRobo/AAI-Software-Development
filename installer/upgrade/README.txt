@@ -1,4 +1,4 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.0 (code patch-053)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.0 (code patch-054)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
