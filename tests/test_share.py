@@ -107,7 +107,7 @@ class FakeGitHub:
 def world(factory):
     f, hub = factory, FakeGitHub()
     f.share.transport = httpx.MockTransport(hub)
-    a = f.orchestrator.create_project(name="Dubai Public Transport", created_by="admin")
+    a = f.orchestrator.create_project(name="City Buses", created_by="admin")
     b = f.orchestrator.create_project(name="Private Clinic ZX", created_by="admin")
     cid = f.connections.create(kind="web_app", name="old system", project_id=b, created_by="admin", config={"base_url": "http://10.9.8.7"}, secret=CONNECTION_SECRET)
     ws = f.orchestrator.workspace(a)
