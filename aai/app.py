@@ -67,6 +67,7 @@ from .voice.speech import SpeechService
 from .voice.engines import EngineHub
 from .voice.orchestrator import VoiceOrchestrator
 from .voice.transcriber import VoiceService
+from .workspace.assistant import CodeAssistant
 from .workspace.chat import AgentChat
 from .workspace.checkpoints import CheckpointStore
 from .workspace.diagnostics import Diagnostics
@@ -193,6 +194,8 @@ class Factory:
         self.diagnostics = Diagnostics(self.db, workspace_of=self.orchestrator.workspace, jobs=self.jobs)
         self.chat = AgentChat(self.db, orchestrator=self.orchestrator, identities=self.identities,
                               meetings=self.meetings, gateway=self.gateway, audit=self.audit)
+        self.assistant = CodeAssistant(self.db, chat=self.chat, files=self.ws_files, checkpoints=self.checkpoints, jobs=self.jobs,
+                                       gateway=self.gateway, audit=self.audit, problems=self.diagnostics)
         self.llm = LLMManager(settings=settings, db=self.db, gateway=self.gateway, home=settings.home,
                               audit=self.audit, reload=self.reload_llm)
         self.benchmarks = BenchmarkEngine(self.db, self.gateway, self.llm, self.catalog, self.audit)

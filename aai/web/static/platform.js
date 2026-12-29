@@ -144,8 +144,8 @@
   // ---------------- patches and versions ----------------
   PAGES.versions = async (page) => {
     const d = await api("GET", "/api/patches");
-    page.append(h("div", { class: "grid" }, h("div", { class: "card stat" }, h("div", { class: "value", dir: "ltr" }, d.version), h("div", { class: "label" }, t("vs_version"))),
-      h("div", { class: "card stat" }, h("div", { class: "value" }, d.last_patch ? String(d.last_patch).padStart(3, "0") : "—"), h("div", { class: "label" }, t("vs_last")))),
+    page.append(h("div", { class: "stats" }, h("div", { class: "stat" }, h("div", { class: "value", dir: "ltr" }, d.version), h("div", { class: "label" }, t("vs_version"))),
+      h("div", { class: "stat" }, h("div", { class: "value" }, d.last_patch ? String(d.last_patch).padStart(3, "0") : "—"), h("div", { class: "label" }, t("vs_last")))),
     h("div", { class: "card" }, h("p", { class: "muted" }, t("vs_note")), h("h3", {}, t("vs_history")),
       table(["version", "title", "status", "message", "uploaded_at", "applied_at", "rolled_back_at"], d.history.map((r) => ({ ...r, uploaded_at: fmt(r.uploaded_at), applied_at: fmt(r.applied_at), rolled_back_at: fmt(r.rolled_back_at) })), null, "patch-history")));
     if (can("system.control")) {

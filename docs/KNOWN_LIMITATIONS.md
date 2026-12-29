@@ -1,5 +1,19 @@
 # Known limitations
 
+## Version 2.5.0
+
+* The assistant that changes code was tested with a scripted model, not with a real local model. How good its changes are depends on the model. A change that does not fit the file is refused, and nothing is written without your yes.
+* Before a proposal is shown, AAI compiles a copy of the project. The assistant does not run the tests; use **Run all tests** after you accept.
+* .NET debugging needs netcoredbg, and PHP debugging needs Xdebug. Neither is part of AAI, because AAI downloads nothing. DEVELOPMENT_WORKSPACE.md says where they belong. PHP was tested with Xdebug on Linux. .NET was tested with a stand-in that speaks the same protocol, not yet with netcoredbg.
+* **Format** knows HTML, CSS, JavaScript, TypeScript, JSON, XML, Java, PHP and C#. Python, SQL, Visual Basic and templates that mix two languages (Blade, Razor, JSP) are not formatted.
+* Debugging Node.js applications is not possible. The new parts were not yet run on Windows.
+
+## Version 2.4.1
+
+* Formatted text knows headings, lists, check lists, tables, code, quotes, bold, italic and links. Pictures and HTML inside a pasted text are shown as text.
+* The alignment was measured in Chromium. Firefox, WebKit and Edge run the same check on GitHub.
+* On a telephone, wide tables are scrolled sideways inside their card.
+
 ## Version 2.4.0
 
 * Share with Claude was tested against a stand-in for GitHub that keeps real git objects, not with a real private repository. The first real send happens on your computer.
@@ -127,7 +141,7 @@ Stated plainly so nobody relies on something that has not been proven. Brought u
 * **Fully automated mode is only as good as the model.** Nobody reads the requirements, stories, tests and design before they
   are used. AAI checks their form and sends a thin breakdown back, but it cannot know what you meant. Failed builds, tests
   and security checks still stop the work.
-* The debugger stops at lines in Java and Python only. Lines inside a nested Java class cannot be chosen. Java test
+* Before 2.5.0 the debugger stopped at lines in Java and Python only. Lines inside a nested Java class cannot be chosen. Java test
   debugging was tried with Maven 3.9 and Surefire 3.2, on Linux.
 * Runs from the workspace use a copy of the project and end when AAI stops. An application or debugger that nobody looks at
   for four hours is stopped.
@@ -243,7 +257,7 @@ Stated plainly so nobody relies on something that has not been proven. Brought u
     non-commercial (en_US-ryan: CC BY-NC-SA 4.0): legal review before AAI is distributed outside the organisation.
 29. Development Workspace: verified in Chromium with a scripted model; not yet on Windows 11 or with a real local
     model. Chat instructions were verified with the rule planner (no model); the local-model planner's quality is
-    unknown. There is no step debugger, no graphical dependency graph and no live terminal streaming. Files over
+    unknown. There is no graphical dependency graph and no live terminal streaming. Files over
     5 MB are not opened or checkpointed. Edits are refused while an agent task of the project runs (no merging).
 30. Windows: the package was tested once on Windows Server 2022 (CPU only, llama.cpp, 1.5B model). The fixes from
     that test (wheels, C++ runtime, browser detection, unattended install, uninstaller) were verified on the Linux

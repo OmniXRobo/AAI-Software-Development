@@ -219,6 +219,13 @@ class WsMessageIn(BaseModel):
     target: str = "all"
 
 
+class WsCodeIn(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+    path: str = Field(default="", max_length=500)
+    selection: dict[str, Any] | None = None
+    job: int | None = None
+
+
 class WsPlanIn(BaseModel):
     accept: bool
 
@@ -1398,6 +1405,36 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     def ws_post(cid: int, body: WsMessageIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
         conversation_for(ctx, cid)
         return f.chat.post(cid, actor=ctx.user.username, text=body.text, target=body.target)
+
+    # The assistant that changes code (aai/workspace/assistant.py)
+    @app.post("/api/ws/conversations/{cid}/code")
+    def ws_code(cid: int, body: WsCodeIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        conversation_for(ctx, cid)
+        if body.job is not None:
+            job_for(ctx, body.job)
+        return f.assistant.ask(cid, actor=ctx.user.username, text=body.text, path=body.path, selection=body.selection, job=body.job)
+
+    def code_message(ctx: Ctx, mid: int) -> None:
+        row = f.db.one("SELECT conversation_id FROM ws_messages WHERE id=?", (mid,))
+        if not row:
+            raise HTTPException(404, "Message not found")
+        conversation_for(ctx, row["conversation_id"])
+
+    @app.post("/api/ws/messages/{mid}/code")
+    def ws_code_decide(mid: int, body: WsPlanIn, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        code_message(ctx, mid)
+        return f.assistant.decide(mid, actor=ctx.user.username, accept=body.accept)
+
+    @app.post("/api/ws/messages/{mid}/code/undo")
+    def ws_code_undo(mid: int, ctx: Ctx = Depends(need("project.write"))) -> dict[str, Any]:
+        code_message(ctx, mid)
+        return f.assistant.undo(mid, actor=ctx.user.username)
+
+    @app.post("/api/ws/messages/{mid}/code/stop")
+    def ws_code_stop(mid: int, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
+        code_message(ctx, mid)
+        f.assistant.stop(mid)
+        return {"ok": True}
 
     @app.post("/api/ws/messages/{mid}/plan")
     def ws_plan(mid: int, body: WsPlanIn, ctx: Ctx = Depends(need("task.create"))) -> dict[str, Any]:
