@@ -122,7 +122,7 @@ def test_a_workflow_is_written_and_tried(app, page):  # noqa: F811
     page.wait_for_selector(BY("step-refused"))
     for person, role in (("mia", "manager"), ("fay", "finance"), ("fred", "finance")):
         step("approve", person, role)
-    page.wait_for_function("document.querySelector('[data-testid=step-state]').textContent === 'approved'")
+    page.wait_for_function("() => document.querySelector('[data-testid=step-state]').textContent === 'approved'")
 
 
 def test_the_requirements_page_names_what_is_open(app, page):  # noqa: F811
