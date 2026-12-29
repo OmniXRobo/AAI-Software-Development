@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -22,6 +23,21 @@ from aai.harness import app_packages as ap  # noqa: E402
 from aai.harness import portable_runtime as pr  # noqa: E402
 from aai.harness import prereq_gate as gate  # noqa: E402
 from aai.harness.policy import Policy  # noqa: E402
+from aai.quality import generated  # noqa: E402
+
+
+def why(ws: Path, env: dict[str, str], paths: dict[str, Path]) -> None:
+    """The tests start the application without showing its words: start it once more and print them."""
+    built = next((p for p in (ws / "backend/Tests/bin/Debug").glob("*/Application.dll")), None)
+    if built is None:
+        return
+    for name, base in (("as an agent", env), ("as the verification", pr.environment(generated.environment())[0])):
+        full = {**base, "DB_CONNECTION": "sqlite", "DB_DATABASE": str(ws / "try.sqlite"), "APP_STORAGE": str(ws), "APP_ADMIN_PASSWORD": "Only-for-tests-42", "PORT": "18473"}
+        try:
+            done = proc.run(pr.resolve_command(["dotnet", str(built)], full, paths), cwd=ws, env=full, timeout=25)
+            print(f"The application, started {name}, ended with {done.returncode}:\n{(done.stdout + done.stderr)[-4000:]}", flush=True)
+        except subprocess.TimeoutExpired as e:
+            print(f"The application, started {name}, runs:\n{str(e.stdout)[-1500:]}\n{str(e.stderr)[-1500:]}", flush=True)
 
 
 def main() -> int:
@@ -64,7 +80,8 @@ def main() -> int:
             done = proc.run(pr.resolve_command(argv, env, paths), cwd=ws, env=env, timeout=1200)
             print(f"[{time.monotonic() - start:4.0f} s] exit {done.returncode}  {' '.join(argv)}", flush=True)
             if done.returncode:
-                print((done.stdout + done.stderr)[-6000:], flush=True)
+                print((done.stdout + done.stderr)[-3000:], flush=True)
+                why(ws, env, paths)
                 raise SystemExit("FAILED")
     print("longest path:", max(len(str(p)) for p in tools.rglob("*")), flush=True)
     print("ALL PASSED", flush=True)
