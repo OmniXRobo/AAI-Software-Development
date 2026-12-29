@@ -27,8 +27,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TARGET = "2.6.0"
 # Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
-# PC's own patch history.
-CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 53)}
+# PC's own patch history. LAST is the number of this release; build_upgrade.py and the message below use it too.
+LAST = 54
+CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, LAST + 1)}
 LOG: list[str] = []
 
 
@@ -176,7 +177,7 @@ def apply(root: Path) -> int:
     last = max((int(r["version"]) for r in applied), default=0)
     nxt = last + 1
     if nxt not in CHOICES:
-        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to 053 only. Send this"
+        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to {LAST:03d} only. Send this"
                    " message and a matching patch will be built.")
     z = CHOICES[nxt]
     say(f"3. Last patch on this PC: {f'{last:03d}' if last else 'none'} -> installing {z.name}")

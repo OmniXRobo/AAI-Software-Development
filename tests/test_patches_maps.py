@@ -173,3 +173,20 @@ def test_maps_and_patches_api(factory, tmp_path):
         assert c.get("/api/patches").json()["last_patch"] == 0
         assert c.post("/api/patches?name=AAI_Software_Factory_Patch_001.zip&sha256=" + "0" * 64,
                       content=b"zip").status_code == 403
+
+
+def test_the_upgrade_package_knows_its_own_patch_number():
+    """A PC that has the release before this one needs exactly the number of this release."""
+    import re
+    import runpy
+    from pathlib import Path
+
+    from aai import __version__
+    folder = Path(__file__).resolve().parents[1] / "installer/upgrade"
+    tool = runpy.run_path(str(folder / "patch_tool.py"))
+    number = max(tool["CHOICES"])
+    readme = (folder / "README.txt").read_text(encoding="utf-8")
+    assert re.search(r"VERSION (\S+) \(code patch-(\d+)\)", readme).groups() == (__version__, f"{number:03d}")
+    assert tool["TARGET"] == __version__ and sorted(tool["CHOICES"]) == list(range(1, number + 1))
+    notes = (folder.parents[1] / f"docs/RELEASE_NOTES_V{__version__}.md").read_text(encoding="utf-8")
+    assert f"patch-{number:03d}" in notes.splitlines()[0]
