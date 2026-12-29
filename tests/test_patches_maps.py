@@ -187,6 +187,8 @@ def test_the_upgrade_package_knows_its_own_patch_number():
     number = max(tool["CHOICES"])
     readme = (folder / "README.txt").read_text(encoding="utf-8")
     assert re.search(r"VERSION (\S+) \(code patch-(\d+)\)", readme).groups() == (__version__, f"{number:03d}")
+    from aai.harness import prereq_gate
+    assert prereq_gate.VERSION == f"patch-{number:03d}"  # what the installer shows as the code version of a PC
     assert tool["TARGET"] == __version__ and sorted(tool["CHOICES"]) == list(range(1, number + 1))
     notes = (folder.parents[1] / f"docs/RELEASE_NOTES_V{__version__}.md").read_text(encoding="utf-8")
     assert f"patch-{number:03d}" in notes.splitlines()[0]
