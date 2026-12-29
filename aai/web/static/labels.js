@@ -3,6 +3,8 @@
    LABEL_EN lists only the ones that need other words. TEXT_AR holds Arabic for complete English sentences: tr("Roles").
    A code or sentence without an Arabic entry is shown in English, so nothing is ever blank. */
 window.LABEL_EN = {
+  cycle: "Cycle", silence_ms: "Pause that ends a sentence (ms)", patience: "Patience with pauses (0 to 1)", dictation_chunk_seconds: "Length of a dictation part (seconds)", max_dictation_minutes: "Longest dictation (minutes)",
+  progress_updates: "Progress updates", progress_min_interval_seconds: "Shortest time between updates (seconds)", transcript_retention_days: "Keep transcripts (days)", auto_submit_dictation: "Send dictation without asking",
   session_hours: "Session length without use (hours)", sessions: "Sessions", remember: "Allow staying signed in on a trusted device", remember_days: "Stay signed in (days after the last use)", max_days: "Longest session (days, 0 = no limit)", idle_minutes: "Sign out when nobody uses the page (minutes, 0 = never)", rotate_hours: "Replace the session token every (hours)",
   id: "No.", tfs: "TFS", api: "API", url: "URL", ptitle: "Project", ts: "Time", sha: "Checksum", sha256: "Checksum (SHA-256)", pid: "Process", tool: "Tool", ok: "OK",
   ok_calls: "Successful calls", avg_latency_ms: "Average time (ms)", latency_ms: "Response time (ms)", base_url: "Address", model_id: "Model",

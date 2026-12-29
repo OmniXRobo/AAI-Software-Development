@@ -173,23 +173,119 @@
       .map(([k, x]) => h("div", { class: x && typeof x === "object" ? "deep" : "" }, h("dt", {}, label(k)), h("dd", { dir: "auto" }, x && typeof x === "object" ? readable(x, level + 1) : show(x, k)))));
     return h("span", { dir: "auto" }, show(v));
   }
+  // ---------------- formatted text ----------------
+  /* Words of a person or an agent that are written in markdown: **bold**, *slanted*, `code`, ~~crossed out~~ and links. */
+  const INLINE = /\\([\\`*_~[\]#|])|(`+)(.+?)\2(?!`)|\*\*(?=\S)(.+?)\*\*(?!\*)|(?<!\w)__(?=\S)(.+?)__(?!\w)|\*(?=[^\s*])([^*]*[^\s*])\*(?!\*)|(?<!\w)_(?=[^\s_])([^_]*[^\s_])_(?!\w)|~~(?=\S)(.+?)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  function inline(text) {
+    const out = [];
+    let at = 0;
+    for (const m of text.matchAll(INLINE)) {
+      if (m.index > at) out.push(text.slice(at, m.index));
+      at = m.index + m[0].length;
+      if (m[1]) out.push(m[1]);
+      else if (m[3]) out.push(h("code", { dir: "ltr" }, m[3].trim()));
+      else if (m[4] || m[5]) out.push(h("strong", {}, inline(m[4] || m[5])));
+      else if (m[6] || m[7]) out.push(h("em", {}, inline(m[6] || m[7])));
+      else if (m[8]) out.push(h("del", {}, inline(m[8])));
+      else out.push(h("a", { href: m[10], target: "_blank", rel: "noopener noreferrer" }, m[9]));
+    }
+    if (at < text.length) out.push(text.slice(at));
+    return out;
+  }
+  const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/, HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/, FENCE = /^\s*(```+|~~~+)\s*([\w+#.-]*)/, ITEM = /^(\s*)([-*+•]|\d{1,4}[.)])\s+(.*)$/, SPLIT = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  const width = (s) => s.replace(/\t/g, "    ").length;
+  const cells = (line) => line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((x) => x.trim());
+  function blocks(lines) {
+    const out = [];
+    let i = 0;
+    const tableAt = (n) => n + 1 < lines.length && lines[n].includes("|") && lines[n + 1].includes("|") && SPLIT.test(lines[n + 1]);
+    const starts = (n) => RULE.test(lines[n]) || HEADING.test(lines[n]) || FENCE.test(lines[n]) || ITEM.test(lines[n]) || /^\s*>/.test(lines[n]) || tableAt(n);
+    while (i < lines.length) {
+      const line = lines[i], head = line.match(HEADING), fence = line.match(FENCE), item = line.match(ITEM);
+      if (!line.trim()) i += 1;
+      else if (fence) {
+        const code = [];
+        for (i += 1; i < lines.length && !lines[i].trim().startsWith(fence[1]); i += 1) code.push(lines[i]);
+        i += 1;
+        out.push(h("pre", { dir: "ltr" }, h("code", {}, code.join("\n"))));
+      } else if (RULE.test(line)) { out.push(h("hr")); i += 1; }
+      else if (head) { out.push(h(`h${Math.min(6, head[1].length + 3)}`, { class: `md-h${head[1].length}` }, inline(head[2]))); i += 1; }
+      else if (tableAt(i)) {
+        const names = cells(line), side = cells(lines[i + 1]).map((x) => (/^:-+:$/.test(x) ? "md-center" : /^-+:$/.test(x) ? "md-end" : null)), rows = [];
+        for (i += 2; i < lines.length && lines[i].includes("|") && lines[i].trim(); i += 1) rows.push(cells(lines[i]));
+        out.push(h("div", { class: "table-wrap" }, h("table", { "data-enhanced": "1" }, h("thead", {}, h("tr", {}, names.map((x, n) => h("th", { class: side[n] }, inline(x))))),
+          h("tbody", {}, rows.map((r) => h("tr", {}, names.map((_, n) => h("td", { class: side[n] }, inline(r[n] || "")))))))));
+      } else if (/^\s*>/.test(line)) {
+        const quote = [];
+        for (; i < lines.length && /^\s*>/.test(lines[i]); i += 1) quote.push(lines[i].replace(/^\s*> ?/, ""));
+        out.push(h("blockquote", {}, blocks(quote)));
+      } else if (item) {
+        // one list: items on this depth; everything that stands further in belongs to the item before it
+        const depth = width(item[1]), numbered = /\d/.test(item[2]), list = h(numbered ? "ol" : "ul", { start: numbered && parseInt(item[2], 10) !== 1 ? parseInt(item[2], 10) : null });
+        while (i < lines.length) {
+          const m = lines[i].match(ITEM);
+          if (!m || width(m[1]) > depth + 1 || width(m[1]) < depth || /\d/.test(m[2]) !== numbered || RULE.test(lines[i])) break;
+          const inner = [], task = m[3].match(/^\[([ xX])\]\s+(.*)$/);
+          for (i += 1; i < lines.length; i += 1) {
+            const next = lines.slice(i).find((x) => x.trim()), deeper = next !== undefined && width(next.match(/^\s*/)[0]) > depth + 1;
+            if (lines[i].trim() ? !deeper && (starts(i) || !lines[i - 1].trim()) : !deeper) break;
+            inner.push(lines[i]);
+          }
+          const own = inner.findIndex((x, n) => !x.trim() || ITEM.test(x) || FENCE.test(x) || (x.includes("|") && SPLIT.test(inner[n + 1] || ""))), more = own < 0 ? inner : inner.slice(0, own), cut = Math.min(...inner.filter((x) => x.trim()).map((x) => x.match(/^\s*/)[0].length), 99);
+          list.append(h("li", { class: task ? "md-task" : null }, task ? h("span", { class: `md-box${task[1] === " " ? "" : " on"}`, role: "img", "aria-label": label(task[1] === " " ? "no" : "yes") }) : null,
+            inline(task ? task[2] : m[3]), more.map((x) => [h("br"), inline(x.trim())]), own < 0 ? null : blocks(inner.slice(own).map((x) => x.slice(cut)))));
+          let after = i;
+          while (after < lines.length && !lines[after].trim()) after += 1;
+          const again = after > i && after < lines.length && lines[after].match(ITEM);
+          if (again && width(again[1]) >= depth && width(again[1]) <= depth + 1 && /\d/.test(again[2]) === numbered && !RULE.test(lines[after])) i = after;
+        }
+        out.push(list);
+      } else {
+        const text = [line];
+        for (i += 1; i < lines.length && lines[i].trim() && !starts(i); i += 1) text.push(lines[i]);
+        out.push(h("p", { dir: "auto" }, text.map((x, n) => [n ? h("br") : null, inline(x.trim())])));
+      }
+    }
+    return out;
+  }
+  /* Markdown as headings, lists, tables and code. Everything becomes text nodes, so nothing in it can run.
+     The direction follows the language of the text, not the one of the page. */
+  const markdown = (text, attrs) => h("div", { dir: (String(text ?? "").match(/[\u0600-\u06ff]/g) || []).length > (String(text ?? "").match(/[a-z]/gi) || []).length ? "rtl" : "ltr", ...attrs, class: `md ${(attrs && attrs.class) || ""}`.trim() }, blocks(String(text ?? "").replace(/\r\n?/g, "\n").split("\n")));
+  /* The same for a description on a page: a long one starts folded and can be opened and copied. */
+  function longText(text, testid) {
+    const words = String(text ?? ""), body = markdown(words, { testid });
+    if (words.length < 900 && words.split("\n").length < 14) return body;
+    const more = h("button", { class: "btn small", type: "button", "aria-expanded": "false", testid: testid ? `${testid}-more` : null, onclick: () => {
+      const open = body.classList.toggle("folded") === false;
+      more.textContent = t(open ? "show_less" : "show_all"); more.setAttribute("aria-expanded", String(open));
+      if (!open) body.scrollIntoView({ block: "nearest" }); } }, t("show_all"));
+    body.classList.add("folded");
+    return h("div", { class: "long-text" }, body, h("div", { class: "row" }, more, h("button", { class: "btn small", type: "button", testid: testid ? `${testid}-copy` : null,
+      onclick: () => guarded(async () => { await navigator.clipboard.writeText(words); toast(t("text_copied")); }) }, t("copy_text"))));
+  }
+  /* A document of a project: markdown is shown formatted, everything else as it is. */
+  const documentText = (path, content) => (/\.(md|markdown)$/i.test(path || "") ? markdown(content, { class: "md-doc" }) : h("pre", { class: "log" }, content));
+
   /* Opens a row with the mouse, Enter or the space bar. */
   function rowOpens(onOpen) {
     return onOpen ? { class: "clickable", tabindex: "0", onclick: (e) => { if (!e.target.closest("a,button,input,select")) onOpen(); },
       onkeydown: (e) => { if (e.target === e.currentTarget && ["Enter", " "].includes(e.key)) { e.preventDefault(); onOpen(); } } } : {};
   }
-  function cell(v, key) {
+  const BLANK = new Set([null, undefined, "", "—"]);
+  /* A column of numbers stands at the end of its cells, heading and values alike. A column that mixes both starts like words. */
+  const numeric = (rows, c) => !PLAIN_NUMBERS.test(c) && rows.some((r) => r[c] === "—" || !BLANK.has(r[c])) && rows.every((r) => BLANK.has(r[c]) || typeof r[c] === "number" || (typeof r[c] === "string" && /^-?[\d.,]+ ?%$/.test(r[c])));
+  function cell(v, key, isNumber) {
     const shown = show(v, key);
     const long = typeof shown === "string" && shown.length > 160;
-    const isNumber = typeof v === "number" && !PLAIN_NUMBERS.test(key);
     return h("td", { class: isNumber ? "num" : null, dir: typeof v === "string" ? "auto" : null, "data-sort": typeof v === "number" || (typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v)) ? v : null },
       long ? h("div", { class: "clamp", title: shown }, shown) : shown);
   }
   function table(cols, rows, onClick, testid) {
     if (!rows || !rows.length) return empty();
+    const nums = new Set(cols.filter((c) => numeric(rows, c)));
     return h("div", { class: "table-wrap" }, h("table", { testid },
-      h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: rows.every((r) => r[c] === null || r[c] === undefined || typeof r[c] === "number") && !PLAIN_NUMBERS.test(c) ? "num" : null }, label(c))))),
-      h("tbody", {}, rows.map((r, i) => h("tr", { ...rowOpens(onClick && (() => onClick(r))), testid: testid ? `${testid}-row-${i}` : null }, cols.map((c) => cell(r[c], c)))))));
+      h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: nums.has(c) ? "num" : null }, label(c))))),
+      h("tbody", {}, rows.map((r, i) => h("tr", { ...rowOpens(onClick && (() => onClick(r))), testid: testid ? `${testid}-row-${i}` : null }, cols.map((c) => cell(r[c], c, nums.has(c))))))));
   }
 
   /* Search, sorting and pages for every table on a screen, also the ones a page builds itself. What the person chose is
@@ -252,9 +348,9 @@
       const before = el.previousElementSibling;
       el.setAttribute("aria-label", el.placeholder || el.title || (before && before.matches("span,b,strong") && before.textContent.trim()) || nearestHeading(el));
     });
-    root.querySelectorAll("pre,.ws-tree,.ws-side,.su-log,.vc-log,.chat-log,.ws-log,.dp-plan ul").forEach((el) => { if (!el.hasAttribute("tabindex") && !el.matches(".ed pre")) el.tabIndex = 0; });
+    root.querySelectorAll("pre,.md-doc,.ws-tree,.ws-side,.su-log,.vc-log,.chat-log,.ws-log,.dp-plan ul").forEach((el) => { if (!el.hasAttribute("tabindex") && !el.matches(".ed pre")) el.tabIndex = 0; });
   }
   new MutationObserver((changes) => { for (const c of changes) c.addedNodes.forEach(finish); }).observe(document.body, { childList: true, subtree: true });
 
-  window.AAI = { S, $, h, t, tr, label, agentName, fmt, num, size, ago, api, toast, guarded, dialog, confirmed, ask, icon, pill, skeleton, empty, show, readable, rowOpens, table, can, localGet, localSet };
+  window.AAI = { S, $, h, t, tr, label, agentName, fmt, num, size, ago, api, toast, guarded, dialog, confirmed, ask, icon, pill, skeleton, empty, show, readable, markdown, longText, documentText, rowOpens, table, can, localGet, localSet };
 })();
