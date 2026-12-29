@@ -79,3 +79,31 @@ def test_the_reports_page_keeps_its_own_words(page):  # noqa: F811
     mine = set(re.findall(r"\b(rp_\w+)\s*:", words))
     others = {k for f in STATIC.glob("*.js") if f.name not in ("i18n.js", "reports.js") for k in re.findall(r"\b(rp_\w+)\s*:", f.read_text(encoding="utf-8"))}
     assert not mine & others
+
+
+@pytest.mark.parametrize("width", [1663, 390])
+def test_long_facts_about_the_technology_have_the_width_of_the_card(app, browser, width):  # noqa: F811
+    """They once stood in one of six columns, two letters on a line, down the whole page."""
+    ctx = browser.new_context(viewport={"width": width, "height": 900})
+    pg = ctx.new_page()
+    sign_in(pg, app[1], "admin")
+    show(pg, "projects/1")
+    facts = pg.locator(BY("project-summary") + " dl.facts-grid")
+    long = facts.locator(".wide dd").all()
+    assert {ui.TECHNOLOGY["stack"], ui.TECHNOLOGY["details"]["framework"]} <= {x.inner_text() for x in long}
+    assert all(x.bounding_box()["height"] < (60 if width > 1000 else 160) for x in long)
+    assert not pg.evaluate(ui.ALIGNMENT)
+    ctx.close()
+
+
+@pytest.mark.parametrize("width", [150, 240, 420, 900])
+def test_a_record_in_a_narrow_place_keeps_its_words_whole(page, width):  # noqa: F811
+    page.evaluate("""([record, width]) => { const place = document.createElement('div'); place.style.width = width + 'px';
+        place.append(window.AAI.readable(record)); document.querySelector('#page').replaceChildren(place); }""", [ui.TECHNOLOGY, width])
+    assert not [x for x in page.evaluate(ui.ALIGNMENT) if x.startswith("words broken")]
+
+
+def test_the_check_finds_broken_words(page):  # noqa: F811
+    page.evaluate("""() => { const e = document.createElement('p'); e.style.width = '20px'; e.style.overflowWrap = 'anywhere'; e.textContent = 'Made by the approved blueprint';
+        document.querySelector('#page').replaceChildren(e); }""")
+    assert [x for x in page.evaluate(ui.ALIGNMENT) if x.startswith("words broken")]

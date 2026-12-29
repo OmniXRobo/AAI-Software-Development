@@ -1,10 +1,10 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.0 (code patch-054)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.1 (code patch-055)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.5.1 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.6.0 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -17,7 +17,8 @@ AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sig
 A pipeline continues at the row where it was. An approved document that was changed since is approved again before the next
 deployment. Whoever started a delivery cannot approve its production release, and AAI never releases to production
 without a person. If you work alone, add a second user with the role Release manager.
-NEW IN 2.6.0: a new project can be developed by a team of AI members with separate roles instead of a single agent. The single
+NEW IN 2.6.1: long details about the technology of a project have the full width of the card on the page Projects.
+SINCE 2.6.0: a new project can be developed by a team of AI members with separate roles instead of a single agent. The single
 agent stays the default, and your existing projects stay as they are.
 SINCE 2.5.1: very large projects. AAI makes the application itself also when a project has more than 5,000 acceptance criteria,
 and it takes tables, workflows and roles from detailed requirements. A delivery that stopped for this reason goes back to the
@@ -53,6 +54,6 @@ person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V2.6.0.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V2.6.1.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).
