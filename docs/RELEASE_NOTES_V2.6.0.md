@@ -25,7 +25,7 @@ Projects with a single agent work as before, and it stays the default.
 * Whole projects, from the request to the merge into the main branch, with all roles: parallel modules, conflicts, failing builds, defects with retest, a restart in the middle, pause, cancel, change over from a single agent and hand-over back to one. On SQLite and on PostgreSQL 16.
 * One developer and one reviewer through the real agent loop, with a scripted model server.
 * The wizard and the pages of the team in Chromium: English and Arabic, light and dark, wide and phone width, and the accessibility rules WCAG A and AA with axe-core.
-* The complete test suite on Linux: 1121 passed, 39 skipped, 3 failed. The same 3 fail without this version in the same test environment: two need the PHP extension bcmath, and one expects another line number for a mistake in a JSON file.
+* The complete test suite on Linux: 1131 passed, 39 skipped, 6 failed. Two of the six were tests of 2.5.1 that are corrected since, and one passed when it ran again by itself. The other 3 fail without this version in the same test environment: two need the PHP extension bcmath, and one expects another line number for a mistake in a JSON file.
 
 **Not tested yet: Windows, and a team with a real local model.** The members in the tests follow a script. They use the real tools, Git, builds and tests of AAI, but how well a small model fills the roles is not known.
 
