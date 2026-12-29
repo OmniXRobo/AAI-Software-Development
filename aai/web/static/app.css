@@ -784,7 +784,7 @@ td > .btn + .btn, td > div > .btn + .btn { margin-inline-start: .35rem; } td > .
 .bp-stack { display: flex; flex-direction: column; align-items: flex-start; } .bp-stack > .btn:last-child { margin-top: auto; }
 .card:has(> div:empty:only-child) { display: none; }
 /* the same room under a field in every browser: each one leaves a different gap below a line with a field on it */
-textarea { vertical-align: top; }
+textarea, label > :is(select, input:not([type="checkbox"], [type="radio"])) { vertical-align: top; }
 :is(#page, dialog) :is(textarea, input):not(.ide *, .row > *) + :is(.row, .voice, .btn, label.check), :is(#page, dialog) .voice:not(.ide *) + :is(.row, .btn, textarea), :is(#page, dialog) textarea:not(.ide *) + label.check + .row { margin-top: .65rem; }
 .ds-rights + select, .ds-rows b + select { margin-top: .4rem; }
 @media (min-width: 901px) { .tabs:not(.ide .tabs) { flex-wrap: wrap; overflow: visible; } }
