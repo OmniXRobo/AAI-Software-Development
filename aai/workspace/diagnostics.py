@@ -34,12 +34,16 @@ def syntax(path: Path) -> tuple[int, str] | None:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         return None
+    return syntax_of(kind, text)
+
+
+def syntax_of(kind: str, text: str) -> tuple[int, str] | None:
     try:
         if kind == ".py":
             ast.parse(text)
         elif kind == ".json":
             json.loads(text) if text.strip() else None
-        else:
+        elif kind in XML:
             ET.fromstring(text)  # nosec B314 - see the import
     except ET.ParseError as e:  # also a SyntaxError, but without a line number
         return e.position[0], str(e)

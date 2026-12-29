@@ -5,7 +5,8 @@ nothing behind. The commands come from the project's technology and docs/aai/run
 allow-list, environment and offline rules as the agents' commands, and never a shell. The output is read while the job
 runs. Jobs live in memory: they end with AAI.
 
-Debugging with breakpoints: Python (``pydebug.py``) and Java (``jdb``, part of every JDK).
+Debugging with breakpoints: Python (``pydebug.py``), Java (``jdb``, part of every JDK), .NET (netcoredbg, ``dap.py``) and PHP
+(Xdebug, ``dbgp.py``).
 """
 
 from __future__ import annotations
@@ -30,6 +31,9 @@ from ..harness.policy import Policy, PolicyError
 from ..quality import evidence
 from ..security.redaction import redact_text
 from ..storage.db import now_iso
+from . import debuggers
+from .dap import NetCoreDbg
+from .dbgp import Xdebug
 
 KINDS = ("compile", "test", "start", "debug_app", "debug_test")
 MAX_OUTPUT = 2_000_000
@@ -39,6 +43,7 @@ IDLE_SECONDS = 4 * 3600  # an application or debugger nobody looks at
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 EVENT = re.compile("\x1e(.*?)\x1f", re.S)
 MARKS = 200
+COPIED = {"node_modules", "vendor", "bin", "obj", "target", "out", ".git"}  # no project file of the person is in there
 
 
 class JobError(ValueError):
@@ -56,43 +61,116 @@ def _sources(ws: Path, ending: str) -> list[str]:
     return [p.relative_to(ws).as_posix() for p in evidence._source_files(ws) if p.suffix == ending][:400]
 
 
-def compile_commands(ws: Path) -> list[list[str]]:
+def project_of(ws: Path) -> tuple[str, str]:
+    """The language and the folder of the application: '' for the project itself, or a folder in it such as ``backend``."""
     lang = evidence.language_of(ws)
+    if lang != "python" or any(ws.glob("*.py")) or any((ws / f).is_file() for f in ("pyproject.toml", "requirements.txt", "setup.py")):
+        return lang, ""
+    for pattern in ("*", "*/*"):
+        for language, marks in (("java", ("pom.xml", "build.gradle", "build.gradle.kts")), ("dotnet", ("*.sln", "*.csproj")), ("php", ("composer.json",))):
+            found = sorted(p for m in marks for p in ws.glob(f"{pattern}/{m}") if not COPIED.intersection(p.relative_to(ws).parts))
+            if found:
+                folder = found[0].parent.relative_to(ws)
+                # backend/Application and backend/Tests: the application is what holds both.
+                return language, (folder.parent if language == "dotnet" and found[0].suffix == ".csproj" and len(folder.parts) > 1 else folder).as_posix()
+    return lang, ""
+
+
+def _in(base: str, name: str) -> str:
+    return f"{base}/{name}" if base and base != "." else name
+
+
+def _dotnet(ws: Path, base: str) -> list[str]:
+    """What ``dotnet`` builds: the solution, or every project when there is none."""
+    top = ws / base
+    solutions = sorted(top.glob("*.sln"))
+    found = solutions[:1] or sorted(p for p in top.rglob("*.csproj") if not COPIED.intersection(p.relative_to(ws).parts))[:30]
+    return [p.relative_to(ws).as_posix() for p in found]
+
+
+def _packages(ws: Path, base: str) -> list[list[str]]:
+    """PHP packages come from Composer's store on this computer when the project does not hold them."""
+    if (ws / base / "composer.json").is_file() and not (ws / base / "vendor/autoload.php").is_file():
+        return [["composer", f"--working-dir={base or '.'}", "install", "--no-interaction", "--no-progress"]]
+    return []
+
+
+def compile_commands(ws: Path, only: list[str] | None = None) -> list[list[str]]:
+    """``only``: these files changed; languages without a compiler check just them."""
+    lang, base = project_of(ws)
     if lang == "java":
-        return [["mvn", "-B", "test-compile"]] if (ws / "pom.xml").is_file() else [["gradle", "testClasses"]]
+        if (ws / base / "pom.xml").is_file():
+            return [["mvn", "-B", *(["-f", _in(base, "pom.xml")] if base else []), "test-compile"]]
+        return [["gradle", *(["-p", base] if base else []), "testClasses"]]
     if lang == "dotnet":
-        return [["dotnet", "build"]]
+        found = _dotnet(ws, base)
+        return [["dotnet", "build", "--nologo", f] for f in found] if base or len(found) > 1 else [["dotnet", "build"]]
+
+    def files(ending: str) -> list[str]:
+        return _sources(ws, ending) if only is None else [f for f in only if f.endswith(ending)]
     if lang == "php":
-        return [["php", "-l", f] for f in _sources(ws, ".php")]
+        return [["php", "-l", f] for f in files(".php") if not f.endswith(".blade.php")]
     if lang == "javascript":
         if "build" in _npm_scripts(ws):
             return [["npm", "run", "build"]]
-        return [["node", "--check", f] for e in (".js", ".mjs", ".cjs") for f in _sources(ws, e)]
-    files = _sources(ws, ".py")
-    return [["python", "-m", "compileall", "-q", "-f", "."]] if files else []
+        return [["node", "--check", f] for e in (".js", ".mjs", ".cjs") for f in files(e)]
+    if only is not None:
+        return [["python", "-m", "compileall", "-q", "-f", f] for f in files(".py")]
+    return [["python", "-m", "compileall", "-q", "-f", "."]] if files(".py") else []
+
+
+def _test_project(ws: Path, base: str, file: str) -> str:
+    """The .NET project that a test file belongs to."""
+    folder = (ws / file).parent
+    while folder != ws.parent:
+        found = sorted(folder.glob("*.csproj"))
+        if found:
+            return found[0].relative_to(ws).as_posix()
+        folder = folder.parent
+    return base or "."
+
+
+def dotnet_tests(ws: Path, base: str, file: str = "") -> list[list[str]]:
+    """``dotnet test``: a solution, the projects that hold tests, or the class of one file."""
+    if file:
+        return [["dotnet", "test", _test_project(ws, base, file), "--nologo", "--filter", f"FullyQualifiedName~{Path(file).stem}"]]
+    found = _dotnet(ws, base)
+    if found and found[0].endswith(".csproj"):
+        tests = [f for f in found if "Microsoft.NET.Test.Sdk" in (ws / f).read_text(encoding="utf-8", errors="replace")]
+        return [["dotnet", "test", f, "--nologo"] for f in tests or found[:1]]
+    return [["dotnet", "test", f, "--nologo"] for f in found] if base else [["dotnet", "test"]]
 
 
 def test_commands(ws: Path, verify: list[list[str]], file: str = "") -> list[list[str]]:
-    lang = evidence.language_of(ws)
+    lang, base = project_of(ws)
     if file:
         if lang == "java":
-            return [["mvn", "-B", "test", f"-Dtest={Path(file).stem}"]]
+            return [["mvn", "-B", *(["-f", _in(base, "pom.xml")] if base else []), "test", f"-Dtest={Path(file).stem}"]]
         if lang == "python":
             return [["python", "-m", "pytest", "-q", file]]
         if lang == "php":
-            return [["php", "vendor/bin/phpunit", file]]
-    if verify:
+            return [*_packages(ws, base), _phpunit(ws, base, file)]
+        if lang == "dotnet":
+            return dotnet_tests(ws, base, file)
+    if verify and not base:
         return [c for c in verify if not (c[1:2] == ["install"] and c[0] in evidence.INSTALLED
                                           and (ws / evidence.INSTALLED[c[0]]).is_dir())]
     if lang == "java":
-        return [["mvn", "-B", "test"]] if (ws / "pom.xml").is_file() else [["gradle", "test"]]
+        if (ws / base / "pom.xml").is_file():
+            return [["mvn", "-B", *(["-f", _in(base, "pom.xml")] if base else []), "test"]]
+        return [["gradle", *(["-p", base] if base else []), "test"]]
     if lang == "dotnet":
-        return [["dotnet", "test"]]
+        return dotnet_tests(ws, base)
     if lang == "php":
-        return [["php", "artisan", "test"]] if (ws / "artisan").is_file() else [["php", "vendor/bin/phpunit"]]
+        return [*_packages(ws, base), ["php", "artisan", "test"] if (ws / "artisan").is_file() else _phpunit(ws, base)]
     if lang == "javascript":
         return [["npm", "test"]]
     return [["python", "-m", "pytest", "-q"]]
+
+
+def _phpunit(ws: Path, base: str, file: str = "") -> list[str]:
+    setting = next((n for n in ("phpunit.xml", "phpunit.xml.dist") if base and (ws / base / n).is_file()), "")
+    return ["php", _in(base, "vendor/bin/phpunit"), *(["-c", _in(base, setting)] if setting else []), *([file] if file else [])]
 
 
 def run_config(ws: Path) -> dict[str, Any]:
@@ -122,6 +200,7 @@ class Job:
         self.started, self.started_at, self.ended = time.monotonic(), now_iso(), None
         self.seen = time.monotonic()
         self.url = self.error = ""
+        self.unable = False  # it could not run at all, for example because a program is missing
         self.stopped: dict[str, Any] | None = None  # where the debugger is
         self.values: list[dict[str, str]] = []
         self.marks: set[tuple[str, int]] = {(str(b["file"]), int(b["line"])) for b in what.get("breakpoints") or []}
@@ -132,7 +211,7 @@ class Job:
         self._procs: list[subprocess.Popen[bytes]] = []
         self._ended_by = ""
         self._pdb: subprocess.Popen[bytes] | None = None
-        self._jdb: _Jdb | None = None
+        self._driver: Any = None  # .commands or .put: Java, .NET, PHP
 
     # --------------------------------------------------------------- output
     def say(self, text: str) -> None:
@@ -158,7 +237,7 @@ class Job:
 
     # --------------------------------------------------------------- programs
     def _spawn(self, argv: list[str], extra: dict[str, str] | None = None, stdin: bool = False,
-               trusted: bool = False) -> subprocess.Popen[bytes]:
+               trusted: bool = False, apart: bool = False) -> subprocess.Popen[bytes]:
         from ..harness.portable_runtime import environment, resolve_command
         argv = maven_argv(argv if trusted else self.policy.check_command(argv))
         env, paths = environment({**self.policy.command_env(), **(extra or {})})
@@ -174,7 +253,7 @@ class Job:
         with self._lock:
             if self._ended_by:
                 raise JobError("stopped")
-            p = subprocess.Popen(full, cwd=self.ws, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            p = subprocess.Popen(full, cwd=self.ws, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL if apart else subprocess.STDOUT,
                                  stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
                                  start_new_session=os.name != "nt")
             self._procs.append(p)
@@ -199,11 +278,14 @@ class Job:
     def run(self) -> None:
         try:
             evidence._copy_application(self.source, self.ws)
+            for rel, content in (self.what.get("files") or {}).items():  # a proposed change
+                (self.ws / rel).parent.mkdir(parents=True, exist_ok=True)
+                (self.ws / rel).write_text(content, encoding="utf-8", newline="")
             code = getattr(self, "_" + self.kind)()
             self._end("succeeded" if code == 0 else "failed")
         except (JobError, PolicyError, FileNotFoundError, ValueError, OSError) as e:
             if not self._ended_by:
-                self.error = str(e)
+                self.error, self.unable = str(e), True
             self._end("failed")
         except Exception as e:  # noqa: BLE001 - a job must never stay "running"
             self.error = f"{type(e).__name__}: {e}"
@@ -245,7 +327,7 @@ class Job:
         return failed
 
     def _compile(self) -> int:
-        return self._all(compile_commands(self.ws), "There is no source code to compile yet.")
+        return self._all(compile_commands(self.ws, self.what.get("only")), "There is no source code to compile yet.")
 
     def _test(self) -> int:
         return self._all(test_commands(self.ws, self.what.get("verify") or [], self.what.get("file") or ""), "")
@@ -260,6 +342,8 @@ class Job:
         env = {"PORT": str(port), **evidence.run_environment(cfg, port, self.tmp / "data")}
         for build in evidence.build_commands(cfg):
             self.phase = "building"
+            if self.kind == "debug_app" and Path(build[0]).stem == "dotnet":
+                build = ["Debug" if x == "Release" else x for x in build]  # optimised code has no lines to stop at
             if self._command(build, env):
                 raise JobError(diagnose.first_error(self._out, self.ws) or "The build failed; see the output.")
         self.url = f"http://127.0.0.1:{port}"
@@ -278,17 +362,129 @@ class Job:
         if name == "java":
             port = evidence._free_port()
             return self._debug_java([argv[0], _jdwp(port), *argv[1:]], env, port)
-        raise JobError("Breakpoints work for Python and Java. For this application use Start and read its output.")
+        if name == "dotnet":
+            return self._debug_dotnet(argv[1:], env)
+        if name == "php":
+            return self._debug_php([argv], env)
+        raise JobError("Breakpoints work for Java, .NET, PHP and Python. For this application use Start and read its output.")
 
     def _debug_test(self) -> int:
-        lang, file = evidence.language_of(self.ws), self.what.get("file") or ""
+        (lang, base), file = project_of(self.ws), self.what.get("file") or ""
         if lang == "python":
             return self._debug_python(["-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", *([file] if file else [])], {})
-        if lang == "java" and (self.ws / "pom.xml").is_file():
+        if lang == "java" and (self.ws / base / "pom.xml").is_file():
             port = evidence._free_port()
-            return self._debug_java(["mvn", "-B", "test", f"-Dmaven.surefire.debug={_jdwp(port)}",
+            return self._debug_java(["mvn", "-B", *(["-f", _in(base, "pom.xml")] if base else []), "test", f"-Dmaven.surefire.debug={_jdwp(port)}",
                                      *([f"-Dtest={Path(file).stem}"] if file else [])], {}, port)
-        raise JobError("Breakpoints work for Python and Java. For this project use Test and read its output.")
+        if lang == "dotnet":
+            return self._debug_dotnet_tests(dotnet_tests(self.ws, base, file))
+        if lang == "php":
+            return self._debug_php([c if c[1:3] != ["artisan", "test"] else _phpunit(self.ws, base) for c in test_commands(self.ws, [], file)], {})
+        raise JobError("Breakpoints work for Java, .NET, PHP and Python. For this project use Test and read its output.")
+
+    # --------------------------------------------------------------- .NET
+    def _netcoredbg(self) -> NetCoreDbg:
+        tool = debuggers.netcoredbg()
+        if tool is None:
+            raise JobError(debuggers.how(debuggers.NAMES["dotnet"]))
+        self._driver = NetCoreDbg(self, self._spawn([str(tool), "--interpreter=vscode"], stdin=True, trusted=True, apart=True))
+        return self._driver
+
+    def _debug_dotnet(self, args: list[str], env: dict[str, str]) -> int:
+        self.policy.check_command(["dotnet", *args])
+        if args[:1] == ["run"]:
+            args, env = self._built(args[1:], env)
+        if not args or not args[0].endswith(".dll"):
+            raise JobError("AAI cannot debug this start command: " + " ".join(["dotnet", *args]))
+        self.phase = "building"
+        self.say(f"$ dotnet {' '.join(args)}\n")
+        return self._netcoredbg().run("launch", program=str(self.ws.resolve() / args[0]), args=args[1:], cwd=str(self.ws.resolve()), env=env, stopAtEntry=False)
+
+    def _built(self, args: list[str], env: dict[str, str]) -> tuple[list[str], dict[str, str]]:
+        """``dotnet run`` starts another program; the debugger starts that one itself."""
+        project, rest, i = ".", [], 0
+        while i < len(args):
+            if args[i] in ("--project", "-p", "--launch-profile", "-lp", "-c", "--configuration", "-f", "--framework"):
+                project = args[i + 1] if args[i] in ("--project", "-p") and i + 1 < len(args) else project
+                i += 2
+                continue
+            if args[i] not in ("--no-build", "--no-restore", "--no-launch-profile", "--"):
+                rest.append(args[i])
+            i += 1
+        place = self.ws / project
+        found = place if place.is_file() else next(iter(sorted(place.glob("*.csproj"))), None)
+        if found is None:
+            raise JobError(f"No .NET project in {project}")
+        self.phase = "building"
+        if self._command(["dotnet", "build", found.relative_to(self.ws).as_posix(), "-c", "Debug", "--nologo"]):
+            raise JobError(diagnose.first_error(self._out, self.ws) or "The build failed; see the output.")
+        settings = sorted((found.parent / "bin/Debug").glob("*/*.runtimeconfig.json"), key=lambda p: p.stat().st_mtime)
+        if not settings:
+            raise JobError(f"{found.name} is not a program that can be started")
+        if (found.parent / "Properties/launchSettings.json").is_file():
+            env = {"ASPNETCORE_ENVIRONMENT": "Development", **env}
+        return [settings[-1].relative_to(self.ws).as_posix().replace(".runtimeconfig.json", ".dll"), *rest], env
+
+    def _debug_dotnet_tests(self, commands: list[list[str]]) -> int:
+        failed = 0
+        for argv in commands:
+            self.phase = "building"
+            self.say(f"$ {' '.join(argv)}\n")
+            driver = self._netcoredbg()
+            p = self._spawn(argv, {"VSTEST_HOST_DEBUG": "1", "VSTEST_DEBUG_NOBP": "1", "DOTNET_CLI_UI_LANGUAGE": "en"})  # the test program waits for its debugger
+            host: queue.Queue[int] = queue.Queue()
+            said = ""
+
+            def sink(text: str) -> None:
+                nonlocal said
+                self.say(text)
+                said = (said + text)[-4000:]
+                m = re.search(r"Process Id: (\d+), Name: ", said)
+                if m:
+                    said = ""
+                    host.put(int(m[1]))
+            reader = threading.Thread(target=self._pump, args=(p, sink), daemon=True)
+            reader.start()
+            while p.poll() is None:
+                try:
+                    driver.run("attach", processId=host.get(timeout=0.5))
+                    break
+                except queue.Empty:
+                    continue
+            code = p.wait()
+            reader.join(5)
+            proc.kill_tree(driver.p)
+            failed = failed or code
+        return failed
+
+    # --------------------------------------------------------------- PHP
+    def _debug_php(self, commands: list[list[str]], env: dict[str, str]) -> int:
+        facts = debuggers.php_facts(self.policy.command_env())
+        load = None if facts["xdebug"] else debuggers.xdebug_file(facts)
+        if not facts["xdebug"] and load is None:
+            raise JobError(debuggers.how(f"Xdebug for PHP {facts['version']} ({facts['threads']}, 64-bit)"))
+        code = 0
+        for argv in commands:
+            if Path(argv[0]).stem != "php":  # Composer
+                self.phase = "building"
+                if self._command(argv, env):
+                    raise JobError(diagnose.first_error(self._out, self.ws) or "The packages of the project could not be prepared.")
+                continue
+            if argv[1:2] and argv[1].endswith("artisan") and "serve" in argv and "--no-reload" not in argv:
+                argv = [*argv, "--no-reload"]  # otherwise Laravel hides the settings below from the server it starts
+            self._driver = driver = Xdebug(self)
+            ini = self.tmp / "php"
+            ini.mkdir(exist_ok=True)
+            (ini / "aai-debug.ini").write_text((f'zend_extension="{load}"\n' if load else "") + driver.settings(), encoding="utf-8")
+            self.say(f"$ {' '.join(argv)}\n")
+            # The empty first part keeps PHP's own folder with settings. Programs that PHP starts get the same.
+            p = self._spawn(argv, {**env, "PHP_INI_SCAN_DIR": os.pathsep + str(ini), "XDEBUG_MODE": "debug"})
+            reader = threading.Thread(target=self._pump, args=(p,), daemon=True)
+            reader.start()
+            driver.run(p)
+            code = p.wait() or code
+            reader.join(5)
+        return code
 
     # --------------------------------------------------------------- Python
     def _debug_python(self, args: list[str], env: dict[str, str]) -> int:
@@ -342,16 +538,16 @@ class Job:
         # that it waits, and Maven does not pass that line on from the program that runs the tests.
         j = self._spawn(["jdb", "-J-Duser.language=en", "-J-Duser.country=US", "-connect",
                          f"com.sun.jdi.SocketListen:localAddress=127.0.0.1,port={port}"], stdin=True, trusted=True)
-        self._jdb = _Jdb(self, j)
-        if not self._jdb.listens():
+        self._driver = jdb = _Jdb(self, j)
+        if not jdb.listens():
             proc.kill_tree(j)
-            raise JobError("The Java debugger did not start: " + self._jdb.text.strip()[:300])
+            raise JobError("The Java debugger did not start: " + jdb.text.strip()[:300])
         self.say(f"$ {' '.join(argv)}\n")
         p = self._spawn(argv, env)
         reader = threading.Thread(target=self._pump, args=(p,), daemon=True)
         reader.start()
         self.phase = "building"
-        self._jdb.run(p)
+        jdb.run(p)
         proc.kill_tree(j)
         code = p.wait()
         reader.join(5)
@@ -379,8 +575,8 @@ class Job:
             raise JobError(f"Unknown action {do}")
         if self._pdb:
             self._to_python(command)
-        elif self._jdb:
-            self._jdb.commands.put(command)
+        elif self._driver:
+            self._driver.put(command)
 
 
 def _jdwp(port: int) -> str:
@@ -397,12 +593,16 @@ class _Jdb:
 
     def __init__(self, job: Job, p: subprocess.Popen[bytes]) -> None:
         self.job, self.p = job, p
+        self.base = project_of(job.ws)[1]
         self.commands: queue.Queue[dict[str, Any]] = queue.Queue()
         self.text = ""
         self.at_prompt = False
         self.ended = threading.Event()
         self.new = threading.Condition()
         threading.Thread(target=self._read, daemon=True).start()
+
+    def put(self, command: dict[str, Any]) -> None:
+        self.commands.put(command)
 
     def _read(self) -> None:
         def sink(t: str) -> None:
@@ -508,7 +708,7 @@ class _Jdb:
         for n, method, file, line in self.FRAME.findall(self._ask("where")):
             cls, _, function = method.rpartition(".")
             rel = "/".join(cls.split("$")[0].split(".")[:-1] + [file])
-            path = next((f"{b}/{rel}" for b in ("src/main/java", "src/test/java") if (root / b / rel).is_file()), "")
+            path = next((f for b in ("src/main/java", "src/test/java") if (root / (f := _in(self.base, f"{b}/{rel}"))).is_file()), "")
             stack.append({"file": path or file, "line": int(re.sub(r"\D", "", line) or 0), "function": function,
                           "ours": bool(path)})
             if len(stack) >= 40:
@@ -549,16 +749,45 @@ class Jobs:
         self._jobs: dict[int, Job] = {}
         self._next = int(time.time())  # not reused after a restart: an open page must not show another job
         self._lock = threading.Lock()
+        self._debuggers: dict[str, tuple[float, str]] = {}
         atexit.register(self.stop_all)
 
     def options(self, pid: int) -> dict[str, Any]:
         ws = self.workspace_of(pid)
-        lang, cfg = evidence.language_of(ws), run_config(ws)
-        debug = lang in ("python", "java")
-        return {"language": lang, "start": bool(cfg), "debug_test": debug, "debug_app": debug and bool(cfg),
+        (lang, _), cfg = project_of(ws), run_config(ws)
+        debug = lang in ("python", "java", "dotnet", "php")
+        missing = self._missing(lang) if debug else ""
+        return {"language": lang, "start": bool(cfg), "debug_missing": debuggers.how(missing) if missing else "", "debug_test": debug, "debug_app": debug and bool(cfg),
                 "tests": [p.relative_to(ws).as_posix() for p in evidence._test_files(ws)][:500],
                 "users": [{k: u.get(k) for k in ("role", "username", "password")} for u in cfg.get("users") or []
                           if isinstance(u, dict)]}
+
+    def _missing(self, lang: str) -> str:
+        """Asked every time the page opens, and PHP has to be started for it: remembered for a minute."""
+        known = self._debuggers.get(lang)
+        if known is None or time.monotonic() - known[0] > 60:
+            known = self._debuggers[lang] = (time.monotonic(), debuggers.missing(lang))
+        return known[1]
+
+    def check(self, pid: int, files: dict[str, str], stopped: Callable[[], bool], seconds: int = 900) -> dict[str, Any]:
+        """Compile a copy of the project with these files in it. state: passed, failed, or none with the reason."""
+        ws = self.workspace_of(pid)
+        code = (".java", ".cs", ".vb", ".fs", ".csproj", ".php", ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", "pom.xml", ".gradle")
+        if not any(f.endswith(code) for f in files):
+            return {"state": "none", "error": ""}
+        job = Job(0, pid, "compile", ws, self.policy_of(pid), "assistant", {"files": files, "only": sorted(files)})
+        thread = threading.Thread(target=job.run, daemon=True)
+        thread.start()
+        until = time.monotonic() + seconds
+        while thread.is_alive():
+            thread.join(0.3)
+            if stopped() or time.monotonic() > until:
+                job.stop()
+        if job.status == "succeeded":
+            return {"state": "passed", "error": ""}
+        if job.status == "stopped" or job.unable:
+            return {"state": "none", "error": job.error or "The check took too long."}
+        return {"state": "failed", "error": job.error, "output": job.view()["output"][-6000:]}
 
     def start(self, pid: int, kind: str, *, actor: str, file: str = "", breakpoints: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         if kind not in KINDS:

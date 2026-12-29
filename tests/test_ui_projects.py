@@ -16,6 +16,13 @@ def chosen(pg):
     return pg.eval_on_selector(BY("project-picker"), "e => e.value")
 
 
+MARK, NOW = ".cm-lineNumbers .cm-gutterElement.mark", ".cm-lineNumbers .cm-gutterElement.now"
+
+
+def line_number(pg, n):
+    return pg.locator(".cm-lineNumbers .cm-gutterElement").get_by_text(str(n), exact=True)
+
+
 def put(f, pid, rel, text):
     p = f.orchestrator.workspace(pid) / rel
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -197,21 +204,21 @@ def test_run_and_debug_a_test_from_the_editor(app, page):  # noqa: F811
     # stop at a line and look at the values
     page.click(BY("ws-file-shop/total.py"))
     page.wait_for_function("s => document.querySelector(s)?.textContent === 'shop/total.py'", arg=BY("ws-path"))
-    page.locator(BY("ws-lines") + " div").nth(3).click()
+    line_number(page, 4).click()
     assert "total.py:4" in page.inner_text(BY("rn-marks"))
     page.click(BY("rn-debug_test"))
     page.wait_for_selector(BY("rn-why"), timeout=60_000)
     assert "at your line" in page.inner_text(BY("rn-why"))
-    assert "amount" in page.inner_text(BY("rn-values")) and page.locator(".ed-nums .now").inner_text() == "4"
+    assert "amount" in page.inner_text(BY("rn-values")) and page.locator(NOW).inner_text() == "4"
     page.fill(BY("rn-expr"), "p * 10")
     page.click(BY("rn-eval"))
     page.wait_for_selector(BY("rn-evals"))
     assert "20" in page.inner_text(BY("rn-evals"))
     page.click(BY("rn-do-next"))
-    page.wait_for_function("() => document.querySelector('.ed-nums .now')?.textContent === '3'")
+    page.locator(NOW, has_text="3").wait_for()
     page.click(BY("rn-stop"))
     page.locator(BY("rn-status")).wait_for(timeout=30_000)
-    assert page.locator(BY("rn-why")).count() == 0 and page.locator(".ed-nums .now").count() == 0
+    assert page.locator(BY("rn-why")).count() == 0 and page.locator(NOW).count() == 0
 
 
 def test_lines_to_stop_at_move_with_the_text(app, page):  # noqa: F811
@@ -220,15 +227,76 @@ def test_lines_to_stop_at_move_with_the_text(app, page):  # noqa: F811
     go(page, "workspace")
     page.click(BY("ws-file-shop/lines.py"))
     page.wait_for_function("s => document.querySelector(s)?.textContent === 'shop/lines.py'", arg=BY("ws-path"))
-    page.locator(BY("ws-lines") + " div").nth(2).click()
-    page.wait_for_selector(".ed-nums .mark")
-    page.evaluate("s => { const e = document.querySelector(s); e.focus(); e.setSelectionRange(5, 5); }", BY("ws-editor"))
+    line_number(page, 3).click()
+    page.wait_for_selector(MARK)
+    page.click(BY("ws-editor"))
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("End")
     page.keyboard.press("Enter")
-    assert page.locator(".ed-nums .mark").inner_text() == "4"
+    assert page.locator(MARK).inner_text() == "4"
     page.keyboard.press("Backspace")
-    assert page.locator(".ed-nums .mark").inner_text() == "3"
+    assert page.locator(MARK).inner_text() == "3"
     page.keyboard.press("F9")
-    assert page.locator(".ed-nums .mark").count() == 2
+    assert page.locator(MARK).count() == 2
+
+
+SQUEEZED = ("<html dir=\"rtl\"><head><style>body{color:red}.card{border:1px solid;padding:4px}h1{margin:0}table{width:100%}td{padding:2px}</style></head>"
+            "<body><div class=\"card\"><h1>Trips</h1><form><p>One</p><p>Two</p></form></div></body></html>\n")
+
+
+def test_squeezed_code_is_shown_in_order_and_the_format_button_orders_code(app, page):  # noqa: F811
+    f = app[0]
+    put(f, 2, "shop/page.html", SQUEEZED)
+    put(f, 2, "shop/Order.cs", "class Order{public int Id{get;set;}int Two(int a){if(a>1){return 2;}return a;}}\n")
+    choose(page, 2)
+    go(page, "workspace")
+    page.click(BY("ws-file-shop/page.html"))
+    page.wait_for_selector(BY("ws-shown-formatted"))
+    ws = f.orchestrator.workspace(2)
+    lines = [x.strip() for x in page.locator(BY("ws-editor")).inner_text().splitlines()]
+    assert "<h1>Trips</h1>" in lines and (ws / "shop/page.html").read_text() == SQUEEZED
+    assert page.locator(".ed-tab.dirty").count() == 0
+    page.click(BY("ws-as-stored"))
+    page.wait_for_selector(BY("ws-shown-formatted"), state="detached")
+    page.click(BY("ws-format"))
+    page.wait_for_selector(".ed-tab.dirty")
+    page.click(BY("ws-save"))
+    page.wait_for_selector(".ed-tab.dirty", state="detached")
+    assert "<h1>Trips</h1>\n" in (ws / "shop/page.html").read_text()
+    page.click(BY("ws-file-shop/Order.cs"))
+    page.wait_for_function("s => document.querySelector(s)?.textContent === 'shop/Order.cs'", arg=BY("ws-path"))
+    page.click(BY("ws-format"))
+    page.wait_for_selector(".ed-tab.dirty")
+    page.click(BY("ws-save"))
+    page.wait_for_selector(".ed-tab.dirty", state="detached")
+    assert (ws / "shop/Order.cs").read_text().startswith("class Order\n{\n    public int Id{get;set;}\n    int Two(int a)\n    {\n        if(a>1)\n        {\n            return 2;")
+
+
+def test_the_assistant_changes_code_after_a_yes(app, page, monkeypatch):  # noqa: F811
+    from aai.llm.types import ChatResponse
+    f = app[0]
+    put(f, 2, "shop/tax.py", "def tax(price):\n    return price - 5\n")
+    said = "The tax was subtracted.\n\nFILE: shop/tax.py\n<<<<<<< SEARCH\n    return price - 5\n=======\n    return price + 5\n>>>>>>> REPLACE\n"
+    asked = []
+    monkeypatch.setattr(f.gateway, "chat", lambda purpose, req, **kw: (asked.append(req.messages[-1].content), ChatResponse(said, model_id="m1"))[1])
+    choose(page, 2)
+    go(page, "workspace")
+    page.click(BY("ws-file-shop/tax.py"))
+    page.wait_for_function("s => document.querySelector(s)?.textContent === 'shop/tax.py'", arg=BY("ws-path"))
+    page.locator(BY("ws-sees"), has_text="tax.py").wait_for()
+    page.fill(BY("ws-msg"), "The tax is subtracted, fix it")
+    page.click(BY("ws-send"))
+    page.locator("[data-testid^=ws-code-yes-]").wait_for(timeout=30_000)
+    assert "Compiled in a copy" in page.inner_text(BY("ws-check"))
+    ws = f.orchestrator.workspace(2)
+    assert "price - 5" in (ws / "shop/tax.py").read_text() and "The tax is subtracted, fix it" in asked[0] and "return price - 5" in asked[0]
+    page.locator("[data-testid^=ws-code-yes-]").click()
+    page.locator(BY("ws-code-state"), has_text="Accepted").wait_for()
+    assert "price + 5" in (ws / "shop/tax.py").read_text()
+    page.locator(BY("ws-editor"), has_text="price + 5").wait_for()
+    page.locator("[data-testid^=ws-code-undo-]").click()
+    page.locator(BY("ws-code-state"), has_text="Taken back").wait_for()
+    assert "price - 5" in (ws / "shop/tax.py").read_text()
 
 
 def test_stand_up_page_in_everyday_words(app, page):  # noqa: F811
