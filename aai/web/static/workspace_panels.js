@@ -28,6 +28,7 @@
     const file = (path, line) => h("button", { class: "rn-link", type: "button", dir: "ltr", title: path, onclick: () => guarded(() => ws.open(path, line)) }, line ? `${path}:${line}` : path);
     async function problems() {
       const d = await api("GET", `${base}/ws/problems`);
+      if (ws.found) ws.found(d.problems);
       ws.count(d.total);
       if (!d.problems.length) return [h("p", { class: "all-good", testid: "ws-no-problems" }, icon("check"), t("wp_all_good"))];
       return [h("div", { class: "table-wrap flush" }, h("table", { class: "dense", testid: "ws-problems" }, h("thead", {}, h("tr", {}, [label("severity"), t("wp_message"), t("wp_place"), t("wp_source")].map((x) => h("th", {}, x)))),

@@ -553,13 +553,13 @@
         patience: h("input", { type: "number", min: 0, max: 1, step: 0.1, value: turn.patience, testid: "vp-patience" }),
         dictation_chunk_seconds: h("input", { type: "number", min: 5, max: 120, value: c.dictation_chunk_seconds, testid: "vp-chunk" }),
         max_dictation_minutes: h("input", { type: "number", min: 1, max: 240, value: c.max_dictation_minutes, testid: "vp-max-dictation" }),
-        progress_updates: h("select", { testid: "vp-progress" }, ["off", "milestones", "detailed"].map((x) => h("option", { value: x }, x))),
+        progress_updates: h("select", { testid: "vp-progress" }, ["off", "milestones", "detailed"].map((x) => h("option", { value: x }, t(`vc_${x}`)))),
         progress_min_interval_seconds: h("input", { type: "number", min: 3, max: 600, value: c.progress_min_interval_seconds, testid: "vp-progress-interval" }),
         transcript_retention_days: h("input", { type: "number", min: 0, max: 3650, value: c.transcript_retention_days, testid: "vp-retention" }),
-        auto_submit_dictation: h("select", { testid: "vp-autosubmit" }, ["false", "true"].map((x) => h("option", { value: x }, x))),
+        auto_submit_dictation: h("select", { testid: "vp-autosubmit" }, ["false", "true"].map((x) => h("option", { value: x }, A.label(x === "true" ? "yes" : "no")))),
       };
       f.progress_updates.value = c.progress_updates || "milestones"; f.auto_submit_dictation.value = String(!!c.auto_submit_dictation);
-      parts.push(card("vp-settings", t("vp_settings"), h("div", { class: "two" }, ...Object.entries(f).map(([k, el]) => h("label", {}, h("span", {}, k), el))),
+      parts.push(card("vp-settings", t("vp_settings"), h("div", { class: "two" }, ...Object.entries(f).map(([k, el]) => h("label", {}, h("span", {}, A.label(k)), el))),
         h("button", { class: "btn primary", testid: "vp-save", onclick: () => guarded(async () => {
           await api("PATCH", "/api/voice/settings", { turn: { silence_ms: Number(f.silence_ms.value), patience: Number(f.patience.value) },
             dictation_chunk_seconds: Number(f.dictation_chunk_seconds.value), max_dictation_minutes: Number(f.max_dictation_minutes.value),

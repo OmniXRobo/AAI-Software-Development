@@ -97,8 +97,8 @@
 
   PAGES.testing = (page) => projectPicker(page, async (pid, body) => {
     const d = await api("GET", `/api/projects/${pid}/testing`);
-    body.replaceChildren(h("div", { class: "grid" }, h("div", { class: "card stat" }, h("div", { class: "value" }, d.passed), h("div", { class: "label" }, t("q_passed"))),
-      h("div", { class: "card stat" }, h("div", { class: "value" }, d.failed), h("div", { class: "label" }, t("q_failed")))),
+    body.replaceChildren(h("div", { class: "stats" }, h("div", { class: "stat" }, h("div", { class: "value" }, d.passed), h("div", { class: "label" }, t("q_passed"))),
+      h("div", { class: "stat" }, h("div", { class: "value" }, d.failed), h("div", { class: "label" }, t("q_failed")))),
     h("div", { class: "card" }, h("h3", {}, t("q_stages")), table(["ptitle", "title", "status", "finished_at"], d.stages, (s) => { location.hash = `#/pipeline/${s.pipeline_id}`; })),
     h("div", { class: "card" }, h("h3", {}, t("q_runs")), d.runs.length ? d.runs.map(evidenceRow) : h("p", { class: "empty" }, t("no_data"))));
   });

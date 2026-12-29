@@ -1,11 +1,11 @@
-"""Double-click installer for the upgrade to AAI 2.4.0.
+"""Double-click installer for the upgrade to AAI 2.5.0.
 
 Run by APPLY_PATCH.cmd / ROLLBACK_PATCH.cmd (Windows) or apply.sh / rollback.sh (Linux) with AAI's own Python:
     python -I patch_tool.py apply|rollback AAI_FOLDER
 
 apply:    stop AAI, check the bundled files against their checksums, check the database, pick the patch number that
           follows this PC's history (the files are the same), let AAI take a data backup and install, start AAI, check
-          that it answers with version 2.4.0 and that the database is sound.
+          that it answers with version 2.5.0 and that the database is sound.
 rollback: stop AAI, put back the files as they were before the upgrade, start AAI and check that it answers. Work done
           since the upgrade is kept: 1.4 only adds tables, which the earlier version ignores.
 
@@ -25,10 +25,10 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TARGET = "2.4.0"
+TARGET = "2.5.0"
 # Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
 # PC's own patch history.
-CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 51)}
+CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 53)}
 LOG: list[str] = []
 
 
@@ -170,12 +170,13 @@ def apply(root: Path) -> int:
         say(f"3. This upgrade is already installed: it is patch {max(int(r['version']) for r in mine):03d} in this PC's"
             " patch history. The code version (prereq_gate patch-...) is shown in step 7.")
         cpp_runtime(root)
+        debuggers(root)
         runtime_report(root)
         return 0 if start_aai(root, TARGET) else 1
     last = max((int(r["version"]) for r in applied), default=0)
     nxt = last + 1
     if nxt not in CHOICES:
-        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to 050 only. Send this"
+        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to 052 only. Send this"
                    " message and a matching patch will be built.")
     z = CHOICES[nxt]
     say(f"3. Last patch on this PC: {f'{last:03d}' if last else 'none'} -> installing {z.name}")
@@ -195,6 +196,7 @@ def apply(root: Path) -> int:
     shutil.copy2(HERE / "RUNTIME_MANAGER.cmd", rm)
     say("6. RUNTIME_MANAGER.cmd updated")
     cpp_runtime(root)
+    debuggers(root)
     runtime_report(root)
     if not start_aai(root, TARGET):
         raise Stop("The upgrade is installed, but AAI did not start. Try START_AAI.cmd, or go back with ROLLBACK_PATCH.cmd.")
@@ -224,6 +226,23 @@ def check_database(root: Path) -> None:
         raise Stop(f"The database {db} is damaged ({found}). Nothing was changed. Restore a backup with RESTORE_AAI.cmd,"
                    " then run this again.")
     say(f"   Database checked: sound, {projects} project(s), {pipelines} pipeline(s)")
+
+
+def debuggers(root: Path) -> None:
+    """The debuggers for .NET and PHP go into development_tools/debuggers, where AAI looks for them. Nothing else uses them."""
+    src = HERE / "debuggers"
+    if not src.is_dir():
+        return
+    dest = Path(os.environ.get("AAI_TOOLS_DIR") or root / "development_tools") / "debuggers"
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for f in sorted(src.iterdir()):
+            to = dest / f.name
+            if not to.is_file() or sha(to) != sha(f):
+                shutil.copy2(f, to)
+        say(f"6c. Debuggers for .NET and PHP: {dest}")
+    except OSError as e:
+        say(f"6c. Debuggers for .NET and PHP: not copied ({e}). Everything else works.")
 
 
 def cpp_runtime(root: Path) -> None:

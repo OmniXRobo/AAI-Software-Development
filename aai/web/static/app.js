@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const { S, $, h, t, tr, label, agentName, fmt, num, size, ago, api, toast, guarded, dialog, confirmed, icon, pill, skeleton, empty, show, readable, rowOpens, table, can,
-    localGet, localSet } = window.AAI;
+    localGet, localSet, markdown, longText, documentText } = window.AAI;
 
   // ---------------- language / theme ----------------
   function applyLang() {
@@ -150,8 +150,7 @@
     const add = can("project.create") ? h("button", { class: "btn primary", testid: "project-new-button", onclick: newProject }, t("new_project")) : null;
     if (arg === "new" && add) { history.replaceState(null, "", "#/projects"); newProject(); }
     if (pid || Number(arg)) {
-      if (add) body.append(h("div", { class: "row end" }, add));
-      return projectDetail(body, pid || Number(arg));
+      return projectDetail(body, pid || Number(arg), add);
     }
     body.append(h("div", { class: "card" }, h("div", { class: "card-head" }, h("h3", {}, t("projects")), add),
       projects.length ? table(["name", "scenario", "automation_mode", "tasks", "open_tasks", "created_at"], projects, (p) => { location.hash = `#/projects/${p.id}`; }, "projects-table")
@@ -181,13 +180,13 @@
     }); });
   }
 
-  async function projectDetail(page, pid) {
+  async function projectDetail(page, pid, add) {
     const [p, tasks, pipelines] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/tasks?project_id=${pid}&view=list`), api("GET", `/api/pipelines?project_id=${pid}`)]);
     const live = window.AAI.liveBox(pid);
     const k = p.knowledge, go = (key) => h("a", { class: "btn", href: `#/${key}` }, t(key));
     const fact = (name, value) => h("div", {}, h("dt", {}, name), h("dd", { dir: "auto" }, value || "—"));
-    page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status)),
-      p.description ? h("p", { dir: "auto" }, p.description) : null,
+    page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status), h("span", { class: "spacer" }), add),
+      p.description ? longText(p.description, "project-about") : null,
       h("dl", { class: "facts-grid" }, fact(t("scenario"), label(p.scenario)), fact(t("mode"), label(p.automation_mode)), fact(t("technology_word"), show(p.technology)),
         fact(t("source_code"), `${num(k.files)} ${t("files_word")} · ${num(k.lines)} ${t("lines_word")} · ${num(k.symbols)} ${t("symbols_word")}`), fact(t("folder"), h("code", { dir: "ltr" }, p.workspace))),
       h("div", { class: "row" }, go("pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"),
@@ -309,8 +308,8 @@
         h("p", { class: "muted" }, [label(task.agent_id), label(task.stage), `${t("attempts")} ${task.attempts}/${task.max_attempts}`, `${label("model")}: ${task.model_used || "—"}`,
           task.checkpoint ? `${t("saved_step")} ${task.checkpoint.step}` : null].filter(Boolean).join(" · ")),
         progress ? progress.el : null,
-        task.instructions ? h("details", {testid:"task-instructions",open:instructionsOpen}, h("summary", {}, t("instructions")), h("pre", {}, task.instructions)) : null,
-        task.result ? h("p", {}, h("strong", {}, `${label("summary")}: `), task.result.summary || "", " ", task.result.verified === false ? h("span", { class: "pill danger" }, t("not_verified")) : null) : null,
+        task.instructions ? h("details", {testid:"task-instructions",open:instructionsOpen}, h("summary", {}, t("instructions")), markdown(task.instructions, { class: "md-doc" })) : null,
+        task.result ? h("div", {}, h("strong", {}, `${label("summary")} `), task.result.verified === false ? h("span", { class: "pill danger" }, t("not_verified")) : null, markdown(task.result.summary || "")) : null,
         task.error ? h("p", { class: "error" }, task.error) : null,
         ...verification,
         h("h3", {}, `${t("events")} · ${t("newest_first")}`), timeline].filter(Boolean));
@@ -389,7 +388,7 @@
       a.current_sha && a.current_sha !== a.artifact_hash ? h("div", { class: "notice", role: "alert" }, t("changed_since")) : null,
       a.artifact ? readable(a.artifact) : null,
       a.criteria_tree && a.criteria_tree.stories.length ? h("div", {}, h("h4", {}, t("ac_title")), criteriaTree(a.criteria_tree)) : null,
-      (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), h("pre", {}, d.content),
+      (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), documentText(d.path, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
       a.automatic ? h("p", { class: "notice", testid: "approval-automatic" }, t("approved_automatically_by").replace("{by}", () => a.automatic.by), ` · ${fmt(a.automatic.at)}`) : null,
       a.decisions.length ? table(["username", ...(a.decisions.some((x) => x.on_behalf_of) ? ["on_behalf_of"] : []), "role", "decision", "comment", "ts"], a.decisions) : null,
@@ -574,7 +573,7 @@
       parts.push(h("div", { class: "card", testid: "support-channels" }, h("h3", {}, t("support_widget")),
         h("p", { class: "muted" }, t("support_widget_intro")),
         table(["id", "name", "allowed_origins", "enabled", "created_by"], data.channels.map((c) => ({ ...c, allowed_origins: c.allowed_origins.join(", ") })), null, "channels-table"),
-        name, origins, h("div", { class: "row" }, h("button", { class: "btn", testid: "channel-create", onclick: () => guarded(async () => {
+        h("label", {}, h("span", {}, t("name")), name), h("label", {}, h("span", {}, label("allowed_origins")), origins), h("div", { class: "row" }, h("button", { class: "btn", testid: "channel-create", onclick: () => guarded(async () => {
           const r = await api("POST", `/api/projects/${pid}/support/channels`, { name: name.value, allowed_origins: origins.value.split(/[\s,]+/).filter(Boolean) });
           const snippet = `<script src="${location.origin}/static/support-widget.js" data-aai-channel="${r.token}" data-title="Help" defer></script>`;
           out.replaceChildren(h("div", { class: "notice" }, t("support_token_once")), h("pre", { testid: "channel-snippet-code" }, snippet));
@@ -793,7 +792,7 @@
     const crTitle = h("input", { placeholder: t("title"), testid: "cr-title" });
     const crPrompt = h("textarea", { rows: 3, placeholder: t("cr_prompt"), testid: "cr-prompt" });
     const view = h("div", { testid: "pipeline-view" }, head.el, report,
-      h("div", { class: "card" }, h("h3", {}, t("all_stages")), h("details", {}, h("summary", {}, t("request")), h("pre", {}, p.request)),
+      h("div", { class: "card" }, h("h3", {}, t("all_stages")), h("details", {}, h("summary", {}, t("request")), markdown(p.request, { class: "md-doc" })),
         p.context.technology ? h("p", {}, `${t("chosen_technology")}: ${p.context.technology.label}`) : null,
         h("ol", { class: "stages", testid: "pipeline-stages" }, p.stages.map(stageItem))),
       verCard, repairs,
@@ -1003,8 +1002,8 @@
               return link && can("integrations.manage") ? h("a", { class: "btn small", href: link, testid: `agent-setup-${a.id}` }, tr("Set up")) : ""; })()))))))]
         : h("p", {}, tr("Every agent has what it needs."))));
     page.append(h("div", { class: "card" }, h("h3", {}, tr("What each agent is responsible for")),
-      table(["agent_group", "name", "responsibility", "inputs", "outputs", "succeeds_with", "permissions", "available", "stage", "model_purpose", "version"], agents.map((a) => ({ ...a, agent_group: a.contract.lead ? `${tr(a.contract.group_name)} ★` : tr(a.contract.group_name), name: agentName(a), ...a.contract, responsibility: tr(a.contract.responsibility), succeeds_with: tr(a.contract.succeeds_with), permissions: a.contract.permissions.map(tr) }))
-        .sort((x, y) => x.agent_group.localeCompare(y.agent_group)), null, "agents-table"),
+      table(["agent_group", "name", "responsibility", "stage", "available", "version"], agents.map((a) => ({ ...a, agent_group: a.contract.lead ? `${tr(a.contract.group_name)} ★` : tr(a.contract.group_name), name: agentName(a), ...a.contract, responsibility: tr(a.contract.responsibility), succeeds_with: tr(a.contract.succeeds_with), permissions: a.contract.permissions.map(tr) }))
+        .sort((x, y) => x.agent_group.localeCompare(y.agent_group)), (a) => { dialog(a.name, readable(Object.fromEntries(["agent_group", "responsibility", "inputs", "outputs", "succeeds_with", "permissions", "stage", "model_purpose", "available", "version"].map((k) => [k, a[k]]))), "agent-dialog"); }, "agents-table"),
       h("p", { class: "muted small" }, tr("★ leads the group. AAI enforces what an agent may do and what it must deliver."))),
       h("div", { class: "card" }, h("h3", {}, tr("Tools")), table(["name", "mode", "description"], tools)));
   };
@@ -1161,13 +1160,13 @@
         await api("POST", "/api/access-policies", { resource: res.value, roles: [...roleSel.selectedOptions].map((o) => o.value), condition,
           hidden_fields: hidden.value.split(",").map((x) => x.trim()).filter(Boolean), description: desc.value });
         toast(t("saved")); route(); }) }, t("create")),
-      d.policies.length ? h("table", { class: "table", testid: "policies-table" }, h("thead", {}, h("tr", {}, ["id", "resource", "roles", "condition", "hidden_fields", "description", "enabled", ""].map((c) => h("th", {}, label(c))))),
+      d.policies.length ? h("div", { class: "table-wrap" }, h("table", { testid: "policies-table" }, h("thead", {}, h("tr", {}, ["id", "resource", "roles", "condition", "hidden_fields", "description", "enabled", ""].map((c) => h("th", {}, label(c))))),
         h("tbody", {}, rows.map((p) => h("tr", {}, h("td", {}, p.id), h("td", {}, p.resource), h("td", {}, p.roles), h("td", {}, p.condition), h("td", {}, p.hidden_fields),
           h("td", {}, p.description), h("td", {}, p.enabled ? "\u2714" : "\u2014"),
           h("td", {}, h("button", { class: "btn small", testid: `policy-toggle-${p.id}`, onclick: () => guarded(async () => {
             await api("POST", `/api/access-policies/${p.id}/enabled`, { enabled: !p.enabled }); route(); }) }, p.enabled ? t("disable") : t("enable")),
             h("button", { class: "btn small", testid: `policy-delete-${p.id}`, onclick: () => guarded(async () => {
-              if (!await confirmed(`${t("delete")}: ${p.description || label(p.resource)}?`, t("delete"))) return; await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete"))))))) : h("p", { class: "muted" }, t("no_data")));
+              if (!await confirmed(`${t("delete")}: ${p.description || label(p.resource)}?`, t("delete"))) return; await api("DELETE", `/api/access-policies/${p.id}`); route(); }) }, t("delete")))))))) : h("p", { class: "muted" }, t("no_data")));
   }
   PAGES.audit = (page) => projectScope(page, async (pid, body) => audit(body, pid), { first: ALL });
   async function audit(page, pid) {

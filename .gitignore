@@ -16,3 +16,4 @@ development_tools/
 *.log
 models/
 wheels/
+node_modules/

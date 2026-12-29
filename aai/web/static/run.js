@@ -8,23 +8,23 @@
     rn_tab: "Run and debug", rn_compile: "Compile", rn_test: "Run all tests", rn_test_one: "Run this test", rn_start: "Start the application", rn_debug_app: "Debug the application",
     rn_debug_test: "Debug this test", rn_debug_tests: "Debug all tests", rn_which: "Test", rn_all_tests: "All tests", rn_stop: "Stop", rn_runs: "Runs", rn_none: "Nothing was run yet. Choose what to run above.",
     rn_intro: "Runs use a copy of the saved files, so they never disturb an agent that is working.", rn_no_start: "AAI does not know yet how to start this application. It learns that when the development stage is finished.",
-    rn_no_debug: "Stopping at a line works for Java and Python projects.", rn_break_hint: "To stop at a line, open a file and click its line number (or press F9 on the line).",
+    rn_no_debug: "Stopping at a line works for Java, .NET, PHP and Python projects.", rn_break_hint: "To stop at a line, open a file and click its line number (or press F9 on the line).",
     rn_preparing: "is being prepared", rn_building: "is being compiled", rn_running: "is running", rn_paused: "stopped at a line", rn_open_app: "Open the application", rn_accounts: "Test accounts",
     rn_continue: "Continue", rn_next: "Next line", rn_step: "Into the call", rn_out: "Out of the call", rn_calls: "How the program got here", rn_values: "Values", rn_eval: "Value of an expression", rn_eval_do: "Show",
     rn_why_break: "The program stopped at your line", rn_why_step: "The program stopped at the next line", rn_why_error: "The program stopped at an error", rn_no_values: "No values at this line.",
     rn_library: "Library code in between", rn_marks: "Stop at", rn_unmark: "Do not stop at", rn_fix: "Ask an agent to fix this", rn_fixing: "The development agent got the task", rn_output: "Output", rn_noted: "The program stops there the next time it reaches the line.",
-    rn_wait_break: "The program runs. It stops when it reaches one of your lines.", rn_no_marks: "No line is chosen, so the program will not stop.",
+    rn_wait_break: "The program runs. It stops when it reaches one of your lines.", rn_no_marks: "No line is chosen, so the program will not stop.", rn_assist: "Fix it with the assistant", rn_assist_ask: "This run failed. Find the cause and fix it.", rn_request: "The program stops when a page or an address of the application runs the line. Open the application and use it.",
   });
   Object.assign(window.I18N.ar, {
     rn_tab: "التشغيل وتتبع الأخطاء", rn_compile: "تجميع الكود", rn_test: "تشغيل كل الاختبارات", rn_test_one: "تشغيل هذا الاختبار", rn_start: "تشغيل التطبيق", rn_debug_app: "تتبع أخطاء التطبيق",
     rn_debug_test: "تتبع هذا الاختبار", rn_debug_tests: "تتبع كل الاختبارات", rn_which: "الاختبار", rn_all_tests: "كل الاختبارات", rn_stop: "إيقاف", rn_runs: "عمليات التشغيل", rn_none: "لم يتم تشغيل أي شيء بعد. اختر ما تريد تشغيله أعلاه.",
     rn_intro: "يستخدم التشغيل نسخة من الملفات المحفوظة، فلا يعطل أي وكيل يعمل.", rn_no_start: "لا يعرف النظام بعد كيفية تشغيل هذا التطبيق. سيعرف ذلك عند انتهاء مرحلة التطوير.",
-    rn_no_debug: "التوقف عند سطر معين متاح لمشاريع Java وPython.", rn_break_hint: "للتوقف عند سطر، افتح ملفاً واضغط على رقم السطر (أو اضغط F9 على السطر).",
+    rn_no_debug: "التوقف عند سطر معين متاح لمشاريع Java و.NET وPHP وPython.", rn_break_hint: "للتوقف عند سطر، افتح ملفاً واضغط على رقم السطر (أو اضغط F9 على السطر).",
     rn_preparing: "قيد التحضير", rn_building: "قيد التجميع", rn_running: "قيد التشغيل", rn_paused: "متوقف عند سطر", rn_open_app: "فتح التطبيق", rn_accounts: "حسابات الاختبار",
     rn_continue: "متابعة", rn_next: "السطر التالي", rn_step: "الدخول إلى الاستدعاء", rn_out: "الخروج من الاستدعاء", rn_calls: "كيف وصل البرنامج إلى هنا", rn_values: "القيم", rn_eval: "قيمة تعبير", rn_eval_do: "عرض",
     rn_why_break: "توقف البرنامج عند السطر الذي اخترته", rn_why_step: "توقف البرنامج عند السطر التالي", rn_why_error: "توقف البرنامج عند خطأ", rn_no_values: "لا توجد قيم عند هذا السطر.",
     rn_library: "كود المكتبات بينها", rn_marks: "التوقف عند", rn_unmark: "عدم التوقف عند", rn_fix: "اطلب من وكيل إصلاح ذلك", rn_fixing: "استلم وكيل التطوير المهمة", rn_output: "المخرجات", rn_noted: "سيتوقف البرنامج هناك عند وصوله إلى السطر في المرة القادمة.",
-    rn_wait_break: "البرنامج يعمل، وسيتوقف عند وصوله إلى أحد السطور التي اخترتها.", rn_no_marks: "لم يتم اختيار أي سطر، لذلك لن يتوقف البرنامج.",
+    rn_wait_break: "البرنامج يعمل، وسيتوقف عند وصوله إلى أحد السطور التي اخترتها.", rn_no_marks: "لم يتم اختيار أي سطر، لذلك لن يتوقف البرنامج.", rn_assist: "إصلاحه بالمساعد", rn_assist_ask: "فشل هذا التشغيل. ابحث عن السبب وأصلحه.", rn_request: "يتوقف البرنامج عندما تشغّل صفحة أو عنوان في التطبيق هذا السطر. افتح التطبيق واستخدمه.",
   });
 
   const PLACE = /((?:[A-Za-z]:)?[\w./\\$-]+\.(?:java|py|cs|php|js|ts|tsx|jsx|html|sql|xml|css|vb))(?:"?, line |:\[|:|\()(\d+)/g;
@@ -103,7 +103,7 @@
       which.onchange = names; names();
       bar.replaceChildren(button("compile", "rn_compile", null, true), h("span", { class: "rn-group" }, tests.length ? which : null, test, dbg),
         options.start ? h("span", { class: "rn-group" }, button("start", "rn_start"), options.debug_app ? button("debug_app", "rn_debug_app") : null) : "");
-      el.querySelector("[data-testid=rn-hint]").textContent = [options.start ? "" : t("rn_no_start"), t(options.debug_test ? "rn_break_hint" : "rn_no_debug")].filter(Boolean).join(" ");
+      el.querySelector("[data-testid=rn-hint]").textContent = [options.start ? "" : t("rn_no_start"), options.debug_missing || t(options.debug_test ? "rn_break_hint" : "rn_no_debug")].filter(Boolean).join(" ");
     }
     const WORD = { compile: "rn_compile", test: "rn_test", start: "rn_start", debug_app: "rn_debug_app", debug_test: "rn_debug_tests" };
     const nameOf = (j) => t(j.file && j.kind === "test" ? "rn_test_one" : j.file && j.kind === "debug_test" ? "rn_debug_test" : WORD[j.kind]) + (j.file ? ` · ${j.file.split("/").at(-1)}` : "");
@@ -120,9 +120,16 @@
         h("span", { class: "muted small", dir: "ltr", testid: "rn-time" }, clock(view.seconds)),
         view.url && run ? h("a", { class: "btn small primary", href: view.url, target: "_blank", rel: "noopener", testid: "rn-url" }, `${t("rn_open_app")} (${view.url})`) : null,
         run && write ? h("button", { class: "btn small danger", testid: "rn-stop", onclick: () => guarded(async () => { await api("POST", `/api/ws/jobs/${id}/stop`); await poll(); }) }, t("rn_stop")) : null,
+        view.status === "failed" && ws.ask ? h("button", { class: "btn small primary", testid: "rn-assist", onclick: () => guarded(assist) }, t("rn_assist")) : null,
         view.status === "failed" && can("task.create") ? h("button", { class: "btn small", testid: "rn-fix", onclick: () => guarded(fix) }, t("rn_fix")) : null),
       view.error ? h("p", { class: "error", dir: "auto", testid: "rn-error" }, line(view.error)) : "",
       view.url && run && options.users.length ? h("details", {}, h("summary", {}, t("rn_accounts")), h("ul", { class: "ws-list" }, options.users.map((u) => h("li", { dir: "auto" }, `${u.role || ""}: `, h("code", {}, u.username), " / ", h("code", {}, u.password))))) : "");
+    }
+    /* The place of the error is opened, so that the assistant and the person look at the same code. */
+    async function assist() {
+      const place = view.error.match(/([\w./\\-]+\.\w+) line (\d+)/), file = place && fileOf(place[1]);
+      if (file) await ws.open(file, Number(place[2]));
+      await ws.ask(t("rn_assist_ask"), id);
     }
     async function fix() {
       const text = [...out.childNodes].map((x) => x.textContent).join("\n");
@@ -138,11 +145,11 @@
       if (sig === shown) return;
       shown = sig;
       if (!debugging()) { debug.replaceChildren(); return; }
-      if (!stop) { debug.replaceChildren(h("p", { class: "muted", testid: "rn-waiting" }, t(marks().length ? "rn_wait_break" : "rn_no_marks"))); return; }
+      if (!stop) { debug.replaceChildren(h("p", { class: "muted", testid: "rn-waiting" }, t(marks().length ? "rn_wait_break" : "rn_no_marks"), marks().length && view.url ? ` ${t("rn_request")}` : "")); return; }
       const typed = debug.querySelector("input"), text = h("input", { testid: "rn-expr", dir: "ltr", "aria-label": t("rn_eval"), placeholder: "order.total", value: typed ? typed.value : "" }), focus = typed && document.activeElement === typed;
       const at = stop.stack[stop.frame] || {}, top = stop.stack[0] || {}, why = /exception|error|: /i.test(stop.why) ? "rn_why_error" : (ws.marks.get(top.file) || new Set()).has(top.line) ? "rn_why_break" : "rn_why_step";
       debug.replaceChildren(h("div", { class: "rn-stopped" }, h("p", { testid: "rn-why" }, h("b", {}, t(why)), " ", h("code", { dir: "ltr" }, `${at.file || ""}:${at.line || ""}`), why === "rn_why_error" ? h("span", { dir: "auto" }, ` ${stop.why}`) : null),
-        write ? h("div", { class: "row" }, [["continue", "rn_continue", 1], ["next", "rn_next"], ["step", "rn_step"], ["out", "rn_out"]].map(([k, word, main]) => h("button", { class: `btn small${main ? " primary" : ""}`, testid: `rn-do-${k}`, onclick: () => act(k) }, t(word)))) : null,
+        write ? h("div", { class: "row" }, [["continue", "rn_continue", "F5", 1], ["next", "rn_next", "F10"], ["step", "rn_step", "F11"], ["out", "rn_out", "Shift+F11"]].map(([k, word, key, main]) => h("button", { class: `btn small${main ? " primary" : ""}`, testid: `rn-do-${k}`, title: key, onclick: () => act(k) }, t(word)))) : null,
         h("div", { class: "rn-cols" },
           h("div", {}, h("h4", {}, t("rn_values")), stop.variables.length ? h("div", { class: "scroll" }, h("table", { testid: "rn-values" }, h("tbody", {}, stop.variables.map((v) => h("tr", {}, h("th", { scope: "row", dir: "ltr" }, v.name), h("td", { dir: "ltr" }, h("code", {}, v.value)), h("td", { class: "muted small", dir: "ltr" }, v.type || "")))))) : h("p", { class: "muted small" }, t("rn_no_values")),
             write ? h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); if (text.value.trim()) act("eval", { text: text.value.trim(), at: stop.frame }); } }, text, h("button", { class: "btn small", testid: "rn-eval" }, t("rn_eval_do"))) : null,
@@ -168,7 +175,7 @@
         view = v; print(v.output, ended && !v.output.length); next = v.next;
         if (ended && was === "running") { jobs = (await api("GET", url)).jobs; drawRuns(); }
         const sig = JSON.stringify([v.id, v.status, v.phase, v.url, v.error]);
-        if (head.dataset.sig !== sig) { drawHead(); head.dataset.sig = sig; } else { const time = head.querySelector("[data-testid=rn-time]"); if (time) time.textContent = clock(v.seconds); }
+        if (head.dataset.sig !== sig) { if (ws.changed) ws.changed(); drawHead(); head.dataset.sig = sig; } else { const time = head.querySelector("[data-testid=rn-time]"); if (time) time.textContent = clock(v.seconds); }
         drawDebug();
         await follow();
       } finally { busy = false; }
@@ -188,7 +195,13 @@
     }
     // A run that ended is asked once more, for the last part of its output.
     every(1000, () => (ws.alive() && id !== null && view && (view.status === "running" || view.output.length || rest) ? poll() : null));
-    return { el, load, mark, running: () => Boolean(view && view.status === "running") };
+    /* F5, F10, F11 and Shift+F11, as in other development tools, while the program stands at a line. */
+    document.addEventListener("keydown", (e) => {
+      if (!ws.alive() || !write || !debugging() || !view.stopped) return;
+      const what = { F5: "continue", F10: "next", F11: e.shiftKey ? "out" : "step" }[e.key];
+      if (what && !e.ctrlKey && !e.altKey) { e.preventDefault(); act(what); }
+    });
+    return { el, load, mark, failed: () => (view && view.status === "failed" ? id : null), running: () => Boolean(view && view.status === "running") };
   }
   Object.assign(window.AAI, { runPanel });
 })();

@@ -124,6 +124,7 @@ class Policy:
         env["NO_PROXY"] = "localhost,127.0.0.1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["AAI_SANDBOX"] = "workspace"
+        env["NuGetAudit"] = "false"  # asks the internet for known faults on every restore, and without internet the build fails
         return env
 
 

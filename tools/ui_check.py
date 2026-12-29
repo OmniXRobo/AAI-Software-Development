@@ -5,7 +5,7 @@
 
 For each page: script errors, failed requests, sideways scrolling of the page, untranslated labels, raw database names
 in table headings and, with axe-core, accessibility rules (WCAG 2 A and AA). Everything runs on this PC with example
-data; nothing is downloaded. Exits 1 when a check fails. The result is written to <out>/result.json.
+data; nothing is downloaded. Alignment is measured too (see ALIGNMENT). Exits 1 when a check fails. The result is written to <out>/result.json.
 """
 from __future__ import annotations
 
@@ -29,12 +29,50 @@ PAGES = ["dashboard", "command", "scorecard", "pipeline", "workflow", "approvals
          "versions", "help", *(f"blueprint:{part}" for part in ("tables", "screens", "menu", "dashboard", "flows", "rules", "roles", "connections", "technology", "versions", "build", "document"))]
 
 
+# What people paste as the description of a project: a long prompt in markdown.
+PROMPT = """# MASTER PROMPT: BUS TRIP BOOKING
+
+## 1. PROJECT INITIALIZATION
+
+Create a **new** enterprise application. It must be *traceable*, testable and measurable.
+
+**Project Name:** Bus Trip Booking
+**Project Code:** BTB
+
+---
+
+## 2. PROJECT OBJECTIVE
+
+The system must manage:
+
+1. Driver registration.
+2. Bus registration:
+   - Bus types and models.
+   - Seat capacity.
+3. Trip planning.
+
+- [x] Requirements approved
+- [ ] Screens approved
+
+| Agent | Role | Scope |
+|---|---|:---:|
+| BA-01 | Business Analyst | Requirements |
+| DEV-01 | Developer | `src/trips` |
+
+```sql
+SELECT id FROM trip WHERE seats > 0;
+```
+
+> Do not reuse data of other projects.
+""" + "\n".join(f"\n### {n}. Module {n}\n\n- Create, list and edit records.\n- Every change is written to the audit log." for n in range(3, 14))
+
+
 def seed(f) -> dict[str, int]:
     from aai.storage.db import dumps, now_iso
     f.users.create("admin", PW, display_name="Amina Saleh", roles=["administrator"], projects=["*"])
     f.users.create("omar", PW, display_name="Omar Haddad", roles=["developer"], projects=[1])
     ids = [f.orchestrator.create_project(name=n, description=d, created_by="admin", technology={"language": lang})
-           for n, d, lang in [("Bus Trip Booking", "Employees book seats on company buses.", "java"),
+           for n, d, lang in [("Bus Trip Booking", PROMPT, "java"),
                               ("Clinic Appointments", "Patients book and change appointments.", "python"),
                               ("Fleet Maintenance", "Service plans and work orders for vehicles.", "dotnet")]]
     ws = f.orchestrator.workspace(ids[0])
@@ -138,6 +176,58 @@ INSPECT = r"""() => {
 }"""
 
 
+# Alignment faults that can be measured: parts of one line that are not on one height, parts that touch each other, content
+# that sticks out of its box, words that are cut, headings that do not stand over their numbers, and "null" as text.
+ALIGNMENT = r"""() => {
+  const out = [], page = document.querySelector('dialog[open] .dialog-body') || document.querySelector('#page');
+  const box = (e) => e.getBoundingClientRect(), seen = (e) => { const b = box(e); return e.checkVisibility({visibilityProperty: true}) && b.width > 1 && b.height > 1; };
+  const name = (e) => { const own = e.closest('[data-testid]'); return `${e.tagName.toLowerCase()}${typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\s+/).join('.') : ''}`
+      + `${own ? ` in ${own.dataset.testid}` : ''} "${(e.textContent || e.placeholder || '').trim().slice(0, 40)}"`; };
+  const add = (kind, e, more) => out.push(`${kind}: ${name(e)}${more ? ` (${more})` : ''}`);
+  const skip = (e) => e.closest('.ide, .chart, .map-wrap, svg, .thumb, .sr-only, .vc-panel');
+  const CONTROL = 'input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea, .btn';
+  const solid = (x) => x.matches(`${CONTROL}, .card, .table-wrap, .notice, .row, .stats, .field, fieldset, summary`);
+  // where the visible part of an element ends: a box at its border, a group at its last visible part
+  const edge = (x, side) => { const kids = x.matches(`${CONTROL}, .card, .table-wrap, .notice, .stats, fieldset`) ? [] : [...x.children].filter((k) => seen(k) && getComputedStyle(k).position !== 'absolute');
+    return !kids.length || [...x.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) ? box(x)[side] : side === 'top' ? Math.min(...kids.map((k) => edge(k, side))) : Math.max(...kids.map((k) => edge(k, side))); };
+  const all = [...page.querySelectorAll('*')].filter((e) => !skip(e) && seen(e));
+  for (const e of all) {
+    const css = getComputedStyle(e), kids = [...e.children].filter((k) => seen(k) && !['absolute', 'fixed', 'sticky'].includes(getComputedStyle(k).position));
+    // one line, one height
+    if (css.display.endsWith('flex') && css.flexDirection === 'row' && css.alignItems === 'center')
+      kids.forEach((k, i) => { const a = i && box(kids[i - 1]), b = box(k); if (a && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4
+        && Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) > 3) add('not on one line', k, `${Math.round((b.top + b.bottom - a.top - a.bottom) / 2)} px`); });
+    // fields beside each other
+    if (css.display.endsWith('grid')) {
+      const fields = kids.map((k) => (k.matches('label:not(.check), .field') ? k.querySelector(CONTROL) : null)).filter((k) => k && seen(k) && k.tagName !== 'TEXTAREA');
+      fields.forEach((k, i) => { const a = i && box(fields[i - 1]), b = box(k); if (a && Math.abs(a.top - b.top) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) add('fields not on one line', k, `${Math.round(b.top - a.top)} px`); });
+    }
+    // parts below each other need air
+    if (!e.matches('label, .table-wrap, .stats, .seg, .table-tools, tr, thead, tbody, table')) kids.forEach((k, i) => { const p = kids[i - 1]; if (!p || p.matches('.empty') || k.matches('.empty')) return;
+      const a = box(p), b = box(k), gap = edge(k, 'top') - edge(p, 'bottom');
+      if (gap > -4 && gap < 3.4 && Math.min(a.right, b.right) > Math.max(a.left, b.left) && (solid(p) || solid(k))) add('parts touch', k, `after ${name(p)}`); });
+    // content that sticks out
+    if (e.matches('.card, fieldset, .dialog-body, .lane, .task-card, .su-card, td, .stat')) {
+      const b = box(e);
+      for (const k of kids) { const c = box(k); if (c.right > b.right + 1 || c.left < b.left - 1) add('sticks out', k, `of ${name(e).slice(0, 40)}, ${Math.round(Math.max(c.right - b.right, b.left - c.left))} px`); }
+    }
+    if (e.matches('.btn, .pill, .tab, legend, h3, h4, label > span') && e.scrollWidth > e.clientWidth + 1 && css.display !== 'inline') add('words cut', e, `${e.scrollWidth - e.clientWidth} px`);
+    for (const n of e.childNodes) if (n.nodeType === 3 && /^\s*((null|undefined|NaN)+|.*\[object Object\].*)\s*$/.test(n.data)) add('no value', e, n.data.trim().slice(0, 30));
+  }
+  // a heading stands over its values
+  for (const tbl of page.querySelectorAll('table')) {
+    if (!seen(tbl) || skip(tbl) || !tbl.tHead) continue;
+    const side = (c) => { const a = getComputedStyle(c).textAlign, rtl = getComputedStyle(c).direction === 'rtl'; return a === 'start' ? (rtl ? 'right' : 'left') : a === 'end' ? (rtl ? 'left' : 'right') : a; };
+    [...tbl.tHead.rows[0].cells].forEach((c, i) => { const under = [...tbl.tBodies[0].rows].map((r) => r.cells[i]).filter((x) => x && x.colSpan === 1 && x.textContent.trim());
+      const off = under.find((x) => side(x) !== side(c)); if (off) add('heading not over its values', c, `${side(c)}, values ${side(off)}`); });
+    [...tbl.tBodies[0].rows].slice(0, 25).forEach((r) => { const c = [...r.cells].flatMap((x) => { const k = x.querySelector('input, select'); return k && seen(k) ? [k] : []; });
+      const mid = (x) => (box(x).top + box(x).bottom) / 2; if (c.length > 1 && !tbl.matches('.ds-matrix') && Math.max(...c.map(mid)) - Math.min(...c.map(mid)) > 3) add('fields of a row not on one line', r); });
+    const tall = innerWidth < 1000 ? null : [...tbl.tBodies[0].rows].find((r) => box(r).height > 190 && !r.querySelector('table, pre, dl, ul, input, .card')); if (tall) add('row too tall', tall, `${Math.round(box(tall).height)} px`);
+  }
+  return [...new Set(out)];
+}"""
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
@@ -150,6 +240,7 @@ def main() -> int:
     ap.add_argument("--width", default="1440")
     ap.add_argument("--only", default="")
     ap.add_argument("--no-shots", action="store_true")
+    ap.add_argument("--full", action="store_true", help="pictures of the whole page, not only of the window")
     args = ap.parse_args()
     sys.path.insert(0, str(args.repo.resolve()))
     from playwright.sync_api import sync_playwright
@@ -191,6 +282,10 @@ def main() -> int:
                             page.wait_for_load_state("networkidle", timeout=8000)
                         except Exception:  # noqa: BLE001 - a page that polls quickly is still drawn
                             pass
+                        try:  # until the page has its content
+                            page.wait_for_selector("#page [data-testid=loading]", state="detached", timeout=15000)
+                        except Exception:  # noqa: BLE001 - reported below as it looks
+                            note("still loading", "after 15 seconds")
                         page.wait_for_timeout(120)
                         if part:  # a part of the page behind a tab
                             page.locator(f"[data-testid=bp-tab-{part}]").first.click()
@@ -207,13 +302,15 @@ def main() -> int:
                             latin = [w for w in got["words"] if re.search(r"[A-Za-z]{3}", w) and not re.search(r"[\u0600-\u06ff]", w)]
                             if latin:
                                 untranslated[name] = sorted(set(latin))[:40]
+                        for fault in page.evaluate(ALIGNMENT):
+                            note("alignment", fault)
                         if args.axe:
                             for v in page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa']})).violations"
                                                    ".map(v => ({id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 4).map(n => n.html.slice(0, 160)), n: v.nodes.length}))"):
                                 note("accessibility", v["id"], impact=v["impact"], nodes=v["nodes"], count=v["n"])
                         if not args.no_shots:
                             page.screenshot(path=str(args.out / f"{name.replace('/', '-').replace(':', '-')}-{lang}-{theme}-{width}.jpg"),
-                                            type="jpeg", quality=70)
+                                            type="jpeg", quality=70, full_page=args.full)
                     ctx.close()
         browser.close()
         server.should_exit = True
@@ -226,6 +323,8 @@ def main() -> int:
     for x in problems:
         kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
     print(json.dumps({"browser": args.browser, "page views": n, "problems": kinds}, ensure_ascii=False))
+    for x in problems[:60]:  # the log of an automatic run is often all there is; ascii, because a Windows console may not know Arabic
+        print(json.dumps(x))
     return 1 if problems else 0
 
 
