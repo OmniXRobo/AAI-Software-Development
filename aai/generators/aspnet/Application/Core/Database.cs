@@ -286,6 +286,11 @@ public sealed class Database(Settings settings) : IDisposable
             var file = Path.Combine(AppContext.BaseDirectory, "database", $"{step:0000}.{kind}.sql");
             if (!File.Exists(file)) break;
             var statements = File.ReadAllText(file).Replace("\r\n", "\n").Split(";\n\n");
+            if (settings.Engine == Engine.Sqlite && statements[0].Trim() == "PRAGMA foreign_keys=OFF")
+            {
+                Remake(step, statements);
+                continue;
+            }
             Transaction(() =>
             {
                 if (InsertNew("sys_migrations", new() { ["step"] = (long)step, ["done_at"] = Definition.Now() }, "step"))
@@ -304,6 +309,38 @@ public sealed class Database(Settings settings) : IDisposable
         }
         if (settings.Engine == Engine.SqlServer) Quick(true);
         Keep();
+    }
+
+    /// <summary>SQLite makes a changed table again. The links between the tables rest meanwhile, which is only possible outside of a transaction,
+    /// so such a step has a transaction of its own.</summary>
+    private void Remake(int step, string[] statements)
+    {
+        if (Count(new Sql("FROM sys_migrations WHERE step = ?", (long)step)) > 0) return;
+        void Raw(string text)
+        {
+            using var command = Connection().CreateCommand();
+            command.CommandText = text;
+            command.ExecuteNonQuery();
+        }
+        var begun = false;
+        try
+        {
+            foreach (var text in statements.Select(s => s.Trim()).Where(s => s.Length > 0))
+            {
+                if (text == "COMMIT") InsertNew("sys_migrations", new() { ["step"] = (long)step, ["done_at"] = Definition.Now() }, "step");
+                Raw(text);
+                begun = text == "BEGIN IMMEDIATE" || begun && text != "COMMIT";
+            }
+        }
+        catch
+        {
+            if (begun) Raw("ROLLBACK");
+            throw;
+        }
+        finally
+        {
+            Raw("PRAGMA foreign_keys=ON");
+        }
     }
 
     /// <summary>The database itself refuses to change or remove an entry of the log, also for the account of the application.</summary>

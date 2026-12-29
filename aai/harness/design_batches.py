@@ -7,7 +7,7 @@ from ..llm.json_repair import parse_lenient
 from ..pipeline import criteria
 from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, ScreenParser, validate, quality_checks, design_paths, design_problems, placeholder
 from ..security.redaction import redact_text
-from .loop import RunResult, untrusted
+from .loop import RunResult, model_down, untrusted
 from .qa_batches import _requirements_excerpt
 from .light_design import compose, repair_selectors, bilingual, choose_layout
 from . import design_pages as pairs
@@ -289,4 +289,6 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
         error=redact_text(str(e))
         hooks.emit("design_incomplete",{"error":error})
         hooks.checkpoint(state["step"],state)
+        if isinstance(e,LLMError) and model_down(e)[0]=="paused":
+            return RunResult("paused","Model unavailable",state["step"],error=redact_text(model_down(e)[1]),model_used=state["model_used"],state=state)
         return RunResult("failed","Design incomplete",state["step"],error=error,model_used=state["model_used"],state=state)

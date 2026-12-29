@@ -9,6 +9,29 @@ checking or generating.
 1. In a delivery, the step "Use the approved rules, data model and workflows" composes a draft from the approved parts (`aai/pipeline/blueprints.py`).
 2. On the page **Application Designer** a person starts from the project's parts or from one of three examples (HRMS, procurement, visa CRM).
 3. Agents can propose data models, workflows and rules. These are drafts until they are approved.
+4. For a large application AAI writes the whole blueprint itself, without the internet. See the next section.
+
+## The design of a large application, in pieces
+
+A local model cannot write thirty tables in one answer. When the request, the requirements or the stories name at least four epics and the application comes from the ASP.NET Core
+generator, one task writes the design (`aai/harness/blueprint_batches.py`):
+
+| Step | One question for |
+|---|---|
+| Tables | each epic: in which table is the data of every function kept |
+| Same thing twice | the whole list |
+| Roles | the whole request; a role that the request names cannot be missing |
+| States, then the steps of one state at a time, with roles, reasons, codes and "another person" | each workflow |
+| Fields | each table |
+| Access | six tables |
+| Checks | each main table |
+
+Every answer is put into order and checked. A wrong answer goes back with the reason, up to three times. Every good answer is saved, so a stopped task goes on where it was. A table that the
+model cannot design in two attempts is left out and stands in the blueprint as an assumption with high impact.
+
+Then fixed rules add what an experienced designer adds (`aai/pipeline/expert_design.py`): titles, numbers and forms, the order of times, no double bookings, valid papers and usable
+resources, limits of data for each user, separation of duties, messages, alerts, dashboards, reports, PDF, copies, the assistant and the manual. Most of them are added only when the request
+asks for them. Each addition is checked alone; one that does not fit is left out and named. All additions stand in the blueprint as assumptions of AAI. A person approves the blueprint as before.
 
 ## What it holds
 

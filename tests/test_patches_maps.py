@@ -31,6 +31,12 @@ def _release(tmp_path, number=1, **kw):
                        delete=["aai/old.py"], **kw)
 
 
+def test_a_patch_that_would_be_refused_is_not_built(tmp_path):
+    with pytest.raises(PatchError, match="fix is no type"):
+        build_patch(1, tmp_path, [], tmp_path / "out", title="x", components=[{"type": "fix", "description": "x"}], requires={})
+    assert not (tmp_path / "out").exists()
+
+
 def test_patch_verify_apply_and_rollback(factory, tmp_path):
     f = factory
     root = _install(tmp_path)

@@ -35,6 +35,12 @@ FOREIGN = re.compile(
     r"synchroni\w*|external|third[- ]party|web ?hook|mobile app|android|ios|offline mode|artificial intelligence|predict\w*|recommend\w*|calendar|gantt|kanban|drag|chart|graph|"
     r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|browser|forgot\w*|reset link)\b", re.I)
 
+# The same words, when the blueprint has the part that answers them.
+HELD = ((re.compile(r"pdf|print\w*", re.I), lambda bp: "pdf" in bp.get("exports", [])), (re.compile(r"excel|xlsx", re.I), lambda bp: True),
+        (re.compile(r"chart|graph", re.I), lambda bp: bool(bp.get("dashboards"))), (re.compile(r"reminder", re.I), lambda bp: bool(bp.get("alerts"))),
+        (re.compile(r"calendar|schedul\w*", re.I), lambda bp: any(x.get("bookings") for x in bp.get("entities", {}).values())),
+        (re.compile(r"chat|artificial intelligence|recommend\w*", re.I), lambda bp: "assistant" in bp))
+
 
 # Last words of table names that say too little without the words before them.
 GENERAL = {"application", "system", "item", "line", "type", "record", "data", "detail", "status", "state", "group", "list", "entry", "log", "history", "step", "user", "role", "report", "file"}
@@ -77,6 +83,11 @@ def _names(bp: dict[str, Any], entity: str) -> set[str]:
     return {w for x in words for w in _stems(x) if len(w) > 2}
 
 
+def _foreign(text: str, bp: dict[str, Any]) -> bool:
+    """A word for something that neither the generators nor this blueprint have."""
+    return any(not any(rx.fullmatch(m[0]) and has(bp) for rx, has in HELD) for m in FOREIGN.finditer(text))
+
+
 def open_points(story: dict[str, Any], bp: dict[str, Any], covers: list[str]) -> list[str]:
     """The acceptance criteria that the generated application does not surely answer. Without criteria the story itself is one."""
     entities = [n for n in dict.fromkeys(c.split(".")[0] for c in covers) if n in bp["data_model"]["entities"]]
@@ -85,7 +96,7 @@ def open_points(story: dict[str, Any], bp: dict[str, Any], covers: list[str]) ->
     for c in criteria.of(story) or [{"title": _text(story)}]:
         text = " ".join(str(c.get(k) or "") for k in ("title", "description"))
         named = bool(mentioned(text, bp)) or bool(_stems(text) & known)
-        if FOREIGN.search(text) or not (CORE.search(text) or named and ABLE.search(text)):
+        if _foreign(text, bp) or not (CORE.search(text) or named and ABLE.search(text)):
             out.append(str(c.get("title") or text)[:300])
     return out
 

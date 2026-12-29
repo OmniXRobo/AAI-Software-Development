@@ -1682,7 +1682,10 @@ class PipelineEngine(FullAuto, Generation):
         wanted = generation.STACK_OF.get(choice["id"]) if not choice.pop("by_agent", False) else None
         if wanted and self._tools(p, stacks.commands(wanted))["missing"] and not self._tools(p, choice["verify"])["missing"]:
             wanted, why = None, f"{why}; the development agent writes it, because this computer lacks tools for AAI's generator"
-        clean, verify = check_details(choice["id"], {"framework": generation.label(wanted)} if wanted else {})
+        details = {"framework": generation.label(wanted)} if wanted else {}
+        if wanted and re.search(r"(microsoft |ms )?sql server\b", str(p["request"]), re.I) and not generation.conflicts(wanted, {"database": "Microsoft SQL Server"}):
+            details["database"] = "Microsoft SQL Server"  # the request's own words, where the generator can do it
+        clean, verify = check_details(choice["id"], details)
         if wanted:
             choice |= {"generator": wanted, "verify": verify, "label": f"{stacks.STACKS[wanted].language}, {stacks.STACKS[wanted].framework}, React + TypeScript"}
         self._record_answer(p, stage, {**choice, "details": clean, "notes": ""}, by="autopilot", automatic=auto,
@@ -1701,6 +1704,8 @@ class PipelineEngine(FullAuto, Generation):
         words = {"dotnet": r"\.net\b|\bc#|asp\.net|blazor", "java": r"\bjava\b|spring boot", "php": r"\bphp\b|laravel|symfony",
                  "node": r"node\.?js|\breact\b|\bexpress\b|typescript", "python": r"\bpython\b|fastapi|django|flask"}
         named = [k for k, rx in words.items() if re.search(rx, str(p["request"]), re.I)]
+        if len(named) == 2 and "node" in named and not re.search(r"node\.?js|\bexpress\b", str(p["request"]), re.I):
+            named.remove("node")  # React and TypeScript are the screens; the other name is the back end
         by_id = {o["id"]: o for o in TECH_OPTIONS}
         if len(named) == 1:
             return dict(by_id[named[0]]), "named in the request"
@@ -2544,6 +2549,7 @@ class PipelineEngine(FullAuto, Generation):
                 # What is written is saved; continue with the epics, stories or acceptance criteria still open.
                 self.orch.control(stage["task_id"], "retry", user.username)
                 self._set_stage(stage["id"], "running", message=f"Resuming task #{stage['task_id']}")
+                (p["context"].get("set_aside") or {}).pop(key, None)  # else the delivery stays on "needs attention"
                 self._save_ctx(pid, p["context"], "running")
             elif not note and key in ("test_design", "ui_ux", "development") and stage and stage.get("task_id") and stage["status"] in ("failed", "running"):
                 t = self.orch.task(stage["task_id"])
@@ -2553,6 +2559,7 @@ class PipelineEngine(FullAuto, Generation):
                 elif t["status"] not in ("queued", "running", "succeeded"):  # succeeded: the stage re-reads it
                     raise PipelineError("Task is not retryable")
                 self._set_stage(stage["id"], "running", message=f"Resuming task #{t['id']}")
+                (p["context"].get("set_aside") or {}).pop(key, None)  # else the delivery stays on "needs attention"
                 self._save_ctx(pid, p["context"], "running")
             else:
                 self._restart(pid, key, actor=user.username, reason=note or "manual retry")

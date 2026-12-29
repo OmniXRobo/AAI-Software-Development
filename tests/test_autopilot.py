@@ -158,6 +158,23 @@ def test_a_failed_row_is_tried_in_different_ways_then_set_aside_and_never_hidden
     assert not P.get(p)["context"]["set_aside"]
 
 
+def test_retry_of_half_written_requirements_brings_the_delivery_back(factory, fake_server, env):  # noqa: F811
+    """The task went on and ended well, but the delivery stayed on "needs attention": the step was still set aside."""
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A small system for trips", created_by="admin")
+    row = stage(f, p, "requirements")
+    f.db.execute("UPDATE tasks SET status='failed', result=? WHERE id=?", (json.dumps({"summary": "Model unavailable"}), row["task_id"]))
+    f.db.execute("INSERT INTO checkpoints (task_id, step, state, updated_at) VALUES (?,?,?,?)", (row["task_id"], 1, json.dumps({"requirements_work": {"sections": []}}), "2026-01-01T00:00:00+00:00"))
+    P._set_stage(row["id"], "failed", message="gone")
+    ctx = P.get(p)["context"] | {"set_aside": {"requirements": {"reason": "gone", "tried": ["retry"]}}, "recovery": {"requirements": [{"strategy": "retry"}]}}
+    P._save_ctx(p, ctx, "needs_attention")
+    P.retry(p, "requirements", user=users["technical_lead"])
+    now = P.get(p)
+    assert not now["context"]["set_aside"] and now["status"] == "running" and stage(f, p, "requirements")["status"] == "running"
+
+
 def test_full_auto_writes_the_model_and_ends_with_a_report_that_can_be_checked(factory, fake_server, env,  # noqa: F811
                                                                               python_stack):
     users, _, pid = env

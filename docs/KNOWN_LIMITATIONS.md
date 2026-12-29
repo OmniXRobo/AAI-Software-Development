@@ -1,5 +1,15 @@
 # Known limitations
 
+## Version 2.3.0
+
+* The detailed design in pieces works for ASP.NET Core only. The other generators do not know bookings, limits, alerts, dashboards and the assistant.
+* It is a draft of a small model. In our trials with gpt-oss-20b some tables said nearly the same, some links were missing, and a field was sometimes required that should be optional. Read the tables, the roles of every step
+  and the assumptions on the Blueprint page before you approve. In the autopilot mode nobody reads them.
+* The fixed rules find what follows from names and sentences that they know: a period and a vehicle, an expiry date, "at least three days before". Unusual wording is not found. English texts work best.
+* It takes time: without a graphics card about two minutes for a table. A design of 30 tables took more than an hour on four processor cores. A model of 20 billion parameters needs about 12 GB of free memory.
+* The computer needs memory for the model and for the build at the same time. With 16 GB we saw the system stop the model during a build; AAI pauses the task and goes on when the model answers again.
+* What the design cannot say is still written by the agents or by a person: maps, GPS, links to other systems, special calculations and special pages.
+
 ## Version 2.2.2
 
 * The local model translates the words that one language lacks. Qwen3 4B translated a test list of 25 words, most of them well, but a few words wrongly (a name of a district became another word). Read the Arabic pages before you approve them. Correct a word with a wish, for example "the Arabic for Depot is المستودع".
