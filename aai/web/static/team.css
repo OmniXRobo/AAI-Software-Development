@@ -51,3 +51,4 @@
 .tw-mode > span { font-weight: 400; } .tw-mode-head b { font-weight: 600; } .tm .grid-2 .card > div > h4:first-child { margin-top: 0; font-size: 1rem; font-weight: 600; }
 .pill.s-merged { background: var(--ok-soft); color: var(--ok); } .pill.s-working { background: var(--info-soft); color: var(--info); } .pill:is(.s-changes_requested, .s-conflict, .s-waiting_defects, .s-needs_person) { background: var(--warn-soft); color: var(--warn); }
 .tw-body > .row { margin-bottom: .7rem; } .tw-body > .card { margin-bottom: .8rem; }
+.tw-count .btn { margin: 0 !important; } /* a button beside a number is not the button below a field */

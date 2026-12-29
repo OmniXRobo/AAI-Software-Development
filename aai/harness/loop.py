@@ -675,8 +675,9 @@ class AgentRunner:
                 # Found in the Bus Trip acceptance test: the UI/UX agent finished saying the design document was
                 # saved when it was not. The stage failed only afterwards; now the agent hears it while it can act.
                 state["finish_checks"] = state.get("finish_checks", 0) + 1
-                state["messages"].append({"role": "user", "content": "NOT DONE: " + unmet + " Do that now with"
-                                          " save_artifact, check the result, then call finish."})
+                state["messages"].append({"role": "user", "content": "NOT DONE: " + unmet + " Do that now"
+                                          + ("" if "team_" in unmet else " with save_artifact")  # a team member has other tools
+                                          + ", check the result, then call finish."})
                 hooks.emit("finish_refused", {"step": state["step"], "reason": unmet})
                 hooks.checkpoint(state["step"], state)
                 continue
