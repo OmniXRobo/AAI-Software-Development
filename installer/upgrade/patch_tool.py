@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 TARGET = "2.5.1"
 # Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
 # PC's own patch history.
-CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 53)}
+CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, 54)}
 LOG: list[str] = []
 
 
