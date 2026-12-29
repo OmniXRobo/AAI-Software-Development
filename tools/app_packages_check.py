@@ -59,6 +59,8 @@ def main() -> int:
     if not (tools / "node").exists():
         shutil.copytree(a.node, tools / "node")
     commands = stacks.commands("aspnet")
+    profile.mkdir(parents=True, exist_ok=True)
+    (profile / ".npmrc").write_text("cache=null\n")  # an agent had set this on a person's PC, and npm did not start any more
     downloads = profile / "Downloads"
     shutil.copytree(a.dotnet, downloads / a.dotnet.name)
     for n, more in enumerate(ap.VARIANTS["aspnet"]):

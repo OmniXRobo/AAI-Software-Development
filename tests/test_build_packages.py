@@ -3,6 +3,8 @@
 import base64
 import hashlib
 import json
+import os
+import shutil
 
 import pytest
 
@@ -66,3 +68,36 @@ def test_builds_of_agents_know_the_system(tmp_path, monkeypatch):
     """Without the variable OS, MSBuild on Windows took the settings for Linux, and the application did not know its time zone."""
     monkeypatch.setenv("OS", "Windows_NT")
     assert Policy(tmp_path, set()).command_env()["OS"] == "Windows_NT"
+
+
+@pytest.mark.parametrize("line, refused", [
+    ("npm config set cache null", True), ("npm --prefix frontend config set cache force", True), ("npm set registry https://a.example/", True),
+    ("npm config delete cache", True), ("dotnet nuget add source C:/x", True), ("composer config -g repo.packagist false", True), ("yarn config set cache-folder x", True),
+    ("npm config get cache", False), ("npm --prefix frontend run set-version", False), ("npm ci", False), ("dotnet nuget list source", False), ("composer config name a/b", False)])
+def test_a_task_cannot_change_the_settings_of_the_account(tmp_path, line, refused):
+    policy = Policy(tmp_path, set(), allowed_executables={"npm", "dotnet", "composer", "yarn"})
+    if refused:
+        with pytest.raises(PolicyError, match="settings"):
+            policy.check_command(line.split())
+    else:
+        policy.check_command(line.split())
+
+
+@pytest.mark.parametrize("line", ["npm --prefix frontend cache clean --force", "npm --prefix=frontend cache clean --force"])
+def test_a_folder_before_the_command_does_not_hide_it(tmp_path, line):
+    with pytest.raises(PolicyError, match="delete the packages"):
+        Policy(tmp_path, set(), allowed_executables={"npm"}).check_command(line.split())
+
+
+@pytest.mark.parametrize("said, sound", [("cache=null", False), ("cache = force", False), ('cache=""', False), ("registry=https://a.example/", True), ("cache={here}/cache", True)])
+def test_npm_starts_though_the_settings_of_the_account_are_broken(tmp_path, said, sound):
+    file = tmp_path / ".npmrc"
+    file.write_text("fund=false\n" + said.format(here=tmp_path.as_posix()) + "\n")
+    base = {k: v for k, v in os.environ.items() if not k.lower().startswith("npm_config_")} | {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    env, _ = pr.environment(base, tmp_path / "tools")
+    assert ("npm_config_userconfig" not in env) == sound
+    named, _ = pr.environment({**base, "HOME": "/elsewhere", "USERPROFILE": "/elsewhere", "NPM_CONFIG_USERCONFIG": str(file)}, tmp_path / "tools")
+    assert (named.get("NPM_CONFIG_USERCONFIG") == str(file)) == sound and ("npm_config_userconfig" in named) != sound
+    if shutil.which("npm"):
+        assert pr.probe("npm", base, tmp_path / "tools")["status"] == "installed"
+    assert said.split("=")[0].strip() in file.read_text()  # the person's file stays

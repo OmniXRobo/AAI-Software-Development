@@ -26,6 +26,12 @@ _MISSING = re.compile(r"ENOTCACHED|cache mode is 'only-if-cached'|error NU1101\b
 CLEANERS = {"npm": re.compile(r"^cache (clean|clear|rm|verify)\b"), "dotnet": re.compile(r"^nuget locals\b.*(--clear|-c)\b"),
             "composer": re.compile(r"^(clear-?cache|cc)\b"), "yarn": re.compile(r"^cache clean\b"), "pnpm": re.compile(r"^store prune\b")}
 
+# Settings of the person's own account: they hold for every project, and a wrong one stops the program itself.
+SETTINGS = {"npm": re.compile(r"^(set|(config|c) (set|delete|rm|edit|fix))\b"), "pnpm": re.compile(r"^(set|(config|c) (set|delete))\b"),
+            "yarn": re.compile(r"^config (set|unset|delete)\b"), "dotnet": re.compile(r"^nuget (add|remove|update|enable|disable) source\b"),
+            "composer": re.compile(r"^(?=.*(-g\b|--global\b)).*\bconfig\b")}
+_PLACE = {"--prefix", "-C", "--dir", "--cwd"}
+
 
 def said_missing(text: Any) -> bool:
     """Whether the output of a build says that a package is not on this computer."""
@@ -34,8 +40,21 @@ def said_missing(text: Any) -> bool:
 
 def empties_a_cache(argv: list[str]) -> bool:
     """A command that deletes the packages on this computer; without internet they would not come back."""
-    rule = CLEANERS.get(pr.name_of(Path(argv[0]).name)) if argv else None
-    return bool(rule and rule.search(" ".join(a for a in argv[1:] if not a.startswith("--prefix"))))
+    return _asks(CLEANERS, argv)
+
+
+def changes_settings(argv: list[str]) -> bool:
+    """A command that changes npm, NuGet or Composer for the whole account of the person. Found on a person's PC: ``npm config set cache null``
+    from a task, and npm did not start any more."""
+    return _asks(SETTINGS, argv)
+
+
+def _asks(rules: dict[str, re.Pattern[str]], argv: list[str]) -> bool:
+    rule = rules.get(pr.name_of(Path(argv[0]).name)) if argv else None
+    words = [a for n, a in enumerate(argv) if n and a not in _PLACE and argv[n - 1] not in _PLACE and not a.startswith("--prefix=")]
+    while words and words[0].startswith("--") and words[0] != "--global":
+        words.pop(0)
+    return bool(rule and rule.search(" ".join(words)))
 
 
 def _json(path: Path) -> dict[str, Any]:

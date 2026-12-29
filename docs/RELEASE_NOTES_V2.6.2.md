@@ -31,6 +31,6 @@ A computer without internet can build the ASP.NET Core applications that AAI mak
 
 ## Upgrade
 
-`APPLY_PATCH.cmd`, from 1.0.26 or later. The database does not change. `ROLLBACK_PATCH.cmd` works; the packages stay. Press Ctrl+F5 once afterwards. The installer is larger than before (about 500 MB), and step 7 can take a few minutes.
+`APPLY_PATCH.cmd`, from 1.0.26 or later. The database does not change. `ROLLBACK_PATCH.cmd` works; the packages stay. Press Ctrl+F5 once afterwards. The installer is larger than before (about 320 MB), and step 7 can take a few minutes.
 
 The whole list of limits: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).

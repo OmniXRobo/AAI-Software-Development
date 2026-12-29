@@ -88,6 +88,20 @@ def with_feed(env: dict[str, str], caches: Path) -> dict[str, str]:
     these variables as settings. A package server that does not answer is then a warning, not an error."""
     return env | {"RestoreAdditionalProjectSources": str(caches / CACHES["nuget-feed"]), "RestoreIgnoreFailedSources": "true", "NuGetAudit": "false", "WarningsNotAsErrors": "NU1603;NU1801"}
 
+def with_sound_npm(env: dict[str, str], caches: Path) -> dict[str, str]:
+    """npm does not even start when its settings name no real folder for the cache, whatever the environment says. Found on a person's PC after a task
+    had run ``npm config set cache null``. Then AAI starts npm without the person's file (it needs none: no internet); the file itself stays as it is."""
+    keys = [k for k in env if k.lower() == "npm_config_userconfig"]
+    file = Path(env[keys[0]]) if keys else Path(env.get("USERPROFILE" if os.name == "nt" else "HOME") or Path.home()) / ".npmrc"
+    try:
+        found = re.findall(r"(?m)^\s*cache\s*=\s*[\"']?(.*?)[\"']?\s*$", file.read_text(encoding="utf-8-sig", errors="replace"))
+    except OSError:
+        return env
+    if not found or found[-1].startswith(("~", "${")) or Path(found[-1]).is_absolute():
+        return env
+    return {k: v for k, v in env.items() if k not in keys} | {"npm_config_userconfig": str(caches / "no-npmrc")}
+
+
 def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[str, str], dict[str, Path]]:
     """The child-process environment: portable tools first on PATH, for this process tree only. Nothing global
     (no registry, no setx, no system PATH) is changed, which is why no administrator right is needed."""
@@ -117,6 +131,7 @@ def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[
         env["NUGET_ENHANCED_NETWORK_RETRY_DELAY_MILLISECONDS"] = "100"
     env["COMPOSER_DISABLE_NETWORK"] = "1"
     caches = folder / "caches"
+    env = with_sound_npm(env, caches)
     if (caches / CACHES["maven"]).is_dir():
         env["AAI_MAVEN_REPO"] = str(caches / CACHES["maven"])  # passed to mvn as -Dmaven.repo.local by resolve_command
     if (caches / CACHES["npm"]).is_dir():

@@ -117,6 +117,9 @@ class Policy:
         if build_packages.empties_a_cache([exe, *argv[1:]]):
             raise PolicyError("This would delete the packages on this computer, and without internet they do not come back. A package that is missing cannot be repaired"
                               " from a task: call finish and name it as the blocker.")
+        if build_packages.changes_settings([exe, *argv[1:]]):
+            raise PolicyError("This would change the settings of the person's account for every project. AAI has set the package manager up already: use it as it is."
+                              " A package that is missing cannot be repaired from a task: call finish and name it as the blocker.")
         for arg in argv[1:]:
             if _SHELL_META.search(arg) and exe in {"git"}:
                 raise PolicyError("Shell metacharacters are not allowed in git arguments.")
