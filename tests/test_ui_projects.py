@@ -272,6 +272,15 @@ def test_squeezed_code_is_shown_in_order_and_the_format_button_orders_code(app, 
     assert (ws / "shop/Order.cs").read_text().startswith("class Order\n{\n    public int Id{get;set;}\n    int Two(int a)\n    {\n        if(a>1)\n        {\n            return 2;")
 
 
+def test_on_a_telephone_nothing_covers_the_choice_of_the_project(app, page):  # noqa: F811
+    choose(page, 2)
+    page.set_viewport_size({"width": 390, "height": 800})
+    go(page, "workspace")
+    page.locator(BY("ws-pause")).wait_for()
+    button, picker = page.locator(BY("ws-pause")).bounding_box(), page.locator(".page-workspace > .picker select").bounding_box()
+    assert button["y"] >= picker["y"] + picker["height"]
+
+
 def test_the_assistant_changes_code_after_a_yes(app, page, monkeypatch):  # noqa: F811
     from aai.llm.types import ChatResponse
     f = app[0]
