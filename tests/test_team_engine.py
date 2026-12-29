@@ -258,3 +258,26 @@ def test_a_task_is_split_and_a_person_adds_one(crew):
     own = crew.e.add_task(crew.tid, {"title": "Write the glossary", "role": "business_analyst"}, crew.boss)
     assert crew.go()["status"] == "completed"
     assert crew.e.task(own["id"])["status"] == "completed" and crew.e.task(t["id"])["status"] == "cancelled"
+
+
+def test_the_design_and_its_mock_ups_are_approved_together_and_every_role_delivers(crew):
+    from tests.test_pipeline import MOCKUP
+
+    def design(c):
+        assert c.use("save_artifact", kind="mockup", name="orders", content=MOCKUP).ok
+        r = c.use("save_artifact", kind="ui_ux_design", content="# Design\n\n## orders (US-1, US-2)\n\n" + "The page lists the orders with their state and opens one. " * 8)
+        assert r.ok, r.output
+    crew.on["work", "ux"] = design
+    crew.start("BA-01", "ARCH-01", "ARCH-02", "UX-01", "DEV-01", "DEV-02", "TEST-01", "QA-01", "OPS-01", "DOC-01")
+    crew.go(lambda: any(a["title"].endswith("mock-ups") for a in crew.f.approvals.list(status="pending", project_id=crew.pid)) or crew.done("ux"))
+    merge = crew.f.db.one("SELECT id FROM team_merges WHERE team_task_id=?", (crew.by_ref("ux")["id"],))
+    shown = crew.e.documents(merge["id"])
+    assert [d["path"] for d in shown["documents"]] == ["docs/aai/UI_UX_DESIGN.md"] and shown["mockups"] == ["orders"]
+    assert "<html" in crew.e.mockup(merge["id"], "orders")
+    assert crew.e.mockup(merge["id"], "../UI_UX_DESIGN") is None
+    assert crew.go()["status"] == "completed"
+    # the foundation waits for everything a person approves first
+    needed = {crew.e.task(d)["data"]["ref"] for d in crew.e.deps(crew.tid)[crew.by_ref("foundation")["id"]]}
+    assert {"stories", "contracts", "ux"} <= needed
+    files = crew.repo().git(crew.repo().root, "ls-tree", "-r", "--name-only", crew.team["main_branch"]).stdout.split()
+    assert {"docs/aai/mockups/orders.html", "docs/architecture/API_CONTRACTS.md", "docs/deployment/DEPLOYMENT_GUIDE.md", "docs/aai/USER_MANUAL.md", "docs/TECHNICAL_GUIDE.md", "shop/orders.py"} <= set(files)

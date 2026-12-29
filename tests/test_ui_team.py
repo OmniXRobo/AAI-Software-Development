@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests.team_crew import REQUEST, Crew
+from tests.test_pipeline import MOCKUP
 from tests.test_ui_browser import BY, browser, go, page, sign_in, ui  # noqa: F401
 
 PAGES = ["team", "team-manager", "team-board", "team-code", "team-defects", "team-messages", "team-activity"]
@@ -14,7 +15,11 @@ PAGES = ["team", "team-manager", "team-board", "team-code", "team-defects", "tea
 def app(tmp_path_factory):
     f, server, base, ids = ui.start(tmp_path_factory.mktemp("team") / "home")
     crew = Crew(f)
-    crew.start("BA-01", "ARCH-01", "DEV-01", "DEV-02", "TEST-01")
+    def design(c):
+        assert c.use("save_artifact", kind="mockup", name="orders", content=MOCKUP).ok
+        assert c.use("save_artifact", kind="ui_ux_design", content="# Design\n\n## orders (US-1, US-2)\n\n" + "The page lists the orders with their state and opens one. " * 8).ok
+    crew.on["work", "ux"] = design
+    crew.start("BA-01", "ARCH-01", "UX-01", "DEV-01", "DEV-02", "TEST-01")
 
     def broken_test(c):
         """The tester finds that a price below zero is accepted, and reports it with a test that fails."""
@@ -106,6 +111,15 @@ def test_the_dashboard_shows_the_records(app, page):  # noqa: F811
     assert crew.e.member(next(m["id"] for m in crew.e.members(crew.tid) if m["code"] == "DEV-01"))["status"] == "active"
 
 
+def test_the_main_dashboard_and_the_delivery_page_know_the_team(app, page):  # noqa: F811
+    row = page.locator(BY(f"live-project-{app[2]['team']}"))
+    row.get_by_text("tasks finished").wait_for()
+    row.locator("td").nth(1).click()
+    page.wait_for_selector(BY("team-stats"))
+    go(page, "pipeline")
+    page.wait_for_selector(BY("pipeline-team"))
+
+
 def test_a_task_is_changed_and_a_merge_is_read(app, page):  # noqa: F811
     crew = app[3]
     choose(page, app)
@@ -127,6 +141,15 @@ def test_a_task_is_changed_and_a_merge_is_read(app, page):  # noqa: F811
     page.click(BY("task-save"))
     page.get_by_text("Saved.").wait_for()
     assert crew.e.task(waiting["id"])["priority"] == 1 and crew.e.task(waiting["id"])["due_at"] == "2030-01-31"
+
+
+def test_an_approval_shows_the_screens_of_the_design(app, page):  # noqa: F811
+    crew = app[3]
+    a = next(a for a in crew.f.approvals.list(project_id=crew.pid) if a["title"].endswith("mock-ups"))
+    go(page, f"approvals/{a['id']}")
+    page.wait_for_selector(BY("team-mockup-frame"))
+    assert page.frame_locator(BY("team-mockup-frame")).locator("body [data-testid]").count() > 0
+    assert "The page lists the orders" in page.inner_text(BY("approval-document"))
 
 
 def test_questions_and_defects_are_decided(app, page):  # noqa: F811
@@ -157,7 +180,7 @@ def test_the_pages_are_aligned(app, browser, width, lang, theme):  # noqa: F811
     pg.on("pageerror", lambda e: errors.append(str(e)))
     sign_in(pg, base, "admin")
     choose(pg, app)
-    t, m = crew.by_ref("dev:products"), crew.e.members(crew.tid)[2]
+    t, m = crew.by_ref("dev:products"), crew.e.members(crew.tid)[3]
     merge = f.db.one("SELECT id FROM team_merges WHERE team_task_id=?", (t["id"],))
     faults = []
     for key in [*PAGES, f"team-task/{t['id']}", f"team-member/{m['id']}", f"team-merge/{merge['id']}", "projects/new"]:

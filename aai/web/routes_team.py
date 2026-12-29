@@ -274,6 +274,16 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
         owned(ctx, e.merge(mid))
         return e.decide_merge(mid, body.decision, body.comment, ctx.user)
 
+    @app.get("/api/team/merges/{mid}/mockups/{name}")
+    def mockup(mid: int, name: str, ctx: Any = Depends(read)) -> Response:
+        """A screen of the design as it is on the branch, to look at before it is approved."""
+        from .server import PREVIEW_CSP
+        owned(ctx, e.merge(mid))
+        html = e.mockup(mid, name)
+        if html is None:
+            raise HTTPException(404, "Unknown mock-up")
+        return Response(html, media_type="text/html; charset=utf-8", headers={"Content-Security-Policy": PREVIEW_CSP, "X-AAI-Preview": "1", "Cache-Control": "no-store"})
+
     @app.get("/api/team/checks/{cid}")
     def check(cid: int, ctx: Any = Depends(read)) -> dict[str, Any]:
         return owned(ctx, f.db.one("SELECT * FROM team_checks WHERE id=?", (cid,)))

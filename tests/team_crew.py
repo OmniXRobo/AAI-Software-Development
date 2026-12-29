@@ -61,7 +61,7 @@ class Crew:
         return RunResult("failed", "", 1, error=f"NOT DONE: {unmet}") if unmet else RunResult("succeeded", out or "Done as asked.", 1)
 
     # --- tools, exactly as an agent calls them
-    def use(self, name: str, **args: Any) -> Any:
+    def use(self, name: str, /, **args: Any) -> Any:
         return self.f.registry.execute(self.ctx, name, args)
 
     def write(self, path: str, text: str) -> Any:

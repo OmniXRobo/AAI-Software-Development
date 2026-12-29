@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from .. import PRODUCT_NAME, __version__
 from ..agents.catalog import IMPLEMENTED_ADAPTERS
 from ..app import Factory
+from ..pipeline.engine import TEAM_WORKS
 from ..approvals.autopilot import MODE as AUTOPILOT, AutopilotError
 from ..approvals.engine import ApprovalError
 from ..backup import create_backup, list_backups, verify_backup
@@ -67,6 +68,10 @@ class LoginIn(BaseModel):
 class PasswordIn(BaseModel):
     current_password: str
     new_password: str
+
+
+# A mock-up is a page an agent wrote: it is shown without scripts, addresses or forms.
+PREVIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; sandbox"
 
 
 class ProjectIn(BaseModel):
@@ -936,6 +941,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         elif (a["artifact_ref"] or "").startswith("team_merge:"):  # work of an AI team, still on its own branch
             shown = f.teams.documents(int(a["artifact_ref"].split(":", 1)[1]))
             a["documents"], a["diff"], a["files"] = shown["documents"], shown["diff"], shown["files"]
+            a["team_merge"], a["mockups"] = int(a["artifact_ref"].split(":", 1)[1]), shown["mockups"]
         else:  # pipeline approvals reference documents in the project workspace: show what is being approved
             ws = f.orchestrator.workspace(a["project_id"]).resolve()
             docs = []
@@ -1771,6 +1777,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         data = await request.body()  # at most 50 MB (middleware.OWN_LIMITS)
         if not load:
             return await run_in_threadpool(f.requirements.check, project_id, data, remove_others=remove_others)
+        if f.orchestrator.project(project_id)["execution_mode"] == "team":  # its documents live on the branches of the team
+            raise HTTPException(409, TEAM_WORKS)
         return await run_in_threadpool(lambda: f.requirements.load(project_id, data, user=ctx.user, name=name,
                                                                    remove_others=remove_others))
 
@@ -1867,9 +1875,6 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if not fp.is_file():
             raise HTTPException(404, "Unknown screenshot")
         return Response(fp.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
-
-    PREVIEW_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
-                   "form-action 'none'; base-uri 'none'; sandbox")
 
     @app.get("/api/pipelines/{pid}/mockups/{name}")
     def pipeline_mockup(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:

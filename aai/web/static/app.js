@@ -374,6 +374,7 @@
       a.criteria_tree && a.criteria_tree.stories.length ? h("div", {}, h("h4", {}, t("ac_title")), criteriaTree(a.criteria_tree)) : null,
       (a.documents || []).map((d) => h("div", { testid: "approval-document" }, h("h4", {}, d.path), documentText(d.path, d.content),
         d.truncated ? h("p", { class: "muted" }, "…") : null)),
+      (a.mockups || []).length ? window.AAI.teamMockups(a.team_merge, a.mockups) : null,
       (a.documents || []).length || !a.diff ? null : h("div", { testid: "approval-diff" }, h("h4", {}, t("change_word")), window.AAI.patchView(a.diff)),
       a.automatic ? h("p", { class: "notice", testid: "approval-automatic" }, t("approved_automatically_by").replace("{by}", () => a.automatic.by), ` · ${fmt(a.automatic.at)}`) : null,
       a.decisions.length ? table(["username", ...(a.decisions.some((x) => x.on_behalf_of) ? ["on_behalf_of"] : []), "role", "decision", "comment", "ts"], a.decisions) : null,
@@ -598,9 +599,11 @@
   // ---------------- delivery pipeline (request -> production) ----------------
   PAGES.pipeline = async (page, arg) => projectPicker(page, async (pid, body) => {
     const list = await api("GET", `/api/pipelines?project_id=${pid}`);
-    const parts = [h("div", { class: "card" }, window.AAI.approvalMode(await api("GET", `/api/projects/${pid}`), route))];
+    const project = await api("GET", `/api/projects/${pid}`), team = project.execution_mode === "team";
+    const parts = [h("div", { class: "card" }, window.AAI.approvalMode(project, route))];
+    if (team) parts.unshift(h("div", { class: "card", testid: "pipeline-team" }, h("h3", {}, t("tm_works")), h("p", { class: "muted" }, t("tm_works_text")), h("a", { class: "btn primary", href: "#/team", onclick: () => useProject(pid) }, t("team"))));
     const active = list.find((p) => !["completed", "cancelled"].includes(p.status));
-    if (!active && can("task.create")) {
+    if (!active && !team && can("task.create")) {
       const req = h("textarea", { rows: 6, testid: "pipeline-request", placeholder: t("pipeline_request_hint") });
       parts.push(h("div", { class: "card", testid: "pipeline-start" }, h("h3", {}, t("start_pipeline")),
         h("p", { class: "muted" }, t("pipeline_intro")), voiceInput(req), req,
@@ -611,7 +614,7 @@
     const live = window.AAI.liveBox(pid, { quiet: true });
     parts.push(live.el);
     if (chosen) parts.push(await pipelineView(chosen.id));
-    if (can("task.create")) parts.push(requirementsPackage(pid));
+    if (!team && can("task.create")) parts.push(requirementsPackage(pid));
     if (list.length > 1) parts.push(h("div", { class: "card" }, h("h3", {}, t("history")),
       table(["id", "title", "status", "cycle", "created_at"], list, (p) => { location.hash = `#/pipeline/${p.id}`; }, "pipelines-table")));
     body.replaceChildren(...parts);

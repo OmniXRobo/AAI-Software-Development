@@ -15,6 +15,7 @@ from .roles import PM
 FINISHED = {"completed", "cancelled"}
 STATUSES = ("backlog", "ready", "assigned", "in_progress", "blocked", "pending_review", "changes_requested", "approved",
             "completed", "failed", "cancelled")
+MOCKUPS = "docs/aai/mockups/"
 SETTINGS = {"max_rounds": 4, "owner_merges": False, "rebalance": True, "notify": "important"}
 UNRESOLVED = ("open", "in_progress", "fixed")
 REVIEWER = "AAI-REVIEW"  # the review agent, when the team has nobody who did not write the work
@@ -165,7 +166,13 @@ class Records:
         for f in m["files"][:40]:
             if f.startswith("docs/") and f.endswith((".md", ".json")) and (text := repo.text(ref, f)) is not None:
                 out.append({"path": f, "content": text[:50000], "truncated": len(text) > 50000})
-        return {"documents": out, "diff": "" if out else repo.diff(m["base_sha"] or m["target"], ref, 60000), "files": m["files"]}
+        screens = [f[len(MOCKUPS):-5] for f in m["files"] if f.startswith(MOCKUPS) and f.endswith(".html")]
+        return {"documents": out, "mockups": screens, "diff": "" if out else repo.diff(m["base_sha"] or m["target"], ref, 60000), "files": m["files"]}
+
+    def mockup(self, merge_id: int, name: str) -> str | None:
+        """One screen of the design on its branch, before it is approved."""
+        m, path = self.merge(merge_id), f"{MOCKUPS}{name}.html"
+        return self.repo(self.team(m["team_id"])).text(m["head_sha"] or m["source"], path) if path in m["files"] else None
 
     # --- changes, always with their history --------------------------------------------
     def _set(self, table: str, rid: int, **cols: Any) -> None:

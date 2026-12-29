@@ -24,7 +24,7 @@
     tm_severity: "Severity", tm_defect: "Defect", tm_found_in: "Found in", tm_reporter: "Reported by", tm_assignee: "Corrected by", tm_fix: "Correction", tm_accept: "Accept as a risk", tm_accept_q: "Why is this risk acceptable? The reason is kept with your name (at least 10 characters).", tm_accepted: "Accepted as a risk by {by}: {why}", tm_no_defects: "The testers have not reported a defect.",
     tm_defect_flow: "A tester reports a defect. The developer of the module corrects it on a branch. The tester runs the test again. Only then the defect is closed. An open critical defect stops the completion.", tm_verify: "Verified", tm_reopen_defect: "Open again", tm_reject_defect: "Not a defect", tm_reject_q: "Why is it not a defect? (at least 10 characters)", tm_page_defects: "All defects of the project",
     tm_asks: "Questions for you", tm_answer: "Answer", tm_answer_q: "Your answer to {who}", tm_write: "Write to the team", tm_to: "To", tm_everyone: "Everyone", tm_send: "Send", tm_messages: "Messages", tm_decisions: "Decisions", tm_no_messages: "The members have not written yet.", tm_no_decisions: "No decision is recorded yet.", tm_sent: "Sent. They read it with their next task.",
-    tm_no_activity: "Nothing has happened yet.", tm_more: "Show older entries", tm_wait_answer: "waits for an answer", tm_owner_word: "you",
+    tm_no_activity: "Nothing has happened yet.", tm_more: "Show older entries", tm_wait_answer: "waits for an answer", tm_owner_word: "you", tm_works: "An AI team works on this project", tm_works_text: "Its plan, tasks, merges and defects are on the pages of the team. Earlier deliveries stay below.",
   });
   Object.assign(window.I18N.ar, {
     g_team: "فريق الذكاء الاصطناعي", team: "لوحة الفريق", "team-manager": "مدير المشروع", "team-board": "لوحة المهام", "team-code": "تكامل الشفرة", "team-defects": "عيوب الفريق", "team-messages": "الرسائل والقرارات", "team-activity": "النشاط",
@@ -46,7 +46,7 @@
     tm_severity: "الخطورة", tm_defect: "العيب", tm_found_in: "وُجد في", tm_reporter: "أبلغ عنه", tm_assignee: "يصححه", tm_fix: "التصحيح", tm_accept: "قبول كمخاطرة", tm_accept_q: "لماذا هذه المخاطرة مقبولة؟ يُحفظ السبب مع اسمك (10 أحرف على الأقل).", tm_accepted: "قبله {by} كمخاطرة: {why}", tm_no_defects: "لم يبلغ المختبرون عن أي عيب.",
     tm_defect_flow: "يبلغ المختبر عن العيب. يصححه مطور الوحدة على فرع. يعيد المختبر الاختبار. عندها فقط يُغلق العيب. العيب الحرج المفتوح يوقف الإنهاء.", tm_verify: "تم التحقق", tm_reopen_defect: "فتح من جديد", tm_reject_defect: "ليس عيباً", tm_reject_q: "لماذا ليس عيباً؟ (10 أحرف على الأقل)", tm_page_defects: "كل عيوب المشروع",
     tm_asks: "أسئلة لك", tm_answer: "إجابة", tm_answer_q: "إجابتك إلى {who}", tm_write: "الكتابة إلى الفريق", tm_to: "إلى", tm_everyone: "الجميع", tm_send: "إرسال", tm_messages: "الرسائل", tm_decisions: "القرارات", tm_no_messages: "لم يكتب الأعضاء بعد.", tm_no_decisions: "لا يوجد قرار مسجل بعد.", tm_sent: "تم الإرسال. يقرؤونها مع مهمتهم التالية.",
-    tm_no_activity: "لم يحدث شيء بعد.", tm_more: "عرض إدخالات أقدم", tm_wait_answer: "ينتظر إجابة", tm_owner_word: "أنت",
+    tm_no_activity: "لم يحدث شيء بعد.", tm_more: "عرض إدخالات أقدم", tm_wait_answer: "ينتظر إجابة", tm_owner_word: "أنت", tm_works: "يعمل فريق ذكاء اصطناعي على هذا المشروع", tm_works_text: "خطته ومهامه وعمليات الدمج والعيوب في صفحات الفريق. تبقى عمليات التسليم السابقة أدناه.",
   });
   const ltr = (...x) => h("bdi", { dir: "ltr" }, x);
   const fill = (key, values) => Object.entries(values).reduce((s, [k, v]) => s.replace(`{${k}}`, () => v), t(key));
