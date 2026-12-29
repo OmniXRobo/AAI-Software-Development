@@ -77,8 +77,8 @@ class Crew:
             assert r.ok, r.output
         elif kind == "test_design":
             r = self.use("save_artifact", kind="test_cases", content=json.dumps([
-                {"id": f"TC-{s['id']}", "story_id": s["id"], "title": f"Save and show {s['epic']}", "type": "positive", "steps": ["Open the page", "Save the record"],
-                 "expected": "The record is shown", "test_data": "code A1"} for s in self.stories]))
+                {"id": f"TC-{s['id']}", "story_id": s["id"], "title": f"Save and show {s['epic']}", "type": "functional", "test_data": {"code": "A1"},
+                 "steps": [{"action": "Save the record", "expected": "The record is shown"}]} for s in self.stories]))
             assert r.ok, r.output
         elif kind == "manual":
             assert self.use("save_artifact", kind="user_manual", content="# Manual\n\n## Products {#products}\n\n" + "Open the page and save the product. " * 10).ok
