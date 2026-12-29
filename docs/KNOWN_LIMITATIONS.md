@@ -14,6 +14,13 @@
 * The work of a team ends with the merge into the main branch. Test server and production release belong to a delivery: hand the finished project over to a single agent and start one. That delivery goes through its own steps from the beginning.
 * A single agent and a team never work on a project at the same time.
 
+## Version 2.5.1
+
+* AAI reads the design from the requirements when they hold tables that name each table with its columns and types (at least 5 tables and 20 columns). Other documents are designed by the local model as before.
+* Steps that the documents give to "the system" are done by a person in the application. The design names each of them.
+* Names of tables and fields are in the language of the documents. Arabic names that the documents do not give stay in the other language until a person writes them on the Blueprint page.
+* When more than 40 stories need something that the generator does not make, AAI finishes the application first and lists these stories in the plan as "left for a person". Ask for them with change requests.
+
 ## Version 2.5.0
 
 * The assistant that changes code was tested with a scripted model, not with a real local model. How good its changes are depends on the model. A change that does not fit the file is refused, and nothing is written without your yes.

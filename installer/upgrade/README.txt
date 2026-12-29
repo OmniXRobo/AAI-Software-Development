@@ -4,7 +4,7 @@ AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.0 (code patch-054)
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.5.0 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.5.1 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -19,6 +19,9 @@ deployment. Whoever started a delivery cannot approve its production release, an
 without a person. If you work alone, add a second user with the role Release manager.
 NEW IN 2.6.0: a new project can be developed by a team of AI members with separate roles instead of a single agent. The single
 agent stays the default, and your existing projects stay as they are.
+SINCE 2.5.1: very large projects. AAI makes the application itself also when a project has more than 5,000 acceptance criteria,
+and it takes tables, workflows and roles from detailed requirements. A delivery that stopped for this reason goes back to the
+design by itself. Files that an agent had begun by hand are kept in the folder .aai\earlier_application of the project.
 SINCE 2.5.0: the Development Workspace has a real code editor with a Format button, an assistant that changes code after your
 yes, and debugging of PHP and .NET applications.
 SINCE 2.4.1: every page is aligned, and long pasted prompts, task results and documents are shown with headings, lists and

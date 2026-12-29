@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from ..engineering import blueprint, datamodel, workflow
 from ..llm.types import ChatMessage, ChatRequest, LLMError
-from ..pipeline import expert_design
+from ..pipeline import expert_design, written_design
 from ..pipeline.artifacts import ARTIFACTS
 from ..pipeline.breakdown import _stems
 from . import requirements_batches as rb
@@ -646,6 +646,8 @@ def _many(name: str) -> str:
 def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tuple[dict[str, Any], list[str]]:
     """The blueprint from the pieces, with what the fixed rules add. The second value says what was left out."""
     tables, fields_of = polish(design)
+    for n in design.get("written", []):  # as the documents say it: nothing to put right
+        tables[n], fields_of[n] = copy.deepcopy(design["tables"][n]), copy.deepcopy(design["fields"][n])
     design = {**design, "tables": tables, "fields": fields_of}
     roles, notes = design["roles"], []
     every = [r["key"] for r in roles]
@@ -666,7 +668,9 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
         if t["kind"] == "list" and "name" in names and not any(s.get("unique") for s in real.values()):
             above = [f for f, s in real.items() if s["type"] == "reference" and s.get("required")]
             bp["data_model"]["entities"][n]["unique"] = [[*above[:1], "name"]]
-        bp["entities"][n] = {k: v for k in ("label", "label_ar", "plural", "plural_ar") if (v := t[k])}
+        bp["entities"][n] = {k: v for k in ("label", "label_ar", "plural", "plural_ar") if (v := t[k])} | {k: v for k, v in (("number", design.get("numbers", {}).get(n)), ("title", [x for x in design.get("titles", {}).get(n, []) if x in real])) if v}
+        if own := [g for g in design.get("uniques", {}).get(n, []) if set(g) <= set(real)]:
+            bp["data_model"]["entities"][n]["unique"] = own
         bp["fields"][n] = {f: dict(fields[f]["shown"]) for f in real}
     terms: dict[str, dict[str, str]] = {}
     for n, x in design["flows"].items():
@@ -691,7 +695,7 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
             notes.append(f"check {rule['name']}: {wrong[0]}")
     if not blueprint.problems(bp):
         done, added, left = expert_design.complete(bp, text, {n for n, x in design["fields"].items() if tables[n]["kind"] == "list" or n not in design["flows"] and all(
-            PLAIN.match(f) or y["spec"]["type"] == "reference" for f, y in x.items())})
+            PLAIN.match(f) or y["spec"]["type"] == "reference" for f, y in x.items())}, stated=len(design.get("written", [])) * 2 > len(design["fields"]))
         notes += left
         shown = [a for a in added if not a.startswith(("Manual", "Report:", "Setting:", "Message"))]
         missing = [{"id": f"AS-MISSING-{i}", "text": f"The local model could not design {tables[n]['label']} ({tables[n]['stores']}): " + ("its fields are missing, so the application has no such table."
@@ -752,6 +756,13 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         plan = sources(ws, request)
         if not plan:
             raise ValueError("The documents name fewer than four epics")
+        if not work["tables"] and (known := written_design.read("\n".join([*(f.read_text(encoding="utf-8") for f in [ws / ARTIFACTS["requirements"]] if f.is_file()), request]))):
+            covered = [a["title"] for a in plan if a["title"] in known["epics"]]
+            whole_plan = len(covered) == len(plan)
+            work |= {"tables": known["tables"], "fields": known["fields"], "roles": known["roles"], "flows": known["flows"], "access": known["access"], "guesses": known["guesses"], "numbers": known["numbers"],
+                     "uniques": known["uniques"], "titles": known["titles"], "epics": covered, "written": list(known["fields"]), "rules": {n: {} for n in known["fields"]},
+                     "states": [{"table": n, "states": x["states"]} for n, x in known["flows"].items()], "merged": whole_plan}
+            saved(written=len(known["tables"]), workflows=len(known["flows"]), source=ARTIFACTS["requirements"])
         tables, fields = work["tables"], work["fields"]
 
         # 1. The tables, epic by epic.
@@ -781,7 +792,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         if not work["merged"]:
             _merge(work, ask, untrusted)
             saved(tables=list(tables))
-        for t in tables.values():
+        for t in (t for n, t in tables.items() if n not in work.get("written", [])):
             t["line_of"] = _find(t["line_of"], tables) if t["line_of"] else ""
             t["under"] = t["line_of"] or t.get("under", "")  # known already when a stopped task goes on
 
@@ -874,7 +885,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             work["flows"][n] = done
             saved(workflow=n, steps=list(done["flow"]["transitions"]))
 
-        for n, t in tables.items():  # stops and drivers of a trip are entered with the trip; a record of a car is not entered with the car
+        for n, t in ((n, t) for n, t in tables.items() if n not in work.get("written", [])):  # stops and drivers of a trip are entered with the trip; a record of a car is not entered with the car
             owner = t["line_of"] or max((x for x in tables if n.startswith(f"{x}_")), key=len, default="")
             who = {tuple(sorted(x["roles"])) for x in work["flows"].get(owner, {}).get("flow", {}).get("transitions", {}).values()}
             if t["kind"] == "record" and n not in work["flows"] and len(who) > 1 and n.startswith(f"{owner}_") and t["epic"] == tables[owner]["epic"]:

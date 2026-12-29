@@ -176,7 +176,7 @@ def apply(root: Path) -> int:
     last = max((int(r["version"]) for r in applied), default=0)
     nxt = last + 1
     if nxt not in CHOICES:
-        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to 052 only. Send this"
+        raise Stop(f"This PC already has patches up to {last:03d}, and this package holds 001 to 053 only. Send this"
                    " message and a matching patch will be built.")
     z = CHOICES[nxt]
     say(f"3. Last patch on this PC: {f'{last:03d}' if last else 'none'} -> installing {z.name}")

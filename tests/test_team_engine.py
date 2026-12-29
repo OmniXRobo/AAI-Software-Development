@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from aai.pipeline.engine import PipelineError
 from aai.team.roles import TeamError
-from tests.team_crew import Crew
+from tests.team_crew import REQUIREMENTS, Crew, story
 
 
 @pytest.fixture
@@ -292,3 +294,24 @@ def test_the_design_and_its_mock_ups_are_approved_together_and_every_role_delive
     assert {"stories", "contracts", "ux"} <= needed
     files = crew.repo().git(crew.repo().root, "ls-tree", "-r", "--name-only", crew.team["main_branch"]).stdout.split()
     assert {"docs/aai/mockups/orders.html", "docs/architecture/API_CONTRACTS.md", "docs/deployment/DEPLOYMENT_GUIDE.md", "docs/aai/USER_MANUAL.md", "docs/TECHNICAL_GUIDE.md", "shop/orders.py"} <= set(files)
+
+
+def test_a_team_goes_on_with_the_plan_of_a_single_agent(crew):
+    crew.stories = [story("US-1", "Products"), story("US-2", "Orders"), story("US-3", "Reports")]
+    pid = crew.project()
+    ws = crew.f.orchestrator.workspace(pid)
+    plan = [{"id": "products", "title": "Products", "status": "done", "stories": ["US-1"], "depends_on": [], "files": ["shop/products.py"], "tests": []},
+            {"id": "orders", "title": "Orders", "status": "todo", "stories": ["US-2"], "depends_on": ["products"], "files": [], "tests": []},
+            {"id": "reports", "title": "Reports", "status": "later", "stories": ["US-3"], "depends_on": ["products"], "files": [], "tests": []}]
+    for path, text in {"docs/aai/REQUIREMENTS.md": REQUIREMENTS, "docs/aai/user_stories.json": json.dumps(crew.stories), "docs/aai/dev_plan.json": json.dumps(plan),
+                       "shop/products.py": "NAME = 'old'\n", "tests/test_products.py": "from shop.products import NAME\n\n\ndef test_name():\n    assert NAME == 'old'\n"}.items():
+        (ws / path).parent.mkdir(parents=True, exist_ok=True)
+        (ws / path).write_text(text)
+    crew.start(pid=pid)
+    team = crew.go()
+    assert team["status"] == "completed", team["message"]
+    developed = {t["data"]["ref"]: t["review_status"] for t in crew.e.tasks(crew.tid) if t["kind"] == "develop"}
+    assert developed["dev:products"] == "taken over" and developed["dev:orders"] == "merged"
+    assert "dev:reports" not in developed  # it was left for a person
+    assert (ws / "shop/products.py").read_text() == "NAME = 'old'\n"
+    assert {i["id"]: i["status"] for i in json.loads((ws / "docs/aai/dev_plan.json").read_text())}.items() >= {"products": "done", "orders": "done", "reports": "later"}.items()

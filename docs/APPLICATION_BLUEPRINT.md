@@ -29,6 +29,10 @@ generator, one task writes the design (`aai/harness/blueprint_batches.py`):
 Every answer is put into order and checked. A wrong answer goes back with the reason, up to three times. Every good answer is saved, so a stopped task goes on where it was. A table that the
 model cannot design in two attempts is left out and stands in the blueprint as an assumption with high impact.
 
+When the requirements already describe the tables, AAI takes the design from them and asks the model nothing (`aai/pipeline/written_design.py`). It looks for tables in the document with a column for the
+table, the column and the type ("data matrix"), for changes of status (current status, action, next status, role), for a list of roles and for a list of permissions. What the documents leave open and what
+was left out stands in the blueprint as an assumption.
+
 Then fixed rules add what an experienced designer adds (`aai/pipeline/expert_design.py`): titles, numbers and forms, the order of times, no double bookings, valid papers and usable
 resources, limits of data for each user, separation of duties, messages, alerts, dashboards, reports, PDF, copies, the assistant and the manual. Most of them are added only when the request
 asks for them. Each addition is checked alone; one that does not fit is left out and named. All additions stand in the blueprint as assumptions of AAI. A person approves the blueprint as before.

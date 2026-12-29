@@ -335,4 +335,5 @@ class Integration(Work):
             files = [f for f in m["files"] if not f.startswith("docs/")] if m and m["status"] == "merged" else []
             items.append({"id": iid, "title": t["title"], "status": "done" if files else "todo", "stories": t["stories"], "depends_on": [],
                           "files": [f for f in files if not brief.is_test(f)] or files, "tests": [f for f in files if brief.is_test(f)]})
+        items += [i for iid, i in old.items() if i.get("status") == "later" and iid not in {x["id"] for x in items}]  # left for a person
         repo.write(target, {brief.PLAN_FILE: json.dumps(items, indent=2, ensure_ascii=False) + "\n"}, "Plan: progress of the team")

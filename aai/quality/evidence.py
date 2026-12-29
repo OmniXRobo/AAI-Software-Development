@@ -396,7 +396,10 @@ def traceability(ws: Path, stories: list[dict[str, Any]], cases: list[dict[str, 
             why = ("no plan item covers it" if not items else "its plan items are not done with real files" if not done
                    else "no test refers to it or its test cases" if not tfiles else
                    gap if gap and result == "passed" else f"its tests {result}")
-            findings.append(_finding("trace", sid, f"Story {sid} ({s.get('title')}) is {status}: {why}.", story_id=sid))
+            later = bool(items) and all(i.get("status") == "later" for i in items)  # the application is there; a person decides about these points
+            if later:
+                why = "the generated application may not answer every point of it, and AAI left these points for a person"
+            findings.append(_finding("trace", sid, f"Story {sid} ({s.get('title')}) is {status}: {why}.", story_id=sid, severity="major" if later else "blocker"))
     return findings, rows
 
 

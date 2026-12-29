@@ -166,6 +166,7 @@ class Setup(Records):
             except ValueError:
                 data = []
             items = [i for i in data if isinstance(i, dict) and i.get("id")] if isinstance(data, list) else []
+            items = [i for i in items if i.get("status") != "later"] or items  # "later": left for a person, who asks for it with a task
         specs = plan.development(self.members(team["id"]), brief.stories(repo.open(target)), language=self.technology(team["project_id"])["id"],
                                  known=set(now), items=items or None)
         self._store(team, specs)

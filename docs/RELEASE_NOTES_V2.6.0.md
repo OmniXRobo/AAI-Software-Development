@@ -1,6 +1,6 @@
 # AAI Software Factory 2.6.0 (code patch-054)
 
-A project can now be developed by a team of AI members instead of a single agent. You choose when you create the project. It contains everything of [2.5.0](RELEASE_NOTES_V2.5.0.md).
+A project can now be developed by a team of AI members instead of a single agent. You choose when you create the project. It contains everything of [2.5.1](RELEASE_NOTES_V2.5.1.md) and [2.5.0](RELEASE_NOTES_V2.5.0.md).
 
 ## The AI team
 

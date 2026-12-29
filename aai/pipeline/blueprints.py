@@ -22,6 +22,7 @@ from .artifacts import ARTIFACTS
 KEY = blueprint.KEY
 STORIES = "docs/aai/user_stories.json"
 SCREENS, THEME = "docs/aai/design_screens.json", "docs/aai/design_inputs/THEME.json"
+MANY = 40  # open stories: more than an agent can work on in a reasonable time
 # What every generated application does with a table, a field, a step or a report of the blueprint.
 ABLE = re.compile(
     r"\b(creat|add|enter|register|record|sav|stor|edit|updat|chang|modif|correct|delet|remov|view|see|display|show|list|open|search|find|filter|sort|export|import|"
@@ -33,7 +34,7 @@ FOREIGN = re.compile(
     r"\b(e-?mails?|sms|whats ?app|push notifications?|payment gateway|credit card|online payment|barcode|qr ?codes?|ocr|scan(s|ned|ning)?|biometric|gps|maps?|geo\w*|chat ?bot|chat|"
     r"video|pdf|print\w*|excel|xlsx|word document|e-?signature|digital signature|active directory|ldap|sso|single sign|oauth|two[- ]factor|2fa|mfa|api integration|integrat\w*|"
     r"synchroni\w*|external|third[- ]party|web ?hook|mobile app|android|ios|offline mode|artificial intelligence|predict\w*|recommend\w*|calendar|gantt|kanban|drag|chart|graph|"
-    r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|browser|forgot\w*|reset link)\b", re.I)
+    r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|browser(?! (?:sends|repeats|checks|tab|is closed))|forgot\w*|reset link)\b", re.I)
 
 # The same words, when the blueprint has the part that answers them.
 HELD = ((re.compile(r"pdf|print\w*", re.I), lambda bp: "pdf" in bp.get("exports", [])), (re.compile(r"excel|xlsx", re.I), lambda bp: True),
@@ -176,10 +177,24 @@ def _design(ws: Path) -> dict[str, Any]:
     return {**design.valid(screens.get("direction")), **design.valid(load(THEME)), **design.valid(screens.get("look"))}
 
 
+def untouched(body: dict[str, Any]) -> bool:
+    """The example with the one table "Item" that the Blueprint page starts with, as long as nobody has written anything into it.
+    It is not the design of an application."""
+    entities = (body.get("data_model") or {}).get("entities") or {}
+    return set(entities) == {"item"} and set(entities["item"].get("fields") or {}) == {"name"} and not any(
+        body.get(part) for part in ("workflows", "business_rules", "requirements", "settings", "reports"))
+
+
+def versions(knowledge: Any, pid: int) -> list[dict[str, Any]]:
+    """The versions of the blueprint, newest first; none when only the empty example was saved."""
+    rows = knowledge.models.versions(pid, "blueprint", KEY)
+    return [] if rows and untouched(knowledge.models.get(rows[0]["id"])["body"]) else rows
+
+
 def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]:
     """A new draft: ``body``, ``taken`` (versions of the parts that were taken over), ``left_out`` and ``problems``."""
     pid = project["id"]
-    last = next(iter(knowledge.models.versions(pid, "blueprint", KEY)), None)
+    last = next(iter(versions(knowledge, pid)), None)
     base = knowledge.models.get(last["id"])["body"] if last else None
     before = _taken(last["source"]) if last else {}
     now = {f"{kind} {m['item_key']}": m for kind in ("data_model", "workflow") for m in knowledge.models.in_effect(pid, kind)}
@@ -216,22 +231,24 @@ def _taken(text: str) -> dict[str, int]:
 
 def _statements(bp: dict[str, Any], stories: list[dict[str, Any]]) -> None:
     """Stories become requirements. What a person wrote or decided in the blueprint stays."""
+    asked, checks = bp.setdefault("requirements", []), bp.setdefault("acceptance_criteria", [])
+    known, known_checks = ({x["id"]: x for x in reversed(part)} for part in (asked, checks))  # a large project has thousands
     for story in stories:
         sid = str(story["id"])
         text = ". ".join(filter(None, [str(story.get("title") or ""), f"As a {story['as_a']}, I want {story['i_want']}, so that {story.get('so_that') or '...'}" if story.get("i_want") and story.get("as_a") else ""]))
         covers = mentioned(_text(story), bp)
         priority = {"1": "must", "2": "should", "3": "could", "4": "could"}.get(str(story.get("priority") or ""), "should")
-        _put(bp, "requirements", {"id": sid, "text": text[:4000], "origin": "document", "status": "proposed", "priority": priority, "source": "user story", "covers": covers})
+        _put(asked, known, {"id": sid, "text": text[:4000], "origin": "document", "status": "proposed", "priority": priority, "source": "user story", "covers": covers})
         for c in criteria.of(story):
-            _put(bp, "acceptance_criteria", {"id": re.sub(r"[^A-Za-z0-9_.-]", "-", f"{sid}-{c['id']}")[:60], "text": str(c.get("title") or "")[:4000], "origin": "document", "status": "proposed",
+            _put(checks, known_checks, {"id": re.sub(r"[^A-Za-z0-9_.-]", "-", f"{sid}-{c['id']}")[:60], "text": str(c.get("title") or "")[:4000], "origin": "document", "status": "proposed",
                                              "source": sid, "covers": mentioned(str(c.get("title") or ""), bp) or covers})
 
 
-def _put(bp: dict[str, Any], part: str, item: dict[str, Any]) -> None:
-    have = bp.setdefault(part, [])
-    old = next((x for x in have if x["id"] == item["id"]), None)
+def _put(have: list[dict[str, Any]], known: dict[str, dict[str, Any]], item: dict[str, Any]) -> None:
+    old = known.get(item["id"])
     if old is None:
         have.append(item)
+        known[item["id"]] = item
     elif old.get("text") != item["text"]:  # the story has changed, so what was decided about the old text does not count any more
         old.update(text=item["text"], status="proposed")
 
@@ -263,8 +280,10 @@ def plan(bp: dict[str, Any], stack: str, stories: list[dict[str, Any]], files: l
         items.append({"id": f"GEN-{n}"[:60], "title": f"{e['plural']}: table, form, rules, workflow (made from the blueprint)", "status": "done", "stories": done[n], "depends_on": ["GEN-CORE"],
                       "files": own or core[:3], "tests": tests})
     own_files = ", ".join([*BACKENDS[stack].OWN, *FRONT_OWN])
+    # One agent task for each story takes days when there are hundreds. The application is finished, checked and shown first.
+    status = "later" if len(more) > MANY else "todo"
     for story, entities, left in more:
-        items.append({"id": f"ADD-{story['id']}"[:60], "title": f"{str(story.get('title') or '')[:120]}: what the blueprint does not hold", "status": "todo", "stories": [str(story["id"])],
+        items.append({"id": f"ADD-{story['id']}"[:60], "title": f"{str(story.get('title') or '')[:120]}: what the blueprint does not hold", "status": status, "stories": [str(story["id"])],
                       "depends_on": [f"GEN-{n}"[:60] for n in entities] or ["GEN-CORE"], "files": [], "tests": [],
                       "note": f"The application was generated and works. First check which of these points it answers already: {'; '.join(left)[:900]}. Add only what is missing. Your own code belongs in"
                               f" {own_files} and in new files beside them; keep changes of generated files small, because AAI keeps them but then no longer updates them. Add a test that names {story['id']}."})
@@ -283,10 +302,11 @@ def write_plan(ws: Path, body: dict[str, Any], stack: str, files: list[str], wan
     except (OSError, ValueError, TypeError):
         old = {}
     merged = []
+    was_later = {k for k, i in old.items() if i.get("status") == "later"}
     for i in items:
         before = old.pop(i["id"], None)
         same = before and not i["id"].startswith("GEN-") and before.get("note") == i.get("note") and before.get("title") == i["title"]
-        merged.append(before if same else i)
+        merged.append({**before, "status": i["status"]} if same and (i["id"] in was_later or i["status"] == "later" and before.get("status") != "done") else before if same else i)
     merged += [i for k, i in old.items() if not k.startswith(("GEN-", "ADD-"))]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
