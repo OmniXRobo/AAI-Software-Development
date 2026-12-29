@@ -116,7 +116,7 @@ CATALOG |= {
                "files": dict.fromkeys(("windows", "linux"), "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-{v}.zip"),
                "checksum": {"kind": "file", "algorithm": "sha512", "url": "{url}.sha512"}},
 }
-CACHE_ARCHIVES = {"maven": "maven-repository.zip", "npm": "npm-cache.zip", "composer": "composer-cache.zip", "nuget": "nuget-packages.zip"}
+CACHE_ARCHIVES = {"maven": "maven-repository.zip", "npm": "npm-cache.zip", "composer": "composer-cache.zip", "nuget": "nuget-packages.zip", "nuget-feed": "nuget-feed.zip"}
 SIGNATURE = MANIFEST + ".sig"
 
 

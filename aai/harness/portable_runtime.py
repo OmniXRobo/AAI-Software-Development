@@ -31,7 +31,7 @@ LAYOUT = {
     "jmeter": {"jmeter": ("bin/jmeter",)},
 }
 # Offline dependency caches that a transfer bundle can bring (see runtime_bundle.py): folder under caches/.
-CACHES = {"maven": "maven-repository", "npm": "npm-cache", "nuget": "nuget-packages", "gradle": "gradle-home", "composer": "composer-cache"}
+CACHES = {"maven": "maven-repository", "npm": "npm-cache", "nuget": "nuget-packages", "nuget-feed": "nuget-feed", "gradle": "gradle-home", "composer": "composer-cache"}
 GROUP = {exe: group for group, commands in LAYOUT.items() for exe in commands}
 PROBE = {"java": ["-version"], "javac": ["-version"], "mvn": ["-version"],
          "node": ["--version"], "npm": ["--version"], "dotnet": ["--version"],
@@ -83,6 +83,11 @@ def portable_paths(folder: Path | None = None) -> dict[str, Path]:
                 break
     return found
 
+def with_feed(env: dict[str, str], caches: Path) -> dict[str, str]:
+    """NuGet packages as files: one more source for every restore, beside those that the project and the SDK name. MSBuild reads
+    these variables as settings. A package server that does not answer is then a warning, not an error."""
+    return env | {"RestoreAdditionalProjectSources": str(caches / CACHES["nuget-feed"]), "RestoreIgnoreFailedSources": "true", "NuGetAudit": "false", "WarningsNotAsErrors": "NU1603;NU1801"}
+
 def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[str, str], dict[str, Path]]:
     """The child-process environment: portable tools first on PATH, for this process tree only. Nothing global
     (no registry, no setx, no system PATH) is changed, which is why no administrator right is needed."""
@@ -118,6 +123,8 @@ def environment(base: dict[str, str], folder: Path | None = None) -> tuple[dict[
         env["npm_config_cache"] = str(caches / CACHES["npm"])
     if (caches / CACHES["nuget"]).is_dir():
         env["NUGET_PACKAGES"] = str(caches / CACHES["nuget"])
+    if (caches / CACHES["nuget-feed"]).is_dir():
+        env = with_feed(env, caches)
     if (caches / CACHES["gradle"]).is_dir():
         env["GRADLE_USER_HOME"] = str(caches / CACHES["gradle"])
     if (caches / CACHES["composer"]).is_dir():

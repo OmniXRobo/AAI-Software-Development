@@ -67,6 +67,13 @@ It needs about 2.5 GB of free disk space while it is installed; the downloaded f
 `python tools/make_dotnet_bundle.py --out DIR` makes the same package again on a connected machine. The workflow
 `dotnet-bundle` makes it on Windows and builds and tests projects with it, without internet and administrator rights.
 
+## The packages of generated ASP.NET Core applications
+
+`AAI_App_Packages_DotNet_Windows_x64` holds the 225 npm and NuGet packages that an ASP.NET Core application made by AAI needs. It is inside the
+upgrade installer from 2.6.2 on, and step 7 installs it. `python tools/make_app_packages.py --out DIR --zip` makes it alone on a connected
+machine with Node.js; unpack it in Downloads, and AAI finds it. The NuGet files are listed with their SHA-256 in `tools/app_packages.lock`, the
+npm files in `aai/generators/react/package-lock.json`. The workflow `app-packages` builds applications with it on Windows without internet.
+
 ## Steps on the intranet PC
 
 1. Copy `AAI_Portable_Runtime_Windows_x64.zip` to the PC. Check that it is intact (PowerShell, no admin needed):

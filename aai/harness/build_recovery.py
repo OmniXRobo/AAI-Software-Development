@@ -59,6 +59,9 @@ def failure_hint(output):
     if "dependencies.dependency.version" in s and "is missing" in s:
         return ("pom.xml gives no version for these dependencies: it needs the spring-boot-starter-parent. Keep the"
                 " parent AAI wrote in pom.xml; do not remove it or change its version.")
+    if "enotcached" in s or "only-if-cached" in s:
+        return ("npm has no internet here, and this package is not on this PC. Do not change the npm settings or the cache, and do not write another package.json:"
+                " use what frontend/package.json already lists, or call finish and name the package as the blocker.")
     if "nu1301" in s or "nu1101" in s or "nu1102" in s:
         return ("NuGet has no internet here. Do not use 'dotnet add package': write the PackageReference into the .csproj"
                 " and run dotnet build. If NuGet still does not find the package, it is not on this PC: use what the"

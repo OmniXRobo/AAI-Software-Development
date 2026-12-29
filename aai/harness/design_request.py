@@ -20,7 +20,7 @@ _MARKED = re.compile(r"\AChanges requested by the person \(screens: ([a-z0-9, -]
 _STANDARD = "Compose complete requirement-specific application screens"
 
 COLOURS = {"accent", "menu", "header", "page", "card"}
-CHOICES = {"theme": ("light", "dark"), "menu_position": ("side", "other_side", "top"), "spacing": ("normal", "compact", "roomy"),
+CHOICES = {"theme": ("light", "dark", "premium"), "menu_position": ("side", "other_side", "top"), "spacing": ("normal", "compact", "roomy"),
            "corners": ("soft", "square", "round"), "text_size": ("normal", "small", "large"), "form_columns": ("2", "1", "3")}  # first: as it is
 NAMED = {"red": "#b3261e", "green": "#1b7f4b", "blue": "#1f5fbf", "navy": "#10253b", "black": "#111111", "white": "#ffffff", "orange": "#c2570c",
          "yellow": "#f2c230", "purple": "#6b3fa0", "teal": "#176b78", "grey": "#5b6675", "gray": "#5b6675", "gold": "#b8892b", "brown": "#6d4c33",
@@ -113,7 +113,8 @@ PROMPT = (
     "A person asks for changes to the design of existing screens. Split the request into single changes and return JSON {\"changes\": [...]}, one entry for EVERY"
     " wish in the request, in its order. Never add a change that the person did not ask for. Each entry has quote (the exact words of the request it comes from) and op:\n"
     "colour: part (buttons|menu|top bar|background|panels), value (colour name in English or #rrggbb)\n"
-    "theme: value (dark|light)\n"
+    "theme: value (dark|light|premium; premium also for wishes such as enterprise level, professional or luxurious)\n"
+    "icons: for a wish that the entries of the menu have icons\n"
     "menu: value (top|side|other_side)\n"
     "spacing: value (compact|normal|roomy)\n"
     "corners: value (square|soft|round)\n"
@@ -136,6 +137,10 @@ PROMPT = (
 PARTS = {"buttons": "accent", "button": "accent", "menu": "menu", "top bar": "header", "header": "header", "background": "page", "panels": "card", "panel": "card"}
 BOTH = re.compile(r"(?=.*(?:engl?ish|إنجليزي|انجليزي|إنكليزي))(?=.*(?:arabic|عربي))", re.I | re.S)
 ABOUT = re.compile(r"menu|pages?\b|screens?\b|language|قائمة|قوائم|القائمة|صفح|شاش|لغة|اللغ", re.I)
+# Wishes that small models call impossible or too general, although there is an answer to them.
+PREMIUM = re.compile(r"\b(premium|enterprise|professional|luxur\w*|executive)\b|فاخر|احترافي|مؤسسي", re.I)
+LOOK = re.compile(r"theme|look|style|design|level|class\b|pages?\b|screens?\b|مظهر|تصميم|صفح|شاش|مستوى", re.I)
+ICONS = re.compile(r"\bicons?\b|أيقون|ايقون", re.I)
 SMALL = {"the", "a", "an", "and", "to", "of", "in", "on", "it", "is", "please", "make", "with", "i", "want", "for", "all", "be", "my", "should", "أريد", "في", "من", "على", "إلى", "و"}
 
 
@@ -157,6 +162,19 @@ def missed(request: str, changes: list[dict[str, Any]]) -> list[str]:
 def separate(text: str) -> bool:
     """Whether the text asks for pages or menus that keep English and Arabic apart."""
     return bool(BOTH.search(text) and ABOUT.search(text))
+
+
+def _parts(request: str) -> list[str]:
+    """The single wishes of a request that has no commas: "add icons and make the pages premium"."""
+    return [x.strip() for x in re.split(r"[.;,،؛\n]+(?=\s|$)|\s+(?:and|then|also)\s+|\s+و(?=\w)", request) if x.strip()]
+
+
+def premium(text: str) -> bool:
+    return bool(PREMIUM.search(text) and LOOK.search(text))
+
+
+def menu_icons(text: str) -> bool:
+    return bool(ICONS.search(text) and re.search(r"menu|navigation|side ?bar|قائمة|القائمة|قوائم", text, re.I)) and not re.search(r"\b(no|without|remove|delete|hide)\b|بدون|احذف|إزالة", text, re.I)
 
 
 def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[str, Any]) -> dict[str, Any]:
@@ -181,8 +199,15 @@ def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[
         except ValueError:
             pass
     look: dict[str, str] = {}
+    icons = any(menu_icons(x) for x in _parts(request))
+    if any(premium(x) for x in _parts(request)) and not any(str(c.get("op")).lower() == "theme" and str(c.get("value")).lower() == "dark" for c in changes):
+        look["theme"] = "premium"
+
+    def known_wish(text: str) -> bool:
+        return separate(text) or icons and menu_icons(text) or "theme" in look and premium(text)
+
     languages = separate(request)  # small models call this wish impossible or put it into other words
-    refused = [{"text": x[:200], "why": "not_understood"} for x in missed(request, changes) if not separate(x)]
+    refused = [{"text": x[:200], "why": "not_understood"} for x in missed(request, changes) if not known_wish(x)]
     titles: dict[str, str] = {}
     spoken: dict[str, str] = {}
     pages: dict[str, dict[str, Any]] = {}
@@ -191,6 +216,12 @@ def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[
         spoken.update(words({str(value): c.get("translation")}))
         if op == "languages" or op in ("impossible", "") and separate(quote):
             languages = True
+            continue
+        if op == "icons":
+            icons = True
+            continue
+        # Small models put these wishes into any operation, for example a new field "Icons" on every screen.
+        if menu_icons(quote) and op != "colour" and not (op == "menu" and value in CHOICES["menu_position"]) or known_wish(quote) and op in ("impossible", "", "theme", "kind", "label", "add"):
             continue
         if op == "impossible":
             refused.append({"text": quote, "why": "not_possible"})
@@ -224,7 +255,7 @@ def understand(gateway: Any, agent: Any, wrap: Any, request: str, screens: dict[
                     page["layout"] = value
         else:
             refused.append({"text": quote, "why": "not_understood"})
-    return {"look": look, "titles": titles, "words": spoken, "refused": refused, "pages": pages, "languages": languages}
+    return {"look": look, "titles": titles, "words": spoken, "refused": refused, "pages": pages, "languages": languages, "icons": icons}
 
 
 def words(data: Any) -> dict[str, str]:
@@ -292,6 +323,8 @@ def look_css(look: dict[str, str]) -> str:
     fields_ = f".aai-panel {box}|.aai-panel select|.aai-panel textarea"
     if look.get("theme") == "dark":
         look = {"page": "#0f1722", "card": "#182334", "header": "#182334", **look}
+    elif look.get("theme") == "premium":
+        look = {"page": "#f6f3ec", "card": "#ffffff", "header": "#ffffff", "menu": "#10253b", "accent": "#10253b", **look}
     if "page" in look:
         p = look["page"]
         out.append(f"html body{{background:{p}!important}}")

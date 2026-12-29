@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from . import build_packages
+
 SHELLS = {"sh", "bash", "zsh", "fish", "cmd", "powershell", "pwsh", "wsl"}
 _SHELL_META = re.compile(r"[;&|`$<>]|\$\(")
 PROTECTED_PARTS = {".git"}  # agents use git tools, not raw writes into .git
@@ -112,6 +114,9 @@ class Policy:
             raise PolicyError("Give the executable by name; paths to executables are not allowed.")
         if exe not in self.allowed_executables:
             raise PolicyError(f"Executable '{exe}' is not in the allowed list for this agent.")
+        if build_packages.empties_a_cache([exe, *argv[1:]]):
+            raise PolicyError("This would delete the packages on this computer, and without internet they do not come back. A package that is missing cannot be repaired"
+                              " from a task: call finish and name it as the blocker.")
         for arg in argv[1:]:
             if _SHELL_META.search(arg) and exe in {"git"}:
                 raise PolicyError("Shell metacharacters are not allowed in git arguments.")

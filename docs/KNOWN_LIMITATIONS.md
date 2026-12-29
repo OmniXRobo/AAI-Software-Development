@@ -84,8 +84,8 @@
 * The offline .NET package does not hold the libraries for PDF files (SkiaSharp, HarfBuzz) yet.
 * Limiting people to chosen records (`data_limits`) is generated only with ASP.NET Core and is written in the blueprint, not in the Application Designer. A substitute gets the roles of the other person, not the data limits. Names of records outside the limits can still be read where a visible record refers to them.
 * Refusing overlapping bookings (`bookings` in the blueprint) is generated only with ASP.NET Core. The Application Designer has no form for it yet; it is written in the blueprint. It was tested on SQLite and SQL Server 2022, not on PostgreSQL.
-* The offline .NET package (`tools/dotnet_packages.lock`) does not hold Microsoft.Data.SqlClient 7.1 and its parts yet, and holds the .NET 8 SDK. A computer without internet cannot build an
-  application for SQL Server until that package is made again.
+* The packages for builds without internet that come with the upgrade (from 2.6.2) are those of generated ASP.NET Core applications. Laravel and Spring Boot need a package made on a connected
+  computer, and a package that somebody adds to an application is in none of them. The offline .NET package still holds the .NET 8 SDK.
 * A reasoning model in Ollama writes its thoughts first, which can use up the whole answer. Set `"thinking": false` on the model in `config/aai.json`; the page for models has no field for it yet.
 
 Stated plainly so nobody relies on something that has not been proven. Brought up to date for version 2.0.0

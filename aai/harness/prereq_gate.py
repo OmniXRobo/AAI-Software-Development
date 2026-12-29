@@ -30,10 +30,11 @@ PREFIX = "Missing or incompatible build prerequisites"
 MANIFEST = "TRANSFER_MANIFEST.json"
 # The ready packages for Windows, and the tools each one holds. A tool that is in none of them must be asked for.
 PACKAGES = {"AAI_Portable_Runtime_Windows_x64": ("java", "javac", "mvn", "node", "npm"),
-            "AAI_Portable_Runtime_DotNet_Windows_x64": ("dotnet",)}
+            "AAI_Portable_Runtime_DotNet_Windows_x64": ("dotnet",),
+            "AAI_App_Packages_DotNet_Windows_x64": ("npm-packages", "nuget-packages")}
 # Folder names those packages are found under.
-BUNDLE_NAME = re.compile(r"(?i)portable[_ -]?runtime|runtime[_ -]?bundle")
-VERSION = "patch-055"  # shown by the patch installer, so a PC can be checked for the code it really runs
+BUNDLE_NAME = re.compile(r"(?i)portable[_ -]?runtime|runtime[_ -]?bundle|app[_ -]?packages")
+VERSION = "patch-056"  # shown by the patch installer, so a PC can be checked for the code it really runs
 _lock = threading.Lock()
 _tried: dict[str, str] = {}  # bundle folder -> outcome, so a broken bundle is not re-verified on every task
 
@@ -168,14 +169,18 @@ def check(commands: list[list[str]], base_env: dict[str, str] | None = None, *,
     ``missing`` is empty when the build can run."""
     if not pr.required_tools(commands or []):
         commands = list(commands or []) + project_commands(workspace)
-    reports = pr.preflight(commands, base_env)
-    missing = _missing(reports)
+    from . import build_packages
+
+    def look() -> tuple[list[dict[str, Any]], list[str]]:
+        found = pr.preflight(commands, base_env)
+        return found, _missing(found) or build_packages.lacking(workspace, base_env)
+
+    reports, missing = look()
     installed: list[dict[str, Any]] = []
     if missing and auto:
         installed = auto_install(bases=bases)
         if any(i["result"] == "installed" for i in installed):
-            reports = pr.preflight(commands, base_env)
-            missing = _missing(reports)
+            reports, missing = look()
     return {"missing": missing, "tools": reports, "auto_install": installed}
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,8 +17,10 @@ from typing import Any
 from .. import generators
 from ..engineering import blueprint
 from ..generators import output, stacks
+from ..harness import build_packages, prereq_gate
 from ..storage.db import now_iso
 from . import blueprints
+from .artifacts import ARTIFACTS
 
 log = logging.getLogger(__name__)
 STACK_OF = {"php": "laravel", "java": "spring", "dotnet": "aspnet"}
@@ -91,6 +94,119 @@ class Generation:
         self.audit.record(actor="pipeline", actor_type="system", action="pipeline.without_generator", project_id=p["project_id"], target=f"pipeline:{p['id']}",
                           details={"reason": reason[:500]})
 
+    def _packages_absent(self, p: dict[str, Any], stage: dict[str, Any], commands: list[list[str]]) -> bool:
+        """The step waits for programs or packages that are not on this computer. No agent is asked, and no try is counted."""
+        tools = self._tools(p, commands)
+        if tools["missing"]:
+            self._block_on_prerequisites(p, stage, tools["missing"], prereq_gate.guidance(tools["missing"], tools["auto_install"]))
+        return bool(tools["missing"])
+
+    def _blamed_on_code(self) -> None:
+        """Up to 2.6.1 a package that was missing on the computer went to the agents as a fault of the code. They could not repair it, but they
+        changed the generated application. Once for each delivery: what they changed goes aside, and the application is written again."""
+        for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','needs_attention') AND (context LIKE '%ENOTCACHED%' OR context LIKE '%NU1101%')"):
+            try:
+                with self._lock:
+                    p = self.get(r["id"])
+                    stage = next((s for s in p["stages"] if s["key"] == "development"), None)
+                    if stage and stage["status"] not in ("succeeded", "skipped") and (p["status"] == "running" or self._autopilot(p)):
+                        self._written_again(p, stage)
+            except Exception:  # noqa: BLE001 - never stop the loop
+                log.exception("The application of delivery %s could not be written again", r["id"])
+
+    def _written_again(self, p: dict[str, Any], stage: dict[str, Any]) -> str:
+        """``no``, ``waits`` (the agent stops first) or ``back``."""
+        ctx = p["context"]
+        blamed = [n for n in self._open_notes(p) if n.get("stage") == "verify_app" and build_packages.said_missing(n.get("detail"))]
+        if not blamed or ctx.get("written_again") or not self._generator(p):
+            return "no"
+        if not self._agent_stopped(p, stage, "The packages of the application were missing on this computer, which no agent can repair."):
+            return "waits"
+        ws, store, point = self._workspace(p), self.orch.services.get("checkpoints"), None
+        if store is not None:
+            point = store.create(p["project_id"], label="Before the application is written again", actor="pipeline")
+        since = min(str(n.get("at") or "") for n in blamed)
+        tasks = self._builders(p)
+        moved = self._undo_changes(ws, [t["id"] for t in tasks if str(t["created_at"]) >= since])
+        ctx["written_again"] = {"at": now_iso(), "checkpoint": point, "set_aside": moved}
+        ctx["write_again"] = True
+        ctx["fix_notes"] = [n for n in ctx.get("fix_notes") or [] if n not in blamed]
+        for key in ("fix_tasks", "repairs", "recovery", "set_aside", "last_evidence", "stuck_cycles"):
+            ctx.pop(key, None)
+        (ctx.get("prefer_model") or {}).pop("development", None)
+        ctx["fix_cycles"] = 0
+        self._save_ctx(p["id"], ctx)
+        self.audit.record(actor="pipeline", actor_type="system", action="pipeline.written_again", project_id=p["project_id"], target=f"pipeline:{p['id']}", details=ctx["written_again"])
+        self._restart(p["id"], "development", actor="AAI", reason="Packages were missing on this computer; the code was not the reason. The application is written again as it was made.")
+        return "back"
+
+    def _builders(self, p: dict[str, Any]) -> list[dict[str, Any]]:
+        """The tasks of this delivery that wrote code."""
+        return self.db.query("SELECT id, created_at FROM tasks WHERE project_id=? AND created_by=? AND agent_id IN ('autonomous_coding','technical_recovery') ORDER BY id",
+                             (p["project_id"], f"pipeline:{p['id']}"))
+
+    def _agent_stopped(self, p: dict[str, Any], stage: dict[str, Any], why: str) -> bool:
+        """Ends the agent of this step. False while it does its last step, so that no file is in use."""
+        if not stage.get("task_id"):
+            return True
+        state = self.orch.task(stage["task_id"])["status"]
+        if state in ("queued", "running", "paused", "pause_requested", "waiting_approval"):
+            self.orch.control(stage["task_id"], "cancel", f"pipeline:{p['id']}")
+            state = self.orch.task(stage["task_id"])["status"]
+        if state == "cancel_requested":
+            self._set_stage(stage["id"], "running", message=f"{why} Task #{stage['task_id']} stops first.")
+            return False
+        return True
+
+    def _touched(self, ws: Path, tasks: list[int]) -> list[str]:
+        """The files that these tasks wrote, changed or deleted, inside the project folder."""
+        out: dict[str, None] = {}
+        for tid in tasks:
+            for e in self.orch.events(tid):
+                data = e.get("data") or {}
+                if e["kind"] != "action" or data.get("tool") not in ("write_file", "edit_file", "delete_file", "save_artifact"):
+                    continue
+                args = data.get("args") or {}
+                name = ARTIFACTS.get(str(args.get("kind")), "") if data["tool"] == "save_artifact" else str(args.get("path") or "")
+                path = Path(os.path.normpath(name.replace("\\", "/")))
+                if name and "{" not in name and not path.is_absolute() and ".." not in path.parts and ".git" not in path.parts:
+                    out[path.as_posix()] = None
+        return list(out)
+
+    def _undo_changes(self, ws: Path, tasks: list[int]) -> list[str]:
+        """The files of these tasks go to a folder of their own, and the generator writes its own files anew. Documents stay."""
+        known, moved = output.record(ws) or {"files": {}}, []
+        place = ws / ASIDE / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        names = [n for n in self._touched(ws, tasks) if not n.startswith("docs/aai/")]
+        # "npm install" makes a second file and a folder beside a package.json.
+        names += [f"{n.removesuffix('package.json')}{x}" for n in names if Path(n).name == "package.json" and n not in known["files"] for x in ("package-lock.json", "node_modules")]
+        for name in names:
+            path = ws / name
+            if name in known["files"] and path.is_file() and output.checksum(path.read_bytes()) == known["files"][name]:
+                continue  # as AAI wrote it
+            if path.exists():
+                try:
+                    (place / name).parent.mkdir(parents=True, exist_ok=True)
+                    path.rename(place / name)
+                    moved.append(name)
+                except OSError:  # in use by another program: it stays
+                    continue
+            output.forget(ws, name)
+        return moved
+
+    def _take_new(self, ws: Path, tasks: list[int]) -> list[str]:
+        """An agent had written a file of the same name before the application was generated: the generated one takes its place."""
+        took, place = [], ws / ASIDE / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        for name in self._touched(ws, tasks):
+            new = ws / f"{name}.aai-new"
+            if new.is_file():
+                (place / name).parent.mkdir(parents=True, exist_ok=True)
+                if (ws / name).is_file():
+                    (ws / name).replace(place / name)
+                new.replace(ws / name)
+                took.append(name)
+        return took
+
     def _old_limits(self) -> None:
         """Deliveries that an earlier version could not generate go back to the design. One that stopped goes on by itself only in Full Auto."""
         for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','needs_attention') AND context LIKE '%\"not_generated\"%'"):
@@ -100,7 +216,7 @@ class Generation:
                     stage = next((s for s in p["stages"] if s["key"] == "development"), None)
                     if stage and stage["status"] not in ("succeeded", "skipped") and (p["status"] == "running" or self._autopilot(p)):
                         self._generator_again(p, stage)
-            except Exception:  # noqa: BLE001 - never stop the loop
+            except Exception:
                 log.exception("Delivery %s could not go back to the generator", r["id"])
 
     def _generator_again(self, p: dict[str, Any], stage: dict[str, Any]) -> str:
@@ -110,16 +226,9 @@ class Generation:
         stack = chosen(str(tech.get("id")), tech.get("details") or {})
         if tech.get("generator") or not stack or not OLD_LIMIT.search(str(tech.get("not_generated") or "")) or p["context"].get("generator_again"):
             return "no"
-        own = [t["id"] for t in self.db.query("SELECT id FROM tasks WHERE project_id=? AND created_by=? AND agent_id IN ('autonomous_coding','technical_recovery')",
-                                              (p["project_id"], f"pipeline:{p['id']}"))]
-        if stage.get("task_id"):
-            state = self.orch.task(stage["task_id"])["status"]
-            if state in ("queued", "running", "paused", "pause_requested", "waiting_approval"):
-                self.orch.control(stage["task_id"], "cancel", f"pipeline:{p['id']}")
-                state = self.orch.task(stage["task_id"])["status"]
-            if state == "cancel_requested":  # its last step ends first, so that no file is in use
-                self._set_stage(stage["id"], "running", message=f"This version of AAI can make the application of this project. Task #{stage['task_id']} stops, then the design is made.")
-                return "waits"
+        own = [t["id"] for t in self._builders(p)]
+        if not self._agent_stopped(p, stage, "This version of AAI can make the application of this project, so the design is made."):
+            return "waits"
         ws, store, point = self._workspace(p), self.orch.services.get("checkpoints"), None
         if store is not None:
             point = store.create(p["project_id"], label="Before the application is generated", actor="pipeline")
@@ -195,7 +304,8 @@ class Generation:
         """Write the application. None: the development agent goes on with what is left."""
         ws, body, ctx = self._workspace(p), version["body"], p["context"]
         was, made, point = output.record(ws), None, None
-        if was is None or was.get("blueprint") != blueprint.digest(body) or was.get("stack") != stack:
+        again = ctx.pop("write_again", None)
+        if again or was is None or was.get("blueprint") != blueprint.digest(body) or was.get("stack") != stack:
             store = self.orch.services.get("checkpoints")
             if store is not None:
                 point = store.create(p["project_id"], label=f"Before generating blueprint version {version['version']}", actor="pipeline")
@@ -205,17 +315,16 @@ class Generation:
                 self._set_stage(stage["id"], "blocked", evidence={**(stage["evidence"] or {}), "blocked_on": "decision"},
                                 message=f"{e} Look at the comparison on the Blueprint page and generate there, then retry this step.")
                 return False
+            if again or was is None:
+                took = self._take_new(ws, [t["id"] for t in self._builders(p)])
+                made["files"]["kept"] = [n for n in made["files"]["kept"] if n not in took]
             self.audit.record(actor="pipeline", actor_type="system", action="blueprint.generate", project_id=p["project_id"], target=f"pipeline:{p['id']}",
                               details={"version": version["version"], "stack": stack, "checkpoint": point, **{k: len(v) for k, v in made["files"].items()}})
         files = sorted((output.record(ws) or {})["files"])
         blueprints.write_plan(ws, body, stack, files, [x for x in ((ctx.get("technology") or {}).get("details") or {}).get("integration") or [] if x not in OWN_INTEGRATION])
         facts = {"stack": stack, "framework": stacks.STACKS[stack].framework, "blueprint": version["version"], "files": len(files), "checkpoint": point,
                  "kept": (made or {}).get("files", {}).get("kept", [])[:20]}
-        tools = self._tools(p, self._verify(p, {"verify": "technology"}))
-        if tools["missing"]:
-            from ..harness import prereq_gate
-            self._block_on_prerequisites(p, {**stage, "evidence": {**(stage["evidence"] or {}), "generated": facts}}, tools["missing"],
-                                         prereq_gate.guidance(tools["missing"], tools["auto_install"]))
+        if self._packages_absent(p, {**stage, "evidence": {**(stage["evidence"] or {}), "generated": facts}}, self._verify(p, {"verify": "technology"})):
             return False
         items = self._plan_items(p)
         todo = [i for i in items if i.get("status") not in ("done", "later")]

@@ -251,7 +251,7 @@ def tone(state: str) -> str:
 def icon(words: str) -> str:
     """An icon of the kit for a menu entry, by its words."""
     low = words.lower().replace("_", " ")
-    return next((name for name, rx in ICONS if re.search(rx, low)), "folder")
+    return next((name for name, rx in ICONS if rx.search(low)), "folder")
 
 
 ICONS = [(n, re.compile(rf"\b(?:{w})")) for n, w in (
@@ -261,4 +261,11 @@ ICONS = [(n, re.compile(rf"\b(?:{w})")) for n, w in (
     ("file", "document|contract|application|request|claim|certificate|licen[cs]e|permit|visa|report|policy|quotation|case"), ("map", "country|emirate|city|area|location|address|site|region|branch|station|depot"),
     ("building", "supplier|vendor|compan|department|bank|hotel|school|hospital|ward|room|bed|organi[sz]ation|unit"), ("star", "rating|review|grade|exam|course|class|subject|training"),
     ("user", "patient|student|employee|customer|client|applicant|member|guest|person|staff|contact|doctor|teacher|user|people|passenger|candidate"),
-    ("settings", "setup|setting|type|categor|status|kind|config"), ("mail", "mail|message|notice"), ("shield", "role|permission|security|audit|risk|inspection|compliance"))]
+    ("settings", "setup|setting|type|categor|status|kind|config"), ("mail", "mail|message|notice"), ("shield", "role|permission|security|audit|risk|inspection|compliance"),
+    # what a screen is for, when its words name no thing from above
+    ("bell", "alert|warning|notif|alarm|remind"), ("warn", "incident|breakdown|accident|problem|error|fault|emergenc"), ("lock", "sign[ -]?(in|out|on)|password|log ?(in|out)|session|access|identity|code"),
+    ("trend", "performance|statistic|analy|trend|compar|indicator|kpi|result|score"), ("dashboard", "overview|dashboard|home|today|summary|board"), ("save", "backup|back up|retention|restore|recover"),
+    ("history", "histor|archiv|log\\b|logs\\b|previous|earlier|correct|version"), ("done", "approv|decision|decid|confirm|accept|refus|reject|validat|queue|check|verif"),
+    ("clock", "hour|time|dut(y|ies)|break|rest\\b|start|arriv|depart|delay|period|days?\\b|limit|wait"), ("link", "interface|integration|system|channel|connect|api\\b"), ("upload", "import|upload"),
+    ("download", "export|download|file"), ("help", "help|manual|guide|question"), ("search", "search|find|look"), ("info", "detail|information|about"), ("edit", "create|propose|change|edit|plan|entr(y|ies)|record|new\\b|add\\b"),
+    ("inbox", "list|task|work|open|take"))]

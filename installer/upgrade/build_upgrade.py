@@ -21,11 +21,12 @@ sys.path[:0] = [str(ROOT), str(ROOT / "installer"), str(HERE)]
 from aai import __version__  # noqa: E402
 from aai.patches.manager import ALLOWED_ROOTS, build_patch  # noqa: E402
 from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E402
-from patch_tool import LAST  # noqa: E402
+from patch_tool import LAST, PACKAGES  # noqa: E402
 
 RELEASE = "ce72234"
 DEBUGGERS = "aai/workspace/debugger_files/"  # once in the package, not in every patch number
 COMPONENTS = [
+    {"type": "bugfix", "description": "Builds without internet: the npm and NuGet packages of generated ASP.NET Core applications; missing packages no longer go to agents"},
     {"type": "feature", "description": "Optional AI development team: members with separate roles and Git branches, an AI project manager, independent testing and dashboards"},
     {"type": "migration", "description": "Database version 25: tables and columns for AI teams are added, nothing is removed"},
     {"type": "bugfix", "description": "Very large projects: more than 5,000 acceptance criteria, files over 2 MB, the design read from detailed requirements, and back to the generator without starting again"},
@@ -58,6 +59,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     ap.add_argument("--numbers", type=int, default=LAST, help="highest patch number to bundle (default: the one patch_tool.py expects)")
+    ap.add_argument("--packages", type=Path, help="folder made by tools/make_app_packages.py: goes into the installer")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")
@@ -81,6 +83,10 @@ def main() -> int:
         build_patch(n, ROOT, files, stage / "patches" / f"{n:03d}", title=f"AAI Software Factory {__version__}: engineering upgrade",
                     components=COMPONENTS, requires={"min_version": "1.0.26", "max_version": __version__},
                     sets_version=__version__, delete=gone)
+    if args.packages:
+        if args.packages.name != PACKAGES:
+            raise SystemExit(f"The folder must be {PACKAGES}")
+        shutil.copytree(args.packages, stage / PACKAGES)
     target = args.out / f"{name}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(stage.rglob("*")):

@@ -110,12 +110,12 @@ def run_design_batches(runner, agent, task, ctx, hooks, resume):
             except ValueError as e:
                 raise ValueError(f"The local model could not read the requested changes, so no draft was made: {e}") from None
             seen = state["understood"]
-            state["request"]["done"] += [{"what": k, "value": v} for k, v in seen["look"].items()] + [{"what": "title_new", "value": v, "screen": k} for k, v in seen["titles"].items()]
+            state["request"]["done"] += [{"what": k, "value": v} for k, v in seen["look"].items()] + [{"what": "title_new", "value": v, "screen": k} for k, v in seen["titles"].items()] + [{"what": "icons", "value": ""}] * bool(seen.get("icons"))
             if seen.get("languages") and not described:
                 seen["refused"].append({"text": "English pages only in English, Arabic pages only in Arabic", "why": "not_possible"})
             state["request"]["refused"] += seen["refused"]
             state["told"] = {k: list(state["request"][k]) for k in ("done", "refused")}
-            if not (seen["look"] or seen["titles"] or seen["pages"] or seen.get("languages") and described):
+            if not (seen["look"] or seen["titles"] or seen["pages"] or seen.get("icons") or seen.get("languages") and described):
                 del state["understood"]  # hours of work on a draft without any change help nobody; a retry asks the model again
                 tell(state, hooks)
                 raise ValueError("None of the requested changes was understood, so no draft was made. Write short, separate wishes that name what should change, for example: "

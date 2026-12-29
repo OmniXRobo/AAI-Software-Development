@@ -207,3 +207,20 @@ def test_a_request_from_the_studio_is_a_redesign(studio):
     f, pid, _ = studio
     policy = type("P", (), {"workspace": f.orchestrator.workspace(pid).resolve(), "resolve": lambda self, p: self.workspace / p})()
     assert eligible({"title": "Enterprise UI/UX redesign", "instructions": wish(), "created_by": "admin"}, type("C", (), {"policy": policy})())
+
+
+@pytest.mark.parametrize("changes", [
+    [{"quote": "icons for every menu entry", "op": "impossible"}, {"quote": "a professional look for the pages", "op": "theme", "value": "enterprise"}],
+    [{"quote": "icons for every menu entry", "op": "add", "screen": "all", "value": "Icons", "type": "button"}], []])
+def test_icons_in_the_menu_and_a_premium_look_are_understood_whatever_the_model_makes_of_them(fake_server, factory, changes):
+    fake_server.replies = lambda body: json.dumps({"changes": changes})
+    agent = factory.orchestrator.catalog.spec("ui_ux_design", factory.orchestrator.harness_cfg)
+    got = d.understand(factory.gateway, agent, lambda t: t, "icons for every menu entry and a professional look for the pages", {"trips": TRIPS})
+    assert got["look"] == {"theme": "premium"} and got["icons"] and not got["refused"] and not got["pages"]
+
+
+def test_other_words_are_no_wish_for_a_premium_look():
+    assert not d.premium("Call it Premium customers") and not d.menu_icons("remove the icons from the menu") and not d.menu_icons("an icon on the Save button")
+    assert d.premium("تصميم فاخر للصفحات") and d.menu_icons("أيقونات في القائمة")
+    page = d.look_css({"theme": "premium"})
+    assert "#10253b" in page and "color:#ffffff" in page

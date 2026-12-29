@@ -1,11 +1,11 @@
-"""Double-click installer for the upgrade to AAI 2.6.1.
+"""Double-click installer for the upgrade to AAI 2.6.2.
 
 Run by APPLY_PATCH.cmd / ROLLBACK_PATCH.cmd (Windows) or apply.sh / rollback.sh (Linux) with AAI's own Python:
     python -I patch_tool.py apply|rollback AAI_FOLDER
 
 apply:    stop AAI, check the bundled files against their checksums, check the database, pick the patch number that
           follows this PC's history (the files are the same), let AAI take a data backup and install, start AAI, check
-          that it answers with version 2.6.1 and that the database is sound.
+          that it answers with version 2.6.2 and that the database is sound.
 rollback: stop AAI, put back the files as they were before the upgrade, start AAI and check that it answers. Work done
           since the upgrade is kept: 1.4 only adds tables, which the earlier version ignores.
 
@@ -25,11 +25,12 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TARGET = "2.6.1"
+TARGET = "2.6.2"
 # Next patch number on this PC -> bundled zip. Every number holds the same files; the number only has to follow this
 # PC's own patch history. LAST is the number of this release; build_upgrade.py and the message below use it too.
-LAST = 55
+LAST = 56
 CHOICES = {n: HERE / "patches" / f"{n:03d}" / f"AAI_Software_Factory_Patch_{n:03d}.zip" for n in range(1, LAST + 1)}
+PACKAGES = "AAI_App_Packages_DotNet_Windows_x64"  # npm and NuGet packages of generated applications, when this package holds them
 LOG: list[str] = []
 
 
@@ -268,9 +269,12 @@ def cpp_runtime(root: Path) -> None:
 
 def runtime_report(root: Path) -> None:
     """Find the portable runtime bundle, install it if needed, and show what each build tool resolves to."""
-    say("7. Build tools (Java 17, Maven, Node) - looking for the portable runtime bundle:")
+    say("7. Build tools and packages (this can take a few minutes):")
+    env = dict(os.environ)
+    if (HERE / PACKAGES).is_dir():
+        env["AAI_RUNTIME_BUNDLE"] = str(HERE / PACKAGES)  # AAI checks every file of it and installs it
     r = subprocess.run([str(python(root)), "-m", "aai.harness.prereq_gate"], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=1800, cwd=str(root))
+                       encoding="utf-8", errors="replace", timeout=1800, cwd=str(root), env=env)
     for line in (r.stdout + r.stderr).strip().splitlines():
         say("   " + line)
 
