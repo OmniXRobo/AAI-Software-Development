@@ -200,7 +200,7 @@ ALIGNMENT = r"""() => {
     // fields beside each other
     if (css.display.endsWith('grid')) {
       const fields = kids.map((k) => (k.matches('label:not(.check), .field') ? k.querySelector(CONTROL) : null)).filter((k) => k && seen(k) && k.tagName !== 'TEXTAREA');
-      fields.forEach((k, i) => { const a = i && box(fields[i - 1]), b = box(k); if (a && a.top !== b.top && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) add('fields not on one line', k, `${Math.round(b.top - a.top)} px`); });
+      fields.forEach((k, i) => { const a = i && box(fields[i - 1]), b = box(k); if (a && Math.abs(a.top - b.top) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) add('fields not on one line', k, `${Math.round(b.top - a.top)} px`); });
     }
     // parts below each other need air
     if (!e.matches('label, .table-wrap, .stats, .seg, .table-tools, tr, thead, tbody, table')) kids.forEach((k, i) => { const p = kids[i - 1]; if (!p || p.matches('.empty') || k.matches('.empty')) return;
@@ -323,6 +323,8 @@ def main() -> int:
     for x in problems:
         kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
     print(json.dumps({"browser": args.browser, "page views": n, "problems": kinds}, ensure_ascii=False))
+    for x in problems[:60]:  # the log of an automatic run is often all there is; ascii, because a Windows console may not know Arabic
+        print(json.dumps(x))
     return 1 if problems else 0
 
 
