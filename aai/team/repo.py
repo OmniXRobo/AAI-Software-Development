@@ -136,6 +136,28 @@ class TeamRepo:
                     remove(here)
             self.git(self.root, "worktree", "prune", check=False)
 
+    def snapshot(self, name: str, ref: str) -> Path:
+        """A folder of its own with the files of ``ref``, for a member who only reads. Nothing in it is ever committed."""
+        with self.lock:
+            here = self.trees / f"read-{name}"
+            if (here / ".git").exists():
+                return here
+            if here.exists():
+                remove(here)
+            self.git(self.root, "worktree", "prune")
+            here.parent.mkdir(parents=True, exist_ok=True)
+            self.git(self.root, "worktree", "add", "--detach", str(here), ref)
+            return here
+
+    def drop(self, name: str) -> None:
+        with self.lock:
+            here = self.trees / f"read-{name}"
+            if here.exists():
+                self.git(self.root, "worktree", "remove", "--force", str(here), check=False)
+                if here.exists():
+                    remove(here)
+            self.git(self.root, "worktree", "prune", check=False)
+
     # --- facts ------------------------------------------------------------------
     def dirty(self, cwd: Path) -> bool:
         return bool(self.out(cwd, "status", "--porcelain"))
@@ -168,6 +190,10 @@ class TeamRepo:
 
     def log(self, base: str, head: str, n: int = 100) -> list[dict[str, str]]:
         return self._log(f"{base}..{head}", "--no-merges", n=n)
+
+    def by(self, author: str, n: int = 100) -> list[dict[str, str]]:
+        """The commits of one member, on every branch."""
+        return self._log("--branches", "--no-merges", f"--author={author} <", n=n)
 
     def _log(self, *args: str, n: int) -> list[dict[str, str]]:
         p = self.git(self.root, "log", f"-n{n}", "--pretty=format:%H\x1f%an\x1f%aI\x1f%s", *args, check=False)
@@ -224,6 +250,15 @@ class TeamRepo:
             if p.is_file() and MARKER.search(p.read_text(encoding="utf-8", errors="replace")):
                 out.append(f)
         return out
+
+    def side(self, branch: str, n: int, path: str) -> str | None:
+        """One side of a conflicting file: 2 the branch, 3 what is brought in."""
+        p = self.git(self.open(branch), "show", f":{n}:{path}", check=False)
+        return p.stdout if p.returncode == 0 else None
+
+    def give_up(self, branch: str) -> None:
+        """Leave a merge that is in conflict: the branch is as it was before."""
+        self.git(self.open(branch), "merge", "--abort", check=False)
 
     def take(self, branch: str, path: str, text: str) -> None:
         """Settle one conflicting file with this content."""

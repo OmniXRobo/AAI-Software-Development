@@ -230,7 +230,7 @@ def development(members: list[dict[str, Any]], stories: list[dict[str, Any]], *,
             epic_stories.setdefault(g["epic"], []).extend(str(s.get("id")) for s in g["stories"])
     _drop_circles(out)
     dev_refs = [s.ref for s in out]
-    out += _after_development(members, out, epic_refs, epic_stories, dev_refs, known, stories)
+    out += after_development(members, epic_refs, epic_stories, dev_refs, known, stories)
     return out
 
 
@@ -262,9 +262,10 @@ def _dev(ref: str, title: str, epic: str, module: str, stories: list[dict[str, A
                 data={"slug": slug_, **({"item": item} if item else {})}, start_condition="The tasks it depends on are merged", done=done)
 
 
-def _after_development(members: list[dict[str, Any]], dev: list[Spec], epic_refs: dict[str, list[str]],
-                       epic_stories: dict[str, list[str]], dev_refs: list[str], known: set[str],
-                       stories: list[dict[str, Any]]) -> list[Spec]:
+def after_development(members: list[dict[str, Any]], epic_refs: dict[str, list[str]],
+                      epic_stories: dict[str, list[str]], dev_refs: list[str], known: set[str],
+                      stories: list[dict[str, Any]]) -> list[Spec]:
+    """Independent tests, automation, deployment, performance and guides, in this order of dependence."""
     out: list[Spec] = []
     design = ["test_design"] if "test_design" in known else []
     by_id = {str(s.get("id")): s for s in stories}

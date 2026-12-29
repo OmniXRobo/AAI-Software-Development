@@ -168,9 +168,9 @@ def clean_members(db: Database, members: list[dict[str, Any]]) -> list[dict[str,
         codes.add(code)
         out.append({"code": code, "name": (str(m.get("name") or "").strip() or code)[:80], "role": role["key"],
                     "specialization": (str(m.get("specialization") or "").strip() or role["specializations"][0])[:120],
-                    "skills": _texts(m.get("skills")) or list(role["skills"]),
+                    "skills": texts(m.get("skills")) or list(role["skills"]),
                     "responsibilities": (str(m.get("responsibilities") or "").strip() or role["responsibilities"])[:2000],
-                    "modules": _texts(m.get("modules"))})
+                    "modules": texts(m.get("modules"))})
     return out
 
 
@@ -181,7 +181,7 @@ def missing_roles(db: Database, members: list[dict[str, Any]]) -> list[str]:
     return [f"A team needs at least one {ROLES[b]['name']}." for b in ("business_analyst", "developer") if b not in bases]
 
 
-def _texts(value: Any) -> list[str]:
+def texts(value: Any) -> list[str]:
     if isinstance(value, str):
         value = re.split(r"[,\n]", value)
     return [str(v).strip()[:120] for v in value if str(v).strip()][:30] if isinstance(value, list) else []

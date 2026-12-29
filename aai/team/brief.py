@@ -9,7 +9,8 @@ from typing import Any, Callable
 
 from .. import kits, starters
 from ..pipeline import criteria as criteria_mod
-from ..pipeline import recovery
+from ..pipeline import recovery, template_text
+from ..pipeline.artifacts import ARTIFACTS, cross_check, design_problems, validate
 from ..pipeline.engine import TEMPLATES, _Ctx
 from . import plan
 
@@ -117,7 +118,9 @@ def instructions(task: dict[str, Any], member: dict[str, Any], role: dict[str, A
                                                  verify_text=verify, technology_label=label))
         return head + "\n" + text
     if k in ("document", "devops", "performance"):
-        return (head + "\n" + TOPICS[data["topic"]].format(technology=label, verify=verify) + f"\n\nSave the document with"
+        what = TOPICS[data["topic"]].format(technology=label, verify=verify) if data["topic"] in TOPICS else (
+            f"{task['description']}\n\n{_acceptance(task)}\nRead the documents under docs/ and the code you need.")
+        return (head + "\n" + what + f"\n\nSave the document with"
                 f" team_document (it is saved as {data['document']}). Write long documents section by section with mode 'append'."
                 + (f"\n\nPROJECT REQUEST:\n{request[:3000]}" if data["topic"] in ("rules", "design_system") else ""))
     if k == "interface":
@@ -219,3 +222,47 @@ def context(ws: Path, decisions: list[dict[str, Any]], messages: list[dict[str, 
 
 def story_lines(ws: Path) -> list[str]:
     return [f"{s['id']} {line}" for s in stories(ws) for line in criteria_mod.lines(s, 120)]
+
+
+def document_problem(kind: str, ws: Path) -> str | None:
+    """Is the document there and complete? The same rules as in a delivery with a single agent."""
+    path = ws / ARTIFACTS[kind]
+    if not path.is_file():
+        return f"{ARTIFACTS[kind]} was not saved. Save it with save_artifact kind '{kind}'."
+    text = path.read_text(encoding="utf-8", errors="replace")
+    found = validate(kind, text) or template_text.problems(kind, text)
+    if not found and kind == "user_stories":
+        for s in json.loads(text):
+            found += [f"{s['id']}: {p}" for p in criteria_mod.detail_problems(s)] if criteria_mod.detailed(s) else []
+    if not found and kind == "test_cases":
+        found = cross_check(json.loads(text), stories(ws))
+    if not found and kind == "ui_ux_design":
+        found = design_problems(ws / "docs/aai")
+    return f"{ARTIFACTS[kind]}: " + "; ".join(found[:12]) if found else None
+
+
+def settle(path: str, ours: str | None, theirs: str | None) -> str | None:
+    """Conflicts AAI can settle itself without a loss: lists of its own documents, where both sides added entries."""
+    if path not in APP_DOCS or ours is None or theirs is None:
+        return None
+    if path == PLAN_FILE:
+        return theirs
+    try:
+        a, b = json.loads(ours), json.loads(theirs)
+    except ValueError:
+        return None
+    if isinstance(a, list) and isinstance(b, list):
+        known = {json.dumps(x, sort_keys=True) for x in b}
+        ids = {str(x.get("id")) for x in b if isinstance(x, dict) and x.get("id")}
+        new = [x for x in a if json.dumps(x, sort_keys=True) not in known]
+        if any(isinstance(x, dict) and str(x.get("id")) in ids for x in new):
+            return None  # both changed the same entry
+        return json.dumps(b + new, indent=2, ensure_ascii=False) + "\n"
+    lists = ("pages", "users")
+    if isinstance(a, dict) and isinstance(b, dict) and {k: v for k, v in a.items() if k not in lists} == {
+            k: v for k, v in b.items() if k not in lists}:
+        merged = dict(b)
+        for k in lists:
+            merged[k] = list(b.get(k) or []) + [x for x in a.get(k) or [] if x not in (b.get(k) or [])]
+        return json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+    return None

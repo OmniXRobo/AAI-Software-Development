@@ -29,6 +29,8 @@ from .integrations import messaging as messaging_adapter
 from .integrations import tfs as tfs_adapter
 from .operations import registry as ops_registry
 from .support import agent_tools as support_tools
+from .team import tools as team_tools
+from .team.engine import TeamEngine
 from .integrations.connections import ConnectionStore
 from .knowledge.engine import KnowledgeEngine
 from .llm.benchmark import BenchmarkEngine
@@ -47,7 +49,7 @@ from .patches.manager import PatchManager
 from .pipeline.engine import PipelineEngine
 from .pipeline.requirements_package import RequirementsPackages
 from .quality import defects as defects_mod
-from .quality.security import SecurityScanner
+from .quality.security import SecurityScanner, builtin_scan
 from .reports.engine import ReportEngine
 from .security.audit import AuditLog
 from .security.auth import UserStore
@@ -103,6 +105,7 @@ class Factory:
         artifacts_mod.register(self.registry)
         defects_mod.register(self.registry)
         graph_mod.register(self.registry)
+        team_tools.register(self.registry)
         self.connections = ConnectionStore(self.db, self.secrets, self.audit)
         self.connections.testers["tfs"] = tfs_adapter.tester
         self.connections.testers["web_app"] = self._test_web_app
@@ -162,6 +165,9 @@ class Factory:
         self.orchestrator.services["graph"] = self.graph
         self.git = GitService(workspace_of=self.orchestrator.workspace, approvals=self.approvals, audit=self.audit,
                               busy=self.orchestrator.busy_task)
+        self.teams = TeamEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals, audit=self.audit, git=self.git,
+                                defects=self.defects, notifier=self.notifier, pipelines=self.pipelines, security_scan=builtin_scan,
+                                workers=lambda: settings.get("workers.count", 2))
         self.identities = IdentityStore(self.db, self.catalog, self.audit)
         self.blockers = BlockerEngine(self.db, orchestrator=self.orchestrator, audit=self.audit,
                                       notifier=self.notifier, identities=self.identities,
