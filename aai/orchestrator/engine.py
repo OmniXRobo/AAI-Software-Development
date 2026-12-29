@@ -30,6 +30,7 @@ from typing import Any, Iterator
 from ..agents.catalog import AgentCatalog
 from ..agents.contracts import gave_up, missing_deliverable
 from ..approvals.engine import ApprovalEngine, artifact_hash
+from ..harness import design_master
 from ..harness.action_log import ActionLog
 from ..harness.loop import AgentRunner
 from ..harness.build_recovery import reset_for_retry
@@ -616,6 +617,11 @@ class Orchestrator:
             self.db.execute("UPDATE tasks SET status='paused', worker=NULL, error=?, attempts=MAX(attempts-1, 0)"
                             " WHERE id=?", (result.error[:2000], tid))
             hooks.emit("model_unavailable", {"step": result.steps, "error": result.error[:1000]})
+            return "paused"
+        if result.status == "paused" and result.error.startswith(design_master.WAITS) and hooks.control() != "cancel" and not self._lost(tid, hooks.worker):
+            # The person decides about the first screen in the design studio (pipeline/design_approval.py); not a used attempt.
+            self.db.execute("UPDATE tasks SET status='paused', worker=NULL, error=?, attempts=MAX(attempts-1, 0) WHERE id=?", (result.error[:2000], tid))
+            hooks.emit("design_master", {"screen": result.error.partition(": ")[2]})
             return "paused"
         if result.status in ("paused", "cancelled"):
             return self._stopped(tid, result.status, hooks, result.steps)

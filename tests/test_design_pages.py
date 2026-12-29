@@ -48,7 +48,7 @@ class LocalModel:
         if "Split the request into single changes" in system:
             return json.dumps({"changes": self.changes})
         assert system.startswith("Translate short texts"), system[:200]  # no call for a single screen
-        return json.dumps({"translations": {t: translate(t) for t in json.loads(re.search(r"\[.*\]", user, re.S)[0]) if t not in self.silent}}, ensure_ascii=False)
+        return json.dumps({"translations": {n: translate(t) for n, t in json.loads(re.search(r"\{.*\}", user, re.S)[0]).items() if t not in self.silent}}, ensure_ascii=False)
 
 
 @pytest.fixture
@@ -214,12 +214,14 @@ def test_the_studio_shows_a_screen_once_and_switches_the_language(module, browse
         assert "only in English" in pg.inner_text(BY("studio-done")) and "dr_" not in pg.inner_text(BY("studio-request"))
         pg.click(BY("studio-language") + " button[lang=ar]")
         inside.locator("html[lang=ar][dir=rtl]").wait_for()
+        pg.wait_for_load_state("networkidle")  # the preview listens from then on
         inside.locator(BY("nav-screen-2")).click()  # the Arabic menu leads to Arabic pages
         inside.locator("html[lang=ar] " + BY("screen-2-depot")).wait_for()
         assert pg.get_attribute('.gallery button[data-screen="screen-2"]', "aria-pressed") == "true"
         inside.locator(BY("screen-2-language")).click()
         inside.locator("html[lang=en][dir=ltr] " + BY("screen-2-depot")).wait_for()
         assert pg.get_attribute(BY("studio-language") + " button[lang=en]", "aria-pressed") == "true"
+        pg.wait_for_load_state("networkidle")
         inside.locator(BY("nav-screen-3")).click()
         inside.locator("html[lang=en] " + BY("screen-3-language")).wait_for()
     finally:
