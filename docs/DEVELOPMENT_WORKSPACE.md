@@ -97,12 +97,12 @@ F5 goes on, F10 goes to the next line, F11 goes into the call and Shift+F11 out 
 | Language | Compile and test | Debugger |
 |---|---|---|
 | Java | Maven or Gradle | `jdb`, part of every JDK |
-| .NET | `dotnet build`, `dotnet test` | netcoredbg, from github.com/Samsung/netcoredbg |
-| PHP | `php -l`, PHPUnit | Xdebug, from xdebug.org, for exactly your version of PHP |
+| .NET | `dotnet build`, `dotnet test` | netcoredbg 3.2.0, comes with AAI for Windows |
+| PHP | `php -l`, PHPUnit | Xdebug 3.5.3, comes with AAI for Windows and PHP 8.0 to 8.5 (64-bit) |
 | Python | `compileall`, pytest | part of AAI |
 
-netcoredbg and Xdebug belong in `development_tools\debuggers` of the AAI folder: the unpacked folder `netcoredbg`, and the file `php_xdebug-….dll`. AAI finds them there and
-changes no setting of PHP. When one is missing, the page says which one; compiling, testing and starting work without it.
+Both work without internet and change no setting of PHP or .NET. The upgrade puts them into `development_tools\debuggers` of the AAI folder, and a newer version can be put there by hand:
+the unpacked folder `netcoredbg`, or the file `php_xdebug-….dll`. When no debugger fits, the page says which one is missing; compiling, testing and starting work without it.
 The application may be in a folder of the project, such as `backend`.
 
 Everything runs in a copy of the saved files, so it works while an agent is busy and leaves nothing behind. The commands

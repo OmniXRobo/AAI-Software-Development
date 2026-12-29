@@ -170,6 +170,7 @@ def apply(root: Path) -> int:
         say(f"3. This upgrade is already installed: it is patch {max(int(r['version']) for r in mine):03d} in this PC's"
             " patch history. The code version (prereq_gate patch-...) is shown in step 7.")
         cpp_runtime(root)
+        debuggers(root)
         runtime_report(root)
         return 0 if start_aai(root, TARGET) else 1
     last = max((int(r["version"]) for r in applied), default=0)
@@ -195,6 +196,7 @@ def apply(root: Path) -> int:
     shutil.copy2(HERE / "RUNTIME_MANAGER.cmd", rm)
     say("6. RUNTIME_MANAGER.cmd updated")
     cpp_runtime(root)
+    debuggers(root)
     runtime_report(root)
     if not start_aai(root, TARGET):
         raise Stop("The upgrade is installed, but AAI did not start. Try START_AAI.cmd, or go back with ROLLBACK_PATCH.cmd.")
@@ -224,6 +226,23 @@ def check_database(root: Path) -> None:
         raise Stop(f"The database {db} is damaged ({found}). Nothing was changed. Restore a backup with RESTORE_AAI.cmd,"
                    " then run this again.")
     say(f"   Database checked: sound, {projects} project(s), {pipelines} pipeline(s)")
+
+
+def debuggers(root: Path) -> None:
+    """The debuggers for .NET and PHP go into development_tools/debuggers, where AAI looks for them. Nothing else uses them."""
+    src = HERE / "debuggers"
+    if not src.is_dir():
+        return
+    dest = Path(os.environ.get("AAI_TOOLS_DIR") or root / "development_tools") / "debuggers"
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for f in sorted(src.iterdir()):
+            to = dest / f.name
+            if not to.is_file() or sha(to) != sha(f):
+                shutil.copy2(f, to)
+        say(f"6c. Debuggers for .NET and PHP: {dest}")
+    except OSError as e:
+        say(f"6c. Debuggers for .NET and PHP: not copied ({e}). Everything else works.")
 
 
 def cpp_runtime(root: Path) -> None:

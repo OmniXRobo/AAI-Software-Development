@@ -131,12 +131,38 @@ def test_applications_in_a_folder_of_the_project(jobs):  # noqa: F811
     assert commands_for_tests(ws, [])[1] == ["php", "backend/vendor/bin/phpunit", "-c", "backend/phpunit.xml"]
 
 
+@pytest.fixture
+def real(tmp_path, monkeypatch):
+    monkeypatch.setenv("AAI_TOOLS_DIR", str(tmp_path / "tools"))
+    if debuggers.netcoredbg() is None:
+        pytest.skip("needs netcoredbg")
+
+
 @needs_sdk
-@pytest.mark.skipif(debuggers.netcoredbg() is None, reason="needs netcoredbg")
-def test_with_the_real_debugger(jobs):  # noqa: F811
+def test_with_the_real_debugger(jobs, real):  # noqa: F811
     app(jobs.ws)
-    job = jobs.get(jobs.start(1, "debug_app", actor="a", breakpoints=[{"file": "backend/App/Program.cs", "line": 7}])["id"])
-    v = until(job, paused(7), 90)
-    assert {x["name"]: x["value"] for x in v["stopped"]["variables"]}["add"] == "7"
+    file = "backend/App/Program.cs"
+    job = jobs.get(jobs.start(1, "debug_app", actor="a", breakpoints=[{"file": file, "line": 7}])["id"])
+    v = until(job, paused(7), 120)
+    values = {x["name"]: x["value"] for x in v["stopped"]["variables"]}
+    assert values["add"] == "7" and values["sum"] == "5" and values["this.Price"] == "5"
+    assert [(f["file"], f["line"]) for f in v["stopped"]["stack"] if f["ours"]] == [(file, 7), (file, 15)]
+    job.act("eval", text="sum * 2 + add")
+    assert until(job, lambda v: v["values"])["values"][0]["value"] == "17"
+    job.act("next")
+    assert {x["name"]: x["value"] for x in until(job, paused(8))["stopped"]["variables"]}["sum"] == "12"
     job.act("continue")
-    assert until(job, ended)["status"] == "succeeded"
+    v = until(job, ended)
+    assert v["status"] == "succeeded" and "total 12" in v["output"]
+
+
+def test_the_debuggers_that_come_with_aai(tmp_path, monkeypatch):
+    monkeypatch.setenv("AAI_TOOLS_DIR", str(tmp_path))
+    names = {p.name for p in debuggers.CARRIED.iterdir()}
+    assert {"netcoredbg-3.2.0-1092-win64.zip", "netcoredbg-LICENSE.txt", "Xdebug-LICENSE.txt"} <= names
+    for version in ("8.0", "8.1", "8.2", "8.3", "8.4", "8.5"):
+        for threads in ("ts", "nts"):
+            assert any(n.startswith(f"php_xdebug-3.5.3-{version}-{threads}-vs") for n in names)
+    if sys.platform == "win32":
+        assert debuggers.netcoredbg() == next(tmp_path.glob("debuggers/netcoredbg-*-win64/netcoredbg/netcoredbg.exe"))
+        assert debuggers.xdebug_file({"version": "8.4", "threads": "nts", "bits": "64"}).name.startswith("php_xdebug-3.5.3-8.4-nts")

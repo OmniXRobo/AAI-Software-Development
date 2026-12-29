@@ -23,6 +23,7 @@ from aai.patches.manager import ALLOWED_ROOTS, build_patch  # noqa: E402
 from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E402
 
 RELEASE = "ce72234"
+DEBUGGERS = "aai/workspace/debugger_files/"  # once in the package, not in every patch number
 COMPONENTS = [
     {"type": "feature", "description": "Development Workspace: code editor with formatting, an assistant that proposes and applies code changes, debugging for PHP and .NET, projects in subfolders"},
     {"type": "feature", "description": "Every page aligned; pasted prompts, task results and documents shown with headings, lists, tables and code"},
@@ -57,7 +58,7 @@ def main() -> int:
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")
     changed = [ln.split("\t")[:2] for ln in git("diff", "--no-renames", "--name-status", RELEASE, "HEAD").splitlines()]
-    inside = [(s, f) for s, f in changed if f.startswith(ALLOWED_ROOTS) and not f.startswith("docs/verification/")]
+    inside = [(s, f) for s, f in changed if f.startswith(ALLOWED_ROOTS) and not f.startswith(("docs/verification/", DEBUGGERS))]
     files, gone = [f for s, f in inside if s != "D"], [f for s, f in inside if s == "D"]
 
     name = f"AAI_V{__version__}_Upgrade_Installer"
@@ -71,6 +72,7 @@ def main() -> int:
         shutil.copy2(HERE / f, stage / f)
     bundle_vc_runtime(stage / "vcruntime", "3.12", "win_amd64", args.out)
     shutil.rmtree(args.out / "vcruntime")
+    shutil.copytree(ROOT / DEBUGGERS, stage / "debuggers")
     for n in range(1, args.numbers + 1):
         build_patch(n, ROOT, files, stage / "patches" / f"{n:03d}", title=f"AAI Software Factory {__version__}: engineering upgrade",
                     components=COMPONENTS, requires={"min_version": "1.0.26", "max_version": __version__},
