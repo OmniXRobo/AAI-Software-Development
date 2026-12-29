@@ -4,7 +4,7 @@
 
 * The assistant that changes code was tested with a scripted model, not with a real local model. How good its changes are depends on the model. A change that does not fit the file is refused, and nothing is written without your yes.
 * Before a proposal is shown, AAI compiles a copy of the project. The assistant does not run the tests; use **Run all tests** after you accept.
-* .NET debugging needs netcoredbg, and PHP debugging needs Xdebug. Neither is part of AAI, because AAI downloads nothing. DEVELOPMENT_WORKSPACE.md says where they belong. PHP was tested with Xdebug on Linux. .NET was tested with a stand-in that speaks the same protocol, not yet with netcoredbg.
+* The debuggers for .NET (netcoredbg 3.2.0) and PHP (Xdebug 3.5.3, PHP 8.0 to 8.5, 64-bit) come with AAI for Windows. On Linux they must be installed. The debugger of .NET does not see values of optimised (Release) code, so AAI builds Debug for it.
 * **Format** knows HTML, CSS, JavaScript, TypeScript, JSON, XML, Java, PHP and C#. Python, SQL, Visual Basic and templates that mix two languages (Blade, Razor, JSP) are not formatted.
 * Debugging Node.js applications is not possible. The new parts were not yet run on Windows.
 

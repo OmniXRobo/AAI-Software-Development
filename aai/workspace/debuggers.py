@@ -3,9 +3,9 @@
 * .NET: netcoredbg (MIT licence), a program that speaks the Debug Adapter Protocol.
 * PHP: Xdebug (Xdebug licence), an extension that must fit the version of PHP.
 
-They are looked for in ``development_tools/debuggers``, on the PATH, and, for PHP, in PHP itself. Files that come with AAI
-(``aai/workspace/debugger_files``) are unpacked into ``development_tools/debuggers`` when they are needed first. Nothing is
-downloaded."""
+Both come with AAI: the installer brings them in ``debugger_files`` beside this file, the upgrade puts them into
+``development_tools/debuggers``. netcoredbg is unpacked there when it is needed first. Newer ones can be put there by hand; a
+netcoredbg on the PATH and the Xdebug of PHP itself are used too. Nothing is downloaded."""
 
 from __future__ import annotations
 
@@ -34,12 +34,11 @@ def folder() -> Path:
 
 def netcoredbg() -> Path | None:
     name = "netcoredbg.exe" if os.name == "nt" else "netcoredbg"
-    for base in (folder(),):
-        if base.is_dir():
-            found = sorted(p for p in base.glob(f"netcoredbg*/**/{name}") if p.is_file())
-            if found:
-                return found[-1]
-    carried = sorted(CARRIED.glob("netcoredbg-*-win64.zip")) if os.name == "nt" else []
+    found = sorted(p for p in folder().glob(f"netcoredbg*/**/{name}") if p.is_file() and ".part" not in str(p)) if folder().is_dir() else []
+    by_hand = [p for p in found if not re.fullmatch(r"netcoredbg-.*-win64", p.relative_to(folder()).parts[0])]
+    if by_hand:
+        return by_hand[-1]
+    carried = sorted((z for base in (CARRIED, folder()) for z in base.glob("netcoredbg-*-win64.zip")), key=lambda z: z.name) if os.name == "nt" else []
     if carried:
         with _lock:
             place = folder() / carried[-1].stem

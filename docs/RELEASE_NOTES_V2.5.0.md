@@ -17,13 +17,15 @@ The Development Workspace becomes a place to edit, compile and debug code by han
 ## Compile and debug
 
 * PHP applications and tests stop at a line and show their values, with Xdebug.
-* .NET applications and tests do the same with netcoredbg. If a debugger is missing, the page says which one and where it belongs.
+* .NET applications and tests do the same with netcoredbg.
+* Both debuggers come with the upgrade for Windows. Nothing has to be downloaded or set up.
+* .NET projects build without internet again on a computer whose NuGet has never been online: NuGet asked the internet for known faults, and the build failed.
 * Compile, test and debug work for applications in a folder of the project, such as the `backend` folder of applications that AAI generated. Before, AAI took those for Python.
 * One .NET test file can be run alone.
 
 ## What was tested
 
-Compile and test ran with generated Java, .NET and PHP applications; stopping at a line ran with the Java and PHP ones. The editor and the assistant were tested in Chromium with a scripted model. All of this ran on Linux. **Not tested yet: Windows, a real local model for the code changes, and netcoredbg itself** (a stand-in with the same protocol was used).
+Compile and test ran with generated Java, .NET and PHP applications; stopping at a line ran with all three, with the real debuggers. The editor and the assistant were tested in Chromium with a scripted model. All of this ran on Linux. **Not tested yet: a real local model for the code changes, and the workspace on your Windows PC.**
 
 ## Upgrade
 
