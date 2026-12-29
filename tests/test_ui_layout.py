@@ -31,7 +31,7 @@ def test_a_pasted_prompt_is_formatted_folded_and_can_be_copied(app, page):  # no
     page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=app[1])
     page.click(BY("project-about-copy"))
     page.wait_for_selector(".toasts >> text=copied")
-    assert page.evaluate("navigator.clipboard.readText()") == ui.PROMPT
+    assert page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n") == ui.PROMPT  # the clipboard of Windows has its own line ends
 
 
 def test_html_and_bad_links_in_a_prompt_stay_text(page):  # noqa: F811
