@@ -15,7 +15,7 @@ PARTS = ("data_model", "workflow")  # what a blueprint is composed of
 # Who approves: the same people as for the pipeline stages with this content (aai/security/rbac.py).
 APPROVAL_STAGE = {"data_model": "database_design", "workflow": "business_rules", "blueprint": "architecture"}
 STEPS = {"draft": ("approved", "rejected"), "rejected": ("draft",), "approved": ("retired",)}
-MAX_SIZE = 1_000_000
+MAX_SIZE = 20_000_000  # a blueprint holds every story and acceptance criterion: 5,000 of them are 2 MB
 
 
 class ModelStore:

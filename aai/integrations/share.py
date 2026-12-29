@@ -39,7 +39,7 @@ from .gateway import SECRET_FILES
 
 API = "https://api.github.com"
 INTERVALS = (5, 10, 30, 60)  # minutes
-MAX_TEXT, MAX_IMAGE = 1_000_000, 2_000_000  # bytes of one file
+MAX_TEXT, MAX_IMAGE = 8_000_000, 2_000_000  # bytes of one file
 MAX_FILES, MAX_BYTES = 6000, 80_000_000  # of the project folder
 MAX_EVENTS, MAX_VALUE = 600, 6000  # events of one task; characters of one value in them
 CHUNK_FILES, CHUNK_BYTES = 200, 1_500_000  # text files that travel in one request
@@ -48,6 +48,7 @@ IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
 DATA_FILES = {".csv", ".tsv", ".xlsx", ".xls", ".xlsm", ".docx", ".doc", ".pdf", ".pptx", ".db", ".sqlite", ".sqlite3", ".mdb", ".accdb", ".bak", ".dump",
               ".mbtiles", ".geojson", ".parquet"}
 SKIP_DIRS = {".git", "node_modules", "bin", "obj", "target", "build", "dist", "__pycache__", ".venv", "venv", "vendor", ".idea", ".vs"}
+PROFILE = re.compile(r"\b[A-Za-z]:(?:\\+|/)Users(?:\\+|/)[^\\/\"'<>|:*?\r\n]{1,64}", re.I)  # another person's folder in the output of a tool, also inside JSON
 REPOSITORY = re.compile(r"^(?:https://github\.com/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
 KEY = re.compile(r"^(github_pat_|ghp_)[A-Za-z0-9_]{20,255}$")
 ROOT_README = """# Projects shared by AAI
@@ -114,7 +115,7 @@ class ProjectCopy:
             text = self.secrets.sub(REDACTED, text)
         for place, name in self.places:  # the path tells the Windows account name
             text = text.replace(place, name).replace(place.replace("\\", "/"), name).replace(place.replace("\\", "\\\\"), name)
-        return redact_text(text)
+        return redact_text(PROFILE.sub("<HOME>", text))
 
     def _value(self, v: Any, limit: int | None = None) -> Any:
         """Names of fields decide too ("password": ...), so stored JSON is opened first."""

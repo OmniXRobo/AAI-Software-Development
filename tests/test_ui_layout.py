@@ -64,7 +64,7 @@ def test_the_main_pages_are_aligned(app, browser, width, lang):  # noqa: F811
     pg = ctx.new_page()
     sign_in(pg, app[1], "admin")
     found = []
-    for key in ("dashboard", "projects/1", "pipeline", "approvals", "requirements", "blueprint", "flows", "agents", "standup", "reports", "settings", "users"):
+    for key in ("dashboard", "projects/1", "projects/new", "team", "team-setup/1", "pipeline", "approvals", "requirements", "blueprint", "flows", "agents", "standup", "reports", "settings", "users"):
         show(pg, key)
         found += [f"{key}: {x}" for x in pg.evaluate(ui.ALIGNMENT)]
         if pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):

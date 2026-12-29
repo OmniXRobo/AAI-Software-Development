@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..agents.contracts import DELIVERY
 from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..pipeline import criteria
@@ -22,7 +23,7 @@ ATTEMPTS = 3
 
 
 def applies(agent: Any, task: dict[str, Any]) -> bool:
-    return (agent.id == "business_requirements" and str(task.get("created_by", "")).startswith("pipeline:")
+    return (agent.id == "business_requirements" and str(task.get("created_by", "")).startswith(DELIVERY)
             and "save_artifact kind 'user_stories'" in str(task.get("instructions", "")))
 
 

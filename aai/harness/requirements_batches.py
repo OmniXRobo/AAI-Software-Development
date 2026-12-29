@@ -14,6 +14,7 @@ import json
 import re
 from typing import Any, Callable
 
+from ..agents.contracts import DELIVERY
 from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..pipeline import template_text
@@ -103,7 +104,7 @@ def mode(agent: Any, task: dict[str, Any], workspace: Any) -> str:
     if agent.id != "business_requirements":
         return ""
     text = str(task.get("instructions", ""))
-    if str(task.get("created_by", "")).startswith("pipeline:"):
+    if str(task.get("created_by", "")).startswith(DELIVERY):
         if "save_artifact kind 'user_stories'" in text:
             f = workspace / ARTIFACTS["requirements"]
             return "user_stories" if f.is_file() and epics(f.read_text(encoding="utf-8")) else ""

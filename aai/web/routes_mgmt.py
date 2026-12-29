@@ -252,13 +252,16 @@ def register_quality(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_
         f.access.check(ctx.user, "defects", d)
         if body.status == "verified" and not ({"qa_engineer", "qa_lead", "administrator"} & set(ctx.user.roles)):
             raise PermissionError("Only QA engineers and QA leads confirm that a fix works.")
-        return f.defects.set_status(did, body.status, ctx.user.username, body.note)
+        return f.teams.person_defect(did, body.status, body.note, ctx.user)
 
     @app.post("/api/defects/{did}/fix")
     def defect_fix(did: int, ctx: Any = Depends(need("task.create"))) -> dict[str, Any]:
         d = f.defects.get(did)
         check_project(ctx, d["project_id"])
         f.access.check(ctx.user, "defects", d)
+        team = f.teams.of_project(d["project_id"])
+        if team and team["status"] in ("starting", "running", "paused"):
+            raise ValueError("The project manager of the AI team gives every open defect to a developer. No other task is needed.")
         return f.defects.create_fix_task(did, ctx.user.username)
 
     # --- testing, performance and deployments (evidence already recorded by tasks and pipelines) ----

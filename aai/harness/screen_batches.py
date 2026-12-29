@@ -19,6 +19,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable
 
+from ..agents.contracts import DELIVERY
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..pipeline import criteria
 from ..pipeline.artifacts import ARTIFACTS, MOCKUP_NAME, design_problems, quality_checks, validate
@@ -64,7 +65,7 @@ def _stories(ws: Path) -> list[dict[str, Any]]:
 
 
 def applies(agent: Any, task: dict[str, Any], workspace: Path) -> bool:
-    return (agent.id == "ui_ux_design" and str(task.get("created_by", "")).startswith("pipeline:")
+    return (agent.id == "ui_ux_design" and str(task.get("created_by", "")).startswith(DELIVERY)
             and "save_artifact kind 'ui_ux_design'" in str(task.get("instructions", "")) and bool(_stories(workspace)))
 
 

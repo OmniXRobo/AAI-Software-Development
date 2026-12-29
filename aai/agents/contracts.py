@@ -29,6 +29,10 @@ GROUPS: dict[str, str] = {
 # Limits of delegation; settings "harness.delegation" can change them.
 DELEGATION = {"max_depth": 3, "max_children": 25, "max_total": 60}
 
+# The creator of a task that belongs to a delivery: the pipeline, or an AI team. They give the exact instructions that the
+# work in saved batches needs, and check the document of the task themselves.
+DELIVERY = ("pipeline:", "team:")
+
 # How a task of the agent ends: what must exist before it counts as succeeded.
 DELIVERABLES = {
     "file": "A file saved by this task, or a recorded decision why none is needed",

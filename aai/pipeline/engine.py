@@ -183,6 +183,8 @@ def _default_verify(option_id: str) -> list[list[str]]:
     return next((o["verify"] for o in TECH_OPTIONS if o["id"] == option_id), [])
 
 
+TEAM_WORKS = "An AI team works on this project. Add a task on the team's board. A single agent can go on after the team is cancelled or has handed the finished project over."
+
 _RULES = ("Work only from the files in the workspace and the information in this task. Mark anything you"
           " assume as ASSUMPTION. Never invent data, results or test outcomes.")
 
@@ -390,13 +392,16 @@ class PipelineEngine(FullAuto, Generation):
             raise PipelineError(f"Unknown pipeline template '{template}'")
         if not request.strip():
             raise PipelineError("The request is empty")
-        self.orch.project(project_id)
+        if self.orch.project(project_id)["execution_mode"] == "team":
+            raise PipelineError(TEAM_WORKS)
         active = self.db.one("SELECT id FROM pipelines WHERE project_id=? AND status NOT IN ('completed','cancelled')",
                              (project_id,))
         if active:
             raise PipelineError(f"Project already has an active pipeline (#{active['id']}). Use a change request.")
+        title = title or request.strip().split("\n")[0][:120]
+        request = request.strip() + self.orch.facts(project_id)
         opts = options or {}
-        context = {"request": request.strip(), "options": opts, "tfs": {"user_stories": {}, "test_cases": {}},
+        context = {"request": request, "options": opts, "tfs": {"user_stories": {}, "test_cases": {}},
                    "deployments": {}, "change_requests": [], "fix_notes": [], "fix_cycles": 0, "history": []}
         marker = Path(self.orch.workspace(project_id)) / "docs/aai/requirements/loaded.json"
         if marker.is_file():  # requirements a person loaded before this delivery was started; used once
@@ -406,7 +411,7 @@ class PipelineEngine(FullAuto, Generation):
         with self.db.transaction() as tx:  # the runner must never see a delivery with only some of its stages
             cur = tx.execute("INSERT INTO pipelines (project_id, template, title, request, status, context, created_by,"
                              " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                             (project_id, template, title or request.strip().split("\n")[0][:120], request.strip(),
+                             (project_id, template, title, request,
                               "running", dumps(context), created_by, now, now))
             pid = int(cur.lastrowid)
             for i, st in enumerate(TEMPLATES[template]):
@@ -626,6 +631,7 @@ class PipelineEngine(FullAuto, Generation):
             self._revive_retried()
         except Exception:  # noqa: BLE001 - never stop the loop
             traceback.print_exc()
+        self._old_limits()
         for r in self.db.query("SELECT DISTINCT p.id FROM pipelines p WHERE p.status IN ('running','waiting')"
                                " OR (p.status='needs_attention' AND EXISTS (SELECT 1 FROM pipeline_stages s"
                                " JOIN tasks t ON s.task_id=t.id WHERE s.pipeline_id=p.id AND s.key IN ('test_design','ui_ux','development')"
@@ -865,7 +871,7 @@ class PipelineEngine(FullAuto, Generation):
             return (f"The development plan {ARTIFACTS['dev_plan']} has {len(plan)} item(s); the user stories have"
                     f" {need} epics, so plan at least one item per epic (module or screen) and build them all.")
         open_items = [f"{i.get('id')} {i.get('title')}" for i in plan
-                      if isinstance(i, dict) and i.get("status") != "done"]
+                      if isinstance(i, dict) and i.get("status") not in ("done", "later")]
         if open_items:
             return (f"{len(open_items)} plan item(s) are not done: {'; '.join(open_items[:8])}. Build them (and mark"
                     " them done in the plan) before finishing.")
@@ -1149,7 +1155,7 @@ class PipelineEngine(FullAuto, Generation):
                              " what fails, then call finish.")
                 else:
                     # Not "every item is done" when some are blocked (found on the intranet PC, #27).
-                    left = [f"{i.get('id')} ({i.get('status')})" for i in self._plan_items(p) if i.get("status") != "done"]
+                    left = [f"{i.get('id')} ({i.get('status')})" for i in self._plan_items(p) if i.get("status") not in ("done", "later")]
                     text += ("\n\nTHIS TASK: these plan items are not done: " + ", ".join(left[:12]) + ". Build them,"
                              " mark each one done in docs/aai/dev_plan.json, make the whole test suite pass, then call"
                              " finish.")
@@ -1319,7 +1325,7 @@ class PipelineEngine(FullAuto, Generation):
                                    " accept the claim: " + "; ".join(f["message"] for f in bad)[:400])
                     p["context"]["false_claims"] = p["context"].get("false_claims", 0) + 1
                     self._save_ctx(p["id"], p["context"])
-            open_items = [i for i in self._plan_items(p) if i.get("status") != "done"]
+            open_items = [i for i in self._plan_items(p) if i.get("status") not in ("done", "later")]
             finished = task["status"] == "succeeded" and not open_items and self._plan_problem(p) is None
             focus = ev.get("focus")
             moved_on = False
@@ -2700,6 +2706,8 @@ class PipelineEngine(FullAuto, Generation):
         p = self.get(pid)
         if p["status"] == "cancelled":
             raise PipelineError("The pipeline is cancelled")
+        if self.orch.project(p["project_id"])["execution_mode"] == "team":
+            raise PipelineError(TEAM_WORKS)
         dev = next(s for s in p["stages"] if s["key"] == "development")
         if dev["status"] != "succeeded" and p["status"] != "completed":
             raise PipelineError("Change requests start once the first version is built. Until then, edit the"

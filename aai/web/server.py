@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from .. import PRODUCT_NAME, __version__
 from ..agents.catalog import IMPLEMENTED_ADAPTERS
 from ..app import Factory
+from ..pipeline.engine import TEAM_WORKS
 from ..approvals.autopilot import MODE as AUTOPILOT, AutopilotError
 from ..approvals.engine import ApprovalError
 from ..backup import create_backup, list_backups, verify_backup
@@ -69,6 +70,10 @@ class PasswordIn(BaseModel):
     new_password: str
 
 
+# A mock-up is a page an agent wrote: it is shown without scripts, addresses or forms.
+PREVIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; sandbox"
+
+
 class ProjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = ""
@@ -77,6 +82,7 @@ class ProjectIn(BaseModel):
     automation_mode: str | None = None
     source_path: str | None = None
     department: str | None = Field(None, max_length=120)
+    profile: dict[str, str] = Field({}, max_length=20)  # type, business domain, complexity, priority: from the wizard
 
 
 class AutomationIn(BaseModel):
@@ -444,9 +450,11 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                          float(f.settings.get("workers.poll_seconds", 1.0)))
             f.scheduler.start(float(f.settings.get("workers.scheduler_poll_seconds", 30)))
             f.pipelines.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
+            f.teams.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
             f.voice_orch.start()
         yield
         f.voice_orch.stop()
+        f.teams.stop_runner()
         f.pipelines.stop_runner()
         f.scheduler.stop()
         f.orchestrator.stop_workers()
@@ -702,7 +710,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.post("/api/projects")
     def new_project(body: ProjectIn, ctx: Ctx = Depends(need("project.create"))) -> dict[str, Any]:
-        data = body.model_dump()
+        data = body.model_dump(exclude={"profile"})
+        if any(len(k) > 40 or len(v) > 300 for k, v in body.profile.items()):
+            raise HTTPException(400, "A value of the project profile is too long.")
         autopilot = data["automation_mode"] == AUTOPILOT
         if autopilot:
             if not set(ctx.user.roles) & PIPELINE_DECIDERS:
@@ -710,6 +720,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                                          " choose the Fully automated mode")
             data["automation_mode"] = "fully_automatic"
         pid = f.orchestrator.create_project(created_by=ctx.user.username, **data)
+        if body.profile:
+            f.db.execute("UPDATE projects SET profile=? WHERE id=?", (json.dumps(body.profile, ensure_ascii=False), pid))
         if autopilot:
             f.approvals.autopilot.set(pid, AUTOPILOT, user=ctx.user)
         if "administrator" not in ctx.user.roles and pid not in ctx.user.projects:
@@ -926,6 +938,10 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
                              "kind": fn.get("kind"), "target": fn.get("path") or fn.get("command"),
                              "method": fn.get("method"), "parameters": json.loads(req["params"]) if req else None,
                              "requested_by": req["actor"] if req else a["requested_by"]}
+        elif (a["artifact_ref"] or "").startswith("team_merge:"):  # work of an AI team, still on its own branch
+            shown = f.teams.documents(int(a["artifact_ref"].split(":", 1)[1]))
+            a["documents"], a["diff"], a["files"] = shown["documents"], shown["diff"], shown["files"]
+            a["team_merge"], a["mockups"] = int(a["artifact_ref"].split(":", 1)[1]), shown["mockups"]
         else:  # pipeline approvals reference documents in the project workspace: show what is being approved
             ws = f.orchestrator.workspace(a["project_id"]).resolve()
             docs = []
@@ -1761,6 +1777,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         data = await request.body()  # at most 50 MB (middleware.OWN_LIMITS)
         if not load:
             return await run_in_threadpool(f.requirements.check, project_id, data, remove_others=remove_others)
+        if f.orchestrator.project(project_id)["execution_mode"] == "team":  # its documents live on the branches of the team
+            raise HTTPException(409, TEAM_WORKS)
         return await run_in_threadpool(lambda: f.requirements.load(project_id, data, user=ctx.user, name=name,
                                                                    remove_others=remove_others))
 
@@ -1857,9 +1875,6 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         if not fp.is_file():
             raise HTTPException(404, "Unknown screenshot")
         return Response(fp.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
-
-    PREVIEW_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
-                   "form-action 'none'; base-uri 'none'; sandbox")
 
     @app.get("/api/pipelines/{pid}/mockups/{name}")
     def pipeline_mockup(pid: int, name: str, ctx: Ctx = Depends(need("project.read"))) -> Response:
@@ -2198,6 +2213,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     routes_blueprint.register(app, f, need=need, check_project=check_project)
     from . import routes_gateway
     routes_gateway.register(app, f, need=need, check_project=check_project)
+    from . import routes_team
+    routes_team.register(app, f, need=need, check_project=check_project)
     from . import routes_share
     routes_share.register(app, f, need=need, check_project=check_project)
     from . import routes_voice

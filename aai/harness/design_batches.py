@@ -2,6 +2,7 @@
 import hashlib
 import json
 import time
+from ..agents.contracts import DELIVERY
 from ..llm.types import ChatMessage, ChatRequest, LLMError, estimate_tokens
 from ..llm.json_repair import parse_lenient
 from ..pipeline import criteria
@@ -32,7 +33,7 @@ def existing_screens(ctx):
 
 def eligible(task, ctx):
     # A standalone redesign of existing screens, not a new application or a pipeline stage.
-    return (not str(task.get("created_by", "")).startswith("pipeline:")
+    return (not str(task.get("created_by", "")).startswith(DELIVERY)
             and "redesign" in (task.get("title", "") + " " + task.get("instructions", "")).lower()
             and bool(existing_screens(ctx)))
 

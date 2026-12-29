@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 PLAN_PATH = "docs/aai/dev_plan.json"
-MAX_PLAN = 1024 * 1024
-MAX_ITEMS = 500
+MAX_PLAN = 8 * 1024 * 1024
+MAX_ITEMS = 5000  # a large project has an item for every table and every story with an open point
 
 import re
 
@@ -38,7 +38,7 @@ def read_plan(workspace: Path) -> tuple[list[dict], str]:
             if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
                 or not item["id"].strip() or item["id"] in seen
                 or not isinstance(item.get("title"), str) or not item["title"].strip()
-                or item.get("status") not in ("todo", "doing", "done", "blocked")):
+                or item.get("status") not in ("todo", "doing", "done", "blocked", "later")):
                 return [], "invalid"
             seen.add(item["id"])
             result.append({"id": item["id"][:100], "title": item["title"][:250], "status": item["status"]})
@@ -80,7 +80,7 @@ def snapshot(db, workspace: Path, task: dict) -> dict:
     items, plan_status = read_plan(workspace)
     # An entry about the task itself is no work item: with it, a finished plan stayed at 92 % (#85, intranet PC).
     items = [i for i in items if not meta_item(i)]
-    counts = {s: sum(i["status"] == s for i in items) for s in ("done", "doing", "todo", "blocked")}
+    counts = {s: sum(i["status"] == s for i in items) for s in ("done", "doing", "todo", "blocked", "later")}
     phase_data, act = _data(phase), _data(action)
     actual = phase_data.get("phase") if phase and phase["kind"] == "development_phase" else phase["kind"] if phase else "waiting"
     args = act.get("args", {})

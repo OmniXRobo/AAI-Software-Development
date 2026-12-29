@@ -99,12 +99,13 @@ def test_go_to_finds_pages_and_tasks_with_the_keyboard(page):
     page.wait_for_selector(BY("task-pause-button"))
 
 
-def test_create_a_project_in_the_dialog(app, page):
+def test_create_a_project_for_one_agent(app, page):
     go(page, "projects")
     page.click(BY("project-new-button"))
     page.fill(BY("project-name"), "Parking permits")
     page.fill(BY("project-description"), "Staff ask for a permit.")
     page.select_option(BY("project-language"), "python")
+    page.click(BY("wizard-next"))
     page.click(BY("project-create-button"))
     page.wait_for_selector(BY("project-summary"))
     assert "Parking permits" in page.inner_text(BY("project-summary"))
