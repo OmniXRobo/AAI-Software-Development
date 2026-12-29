@@ -46,3 +46,8 @@ Page **Connections > Share with Claude**. For one project, AAI keeps a copy of t
 screenshots. The page has the three steps for GitHub. Changes are sent every 10 minutes (5, 10, 30 or 60) until you switch it off. **Save as one file** gives the same content as a ZIP, without internet.
 
 More: [troubleshooting](TROUBLESHOOTING.md) · [delivery in detail](DELIVERY_FLOW.md)
+
+## 7. Long texts
+
+A pasted description, the instructions and result of a task, and the documents of a project are shown with their headings, lists, tables and code. On the page of a project, a long description starts folded: **Show all**
+opens it, **Copy text** copies it exactly as it was pasted. An English text reads from the left also when AAI is in Arabic. On the page Agents, a click on a row shows everything about that agent.

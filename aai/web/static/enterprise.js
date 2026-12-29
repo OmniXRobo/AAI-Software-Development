@@ -2,7 +2,7 @@
    (requirements, reverse engineering, modernization, master data, architecture, UI/UX). Text uses textContent. */
 (() => {
   "use strict";
-  const { h, api, t, tr, label, agentName, dialog, confirmed, rowOpens, show, readable, empty, pill, fmt, guarded, table, can, toast, projectPicker, projectScope, ALL_PROJECTS, PAGES } = window.AAI;
+  const { h, api, t, tr, label, agentName, dialog, confirmed, rowOpens, show, readable, documentText, empty, pill, fmt, guarded, table, can, toast, projectPicker, projectScope, ALL_PROJECTS, PAGES } = window.AAI;
   const SVG = "http://www.w3.org/2000/svg";
 
   Object.assign(window.I18N.en, {
@@ -150,21 +150,23 @@
     approval: "#6d4c41", tfs_work_item: "#455a64" };
   function drawGraph(g, focus, onPick) {
     const W = 900, H = 560, cx = W / 2, cy = H / 2;
-    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "map-box", role: "group", "aria-label": t("ds_map") });
+    const svg = svgEl("svg", { class: "map-box graph-box", role: "group", "aria-label": t("ds_map") });
     const pos = {};
     const center = focus && g.nodes.find((n) => n.id === focus);
     const ring = g.nodes.filter((n) => n !== center);
     if (center) pos[center.id] = [cx, cy];
     const rings = [ring.slice(0, 24), ring.slice(24, 72), ring.slice(72, 160)];
     rings.forEach((r, i) => r.forEach((n, j) => { const a = (2 * Math.PI * j) / r.length; const rad = 120 + i * 95; pos[n.id] = [cx + rad * Math.cos(a), cy + rad * Math.sin(a)]; }));
+    const reach = 45 + (rings[2].length ? 310 : rings[1].length ? 215 : ring.length ? 120 : 0); // only as high as the drawing needs
+    svg.setAttribute("viewBox", `0 ${cy - reach} ${W} ${2 * reach}`); svg.style.height = `${Math.min(2 * reach, 620)}px`;
     g.edges.forEach((e) => { if (!pos[e.from] || !pos[e.to]) return;
-      const l = svgEl("line", { x1: pos[e.from][0], y1: pos[e.from][1], x2: pos[e.to][0], y2: pos[e.to][1], stroke: e.verified ? "#7a8899" : "#b0b8c4", "stroke-width": e.verified ? 1.4 : 1, "stroke-dasharray": e.verified ? "" : "4 3" });
+      const l = svgEl("line", { x1: pos[e.from][0], y1: pos[e.from][1], x2: pos[e.to][0], y2: pos[e.to][1], stroke: "currentColor", "stroke-opacity": e.verified ? 0.6 : 0.4, "stroke-width": e.verified ? 1.4 : 1, "stroke-dasharray": e.verified ? "" : "4 3" });
       l.append(svgEl("title", {}, `${e.rel} (${e.verified ? t("kg_verified") : t("kg_inferred")}): ${e.evidence}`)); svg.append(l); });
     g.nodes.forEach((n) => { if (!pos[n.id]) return;
       const grp = svgEl("g", { class: "kg-node", tabindex: "0", role: "button", "aria-label": `${label(n.kind)}: ${n.label}` });
       grp.addEventListener("keydown", (e) => { if (e.key === "Enter") onPick(n.id); });
       grp.append(svgEl("circle", { cx: pos[n.id][0], cy: pos[n.id][1], r: n === center ? 11 : 7, fill: COLORS[n.kind] || "#888" }));
-      grp.append(svgEl("text", { x: pos[n.id][0] + 10, y: pos[n.id][1] + 4, "font-size": 10, fill: "currentColor" }, n.label.length > 32 ? n.label.slice(0, 30) + "…" : n.label));
+      grp.append(svgEl("text", { x: pos[n.id][0] + 12, y: pos[n.id][1] + 4, "font-size": 13, fill: "currentColor" }, n.label.length > 32 ? n.label.slice(0, 30) + "…" : n.label));
       grp.append(svgEl("title", {}, `${n.kind}: ${n.label}`));
       grp.addEventListener("click", () => onPick(n.id)); svg.append(grp); });
     return svg;
@@ -282,7 +284,7 @@
         p.status === "failed" && p.design_incomplete ? h("p", { dir: "auto", testid: "studio-error" }, p.design_incomplete.error) : null,
         p.design_request ? wishes(p.design_request, p.status) : null)));
     const drawDocument = () => { documentBox.replaceChildren(); const d = (data.documents || []).find((x) => x.group === group.value); docStatus.textContent = t(d && d.valid ? "ds_doc_ok" : "ds_doc_missing"); };
-    const docPanel = h("details", { class: "notice", ontoggle: () => { if (docPanel.open && !documentBox.firstChild) guarded(async () => { documentBox.replaceChildren(h("pre", {}, (await api("GET", `/api/projects/${pid}/design-document/${group.value}`)).content)); }); } },
+    const docPanel = h("details", { class: "notice", ontoggle: () => { if (docPanel.open && !documentBox.firstChild) guarded(async () => { documentBox.replaceChildren(documentText("design.md", (await api("GET", `/api/projects/${pid}/design-document/${group.value}`)).content)); }); } },
       h("summary", {}, t("ds_document")), docStatus, h("p", {}, t("ds_not_approved")), documentBox);
     const create = can("task.create") ? h("button", { class: "btn primary", testid: "studio-redesign", disabled: !!data.active_design, onclick: () => guarded(async () => {
       const earlier = (data.progress || []).find((p) => String(p.task_id) === group.value && p.design_request);
@@ -364,7 +366,7 @@
     return (page) => projectPicker(page, async (pid, body) => {
       const [d, { agents }] = await Promise.all([api("GET", `/api/projects/${pid}/stage/${key}`), api("GET", "/api/agents")]);
       const docs = d.documents.length ? d.documents.map((doc) => h("details", { class: "card" }, h("summary", { dir: "ltr" }, `${doc.path} (${doc.size} B)`),
-        doc.content === null ? h("p", { class: "muted" }, "…") : h("pre", { class: "log" }, doc.content))) : [h("p", { class: "empty" }, t("st_none"))];
+        doc.content === null ? h("p", { class: "muted" }, "…") : documentText(doc.path, doc.content))) : [h("p", { class: "empty" }, t("st_none"))];
       const kids = [h("div", { class: "card" }, h("h3", {}, t("st_docs")), ...docs), h("div", { class: "card" }, h("h3", {}, t("st_tasks")),
         table(["id", "title", "agent_id", "status", "created_at"], d.tasks, (r) => { location.hash = `#/workflow/${r.id}`; }))];
       if (can("task.create")) {
