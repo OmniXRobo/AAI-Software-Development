@@ -1,5 +1,13 @@
 # Known limitations
 
+## Version 2.4.0
+
+* Share with Claude was tested against a stand-in for GitHub that keeps real git objects, not with a real private repository. The first real send happens on your computer.
+* Passwords are found by their form, by the name of their field, and by comparison with the ones AAI stores. One that stands in an ordinary sentence or in a picture can stay. Look at the file ("Save as one file") before you switch sharing on.
+* GitHub keeps earlier versions. What was sent once stays in the history of the repository until you delete the repository.
+* Only github.com, not a GitHub server of your own. The model's single calls are not shared, because AAI does not record for which project they were made; the times of the tasks are.
+* It is one direction. Claude sees the copy and cannot start, approve or change anything in AAI.
+
 ## Version 2.3.0
 
 * The detailed design in pieces works for ASP.NET Core only. The other generators do not know bookings, limits, alerts, dashboards and the assistant.

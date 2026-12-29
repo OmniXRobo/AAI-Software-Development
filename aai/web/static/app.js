@@ -26,7 +26,7 @@
       ["masterdata", "project.read"], ["applications", "project.read"], ["reverse", "project.read"], ["modernization", "project.read"], ["graph", "project.read"], ["maps", "project.read"]]],
     ["g_quality", "quality", [["testing", "project.read"], ["defects", "project.read"], ["security", "project.read"], ["performance", "project.read"], ["cicd", "project.read"],
       ["deployments", "project.read"], ["support", "project.read"]]],
-    ["g_connect", "connect", [["integration", "project.read"], ["tfs", "project.read"], ["database", "project.read"]]],
+    ["g_connect", "connect", [["integration", "project.read"], ["share", "integrations.manage"], ["tfs", "project.read"], ["database", "project.read"]]],
     ["g_meetings", "meet", [["standup", "project.read"], ["blockers", "project.read"], ["identities", "dashboard.view"], ["notifications", "dashboard.view"]]],
     ["g_ai", "ai", [["agents", "dashboard.view"], ["llm", "dashboard.view"], ["gpu", "dashboard.view"], ["voice", "task.create"], ["scheduler", "project.read"]]],
     ["g_admin", "admin", [["health", "dashboard.view"], ["backup", "system.control"], ["technology", "dashboard.view"], ["versions", "dashboard.view"], ["users", "users.manage"],

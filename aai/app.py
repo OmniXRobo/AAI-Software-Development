@@ -18,6 +18,7 @@ from .enterprise.catalog import AppCatalog
 from .harness.tools import builtin_registry
 from .integrations.gateway import ToolGateway
 from .integrations.git import GitService
+from .integrations.share import ProjectShare
 from .integrations import browser as browser_adapter
 from .integrations import database as database_adapter
 from .integrations import ci as ci_adapter
@@ -129,6 +130,8 @@ class Factory:
         self.orchestrator.services.update({"connections": self.connections, "audit": self.audit})
         self.gateway_mcp = ToolGateway(self.db, registry=self.registry, orchestrator=self.orchestrator, knowledge=self.knowledge, audit=self.audit)
         self.scheduler = Scheduler(self.db, self.orchestrator, self.audit)
+        self.share = ProjectShare(self.db, secrets=self.secrets, audit=self.audit, orchestrator=self.orchestrator, home=settings.home, llm=lambda: settings.data["llm"])
+        self.scheduler.extra_ticks.append(self.share.tick)
         self.pipelines = PipelineEngine(self.db, orchestrator=self.orchestrator, approvals=self.approvals,
                                         connections=self.connections, audit=self.audit,
                                         max_fix_cycles=int(settings.get("pipeline.max_fix_cycles", 5)))

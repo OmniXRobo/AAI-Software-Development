@@ -1,10 +1,10 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.3.0 (code patch-048)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.4.0 (code patch-050)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.2.2 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.3.0 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -17,7 +17,9 @@ AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sig
 A pipeline continues at the row where it was. An approved document that was changed since is approved again before the next
 deployment. Whoever started a delivery cannot approve its production release, and AAI never releases to production
 without a person. If you work alone, add a second user with the role Release manager.
-NEW IN 2.3.0: AAI writes the detailed design of a large application itself, with the local model and without internet:
+NEW IN 2.4.0: the page Connections > Share with Claude. Switched on by you for one project, it keeps a copy of the history and
+the application in your private GitHub repository, so that Claude can look at errors without screenshots. It is off until then.
+SINCE 2.3.0: AAI writes the detailed design of a large application itself, with the local model and without internet:
 tables, fields, workflows, access, checks, alerts, reports and manual.
 SINCE 2.2.2: a redesign keeps the English menu and pages in English and the Arabic menu and pages in Arabic, with one
 menu, and takes minutes instead of hours.
@@ -40,6 +42,6 @@ person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V2.3.0.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V2.4.0.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

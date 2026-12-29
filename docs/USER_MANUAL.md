@@ -40,4 +40,9 @@ paste an error message. AAI says what it found and proposes a correction. A corr
 
 Files, editor, chat with agents, run and debug, checkpoints, comparison and Git: [DEVELOPMENT_WORKSPACE.md](DEVELOPMENT_WORKSPACE.md).
 
+## 6. Share with Claude
+
+Page **Connections > Share with Claude**. For one project, AAI keeps a copy of the history and the application in a private GitHub repository of yours. Claude reads it there, so you do not need to send
+screenshots. The page has the three steps for GitHub. Changes are sent every 10 minutes (5, 10, 30 or 60) until you switch it off. **Save as one file** gives the same content as a ZIP, without internet.
+
 More: [troubleshooting](TROUBLESHOOTING.md) · [delivery in detail](DELIVERY_FLOW.md)

@@ -24,6 +24,7 @@ from build_installer import bundle_vc_runtime, sha256, windows_text  # noqa: E40
 
 RELEASE = "ce72234"
 COMPONENTS = [
+    {"type": "feature", "description": "Share with Claude: a copy of one project, without passwords, in the owner's private GitHub repository or as one file"},
     {"type": "feature", "description": "The local model writes the detailed design of a large application piece by piece, and fixed rules complete it"},
     {"type": "bugfix", "description": "A redesign keeps English pages English and Arabic pages Arabic, with one menu, and takes minutes"},
     {"type": "feature", "description": "A redesign asks which changes are wanted, makes them, and names what it did not change"},
@@ -47,7 +48,7 @@ def git(*args: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
-    ap.add_argument("--numbers", type=int, default=48, help="highest patch number to bundle (patch_tool.py expects 48)")
+    ap.add_argument("--numbers", type=int, default=50, help="highest patch number to bundle (patch_tool.py expects 50)")
     args = ap.parse_args()
     if git("status", "--porcelain", "aai", "docs", "installer"):
         raise SystemExit("Commit first: the installer must match a commit.")
