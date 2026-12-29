@@ -368,3 +368,7 @@ Object.assign(window.LABEL_AR, { agent_group: "المجموعة", responsibility
   superseded: "حلّ محلها إصدار أحدث", retired: "متوقفة" });
 Object.assign(window.LABEL_AR, { local_test_server: "هذا الجهاز خادماً للاختبار", max_children: "أقصى عدد للمهام الفرعية", max_depth: "أقصى عمق للمهام الفرعية", max_total: "أقصى عدد إجمالي للمهام الفرعية",
   second_factor_roles: "الأدوار التي تحتاج إلى عامل ثانٍ", separation_of_duties: "الفصل بين المهام" });
+
+/* what is written about the technology of a project */
+Object.assign(window.LABEL_EN, { stack: "Technologies used", verify: "Build and test commands" });
+Object.assign(window.LABEL_AR, { stack: "التقنيات المستخدمة", verify: "أوامر البناء والاختبار", framework: "إطار العمل" });

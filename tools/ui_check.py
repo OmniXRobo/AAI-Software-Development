@@ -67,11 +67,16 @@ SELECT id FROM trip WHERE seats > 0;
 """ + "\n".join(f"\n### {n}. Module {n}\n\n- Create, list and edit records.\n- Every change is written to the audit log." for n in range(3, 14))
 
 
+# A project whose application AAI has generated keeps long sentences about its technology, some of them one level down.
+TECHNOLOGY = {"language": "java", "stack": "Java 21, Spring Boot 3, Spring Data JPA, Flyway, PostgreSQL or Microsoft SQL Server, React 18 with TypeScript, Vite, Playwright and JUnit 5",
+              "details": {"framework": "Made by AAI from the approved blueprint: Spring Boot, React + TypeScript"}}
+
+
 def seed(f) -> dict[str, int]:
     from aai.storage.db import dumps, now_iso
     f.users.create("admin", PW, display_name="Amina Saleh", roles=["administrator"], projects=["*"])
     f.users.create("omar", PW, display_name="Omar Haddad", roles=["developer"], projects=[1])
-    ids = [f.orchestrator.create_project(name=n, description=d, created_by="admin", technology={"language": lang})
+    ids = [f.orchestrator.create_project(name=n, description=d, created_by="admin", technology={"language": lang} if lang != "java" else TECHNOLOGY)
            for n, d, lang in [("Bus Trip Booking", PROMPT, "java"),
                               ("Clinic Appointments", "Patients book and change appointments.", "python"),
                               ("Fleet Maintenance", "Service plans and work orders for vehicles.", "dotnet")]]
@@ -212,6 +217,12 @@ ALIGNMENT = r"""() => {
       for (const k of kids) { const c = box(k); if (c.right > b.right + 1 || c.left < b.left - 1) add('sticks out', k, `of ${name(e).slice(0, 40)}, ${Math.round(Math.max(c.right - b.right, b.left - c.left))} px`); }
     }
     if (e.matches('.btn, .pill, .tab, legend, h3, h4, label > span') && e.scrollWidth > e.clientWidth + 1 && css.display !== 'inline') add('words cut', e, `${e.scrollWidth - e.clientWidth} px`);
+    // a place so narrow that ordinary words break in the middle
+    const line = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.4;
+    if (box(e).width < 160 && box(e).height > line * 2.5) for (const n of e.childNodes) { if (n.nodeType !== 3) continue;
+      const word = [...n.data.matchAll(/(?<![\p{L}\p{N}\\/._-])\p{L}{2,14}(?![\p{L}\p{N}\\/._-])/gu)].find((w) => { const r = document.createRange(); r.setStart(n, w.index); r.setEnd(n, w.index + w[0].length);
+        return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size > 1; });
+      if (word) { add('words broken', e, `${word[0]}, ${Math.round(box(e).width)} px wide`); break; } }
     for (const n of e.childNodes) if (n.nodeType === 3 && /^\s*((null|undefined|NaN)+|.*\[object Object\].*)\s*$/.test(n.data)) add('no value', e, n.data.trim().slice(0, 30));
   }
   // a heading stands over its values

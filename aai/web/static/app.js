@@ -163,16 +163,28 @@
   }, { wanted: Number(arg) || null, first: ALL });
   const newProject = () => { location.hash = "#/projects/new"; };
 
+  /* The technology of a project: its name for the row of short facts, and what is written about it as lines of their own. */
+  function technologyFacts(tech) {
+    if (!tech || typeof tech !== "object") return { name: tech ? String(tech) : "", more: [] };
+    const { id, label: title, details, ...rest } = tech, name = title || rest.language || id || "";
+    const more = Object.entries({ ...rest, ...(details && typeof details === "object" ? details : { details }) })
+      .filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== name && !(typeof v === "object" && !Object.keys(v).length));
+    return { name: /^[a-z][a-z0-9_]*$/.test(name) ? label(name) : name, more: more.map(([k, v]) => [label(k), typeof v === "object" ? readable(v) : show(v, k)]) };
+  }
+
   async function projectDetail(page, pid, add) {
     const [p, tasks, pipelines] = await Promise.all([api("GET", `/api/projects/${pid}`), api("GET", `/api/tasks?project_id=${pid}&view=list`), api("GET", `/api/pipelines?project_id=${pid}`)]);
     const live = window.AAI.liveBox(pid);
     const k = p.knowledge, go = (key) => h("a", { class: "btn", href: `#/${key}` }, t(key));
     const fact = (name, value) => h("div", {}, h("dt", {}, name), h("dd", { dir: "auto" }, value || "—"));
+    const tech = technologyFacts(p.technology);
     page.append(h("div", { class: "card", testid: "project-summary" }, h("div", { class: "card-head" }, h("h3", { dir: "auto" }, p.name), pill(p.status), h("span", { class: "spacer" }), add),
       p.description ? longText(p.description, "project-about") : null,
-      h("dl", { class: "facts-grid" }, fact(t("scenario"), label(p.scenario)), fact(t("mode"), label(p.automation_mode)), fact(t("technology_word"), show(p.technology)),
+      h("dl", { class: "facts-grid" }, fact(t("scenario"), label(p.scenario)), fact(t("mode"), label(p.automation_mode)), fact(t("technology_word"), tech.name),
         fact(t("developed_by"), p.execution_mode === "team" ? h("a", { href: "#/team", testid: "project-team-link" }, t("tw_team")) : t("tw_single")),
-        fact(t("source_code"), `${num(k.files)} ${t("files_word")} · ${num(k.lines)} ${t("lines_word")} · ${num(k.symbols)} ${t("symbols_word")}`), fact(t("folder"), h("code", { dir: "ltr" }, p.workspace))),
+        fact(t("source_code"), `${num(k.files)} ${t("files_word")} · ${num(k.lines)} ${t("lines_word")} · ${num(k.symbols)} ${t("symbols_word")}`),
+        tech.more.map(([name, value]) => h("div", { class: "wide" }, h("dt", {}, name), h("dd", { dir: "auto" }, value))),
+        h("div", { class: "wide" }, h("dt", {}, t("folder")), h("dd", {}, h("code", { dir: "ltr" }, p.workspace)))),
       h("div", { class: "row" }, go(p.execution_mode === "team" ? "team" : "pipeline"), go("workspace"), go("requirements"), go("testing"), go("defects"), p.execution_mode !== "team" && can("task.create") ? h("a", { class: "btn", href: `#/team-setup/${pid}`, testid: "project-to-team" }, t("tm_set_up")) : null,
         can("knowledge.index") ? h("button", { class: "btn", testid: "project-index-button", onclick: () => guarded(async () => {
           const s = await api("POST", `/api/projects/${pid}/index`); toast(show(s)); route(); }) }, t("index_code")) : null), window.AAI.approvalMode(p, route)), live.el);

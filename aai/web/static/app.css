@@ -130,7 +130,7 @@ a.stat:focus-visible { outline-offset: -2px; }
 .picker select { min-width: min(320px, 60vw); }
 .facts-grid { display: grid; gap: .8rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); margin: 0 0 1rem; }
 .facts-grid dt { color: var(--muted); font-size: .85rem; }
-.facts-grid dd { margin: 0; overflow-wrap: anywhere; }
+.facts-grid dd { margin: 0; overflow-wrap: anywhere; } .facts-grid > .wide { grid-column: 1 / -1; } .facts-grid > .wide dd { max-width: 110ch; }
 .plain { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
 
 /* what waits for the person */
@@ -152,12 +152,14 @@ progress.warn::-webkit-progress-value { background: var(--warn); } progress.bad:
 
 /* records in words */
 .readable { margin: .3rem 0 .8rem; }
-dl.readable > div { display: grid; grid-template-columns: minmax(110px, 200px) minmax(0, 1fr); gap: .2rem 1rem; padding: .3rem 0; border-bottom: 1px solid var(--border); }
+/* name and value beside each other where there is room for both, below each other in a narrow place */
+dl.readable > div { display: flex; flex-wrap: wrap; gap: .2rem 1rem; padding: .3rem 0; border-bottom: 1px solid var(--border); }
 dl.readable > div:last-child { border: 0; }
 dl.readable > .deep { display: block; }
+dl.readable > div:not(.deep) > dt { flex: 0 0 min(200px, 100%); } dl.readable > div:not(.deep) > dd { flex: 1 1 11rem; min-width: min(11rem, 100%); }
 .readable dt { color: var(--muted); }
 .deep > dt { font-weight: 600; color: var(--text); }
-.readable dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.readable dd { margin: 0; overflow-wrap: break-word; white-space: pre-line; }
 .deep > dd { padding-inline-start: 1rem; border-inline-start: 2px solid var(--border); }
 ul.readable { padding-inline-start: 1.2rem; }
 
