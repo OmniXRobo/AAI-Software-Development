@@ -1,5 +1,19 @@
 # Known limitations
 
+## Version 2.6.0
+
+* The AI team was tested with members that follow a script, and one developer and one reviewer through the real agent loop with a scripted model server. It was not yet run with a real local model, and not on Windows.
+* How many members work at the same time depends on the workers and on the places of the model. With one place the team works in turns and takes longer than a single agent, because it also plans, reviews and tests. Use a team for larger projects.
+* A team needs Git on the AAI computer. Without it the choice is not available.
+* The project folder shows the result of the team only after the merge into the main branch. Until then look at the page Code integration.
+* Files that were changed in the project folder and not committed can hold up the last merge. The page says so.
+* The project manager PM-01 follows fixed rules. It does not judge whether a requirement is sensible, and it cannot estimate days.
+* In the mode "Fully automated" nobody reads the documents, and the merge into the main branch is approved automatically too.
+* A performance tester needs a connected test server. Without one its task waits.
+* Reasons and messages that AAI or a member wrote are shown in English on the Arabic pages.
+* The work of a team ends with the merge into the main branch. Test server and production release belong to a delivery: hand the finished project over to a single agent and start one. That delivery goes through its own steps from the beginning.
+* A single agent and a team never work on a project at the same time.
+
 ## Version 2.5.0
 
 * The assistant that changes code was tested with a scripted model, not with a real local model. How good its changes are depends on the model. A change that does not fit the file is refused, and nothing is written without your yes.

@@ -183,7 +183,7 @@ def _default_verify(option_id: str) -> list[list[str]]:
     return next((o["verify"] for o in TECH_OPTIONS if o["id"] == option_id), [])
 
 
-TEAM_WORKS = "An AI team works on this project. Add a task on the team's board, or cancel the team first."
+TEAM_WORKS = "An AI team works on this project. Add a task on the team's board. A single agent can go on after the team is cancelled or has handed the finished project over."
 
 _RULES = ("Work only from the files in the workspace and the information in this task. Mark anything you"
           " assume as ASSUMPTION. Never invent data, results or test outcomes.")

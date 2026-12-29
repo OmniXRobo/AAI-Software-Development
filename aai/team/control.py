@@ -28,13 +28,13 @@ class Control(Setup, Talk):
 
     # --- the whole team ------------------------------------------------------------
     def control(self, team_id: int, action: str, user: Any) -> dict[str, Any]:
-        """pause, resume, cancel or reopen."""
+        """pause, resume, cancel, reopen, or hand_over: a single agent goes on with the finished project, for example to deploy it."""
         self._decider(user)
         with self._lock:
             team = self.team(team_id)
             now, pid, runs = team["status"], team["project_id"], self._open_runs(team_id)
-            allowed = {"pause": ("running",), "resume": ("paused",), "cancel": ("starting", "running", "paused"), "reopen": ("cancelled", "completed")}
-            if now not in allowed.get(action, ()):
+            allowed = {"pause": ("running",), "resume": ("paused",), "cancel": ("starting", "running", "paused"), "reopen": ("cancelled", "completed"), "hand_over": ("completed",)}
+            if now not in allowed.get(action, ()) or action == "hand_over" and team["context"].get("handed_over"):
                 raise TeamError(f"A team that is {now} cannot do this: {action}")
             if action == "pause":
                 self._stop_runs(runs, "pause", user.username)
@@ -53,6 +53,9 @@ class Control(Setup, Talk):
                 self._set("teams", team_id, status="cancelled", finished_at=now_iso(),
                           message=f"Cancelled by {user.username}. The branches and records stay; a single agent can work here now.")
                 self.db.execute("UPDATE projects SET execution_mode='single' WHERE id=?", (pid,))
+            elif action == "hand_over":
+                self._set("teams", team_id, context={**team["context"], "handed_over": now_iso()}, message=f"Handed over by {user.username}: a single agent can work here now. The records of the team stay.")
+                self.db.execute("UPDATE projects SET execution_mode='single' WHERE id=?", (pid,))
             else:
                 self._reopen(team, runs, user)
             self._done(team, user, f"team.{action}", f"team:{team_id}", before=now, after=self.team(team_id)["status"])
@@ -69,7 +72,7 @@ class Control(Setup, Talk):
             if t["data"].pop("before_cancel", None):
                 self._set("team_tasks", t["id"], data=t["data"])
                 self._restart(team, t, user, "The team was reopened. Go on with this task.")
-        ctx = {k: v for k, v in team["context"].items() if k not in ("approval", "scanned", "untested", "asked_untested")}
+        ctx = {k: v for k, v in team["context"].items() if k not in ("approval", "scanned", "untested", "asked_untested", "handed_over")}
         self._set("teams", team["id"], status="running" if team["started_at"] else "starting", message="", finished_at=None, context=ctx)
         self.db.execute("UPDATE projects SET execution_mode='team' WHERE id=?", (team["project_id"],))
 

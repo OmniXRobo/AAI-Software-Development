@@ -64,7 +64,7 @@ def _team(team: dict[str, Any]) -> dict[str, Any]:
     return {k: team[k] for k in ("id", "project_id", "status", "message", "request", "settings", "main_branch", "integration_branch", "created_by", "created_at",
                                  "started_at", "finished_at")} | {"planned": bool(ctx.get("planned")), "untested": ctx.get("untested"),
                                                                   "asks_untested": bool(ctx.get("asked_untested")) and not ctx.get("untested"),
-                                                                  "contract_version": ctx.get("contract_version", 0)}
+                                                                  "handed_over": bool(ctx.get("handed_over")), "contract_version": ctx.get("contract_version", 0)}
 
 
 def _late(t: dict[str, Any]) -> bool:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from aai.pipeline.engine import PipelineError
+from aai.team.roles import TeamError
 from tests.team_crew import Crew
 
 
@@ -30,6 +32,15 @@ def test_a_team_delivers_a_project_to_the_main_branch(crew):
         assert m["reviewed_by"] and m["reviewed_by"] != crew.e.code(m["member_id"])
     authors = crew.repo().git(root, "log", "--format=%an").stdout.split("\n")
     assert {"BA-01", "DEV-01", "DEV-02", "TEST-01"} <= set(authors)
+    start = {"project_id": crew.pid, "request": "Deploy the shop", "created_by": crew.boss.username}
+    with pytest.raises(PipelineError, match="AI team"):
+        crew.f.pipelines.start(**start)
+    crew.e.control(crew.tid, "hand_over", crew.boss)  # a single agent may go on with the finished project
+    with pytest.raises(TeamError):
+        crew.e.control(crew.tid, "hand_over", crew.boss)
+    assert crew.f.pipelines.start(**start) and {t["status"] for t in crew.e.tasks(crew.tid)} == {"completed"}
+    with pytest.raises(TeamError, match="single agent works"):
+        crew.e.control(crew.tid, "reopen", crew.boss)
 
 
 def test_a_conflict_goes_to_its_author_and_both_changes_stay(crew):

@@ -65,7 +65,7 @@ class TeamIn(BaseModel):
 
 
 class TeamActionIn(BaseModel):
-    action: Literal["pause", "resume", "cancel", "reopen"]
+    action: Literal["pause", "resume", "cancel", "reopen", "hand_over"]
 
 
 class MemberActionIn(BaseModel):
