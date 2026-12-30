@@ -728,6 +728,7 @@
         acts.push(h("p", { class: "muted" }, t(again ? "local_test_again_hint" : "local_test_target_hint")), h("div", { class: "row" },
           h("button", { class: "btn", testid: "local-test-target", onclick: () => post("local_test_target", {}) }, t(again ? "local_test_again" : "local_test_target"))));
       }
+      if (s.key === "deploy_test" && s.status === "succeeded") acts.push(window.AAI.demoData(id));
       if (["failed", "blocked"].includes(s.status) || (p.status === "cancelled" && s.status === "running")) {
         const note = h("input", { placeholder: t("retry_note"), testid: `retry-note-${s.key}` });
         acts.push(note, h("div", { class: "row" },

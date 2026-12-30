@@ -13,9 +13,9 @@ from test_pipeline import Model, act, approve, drive, env, server, stage, status
 
 from aai.engineering import blueprint
 from aai import generators
-from aai.generators import output, references
+from aai.generators import definition, output, references
 from aai.integrations import local_deploy
-from aai.pipeline import generation, repairs
+from aai.pipeline import generated_manual, generation, manual, repairs
 from aai.pipeline.engine import PipelineError, check_details
 from aai.quality import performance
 
@@ -99,6 +99,34 @@ def test_an_idea_becomes_an_application_without_a_coding_agent(factory, fake_ser
     assert blueprint.digest(m["body"]) == record["blueprint"] and m["body"]["stack"]["framework"] == stack
     assert "No person reviewed it" in f.models.versions(pid, "blueprint")[0]["decision_comment"]
     assert status(f, p)["approve_production"] == "waiting", {s["key"]: (s["status"], s["message"]) for s in P.get(p)["stages"]}
+
+
+def test_the_manual_of_a_generated_application_needs_no_agent(factory, fake_server, env, without_builds):  # noqa: F811
+    """Its manual does not fit in the answer of a small model, whose attempts held up the tests behind it for hours."""
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = model = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A visa processing system, made with C#.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    drive(f)
+    ws, row = f.orchestrator.workspace(pid), stage(f, p, "user_manual")
+    assert row["status"] == "succeeded" and row["task_id"] is None and "Written by AAI" in row["message"], row["message"]
+    assert "Write the user manual" not in model.seen
+    english, arabic = ((ws / f"docs/aai/USER_MANUAL{x}.md").read_text(encoding="utf-8") for x in ("", ".ar"))
+    app = definition.define(output.last_blueprint(ws))
+    for e in app["entities"].values():
+        assert e["screen"]["hidden"] or (e["plural"] in english and e["plural_ar"] in arabic), e["label"]
+    assert manual.section_ids(english) == manual.section_ids(arabic)
+    book = generated_manual.runbook(ws, "https://visa.example")
+    assert "https://visa.example" in book and "/api/health" in book and "### 6. Backup and restore" in book
+    # an earlier version gave the manual to an agent, which is still at it: its task ends and AAI writes the manual
+    (ws / "docs/aai/USER_MANUAL.md").unlink()
+    task = f.orchestrator.create_task(project_id=pid, agent_id="documentation", title="Write the user manual", instructions="x", created_by=f"pipeline:{p}")
+    f.db.execute("UPDATE pipeline_stages SET status='running', task_id=? WHERE id=?", (task, row["id"]))
+    f.db.execute("UPDATE pipelines SET status='running' WHERE id=?", (p,))
+    P.advance(p)
+    assert f.orchestrator.task(task)["status"] == "cancelled"
+    assert stage(f, p, "user_manual")["status"] == "succeeded" and (ws / "docs/aai/USER_MANUAL.md").read_text(encoding="utf-8") == english
 
 
 def test_a_person_approves_the_blueprint_and_the_agent_adds_only_what_is_missing(factory, fake_server, env, without_builds):  # noqa: F811

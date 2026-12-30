@@ -1949,6 +1949,37 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
         f.pipelines.retry(pid, "deploy_test", user=ctx.user)
         return f.pipelines.get(pid)
 
+    @app.get("/api/pipelines/{pid}/demo_data")
+    def pipeline_demo_data(pid: int, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
+        """Whether the application on the test server can be filled, the last task that did it, and what that made."""
+        from ..harness import demo_data
+        project = pipeline_for(ctx, pid)["project_id"]
+        ws, reason = f.orchestrator.workspace(project), ""
+        try:
+            demo_data.target(ws)
+        except ValueError as e:
+            reason = str(e)
+        task = f.db.one("SELECT id, status, error FROM tasks WHERE project_id=? AND agent_id='demo_data' ORDER BY id DESC LIMIT 1", (project,))
+        last = f.db.one("SELECT data FROM task_events WHERE task_id=? AND kind='demo_data' ORDER BY id DESC LIMIT 1", (task["id"],)) if task else None
+        return {"ready": not reason, "reason": reason, "task": task, "progress": json.loads(last["data"]) if last else {}, "report": demo_data.report(ws)}
+
+    @app.post("/api/pipelines/{pid}/demo_data")
+    def pipeline_fill_demo_data(pid: int, ctx: Ctx = Depends(need("integrations.manage"))) -> dict[str, Any]:
+        """'Fill with demo data': the Demo Data Agent enters records on the test server of this PC. What is there stays."""
+        now = pipeline_demo_data(pid, ctx)
+        if not now["ready"]:
+            raise HTTPException(400, now["reason"])
+        if now["task"] and now["task"]["status"] not in ("succeeded", "failed", "cancelled", "blocked"):
+            raise HTTPException(409, f"Task #{now['task']['id']} is filling the application already.")
+        p = f.pipelines.get(pid)
+        if any(s["key"] == "deploy_test" and s["status"] == "running" for s in p["stages"]):
+            raise HTTPException(409, "The application is being deployed at the moment. Fill it when the deployment is ready.")
+        tid = f.orchestrator.create_task(project_id=p["project_id"], title="Fill the test server with demo data", agent_id="demo_data",
+                                         instructions="Fill the empty tables of the application on the test server with demo data that fits together.",
+                                         created_by=ctx.user.username, max_attempts=1, requires_approval=False)
+        f.audit.record(actor=ctx.user.username, action="demo_data.started", project_id=p["project_id"], target=f"task:{tid}")
+        return pipeline_demo_data(pid, ctx)
+
     @app.post("/api/pipelines/{pid}/skip")
     def pipeline_skip(pid: int, body: StageActionIn, ctx: Ctx = Depends(need("project.read"))) -> dict[str, Any]:
         pipeline_for(ctx, pid)

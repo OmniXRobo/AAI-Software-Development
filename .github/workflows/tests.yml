@@ -118,7 +118,7 @@ jobs:
       - name: Build, start and check
         env:
           AAI_REAL_APPS: "1"
-        run: python -m pytest -q -p no:cacheprovider -ra tests/test_generators.py -k "running and ${{ matrix.stack }}"
+        run: python -m pytest -q -p no:cacheprovider -ra tests/test_generators.py tests/test_demo_data.py -k "running and ${{ matrix.stack }}"
 
   # A generated application on Windows as a service, with SQL Server Express, by the script that comes with it.
   test-server:

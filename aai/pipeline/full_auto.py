@@ -166,8 +166,8 @@ class FullAuto:
             a = p["context"].get("set_aside", {}).get(s["key"])
             if not a or s["status"] in DONE:
                 continue
-            if s["key"] == "deploy_test" and not a.get("blocked_on") and a.get("version") != __version__:
-                return s["key"]  # set aside under another version of AAI: this one may start the application here
+            if s["key"] in ("deploy_test", "user_manual") and not a.get("blocked_on") and a.get("version") != __version__:
+                return s["key"]  # set aside under another version of AAI: this one may do it
             if not a.get("blocked_on"):
                 continue
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(a["checked"])).total_seconds()

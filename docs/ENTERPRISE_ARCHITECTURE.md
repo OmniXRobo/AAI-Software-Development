@@ -64,7 +64,7 @@ A module uses its own layer and lower ones. `tests/test_architecture.py` enforce
 
 | Module | Task | Document |
 |---|---|---|
-| `agents` | 53 agents: instructions, tools, contracts | [AGENT_SPECIFICATIONS.md](AGENT_SPECIFICATIONS.md) |
+| `agents` | 54 agents: instructions, tools, contracts | [AGENT_SPECIFICATIONS.md](AGENT_SPECIFICATIONS.md) |
 | `orchestrator` | Queue, dependencies, one writer in each project, pause, retry, recovery after a stop | [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md) |
 | `harness` | Agent loop, tools, policy, record of actions, offline packages | [SECURITY_GUIDE.md](SECURITY_GUIDE.md), [OFFLINE_DEPENDENCIES.md](OFFLINE_DEPENDENCIES.md) |
 | `llm` | Providers, discovery, routes, fallback, memory, benchmark | [LOCAL_LLM_MANAGER.md](LOCAL_LLM_MANAGER.md) |

@@ -97,6 +97,7 @@ _AGENTS: list[tuple[str, str, str, str, list[str]]] = [
     ("messaging_integration_testing", "Messaging Integration Testing Agent (ActiveMQ / Fuse)", "testing", "tester",
      ["message_broker"]),
     ("data_reconciliation", "Data Reconciliation Agent", "testing", "tester", ["database_connections"]),
+    ("demo_data", "Demo Data Agent", "testing", "operator", []),
     ("regression_testing", "Regression Testing Agent", "testing", "tester", []),
     ("security_testing", "Security Testing Agent", "security", "reviewer", []),
     ("enterprise_authorization", "Enterprise Authorization Agent", "security", "reviewer", []),

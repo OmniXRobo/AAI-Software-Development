@@ -22,7 +22,7 @@ TEAM = [("Orchestrator", ["master_orchestrator"]),
         ("4. UI/UX designer", ["ui_ux_design"]), ("5. Database architect", ["database_development", "data_matrix", "data_migration"]),
         ("6. Backend developer", ["backend_development", "enterprise_integration"]), ("7. Frontend developer", ["frontend_development"]),
         ("8. Security engineer", ["security_testing", "enterprise_authorization"]),
-        ("9. Functional QA", ["test_case_generation", "playwright_automation", "api_testing", "regression_testing", "enterprise_qa"]),
+        ("9. Functional QA", ["test_case_generation", "playwright_automation", "api_testing", "regression_testing", "demo_data", "enterprise_qa"]),
         ("10. Performance engineer", ["performance_load_testing"]), ("11. Deployment engineer", ["deployment", "ci_cd", "build_compilation"]),
         ("12. Documentation", ["documentation"]), ("Review and repair", ["code_review", "debugging_self_healing", "technical_recovery"]),
         ("Support", ["production_support", "production_chatbot"])]

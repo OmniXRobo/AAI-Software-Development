@@ -18,7 +18,7 @@ and limits in `<AAI_HOME>/config/agents.json`. No agent can approve anything or 
 | 6. Backend developer | Backend Development Agent, Enterprise Integration Agent |
 | 7. Frontend developer | Frontend Development Agent |
 | 8. Security engineer | Security Testing Agent, Enterprise Authorization Agent |
-| 9. Functional QA | Test Case Generation Agent, Playwright Automation Agent, API Testing Agent, Regression Testing Agent, Enterprise Quality Assurance Agent |
+| 9. Functional QA | Test Case Generation Agent, Playwright Automation Agent, API Testing Agent, Regression Testing Agent, Demo Data Agent, Enterprise Quality Assurance Agent |
 | 10. Performance engineer | Performance and Load Testing Agent |
 | 11. Deployment engineer | Deployment Agent, CI/CD Agent, Build and Compilation Agent |
 | 12. Documentation | Documentation Agent |
@@ -365,6 +365,16 @@ Your responsibility: Compare the data of two systems. Input: Both databases, com
 
 * May: Read the project's files; Change files in the project folder; Run permitted commands; Save project documents; Use configured databases.
 * Done when: Code whose build and tests pass, when the task has verification commands
+* Result approved by: no separate approval.
+
+### Demo Data Agent
+
+`demo_data` · Testing and QA · profile operator
+
+Your responsibility: Fill the application on the test server with demo data that fits together. Input: Generated application on the test server. Deliver: Records in every table, with a report.
+
+* May: Read the project's files; Save project documents.
+* Done when: Findings in the task summary, with their source
 * Result approved by: no separate approval.
 
 ### Regression Testing Agent
