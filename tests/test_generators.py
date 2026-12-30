@@ -235,10 +235,11 @@ def test_the_running_application_passes_its_own_checks_in_a_browser(tmp_path, st
     bp["design"] = {**(bp.get("design") or {}), "navigation": navigation}
     g.into(tmp_path, bp, stack)
     # The checks build without internet, so the packages have to be in the npm cache of this computer first.
-    front = tmp_path.parent / f"{tmp_path.name}-packages"
-    shutil.copytree(tmp_path / "frontend", front)
-    env, argv = evidence._portable(generated.environment(), ["npm", "ci", "--no-audit", "--no-fund", "--ignore-scripts"])  # the same npm with the same cache
-    done = subprocess.run(argv, cwd=front, env={**env, "npm_config_offline": "false"}, capture_output=True, text=True, timeout=900)
+    # The very same command, because "--prefix" also decides which settings file npm reads, and so which cache it uses.
+    filled = tmp_path.parent / f"{tmp_path.name}-packages"
+    shutil.copytree(tmp_path / "frontend", filled / "frontend")
+    env, argv = evidence._portable(generated.environment(), stacks.FRONT_BUILD[0])
+    done = subprocess.run(argv, cwd=filled, env={**env, "npm_config_offline": "false"}, capture_output=True, text=True, timeout=900)
     assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
     got = generated.run_gate(tmp_path)
     rows = [r for r in got["results"] if r["area"] == "Browser"]
