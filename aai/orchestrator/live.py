@@ -13,7 +13,7 @@ TARGETS = ("path", "kind", "name", "query", "pattern", "title", "url")
 # Phases an agent reports by itself. Anything after them, until the next event, is that phase.
 PHASES = {"system_test": "testing", "build_preflight": "preparing", "criteria_batch": "criteria", "requirements_batch": "requirements",
           "qa_batch": "test_cases",
-          "design_screen_started": "designing", "review_file": "reviewing"}
+          "design_screen_started": "designing", "review_file": "reviewing", "demo_data": "demo_data"}
 
 
 def _seconds(since: str | None, now: datetime) -> int:
@@ -42,7 +42,7 @@ def _activity(event: dict[str, Any] | None) -> dict[str, Any]:
     if kind == "action":
         return {"doing": "tool", "tool": str(data.get("tool") or "")[:60], "target": _target(data.get("args"))}
     if kind in PHASES:
-        where = data.get("story") or data.get("url") or data.get("file") or data.get("path") or data.get("screen") or ""
+        where = data.get("story") or data.get("url") or data.get("file") or data.get("path") or data.get("screen") or data.get("table") or ""
         of = f"{data['batch']}/{data['total']}" if data.get("batch") and data.get("total") else ""
         return {"doing": PHASES[kind], "target": " ".join(x for x in (str(where)[:160], of) if x)}
     if kind == "development_phase" and data.get("phase") not in (None, "model_wait"):

@@ -216,6 +216,9 @@ class AgentRunner:
     def run(self, agent: AgentSpec, task: dict[str, Any], ctx: ToolContext, hooks: Hooks | None = None,
             resume_state: dict[str, Any] | None = None) -> RunResult:
         hooks = hooks or NullHooks()
+        if agent.id == "demo_data":
+            from . import demo_data
+            return demo_data.run(self, agent, task, ctx, hooks, resume_state)
         from . import criteria_batches
         detail = criteria_batches.applies(agent, task)
         if detail and (resume_state or {}).get("criteria_phase"):

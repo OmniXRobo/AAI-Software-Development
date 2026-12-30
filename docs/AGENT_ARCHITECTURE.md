@@ -2,7 +2,7 @@
 
 ## 1. Logical agents over one harness
 
-The 53 agents are declarative definitions in `aai/agents/catalog.py`: id, name, lifecycle stage,
+The 54 agents are declarative definitions in `aai/agents/catalog.py`: id, name, lifecycle stage,
 capability profile, required adapters (`needs`), model route (`model_purpose`), limits and version.
 Administrators can override instructions, tools, model route and limits in `<AAI_HOME>/config/agents.json`.
 

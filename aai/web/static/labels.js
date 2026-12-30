@@ -155,7 +155,7 @@ Object.assign(window.LABEL_AR, {
   backend_development: "وكيل تطوير الواجهة الخلفية", database_development: "وكيل تطوير قواعد البيانات", enterprise_integration: "وكيل التكامل المؤسسي", data_synchronization: "وكيل مزامنة البيانات",
   autonomous_coding: "وكيل البرمجة الذاتية", code_review: "وكيل مراجعة الشيفرة", technical_recovery: "وكيل الاستعادة التقنية", build_compilation: "وكيل البناء والترجمة", debugging_self_healing: "وكيل التصحيح والإصلاح الذاتي",
   test_case_generation: "وكيل إنشاء حالات الاختبار", playwright_automation: "وكيل أتمتة Playwright", api_testing: "وكيل اختبار الواجهات البرمجية", database_testing: "وكيل اختبار قواعد البيانات",
-  integration_testing: "وكيل اختبار التكامل", messaging_integration_testing: "وكيل اختبار الرسائل (ActiveMQ / Fuse)", data_reconciliation: "وكيل مطابقة البيانات", regression_testing: "وكيل اختبار الانحدار",
+  integration_testing: "وكيل اختبار التكامل", messaging_integration_testing: "وكيل اختبار الرسائل (ActiveMQ / Fuse)", data_reconciliation: "وكيل مطابقة البيانات", demo_data: "وكيل البيانات التجريبية", regression_testing: "وكيل اختبار الانحدار",
   security_testing: "وكيل اختبار الأمان", enterprise_authorization: "وكيل الصلاحيات المؤسسية", performance_load_testing: "وكيل اختبار الأداء والحمل", change_impact: "وكيل أثر التغيير", tfs_management: "وكيل إدارة TFS",
   ci_cd: "وكيل التكامل والنشر المستمر", offline_map_gis: "وكيل الخرائط دون اتصال", report_generation: "وكيل إنشاء التقارير", production_chatbot: "وكيل المساعد الآلي",
   ai_app_operations: "وكيل تشغيل التطبيقات", production_support: "وكيل دعم الإنتاج", email_approval: "وكيل البريد والموافقات", model_benchmarking: "وكيل قياس النماذج", agent_health_recovery: "وكيل صحة الوكلاء",

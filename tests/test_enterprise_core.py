@@ -178,7 +178,7 @@ def test_a_document_changed_after_its_approval_goes_back(factory, monkeypatch):
 # --- D-04, D-05, D-11: agents ------------------------------------------------------------------------------------------
 def test_every_agent_has_a_contract_and_every_group_a_leader():
     agents = AgentCatalog().list()
-    assert len(agents) == 53
+    assert len(agents) == 54
     leaders = [a["contract"]["group"] for a in agents if a["contract"]["lead"]]
     assert sorted(leaders) == sorted(GROUPS) and len(GROUPS) == 20
     texts = [a["contract"]["responsibility"] for a in agents]

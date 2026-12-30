@@ -14,7 +14,7 @@ Result: **Complete** · **Partly** (the text says what is missing) · **Not done
 | 4 | Local providers, discovery, routes, fallback, health | Implemented | Keep, verify | Complete |
 | 4 | Loading and unloading of models | Missing | Unload before a change | Partly: Ollama only; LM Studio and llama.cpp manage memory themselves |
 | 4 | Hardware limits documented | Partial | Add 16 GB and 32 GB | Complete |
-| 5 | The twelve agents and the orchestrator | Implemented (53 agents) | Map, do not add doubles | Complete |
+| 5 | The twelve agents and the orchestrator | Implemented (54 agents) | Map, do not add doubles | Complete |
 | 5 | Personas and journeys as separate results | Basic | Personas in the blueprint | Partly: personas are data; journeys are part of the stories and the design |
 | 6 | Automatic lifecycle, approvals only where needed | Implemented | Keep | Complete |
 | 6 | Repair record with ten facts, five repairs | Basic | Structured record | Complete |

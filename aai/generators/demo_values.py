@@ -42,7 +42,8 @@ class Row:
     values: dict[str, Any]
     state: str = ""
     version: int = 1
-    ours: bool = True
+    ours: bool = True  # made in this run
+    mine: bool = False  # made in the run before, which was stopped
     goal: str = ""
     start: datetime | None = None  # when it takes place, on the clock of the people
     end: datetime | None = None

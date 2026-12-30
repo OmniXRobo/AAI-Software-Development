@@ -1,6 +1,6 @@
 """What each agent is for, what it needs, what it must deliver and what it may do.
 
-The 53 agents of the catalogue belong to 20 specialist groups. ``contract()`` gives the complete contract of one agent:
+The 54 agents of the catalogue belong to 20 specialist groups. ``contract()`` gives the complete contract of one agent:
 the written part comes from the table below, the permissions from the tools the catalogue really grants, and the approval
 roles from ``rbac``, so that a contract cannot promise something the program does not do.
 
@@ -107,6 +107,8 @@ _CONTRACTS: dict[str, tuple[str, bool, str, str, str, str]] = {
                                       "Results with message numbers", "code"),
     "data_reconciliation": ("testing", False, "Compare the data of two systems", "Both databases, comparison rules",
                             "Differences with records", "code"),
+    "demo_data": ("testing", False, "Fill the application on the test server with demo data that fits together",
+                  "Generated application on the test server", "Records in every table, with a report", "report"),
     "regression_testing": ("testing", False, "Prove that existing functions still work", "Test cases, new version",
                            "Test report with real results", "code"),
     "security_testing": ("security", True, "Find security problems", "Source code, running application",

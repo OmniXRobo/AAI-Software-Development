@@ -23,12 +23,13 @@ from . import demo_words as words
 from .conformance import Client
 from .demo_values import ACTIVE, BEGUN, NAMED, NEGATIVE, OTHER, SKIPPED, VEHICLE, Row, Values, distance, stable, text_of
 
-STAFF = {"demo.officer": "Demo Officer", "demo.manager": "Demo Manager", "demo.director": "Demo Director"}  # one enters, two approve
+STAFF = {"demo.officer": "Demo Officer", "demo.manager": "Demo Manager", "demo.director": "Demo Director", "demo.auditor": "Demo Auditor"}  # one enters, the others approve
 BACK, AHEAD = 30, 14  # the days around today in which the transactions take place
 TRIES, MOST = 8, 100
 HAPPENED = re.compile(r"(^|_)(run|sign_in|sign_out|event|incident|feedback|completion|interruption|lost|departure|arrival|receipt|delivery|result|visit|usage|reading|count|break)(_|$)")
 SELDOM = re.compile(r"incident|interruption|lost|replacement|change|correction|transfer|request|exception|deviation|block|restrict|closure|complaint|deci|error|archive")
 LINE = re.compile(r"_(line|stop|station|item|weekday|weekda|hours|platform|service|equipment|departure|note|language|depot|course|check|reason|point|detail|member|odometer|measure)s?$")
+DECIDED = re.compile(r"approv|reject|return|releas|authori|endorse|activat")  # steps of a second person
 PAPER_FOR_VEHICLE = re.compile(r"registration|insurance|inspection", re.I)
 PAPER = {"licence": "licen", "license": "licen", "medical": "medical", "permit": "permit|licen", "inspection": "inspection", "sickness": "medical", "experience": "contract"}
 
@@ -56,10 +57,12 @@ def _date_orders(bp: dict[str, Any], entity: str) -> list[tuple[str, str]]:
 
 
 class Filler:
-    """``say(done, of, sentence)`` tells the progress; ``stopped()`` is asked between records; ``ask(tables)`` may give entries for lists that no word list knows."""
+    """``say(done, of, sentence)`` tells the progress; ``stopped()`` is asked between records; ``ask(tables)`` may give entries for lists that no word list knows.
+    ``resume``: the run before was stopped, so the lines and steps that are missing in its own records are made as well."""
 
     def __init__(self, base: str, bp: dict[str, Any], admin: tuple[str, str], *, now: datetime | None = None, say: Callable[[int, int, str], None] = lambda *_: None,
-                 stopped: Callable[[], bool] = lambda: False, ask: Callable[[dict[str, str]], dict[str, list[words.Pair]]] | None = None) -> None:
+                 stopped: Callable[[], bool] = lambda: False, ask: Callable[[dict[str, str]], dict[str, list[words.Pair]]] | None = None, resume: bool = False) -> None:
+        self.resume = resume
         self.base, self.bp, self.app, self.admin = base, bp, definition.define(bp), admin
         self.entities: dict[str, dict[str, Any]] = self.app["entities"]
         self.now = now or datetime.now(ZoneInfo(self.app["timezone"])).replace(tzinfo=None, second=0, microsecond=0)
@@ -236,8 +239,11 @@ class Filler:
                 self.why[n] = "No role may read this table."
                 continue
             self.had[n] = got["total"]
+            if self.values.theme(n) == "person":
+                self.values.people += got["total"]  # new people get other names
             for k, r in enumerate(sorted(got["items"], key=lambda r: r["id"])):
                 row = Row(n, r["id"], r["values"], r["state"], r["version"], False, k=k)
+                row.mine = self.resume and r.get("updated_by") in STAFF
                 times = sorted(self.values.clock(v) for f, v in r["values"].items() if e["fields"][f]["type"] == "datetime" and v)
                 if times:
                     row.start, row.end = times[0], times[-1]
@@ -248,6 +254,8 @@ class Filler:
                 at = next((p for p in [*((c[0], c[1], c[3], c[4]) for c in words.CITIES), *((a[0], a[1], a[3], a[4], a[5]) for a in words.AREAS)] if p[0].lower() in name), None)
                 if at and self.values.theme(n) in ("city", "place"):
                     row.places = [at]
+                if row.mine and self.entities[n]["workflow"]:
+                    row.goal = self.goal(n, row.k, None if self._master(n) else row.start, row.end, row.parent)
 
     def _keep(self, row: Row) -> None:
         self.rows[row.entity].append(row)
@@ -336,7 +344,7 @@ class Filler:
                 got = self._write(row.entity, row, wanted)
                 body["values"] = {f: v for f, v in got.items() if f in wanted}
             status, got = 0, {}
-            for c in self.staff:
+            for c in self.staff[1:] + self.staff[:1] if DECIDED.search(t) else self.staff:
                 status, got = self._act(c, row, t, body)
                 if status != 403:
                     break
@@ -596,7 +604,7 @@ class Filler:
     # --- how many, and for which record above ------------------------------------------------------------------------------
     def make(self, n: str) -> None:
         e = self.entities[n]
-        if self.had.get(n) or n not in self.had:
+        if n not in self.had or self.had[n] and not (self.resume and self.values.parent(n)):
             return
         if not e["access"]["create"]:
             self.why[n] = "No role may enter records here: the application fills this table itself."
@@ -632,7 +640,7 @@ class Filler:
 
     def _lines(self, n: str, above: str) -> None:
         e = self.entities[n]
-        parents = [p for p in self.rows[above] if p.state not in self.entities[above]["locked_states"] and p.ours]
+        parents = [p for p in self.rows[above] if p.state not in self.entities[above]["locked_states"] and (p.ours or p.mine)]
         if not parents:
             self.why[n] = f"There is no record of {self.entities[above]['plural']} that takes lines in its state."
             return
@@ -647,6 +655,8 @@ class Filler:
         if len(chosen) < 3:
             calm = [p for p in parents if p not in chosen and not NEGATIVE.search(p.goal) and (not HAPPENED.search(tail) or p.start is None or p.start <= self.now)]
             chosen += (calm or [p for p in parents if p not in chosen])[:3 - len(chosen)]
+        if self.had[n]:  # only where the run before stopped
+            chosen = [p for p in chosen if not any(r.entity == n for r in self.kids.get((above, p.id), []))]
         failed = 0
         for p in chosen:
             for i, (start, end, fixed, *leg) in enumerate(self._shape(n, tail, p, cover, made)):
@@ -769,7 +779,7 @@ class Filler:
                     if self.rows[n] and not self.had.get(n):
                         self.say(i + 1, len(todo), f"{self.entities[n]['plural']}: {len(self.rows[n])}")
                 elif self.entities[n]["workflow"]:
-                    for row in [r for r in self.rows[n] if r.ours and r.goal and r.goal != r.state]:
+                    for row in [r for r in self.rows[n] if (r.ours or r.mine) and r.goal and r.goal != r.state]:
                         self.advance(row)
         except Stopped:
             stopped = True

@@ -22,7 +22,7 @@ and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md); requirement by requi
   workspace, crash recovery, global kill switch.
 - **Application generators** — a complete application (Laravel, Spring Boot or ASP.NET Core with React) from an approved
   blueprint, without a language model, checked from outside with one set of tests.
-- **53 logical agents** as declarative definitions (instructions, tools, model route, limits, version) with
+- **54 logical agents** as declarative definitions (instructions, tools, model route, limits, version) with
   admin overrides; agents that need an enterprise adapter not yet built are reported unavailable instead of faked.
 - **Knowledge engine** — incremental code indexing (Python/Java/C#/PHP/JS/TS/SQL symbols), FTS5 search
   including Arabic, camelCase-aware, reverse references, impact analysis, versioned business rules,
