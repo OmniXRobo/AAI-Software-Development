@@ -1,5 +1,14 @@
 # Known limitations
 
+## Version 2.6.9
+
+* Both computers need 2.6.9 or later. A file from a newer version than the one on the other computer is refused with a message.
+* The project is copied, not kept in step. Go on with it on one computer only, because work from two computers cannot be joined.
+* Not in the file: accounts, passwords of connections, downloaded libraries and build results. The models of the other computer do the work there, so results can differ.
+* If numbers of the project are in use on the other computer, all its numbers are raised by the same amount, for example task 12 becomes task 1012. Links go on working. Numbers inside written texts stay as they were.
+* The test application does not run after the import until you deploy it there. Data of a database server outside the project, such as SQL Server, is not in the file. The data that AAI's own test server keeps is.
+* A file that another program has locked is named on the page and is missing in the ZIP. Stop the application and create the file again.
+
 ## Version 2.6.0
 
 * The AI team was tested with members that follow a script, and one developer and one reviewer through the real agent loop with a scripted model server. It was not yet run with a real local model, and not on Windows.

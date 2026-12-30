@@ -774,3 +774,5 @@ textarea, label > :is(select, input:not([type="checkbox"], [type="radio"])) { ve
   .table-wrap:has(th:nth-child(5)):not(.ide *, .dialog *) > table { min-width: 44rem; }
 }
 .map-wrap svg { direction: ltr; }
+dl.tf-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); column-gap: 2rem; } dl.tf-counts > div, dl.tf-counts > div:last-child { border-bottom: 1px solid var(--border); }
+dl.tf-counts > div:not(.deep) > dt { flex: 1 1 auto; } dl.tf-counts > div:not(.deep) > dd { flex: 0 0 auto; min-width: 0; } .tf-progress { max-width: 40rem; } .notice.good { border-color: var(--ok); }

@@ -47,6 +47,18 @@ screenshots. The page has the three steps for GitHub. Changes are sent every 10 
 
 More: [troubleshooting](TROUBLESHOOTING.md) · [delivery in detail](DELIVERY_FLOW.md)
 
+## 6a. Export and import
+
+Page **Delivery > Export and import**. It moves a complete project to another computer that has AAI, without internet. Both computers need version 2.6.9 or later.
+
+1. Pause the delivery, or wait until no agent works on the project. Choose the project and press **Create export file**, then **Download**.
+2. Copy the ZIP file to the other computer. Do not unpack it. It holds the whole project, so keep it private.
+3. There, sign in as an administrator, open the same page, choose the file, press **Check the file** and then **Import the project**.
+4. The page lists what to do next: continue the delivery, enter the passwords of connections again, and deploy the test application on this computer.
+
+In the file: prompts, requirements, stories, rules, data model, screens, test cases and results, code, documents, deliveries, tasks, approvals, conversations, defects, history, earlier versions of files, Git branches, and
+the data entered in the test application. Not in it: accounts, passwords of connections, access keys, downloaded libraries and build results. You can also open the ZIP and read it: `READ_ME.txt` says where to find what.
+
 ## 7. Long texts
 
 A pasted description, the instructions and result of a task, and the documents of a project are shown with their headings, lists, tables and code. On the page of a project, a long description starts folded: **Show all**

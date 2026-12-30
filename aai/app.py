@@ -63,6 +63,7 @@ from .standup.identities import IdentityStore
 from .standup.meetings import MeetingEngine
 from .storage.postgres import open_database
 from .support.engine import SupportEngine
+from .transfer.service import Transfer
 from .voice.speech import SpeechService
 from .voice.engines import EngineHub
 from .voice.orchestrator import VoiceOrchestrator
@@ -219,6 +220,7 @@ class Factory:
         self.scheduler.extra_ticks.append(lambda *_a: automatic_backup(self))
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary
+        self.transfer = Transfer(self)
 
     def _voice_tick(self, *_a: Any) -> None:
         """Scheduler tick: transcript retention (spoken progress runs on the voice service's own pump)."""

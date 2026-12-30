@@ -21,7 +21,7 @@
   // [group, icon, [[page, permission]]]: a page shows its groups by the work people do, not by module.
   const MENU = [
     ["g_overview", "overview", [["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
-    ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"]]],
+    ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"], ["transfer", "integrations.manage"]]],
     ["g_team", "team", [["team", "project.read"], ["team-manager", "project.read"], ["team-board", "project.read"], ["team-code", "project.read"], ["team-defects", "project.read"], ["team-messages", "project.read"], ["team-activity", "project.read"]]],
     ["g_design", "design", [["requirements", "project.read"], ["blueprint", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["datamodel", "project.read"], ["flows", "project.read"], ["matrix", "project.read"],
       ["masterdata", "project.read"], ["applications", "project.read"], ["reverse", "project.read"], ["modernization", "project.read"], ["graph", "project.read"], ["maps", "project.read"]]],
