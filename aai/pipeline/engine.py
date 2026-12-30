@@ -1302,6 +1302,8 @@ class PipelineEngine(FullAuto, Generation):
             self._queue_agent(p, stage, d, focus=focus, rounds=1, stalls=0)
             return False
         task = self.orch.task(stage["task_id"])
+        if stage["key"] in ("user_manual", "support_handover") and self._taken_from_agent(stage, task, self._workspace(p)) and self._write_document(p, stage):
+            return True
         if task["status"] in ("queued", "running", "paused", "pause_requested", "waiting_approval", "cancel_requested"):
             self._tell_master(stage, task)
             return False
@@ -1903,23 +1905,40 @@ class PipelineEngine(FullAuto, Generation):
                                 f" ({sum(open_.values())} lower-severity open)")
         return True
 
+    def _taken_from_agent(self, stage: dict[str, Any], task: dict[str, Any], ws: Path) -> bool:
+        """Up to 2.6.9 an agent wrote the documents of an application made from a blueprint, and its attempts held up the tests behind it.
+        Its task is stopped when AAI can write the document. True: the task has ended without a document, so AAI writes it now."""
+        from . import generated_manual, manual_writer
+        if task["status"] == "succeeded" or not generated_manual.applies(ws):
+            return False
+        try:
+            if stage["key"] == "user_manual" and manual_writer.problems_of(generated_manual.build(ws)):
+                return False
+            if task["status"] in ("queued", "running", "paused", "waiting_approval"):
+                self.orch.control(task["id"], "cancel", "pipeline")
+        except Exception:  # noqa: BLE001 - then the agent goes on
+            log.exception("The task of %s stays with its agent", stage["key"])
+            return False
+        return self.orch.task(task["id"])["status"] in ("cancelled", "failed", "rejected")
+
     def _write_document(self, p: dict[str, Any], stage: dict[str, Any]) -> bool:
         """fix v30: AAI writes the user manual (English and Arabic) and the support runbook of a scaffolded Spring Boot
         application from the application itself (manual_writer.py), with no model. Found on the intranet PC (#88): the
         model looped, saved its shortened history as the Arabic manual, overwrote USER_MANUAL.md through
         user_manual.md, and described features the application does not have. False: not such an application, or the
         documents fail their checks (then the documentation agent writes them as before)."""
-        from . import manual_writer
+        from . import generated_manual, manual_writer
         ws = self._workspace(p)
-        if not manual_writer.applies(ws):
+        generated = generated_manual.applies(ws)
+        if not generated and not manual_writer.applies(ws):
             return False
         try:
             if stage["key"] == "user_manual":
-                problems = manual_writer.write(ws)
+                problems = manual_writer.write(ws, generated_manual.build(ws) if generated else None)
                 files = [ARTIFACTS["user_manual"], ARTIFACTS["user_manual_ar"]]
             else:
                 url = (p["context"].get("deployments") or {}).get("production", {}).get("url", "")
-                text = manual_writer.runbook(ws, url)
+                text = (generated_manual if generated else manual_writer).runbook(ws, url)
                 problems = validate("support_runbook", text)
                 if not problems:
                     (ws / ARTIFACTS["support_runbook"]).write_text(text, encoding="utf-8")

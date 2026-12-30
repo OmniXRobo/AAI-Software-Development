@@ -425,16 +425,23 @@ def build(ws: Path) -> dict[str, str]:
     return out
 
 
-def write(ws: Path) -> list[str]:
-    """Write docs/aai/USER_MANUAL.md and USER_MANUAL.ar.md. Returns the problems the stage's checks find (empty when
-    both are valid)."""
-    from .artifacts import ARTIFACTS, validate
+def problems_of(docs: dict[str, str]) -> list[str]:
+    """What the checks of the stage find in both manuals."""
+    from .artifacts import validate
     from .manual import section_ids
-    ws = Path(ws)
-    docs = build(ws)
     problems = validate("user_manual", docs["en"]) + validate("user_manual_ar", docs["ar"])
     if set(section_ids(docs["en"])) != set(section_ids(docs["ar"])):
         problems.append("the English and Arabic manuals have different sections")
+    return problems
+
+
+def write(ws: Path, docs: dict[str, str] | None = None) -> list[str]:
+    """Write docs/aai/USER_MANUAL.md and USER_MANUAL.ar.md. Returns the problems the stage's checks find (empty when
+    both are valid)."""
+    from .artifacts import ARTIFACTS
+    ws = Path(ws)
+    docs = docs or build(ws)
+    problems = problems_of(docs)
     if problems:
         return problems
     for kind, lang in (("user_manual", "en"), ("user_manual_ar", "ar")):
