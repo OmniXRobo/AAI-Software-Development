@@ -128,13 +128,14 @@ class Generation:
         if not blamed or (ctx.get("written_again") and not older):
             return "no"
         why = "An earlier version of AAI wrote the application, and this version writes it better." if older else "The packages of the application were missing on this computer, which no agent can repair."
-        if not self._agent_stopped(p, stage, why):
+        # Also the earlier tasks of this delivery that a person retried: they would write into the new application.
+        earlier = [{**stage, "task_id": t["id"]} for t in self._builders(p) if t["status"] not in ("succeeded", "failed", "cancelled")]
+        if not all([self._agent_stopped(p, s, why) for s in [stage, *earlier]]):
             return "waits"
         if store is not None:
             point = store.create(p["project_id"], label="Before the application is written again", actor="pipeline")
         since = min(str(n.get("at") or "") for n in blamed)
-        tasks = self._builders(p)
-        moved = self._undo_changes(ws, [t["id"] for t in tasks if str(t["created_at"]) >= since])
+        moved = self._undo_changes(ws, [t["id"] for t in self._builders(p)], since)
         ctx["written_again"] = {"at": now_iso(), "checkpoint": point, "set_aside": moved}
         ctx["write_again"] = True
         ctx["fix_notes"] = [n for n in ctx.get("fix_notes") or [] if n not in blamed]
@@ -149,7 +150,7 @@ class Generation:
 
     def _builders(self, p: dict[str, Any]) -> list[dict[str, Any]]:
         """The tasks of this delivery that wrote code."""
-        return self.db.query("SELECT id, created_at FROM tasks WHERE project_id=? AND created_by=? AND agent_id IN ('autonomous_coding','technical_recovery') ORDER BY id",
+        return self.db.query("SELECT id, status FROM tasks WHERE project_id=? AND created_by=? AND agent_id IN ('autonomous_coding','technical_recovery') ORDER BY id",
                              (p["project_id"], f"pipeline:{p['id']}"))
 
     def _agent_stopped(self, p: dict[str, Any], stage: dict[str, Any], why: str) -> bool:
@@ -165,13 +166,13 @@ class Generation:
             return False
         return True
 
-    def _touched(self, ws: Path, tasks: list[int]) -> list[str]:
-        """The files that these tasks wrote, changed or deleted, inside the project folder."""
+    def _touched(self, ws: Path, tasks: list[int], since: str = "") -> list[str]:
+        """The files that these tasks wrote, changed or deleted (from a time on), inside the project folder."""
         out: dict[str, None] = {}
         for tid in tasks:
             for e in self.orch.events(tid):
                 data = e.get("data") or {}
-                if e["kind"] != "action" or data.get("tool") not in ("write_file", "edit_file", "delete_file", "save_artifact"):
+                if e["kind"] != "action" or str(e["ts"]) < since or data.get("tool") not in ("write_file", "edit_file", "delete_file", "save_artifact"):
                     continue
                 args = data.get("args") or {}
                 name = ARTIFACTS.get(str(args.get("kind")), "") if data["tool"] == "save_artifact" else str(args.get("path") or "")
@@ -180,11 +181,11 @@ class Generation:
                     out[path.as_posix()] = None
         return list(out)
 
-    def _undo_changes(self, ws: Path, tasks: list[int]) -> list[str]:
+    def _undo_changes(self, ws: Path, tasks: list[int], since: str = "") -> list[str]:
         """The files of these tasks go to a folder of their own, and the generator writes its own files anew. Documents stay."""
         known, moved = output.record(ws) or {"files": {}}, []
         place = ws / ASIDE / datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        names = [n for n in self._touched(ws, tasks) if not n.startswith("docs/aai/")]
+        names = [n for n in self._touched(ws, tasks, since) if not n.startswith("docs/aai/")]
         # "npm install" makes a second file and a folder beside a package.json.
         names += [f"{n.removesuffix('package.json')}{x}" for n in names if Path(n).name == "package.json" and n not in known["files"] for x in ("package-lock.json", "node_modules")]
         for name in names:

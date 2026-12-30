@@ -10,7 +10,7 @@ Applications with the menu across the top pass their browser checks. It contains
 ## What is new
 
 * **The browser checks open the group first.** They fit the menu at the side and the menu across the top.
-* **A delivery that waits with findings about an application of an earlier version repairs itself.** This version writes the application again. What agents changed since the findings goes to the folder `.aai\earlier_application` of the project, with a checkpoint before it. Files of people stay. A delivery with change requests is left as it is.
+* **A delivery that waits with findings about an application of an earlier version repairs itself.** This version writes the application again. Tasks of this delivery that still run or wait, also earlier ones that a person retried, are cancelled first. What agents changed since the findings goes to the folder `.aai\earlier_application` of the project, with a checkpoint before it. Files of people stay. A delivery with change requests is left as it is.
 
 ## What was tested
 
