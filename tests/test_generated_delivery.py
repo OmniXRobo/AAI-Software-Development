@@ -377,7 +377,8 @@ def test_a_review_that_read_no_code_is_done_again_and_the_requirements_come_back
         (ws / name).write_text("The requirements are not provided.", encoding="utf-8")
         f.orchestrator.add_event(tid, "action", {"tool": "write_file", "args": {"path": name}})
     ctx = P.get(p)["context"]
-    ctx["fix_notes"] = [{"stage": "code_review", "at": "2020-01-01T00:00:00.000+00:00", "detail": "Independent code review: verdict FAIL. The requirements are not provided."}]
+    ctx["fix_notes"] = [{"stage": "code_review", "at": "2020-01-01T00:00:00.000+00:00", "detail": "Independent code review: verdict FAIL. The requirements are not provided."},
+                        {"stage": "code_review", "at": "2020-01-01T00:00:01.000+00:00", "detail": "Task #9 failed: Agent repeated the same action (defect_log) without progress."}]
     ctx["written_again"], ctx["fix_cycles"], ctx["history"] = {"at": "2020-01-01"}, 2, []
     P._save_ctx(p, ctx, "running")
     f.db.execute("UPDATE pipeline_stages SET status='pending' WHERE pipeline_id=? AND seq >= (SELECT seq FROM pipeline_stages WHERE pipeline_id=? AND key='development')", (p, p))

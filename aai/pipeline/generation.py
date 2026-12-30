@@ -133,7 +133,7 @@ class Generation:
         notes = [n for n in found if n.get("stage") == "verify_app"]
         # Up to 2.6.4 a model was left alone with the review. It read no code and answered that the requirements are missing.
         unread = [] if ctx.get("change_requests") or ctx.get("review_again") or not driven_review.enabled() else [
-            n for n in found if n.get("stage") == "code_review" and "verdict FAIL" in str(n.get("detail")) and driven_review.BY_AAI not in str(n.get("detail"))]
+            n for n in found if n.get("stage") == "code_review" and not any(m in str(n.get("detail")) for m in driven_review.OURS)]
         if not (notes or unread) or not self._generator(p):
             return "no"
         ws, store, point = self._workspace(p), self.orch.services.get("checkpoints"), None

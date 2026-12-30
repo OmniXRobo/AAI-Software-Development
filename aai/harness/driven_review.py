@@ -41,6 +41,7 @@ MAX_FILES = 40
 MAX_CHARS = 14000
 SEVERITY = ("high", "medium", "low")
 BY_AAI = "Done by AAI: its fixed checks"  # in every report that this module writes
+OURS = (BY_AAI, "The model could not review", "has not passed the verification by AAI", "The review could not be saved")  # its other messages
 
 
 def enabled() -> bool:
