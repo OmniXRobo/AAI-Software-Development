@@ -6,6 +6,7 @@ the agent writes the whole application as before, with the same technology, and 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -17,10 +18,10 @@ from typing import Any
 from .. import generators
 from ..engineering import blueprint
 from ..generators import output, stacks
-from ..harness import build_packages, prereq_gate
+from ..harness import build_packages, driven_review, prereq_gate
 from ..storage.db import now_iso
 from . import blueprints
-from .artifacts import ARTIFACTS
+from .artifacts import APPROVED, ARTIFACTS
 
 log = logging.getLogger(__name__)
 STACK_OF = {"php": "laravel", "java": "spring", "dotnet": "aspnet"}
@@ -76,6 +77,15 @@ def choice_of(stack: str, details: dict[str, Any]) -> dict[str, str]:
     return {**stacks.STANDARD, "framework": stack, "database": kind}
 
 
+def _sums(of: Path | bytes) -> set[str]:
+    """The checksums of a document: of its bytes, and of its text with the line ends of every system."""
+    try:
+        data = of if isinstance(of, bytes) else of.read_bytes()
+    except OSError:
+        return set()
+    return {hashlib.sha256(d).hexdigest() for d in (data, data.replace(b"\r\n", b"\n"))}
+
+
 class Generation:
     """The part of the PipelineEngine that works with the blueprint and the generators."""
 
@@ -105,13 +115,13 @@ class Generation:
         """Up to 2.6.1 a package that was missing on the computer went to the agents as a fault of the code. They could not repair it, but they
         changed the generated application. Once for each delivery: what they changed goes aside, and the application is written again.
         The same when an earlier version of AAI wrote the application and its checks found something: this version may write it better."""
-        for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','needs_attention') AND (context LIKE '%ENOTCACHED%' OR context LIKE '%NU1101%' OR context LIKE '%\"verify_app\"%')"):
+        for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','needs_attention') AND (context LIKE '%ENOTCACHED%' OR context LIKE '%NU1101%' OR context LIKE '%\"verify_app\"%' OR context LIKE '%\"code_review\"%')"):
             try:
                 with self._lock:
                     p = self.get(r["id"])
                     stage = next((s for s in p["stages"] if s["key"] == "development"), None)
-                    checked = next((s["status"] for s in p["stages"] if s["key"] == "verify_app"), "")
-                    if stage and (stage["status"] not in ("succeeded", "skipped") or checked in ("blocked", "failed")) and (p["status"] == "running" or self._autopilot(p)):
+                    checked = {s["status"] for s in p["stages"] if s["key"] in ("verify_app", "code_review")}
+                    if stage and (stage["status"] not in ("succeeded", "skipped") or checked & {"blocked", "failed"}) and (p["status"] == "running" or self._autopilot(p)):
                         self._written_again(p, stage)
             except Exception:  # noqa: BLE001 - never stop the loop
                 log.exception("The application of delivery %s could not be written again", r["id"])
@@ -119,25 +129,38 @@ class Generation:
     def _written_again(self, p: dict[str, Any], stage: dict[str, Any]) -> str:
         """``no``, ``waits`` (the agent stops first) or ``back``."""
         ctx = p["context"]
-        notes = [n for n in self._open_notes(p) if n.get("stage") == "verify_app"]
-        if not notes or not self._generator(p):
+        found = self._open_notes(p)
+        notes = [n for n in found if n.get("stage") == "verify_app"]
+        # Up to 2.6.4 a model was left alone with the review. It read no code and answered that the requirements are missing.
+        unread = [] if ctx.get("change_requests") or ctx.get("review_again") or not driven_review.enabled() else [
+            n for n in found if n.get("stage") == "code_review" and not any(m in str(n.get("detail")) for m in driven_review.OURS)]
+        if not (notes or unread) or not self._generator(p):
             return "no"
         ws, store, point = self._workspace(p), self.orch.services.get("checkpoints"), None
         older = int((output.record(ws) or {}).get("generator") or generators.VERSION) < generators.VERSION and not ctx.get("change_requests")
         blamed = notes if older else [n for n in notes if build_packages.said_missing(n.get("detail"))]
-        if not blamed or (ctx.get("written_again") and not older):
+        if ctx.get("written_again") and not older:
+            blamed = []
+        if not blamed and (not unread or (output.record(ws) or {}).get("stack") not in stacks.STACKS):
             return "no"
-        why = "An earlier version of AAI wrote the application, and this version writes it better." if older else "The packages of the application were missing on this computer, which no agent can repair."
+        why = "The packages of the application were missing on this computer, which no agent can repair."
+        if not blamed:
+            why = "The code review of an earlier version of AAI did not read the code."
+        elif older:
+            why = "An earlier version of AAI wrote the application, and this version writes it better."
         # Also the earlier tasks of this delivery that a person retried: they would write into the new application.
         earlier = [{**stage, "task_id": t["id"]} for t in self._builders(p) if t["status"] not in ("succeeded", "failed", "cancelled")]
         if not all([self._agent_stopped(p, s, why) for s in [stage, *earlier]]):
             return "waits"
         if store is not None:
             point = store.create(p["project_id"], label="Before the application is written again", actor="pipeline")
+        blamed = [*blamed, *unread]
         since = min(str(n.get("at") or "") for n in blamed)
         moved = self._undo_changes(ws, [t["id"] for t in self._builders(p)], since)
         ctx["written_again"] = {"at": now_iso(), "checkpoint": point, "set_aside": moved}
         ctx["write_again"] = True
+        if unread:
+            ctx["review_again"] = now_iso()  # once for each delivery
         ctx["fix_notes"] = [n for n in ctx.get("fix_notes") or [] if n not in blamed]
         for key in ("fix_tasks", "repairs", "recovery", "set_aside", "last_evidence", "stuck_cycles"):
             ctx.pop(key, None)
@@ -147,6 +170,59 @@ class Generation:
         self.audit.record(actor="pipeline", actor_type="system", action="pipeline.written_again", project_id=p["project_id"], target=f"pipeline:{p['id']}", details=ctx["written_again"])
         self._restart(p["id"], "development", actor="AAI", reason=f"{why} The application is written again.")
         return "back"
+
+    def _documents_back(self) -> None:
+        """Up to 2.6.4 an agent that wrote code could replace a document that people approved: a model without a repair for a finding
+        wrote its complaint over the requirements. The text that the step had finished with comes back from a checkpoint."""
+        for r in self.db.query("SELECT id, project_id FROM pipelines WHERE status IN ('running','waiting','needs_attention') ORDER BY id"):
+            try:
+                last = self.db.one("SELECT MAX(id) AS id FROM tasks WHERE project_id=?", (r["project_id"],))["id"]
+                if self._documents_seen.get(r["id"]) != last:
+                    with self._lock:
+                        self._put_back(self.get(r["id"]))
+                    self._documents_seen[r["id"]] = last
+            except Exception:  # noqa: BLE001 - never stop the loop
+                log.exception("The documents of delivery %s could not be checked", r["id"])
+
+    def _put_back(self, p: dict[str, Any]) -> list[str]:
+        ws, store = self._workspace(p), self.orch.services.get("checkpoints")
+        if store is None:
+            return []
+        wrong: dict[str, set[str]] = {}
+        for s in p["stages"]:
+            ev = s["evidence"] or {}
+            rel = ev.get("artifact")
+            if s["status"] != "succeeded" or s["type"] == "approval" or rel not in APPROVED:
+                continue
+            right = {str(x) for x in (ev.get("artifact_sha256"), (ev.get("loaded") or {}).get("sha")) if x}
+            if right and not (_sums(ws / rel) & right):
+                wrong[rel] = right
+        by_agents = set(self._touched(ws, [t["id"] for t in self._builders(p)])) if wrong else set()
+        back: dict[str, bytes] = {}
+        for rel, right in wrong.items():
+            # A person who changed it afterwards keeps the change; it is approved again before the delivery goes on.
+            if rel not in by_agents or self.db.one("SELECT id FROM audit WHERE project_id=? AND target=? AND actor_type='user' AND action IN ('workspace.save','workspace.delete') LIMIT 1", (p["project_id"], rel)):
+                continue
+            tried: set[str] = set()
+            for c in self.db.query("SELECT manifest FROM ws_checkpoints WHERE project_id=? ORDER BY id DESC", (p["project_id"],)):
+                sha = json.loads(c["manifest"]).get(rel)
+                if not sha or sha in tried:
+                    continue
+                tried.add(sha)
+                try:
+                    data = store.content(p["project_id"], sha)
+                except ValueError:  # this checkpoint is not complete
+                    continue
+                if _sums(data) & right:
+                    back[rel] = data
+                    break
+        if back:
+            point = store.create(p["project_id"], label="Before the approved documents are put back", actor="pipeline")
+            for rel, data in back.items():
+                store.put(p["project_id"], rel, data)
+            self.audit.record(actor="pipeline", actor_type="system", action="pipeline.documents_back", project_id=p["project_id"], target=f"pipeline:{p['id']}",
+                              details={"files": sorted(back), "checkpoint": point})
+        return sorted(back)
 
     def _builders(self, p: dict[str, Any]) -> list[dict[str, Any]]:
         """The tasks of this delivery that wrote code."""

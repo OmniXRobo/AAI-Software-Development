@@ -497,7 +497,7 @@ class AgentRunner:
                     return done
         if agent.id == "code_review" and not state.get("review_done"):
             from . import driven_review
-            if driven_review.enabled() and driven_review.applies(Path(ctx.policy.workspace)):
+            if driven_review.enabled() and (driven_review.applies(ws := Path(ctx.policy.workspace)) or driven_review.generated(ws)):
                 # The review is driven by AAI; the model judges one file at a time (found on the PC: #59).
                 done = driven_review.run(self, agent, task, ctx, hooks, state)
                 if done is not None:

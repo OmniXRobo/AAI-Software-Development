@@ -13,7 +13,7 @@ import re
 import hashlib
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import criteria, requirements_check, template_text
 from ..harness.tools import Tool, ToolContext, ToolRegistry, ToolResult, _obj
@@ -35,6 +35,9 @@ ARTIFACTS: dict[str, str] = {
     "user_manual": "docs/aai/USER_MANUAL.md",
     "user_manual_ar": "docs/aai/USER_MANUAL.ar.md",
 }
+# What people approve before the development. Agents that write, repair or judge the code read it and never change it.
+APPROVED = tuple(ARTIFACTS[k] for k in ("requirements", "user_stories", "test_cases", "ui_ux_design"))
+READERS = {"autonomous_coding", "technical_recovery", "code_review", "regression_testing"}
 MOCKUP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,59}$")
 PLAN_STATUSES = {"todo", "doing", "done", "blocked"}
 HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
@@ -44,6 +47,20 @@ TEST_TYPES = {"functional", "ui", "api", "integration", "performance", "security
 
 
 PLACEHOLDER = re.compile(r"\[\d+ chars; read the saved file if needed\]|\.\.\.\[older content compressed\]\.\.\.", re.I)
+
+def approved_documents(agent: str, created_by: str, ws: Path) -> Callable[[str], str | None] | None:
+    """The guard (harness.policy) of a task of a delivery that must not change the approved documents. None: the task may."""
+    if agent not in READERS or not created_by.startswith("pipeline:"):
+        return None
+
+    def guard(rel: str) -> str | None:
+        name = next((a for a in APPROVED if a.casefold() == rel.casefold()), None)
+        if name is None or not (ws / name).is_file():
+            return None
+        return (f"{name} is approved and stays as it is. Nothing was written. Read it with read_file and change the code. If the document is"
+                " missing something, say so with record_decision or when you call finish.")
+    return guard
+
 
 def placeholder(content):
     return bool(PLACEHOLDER.search(content))

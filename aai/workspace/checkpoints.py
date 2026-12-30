@@ -83,6 +83,13 @@ class CheckpointStore:
             raise CheckpointError(f"Checkpoint content {sha[:12]} is missing")
         return p.read_bytes()
 
+    def content(self, pid: int, sha: str) -> bytes:
+        return self._blob(pid, sha)
+
+    def put(self, pid: int, rel: str, data: bytes) -> None:
+        """One file of AAI's own documents, also while a task runs."""
+        self._write(self.workspace_of(pid), rel, data)
+
     def _guard(self, pid: int) -> None:
         running = self.busy(pid)
         if running:

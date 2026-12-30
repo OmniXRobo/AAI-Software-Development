@@ -42,6 +42,7 @@ from ..knowledge.engine import KnowledgeEngine
 from ..limits import Limits
 from ..llm.gateway import preferring
 from ..llm.stop import Stopped, stopping
+from ..pipeline.artifacts import approved_documents
 from ..security.audit import AuditLog
 from ..storage.db import Database, dumps, loads, now_iso
 
@@ -587,7 +588,7 @@ class Orchestrator:
                         int(self.harness_cfg.get("max_output_chars", 20000)), read_only=agent.read_only,
                         limits=Limits.of(self.harness_cfg))
         # Cancel and the kill switch stop a running build now, not when it ends. A pause waits for the command.
-        policy.guard = profile.get("guard")
+        policy.guard = profile.get("guard") or approved_documents(agent.id, str(task["created_by"]), policy.workspace)
         policy.interrupted = lambda: self.kill_switch() or hooks.control() == "cancel"
         policy.record = ActionLog(self.db, project_id=task["project_id"], actor=f"agent:{agent.id}", task_id=tid, approval_id=task.get("approval_id"))
         if self.harness_cfg.get("reuse_results", True):
