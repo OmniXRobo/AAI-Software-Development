@@ -103,13 +103,15 @@ class Generation:
 
     def _blamed_on_code(self) -> None:
         """Up to 2.6.1 a package that was missing on the computer went to the agents as a fault of the code. They could not repair it, but they
-        changed the generated application. Once for each delivery: what they changed goes aside, and the application is written again."""
-        for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','needs_attention') AND (context LIKE '%ENOTCACHED%' OR context LIKE '%NU1101%')"):
+        changed the generated application. Once for each delivery: what they changed goes aside, and the application is written again.
+        The same when an earlier version of AAI wrote the application and its checks found something: this version may write it better."""
+        for r in self.db.query("SELECT id FROM pipelines WHERE status IN ('running','needs_attention') AND (context LIKE '%ENOTCACHED%' OR context LIKE '%NU1101%' OR context LIKE '%\"verify_app\"%')"):
             try:
                 with self._lock:
                     p = self.get(r["id"])
                     stage = next((s for s in p["stages"] if s["key"] == "development"), None)
-                    if stage and stage["status"] not in ("succeeded", "skipped") and (p["status"] == "running" or self._autopilot(p)):
+                    checked = next((s["status"] for s in p["stages"] if s["key"] == "verify_app"), "")
+                    if stage and (stage["status"] not in ("succeeded", "skipped") or checked in ("blocked", "failed")) and (p["status"] == "running" or self._autopilot(p)):
                         self._written_again(p, stage)
             except Exception:  # noqa: BLE001 - never stop the loop
                 log.exception("The application of delivery %s could not be written again", r["id"])
@@ -117,12 +119,17 @@ class Generation:
     def _written_again(self, p: dict[str, Any], stage: dict[str, Any]) -> str:
         """``no``, ``waits`` (the agent stops first) or ``back``."""
         ctx = p["context"]
-        blamed = [n for n in self._open_notes(p) if n.get("stage") == "verify_app" and build_packages.said_missing(n.get("detail"))]
-        if not blamed or ctx.get("written_again") or not self._generator(p):
+        notes = [n for n in self._open_notes(p) if n.get("stage") == "verify_app"]
+        if not notes or not self._generator(p):
             return "no"
-        if not self._agent_stopped(p, stage, "The packages of the application were missing on this computer, which no agent can repair."):
-            return "waits"
         ws, store, point = self._workspace(p), self.orch.services.get("checkpoints"), None
+        older = int((output.record(ws) or {}).get("generator") or generators.VERSION) < generators.VERSION and not ctx.get("change_requests")
+        blamed = notes if older else [n for n in notes if build_packages.said_missing(n.get("detail"))]
+        if not blamed or (ctx.get("written_again") and not older):
+            return "no"
+        why = "An earlier version of AAI wrote the application, and this version writes it better." if older else "The packages of the application were missing on this computer, which no agent can repair."
+        if not self._agent_stopped(p, stage, why):
+            return "waits"
         if store is not None:
             point = store.create(p["project_id"], label="Before the application is written again", actor="pipeline")
         since = min(str(n.get("at") or "") for n in blamed)
@@ -137,7 +144,7 @@ class Generation:
         ctx["fix_cycles"] = 0
         self._save_ctx(p["id"], ctx)
         self.audit.record(actor="pipeline", actor_type="system", action="pipeline.written_again", project_id=p["project_id"], target=f"pipeline:{p['id']}", details=ctx["written_again"])
-        self._restart(p["id"], "development", actor="AAI", reason="Packages were missing on this computer; the code was not the reason. The application is written again as it was made.")
+        self._restart(p["id"], "development", actor="AAI", reason=f"{why} The application is written again.")
         return "back"
 
     def _builders(self, p: dict[str, Any]) -> list[dict[str, Any]]:

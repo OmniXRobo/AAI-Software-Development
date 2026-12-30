@@ -12,6 +12,7 @@ from test_autopilot import start  # noqa: F401
 from test_pipeline import Model, act, approve, drive, env, server, stage, status  # noqa: F401
 
 from aai.engineering import blueprint
+from aai import generators
 from aai.generators import output, references
 from aai.integrations import local_deploy
 from aai.pipeline import generation, repairs
@@ -299,6 +300,47 @@ def test_packages_that_were_missing_on_the_computer_are_no_fault_of_the_code(fac
     assert (ws / "backend/Application/Program.cs").read_bytes() == program and (ws / "backend/Application/Custom/Hooks.cs").is_file()
     assert not (ws / "package.json").exists() and not (ws / "backend/Tests/NewTests.cs").exists() and (ws / "mine.txt").is_file()
     assert len(list((ws / generation.ASIDE).glob("*/backend/Tests/NewTests.cs"))) == 1
+
+
+@pytest.mark.parametrize("made_by, again", [(1, True), (generators.VERSION, False)])
+def test_a_newer_aai_writes_an_application_with_findings_again(factory, fake_server, env, without_builds, monkeypatch, made_by, again):  # noqa: F811
+    """The findings came from the files that the earlier version wrote. No agent repairs those; the new version writes them."""
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    good = P.evidence_gate
+    P.evidence_gate = lambda ws, **kw: {"findings": [{"key": "b", "check": "Browser", "severity": "blocker", "message": "a page of the menu was not found"}], "verdict": "FAIL",
+                                        "coverage": {"percent": 0}, "comparison": {}, "seconds": 1, "results": []}
+    ws, mends = f.orchestrator.workspace(pid), P._blamed_on_code
+    monkeypatch.setattr(P, "_blamed_on_code", lambda: None)
+    p = P.start(project_id=pid, request="A visa processing system, made with C#.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    for _ in range(30):
+        drive(f)
+        if stage(f, p, "development")["task_id"]:
+            break
+    tid = stage(f, p, "development")["task_id"]
+    spec = ws / "frontend/e2e/app.spec.ts"
+    made = spec.read_bytes()
+    spec.write_text("changed by an agent", encoding="utf-8")
+    f.orchestrator.add_event(tid, "action", {"tool": "edit_file", "args": {"path": "frontend/e2e/app.spec.ts"}})
+    record = json.loads((ws / output.RECORD).read_text(encoding="utf-8"))
+    (ws / output.RECORD).write_text(json.dumps({**record, "generator": made_by}), encoding="utf-8")
+    f.db.execute("UPDATE pipeline_stages SET status='pending' WHERE pipeline_id=? AND seq > (SELECT seq FROM pipeline_stages WHERE pipeline_id=? AND key='development')", (p, p))
+    f.db.execute("UPDATE pipeline_stages SET status='running' WHERE pipeline_id=? AND key='development'", (p,))
+    f.db.execute("UPDATE pipelines SET status='running' WHERE id=?", (p,))
+    mends()
+    ctx = P.get(p)["context"]
+    assert ("written_again" in ctx) == again
+    if again:
+        assert "frontend/e2e/app.spec.ts" in ctx["written_again"]["set_aside"] and not ctx["fix_notes"]
+        P.evidence_gate = good
+        for _ in range(4):
+            drive(f)
+        assert spec.read_bytes() == made and output.record(ws)["generator"] == generators.VERSION
+        assert stage(f, p, "verify_app")["status"] == "succeeded"
+        mends()
+        assert P.get(p)["context"]["written_again"] == ctx["written_again"]
 
 
 def without_builds_again(factory, monkeypatch):
