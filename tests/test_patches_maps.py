@@ -184,11 +184,37 @@ def test_the_upgrade_package_knows_its_own_patch_number():
     from aai import __version__
     folder = Path(__file__).resolve().parents[1] / "installer/upgrade"
     tool = runpy.run_path(str(folder / "patch_tool.py"))
-    number = max(tool["CHOICES"])
+    number = tool["LAST"]
     readme = (folder / "README.txt").read_text(encoding="utf-8")
     assert re.search(r"VERSION (\S+) \(code patch-(\d+)\)", readme).groups() == (__version__, f"{number:03d}")
     from aai.harness import prereq_gate
     assert prereq_gate.VERSION == f"patch-{number:03d}"  # what the installer shows as the code version of a PC
-    assert tool["TARGET"] == __version__ and sorted(tool["CHOICES"]) == list(range(1, number + 1))
+    assert tool["TARGET"] == __version__
     notes = (folder.parents[1] / f"docs/RELEASE_NOTES_V{__version__}.md").read_text(encoding="utf-8")
     assert f"patch-{number:03d}" in notes.splitlines()[0]
+
+
+def test_the_package_holds_the_files_once_and_gives_them_the_number_of_the_pc(tmp_path, monkeypatch, capsys):
+    import sys
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "installer/upgrade"))
+    monkeypatch.delitem(sys.modules, "patch_tool", raising=False)
+    import patch_tool as tool
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/a.md").write_text("new")
+    made, sha = build_patch(56, tmp_path, ["docs/a.md"], tmp_path / "patches", title="Upgrade", components=[{"type": "bugfix", "description": "x"}], requires={})
+    monkeypatch.setattr(tool, "FILES", made)
+    ours = tool.check_package()
+    for n in (3, 91):  # a PC with few patches, and one with more than this release has
+        z = tool.numbered(n, tmp_path)
+        with zipfile.ZipFile(z) as f:
+            assert z.name.endswith(f"_{n:03d}.zip") and json.loads(f.read("patch.json"))["patch"] == n and f.read("files/docs/a.md") == b"new"
+        store = tmp_path / "home/patches"
+        store.mkdir(parents=True, exist_ok=True)
+        z.rename(store / z.name)
+        assert tool._is_ours(tmp_path, {"file_name": z.name}, ours)
+    other, _ = build_patch(4, tmp_path, ["docs/a.md"], tmp_path / "home/patches", title="Another upgrade", components=[{"type": "bugfix", "description": "x"}], requires={})
+    assert not tool._is_ours(tmp_path, {"file_name": other.name}, ours) and not tool._is_ours(tmp_path, {"file_name": "gone.zip"}, ours)
+    made.write_bytes(made.read_bytes() + b"x")
+    with pytest.raises(tool.Stop, match="damaged"):
+        tool.check_package()

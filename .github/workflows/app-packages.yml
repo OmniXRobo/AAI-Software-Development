@@ -1,0 +1,60 @@
+# Makes the npm and NuGet packages of generated ASP.NET Core applications, then builds and tests such applications on Windows as a
+# person's PC does: without administrator rights, with the network closed for dotnet.exe and node.exe. Runs only when something of it changes.
+name: app-packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/make_app_packages.py
+      - tools/app_packages.lock
+      - tools/app_packages_check.py
+      - aai/harness/app_packages.py
+      - aai/harness/build_packages.py
+      - aai/harness/runtime_bundle.py
+      - aai/harness/portable_runtime.py
+      - aai/harness/prereq_gate.py
+      - aai/generators/aspnet.py
+      - aai/generators/aspnet/**/*.csproj
+      - aai/generators/react/package*.json
+      - .github/workflows/app-packages.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.24.0"
+      - run: python -m pip install -r requirements.txt
+      - name: Make both packages
+        run: |
+          python tools/make_dotnet_bundle.py --out C:\made
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/make_app_packages.py --out C:\made
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install them and build without internet and without administrator rights
+        shell: pwsh
+        run: |
+          foreach ($exe in "C:\try\tools\dotnet\dotnet.exe", "C:\try\tools\node\node.exe") {
+            New-NetFirewallRule -DisplayName "no internet for $exe" -Direction Outbound -Action Block -Program $exe -RemoteAddress Internet | Out-Null
+          }
+          New-Item -ItemType Directory C:\try | Out-Null
+          icacls C:\try /grant "*S-1-5-32-545:(OI)(CI)F" | Out-Null
+          $python = (Get-Command python).Source
+          $node = Split-Path (Get-Command node).Source
+          "@echo off`r`ncd /d $PWD`r`n`"$python`" `"$PWD\tools\app_packages_check.py`" --dotnet C:\made\AAI_Portable_Runtime_DotNet_Windows_x64 --bundle C:\made\AAI_App_Packages_DotNet_Windows_x64 --node `"$node`" --work C:\try\work --tools C:\try\tools > C:\try\log.txt 2>&1`r`necho exit %errorlevel%> C:\try\done.txt`r`n" | Set-Content -Encoding ascii C:\try\run.cmd
+          runas /trustlevel:0x20000 "cmd /c C:\try\run.cmd"
+          $end = (Get-Date).AddMinutes(30)
+          while (-not (Test-Path C:\try\done.txt) -and (Get-Date) -lt $end) { Start-Sleep 2 }
+          Get-Content C:\try\log.txt
+          if (-not (Test-Path C:\try\done.txt)) { throw "not finished in time" }
+          if ((Get-Content C:\try\log.txt -Tail 1) -ne "ALL PASSED") { exit 1 }

@@ -632,6 +632,7 @@ class PipelineEngine(FullAuto, Generation):
         except Exception:  # noqa: BLE001 - never stop the loop
             traceback.print_exc()
         self._old_limits()
+        self._blamed_on_code()
         for r in self.db.query("SELECT DISTINCT p.id FROM pipelines p WHERE p.status IN ('running','waiting')"
                                " OR (p.status='needs_attention' AND EXISTS (SELECT 1 FROM pipeline_stages s"
                                " JOIN tasks t ON s.task_id=t.id WHERE s.pipeline_id=p.id AND s.key IN ('test_design','ui_ux','development')"
@@ -1493,6 +1494,8 @@ class PipelineEngine(FullAuto, Generation):
         ctx = p["context"]
         tech = ctx.get("technology") or {}
         ws = self._workspace(p)
+        if blueprints.technology(ctx) and self._packages_absent(p, stage, tech.get("verify") or []):
+            return False
         self._set_stage(stage["id"], "running", message="Starting the application and checking it")
         if LANGUAGE.get(tech.get("id") or "") == "java" and not blueprints.technology(ctx):
             from ..harness import java_app
@@ -1531,6 +1534,10 @@ class PipelineEngine(FullAuto, Generation):
                     "comparison": {k: len(v) for k, v in res["comparison"].items()},
                     "browser": (res.get("browser") or {}).get("engine"), "seconds": res["seconds"]}
         self._save_ctx(p["id"], ctx)
+        if res["verdict"] != "PASS" and res.get("missing_packages"):  # the code is not the reason, so no agent gets it
+            said = next((r["detail"] for r in res["results"] if r["result"] == "blocked"), "")
+            self._block_on_prerequisites(p, {**stage, "evidence": evidence}, [], prereq_gate.guidance(["npm-packages (missing, version unknown)"]) + f"\nThe build said: {said[-600:]}")
+            return False
         if res["verdict"] != "PASS":
             self._set_stage(stage["id"], "running", evidence=evidence)
             self._fail_or_fix(p, stage, d, f"Platform verification FAILED ({evidence['blocking']} blocking findings,"

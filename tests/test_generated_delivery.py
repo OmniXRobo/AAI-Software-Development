@@ -54,6 +54,7 @@ def without_builds(factory, monkeypatch):
     """The programs count as installed; the builds and the test of the deployed application are replaced."""
     factory.pipelines._tools = lambda p, commands: {"missing": [], "tools": [], "auto_install": []}
     monkeypatch.setattr("aai.harness.loop.AgentRunner._verify", lambda self, ctx, commands: [{"argv": c, "ok": True, "exit_code": 0, "output": "ok"} for c in commands])
+    monkeypatch.setattr("aai.harness.build_packages.lacking", lambda ws, env=None: [])
     monkeypatch.setattr(performance, "possible", lambda ws, url: "The deployed application is a stand-in.")
     monkeypatch.setattr("aai.quality.system_test.run", lambda ws, url, commands=None: ("PASS", "VERDICT: PASS\n\nThe checks on the test server are replaced in this test.\n", {}))
 
@@ -247,3 +248,80 @@ def test_more_open_stories_than_an_agent_can_build_do_not_hold_up_the_applicatio
     dev = stage(f, p, "development")
     assert dev["status"] == "succeeded" and "1 stories may need more" in dev["message"], dev["message"]
     assert "Build the application" not in model.seen
+
+
+def test_packages_that_were_missing_on_the_computer_are_no_fault_of_the_code(factory, fake_server, env, without_builds, monkeypatch):  # noqa: F811
+    """Up to 2.6.1 the build without its npm packages went to agents, who changed the generated application instead."""
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    said = "npm error code ENOTCACHED\nnpm error request to https://registry.npmjs.org/x/-/x-1.0.0.tgz failed: cache mode is 'only-if-cached' but no cached response is available."
+    good = P.evidence_gate
+
+    def bad(ws, **kw):
+        return {"findings": [{"key": "b", "check": "Build", "severity": "blocker", "message": said}], "verdict": "FAIL", "coverage": {"percent": 0}, "comparison": {}, "seconds": 1, "results": []}
+    P.evidence_gate = bad
+    monkeypatch.setattr(P, "_blamed_on_code", lambda: None, raising=False)
+    ws = f.orchestrator.workspace(pid)
+    (ws / "docs/aai").mkdir(parents=True, exist_ok=True)
+    p = P.start(project_id=pid, request="A visa processing system, made with C#.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    for _ in range(30):
+        drive(f)
+        if stage(f, p, "development")["task_id"]:
+            break
+    tid = stage(f, p, "development")["task_id"]
+    assert tid and any("ENOTCACHED" in n["detail"] for n in P.get(p)["context"]["fix_notes"])
+    # What the agents did on the person's PC.
+    for tool, path in (("write_file", "package.json"), ("write_file", "backend/Tests/NewTests.cs"), ("edit_file", "backend\\Application\\Program.cs"), ("delete_file", "backend/Application/Custom/Hooks.cs"),
+                       ("write_file", "../outside.txt"), ("read_file", "README.md")):
+        f.orchestrator.add_event(tid, "action", {"tool": tool, "args": {"path": path}})
+    for name in ("package.json", "package-lock.json", "backend/Tests/NewTests.cs"):
+        (ws / name).write_text("{}", encoding="utf-8")
+    program = (ws / "backend/Application/Program.cs").read_bytes()
+    (ws / "backend/Application/Program.cs").write_text("broken", encoding="utf-8")
+    (ws / "backend/Application/Custom/Hooks.cs").unlink()
+    (ws / "mine.txt").write_text("of a person", encoding="utf-8")
+    # A task is still waiting when the new version of AAI starts.
+    f.db.execute("UPDATE pipeline_stages SET status='pending' WHERE pipeline_id=? AND seq > (SELECT seq FROM pipeline_stages WHERE pipeline_id=? AND key='development')", (p, p))
+    f.db.execute("UPDATE pipeline_stages SET status='running' WHERE pipeline_id=? AND key='development'", (p,))
+    f.db.execute("UPDATE tasks SET status='queued' WHERE id=?", (tid,))
+    f.db.execute("UPDATE pipelines SET status='running' WHERE id=?", (p,))
+    monkeypatch.undo()
+    without_builds_again(f, monkeypatch)
+    P.evidence_gate = good
+    for _ in range(4):
+        drive(f)
+    ctx, dev = P.get(p)["context"], stage(f, p, "development")
+    assert dev["status"] == "succeeded" and dev["task_id"] is None and f.orchestrator.task(tid)["status"] == "cancelled", dev["message"]
+    assert stage(f, p, "verify_app")["status"] == "succeeded", stage(f, p, "verify_app")["message"]
+    assert set(ctx["written_again"]["set_aside"]) >= {"package.json", "package-lock.json", "backend/Tests/NewTests.cs", "backend/Application/Program.cs"} and "write_again" not in ctx
+    assert (ws / "backend/Application/Program.cs").read_bytes() == program and (ws / "backend/Application/Custom/Hooks.cs").is_file()
+    assert not (ws / "package.json").exists() and not (ws / "backend/Tests/NewTests.cs").exists() and (ws / "mine.txt").is_file()
+    assert len(list((ws / generation.ASIDE).glob("*/backend/Tests/NewTests.cs"))) == 1
+
+
+def without_builds_again(factory, monkeypatch):
+    monkeypatch.setattr("aai.harness.loop.AgentRunner._verify", lambda self, ctx, commands: [{"argv": c, "ok": True, "exit_code": 0, "output": "ok"} for c in commands])
+    monkeypatch.setattr(performance, "possible", lambda ws, url: "The deployed application is a stand-in.")
+    monkeypatch.setattr("aai.quality.system_test.run", lambda ws, url, commands=None: ("PASS", "VERDICT: PASS\n\nThe checks on the test server are replaced in this test.\n", {}))
+
+
+def test_a_build_without_its_packages_waits_for_them_and_goes_on_by_itself(factory, fake_server, env, without_builds, monkeypatch):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = model = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    ready, gone = P._tools, {"missing": ["npm-packages (missing, version xmlchars 2.2.0 and 60 more)"], "tools": [], "auto_install": []}
+    P._tools = lambda p, commands: gone
+    p = P.start(project_id=pid, request="A visa processing system, made with C#.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    for _ in range(3):
+        drive(f)
+    dev = stage(f, p, "development")
+    assert dev["status"] == "blocked" and "AAI_App_Packages_DotNet_Windows_x64" in dev["message"] and dev["task_id"] is None
+    assert "Build the application" not in model.seen
+    P._tools = ready
+    monkeypatch.setattr("aai.pipeline.full_auto.RECHECK_SECONDS", 0)
+    for _ in range(4):
+        drive(f)
+    assert stage(f, p, "development")["status"] == "succeeded"

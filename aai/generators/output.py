@@ -50,6 +50,13 @@ def last_blueprint(root: Path) -> dict[str, Any] | None:
         return None
 
 
+def forget(root: Path, name: str) -> None:
+    """The next ``write`` makes this file again, also one that belongs to a person."""
+    found = record(root)
+    if found and found["files"].pop(name, None) is not None:
+        write_whole(root / RECORD, json.dumps(found, ensure_ascii=False, indent=1))
+
+
 def plan(root: Path, files: dict[str, bytes], own: Iterable[str] = ()) -> dict[str, list[str]]:
     """What ``write`` would do. Nothing is changed."""
     known, mine = (record(root) or {"files": {}})["files"], set(own)

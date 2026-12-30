@@ -51,6 +51,8 @@ def take_changes(state: dict[str, Any], gateway: Any, agent: Any, wrap: Any, pag
             into.update({k: v for k, v in data.items() if k in ("order", "layout")})
         have["languages"] = bool(have.get("languages") or seen.get("languages") and languages)
         told["done"] += [{"what": k, "value": v} for k, v in seen["look"].items()] + [{"what": "title_new", "value": v, "screen": k} for k, v in seen["titles"].items()]
+        if seen.get("icons"):
+            told["done"].append({"what": "icons", "value": ""})
         told["refused"] += seen["refused"]
         request.update(deepcopy(told))
         m["used"] += 1

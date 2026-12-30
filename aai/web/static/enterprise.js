@@ -335,7 +335,7 @@
     const list = (title, items, line, testid) => (items.length ? h("details", { open: items.length <= 8, testid }, h("summary", {}, `${title} (${items.length})`), h("ul", { class: "facts" }, items.map((d) => h("li", { dir: "auto" }, line(d))))) : null);
     return h("div", { testid: "studio-request" }, h("p", { dir: "auto" }, h("strong", {}, `${t("dr_asked")}: `), q.text, q.screens ? h("span", { class: "muted" }, ` (${q.screens.join(", ")})`) : null),
       over && !q.done.length ? h("p", { testid: "studio-nothing-done" }, t("dr_nothing")) : null,
-      list(t("dr_done"), q.done, (d) => `${where(d)}${t(`dr_${d.what}`)}: ${d.what === "layout" ? t(`dr_kind_${d.value}`) : d.what === "languages" ? t("dr_separate") : ["theme", "menu_position", "spacing", "corners", "text_size"].includes(d.what) ? t(`dr_${d.value}`) : d.value}`, "studio-done"),
+      list(t("dr_done"), q.done, (d) => `${where(d)}${t(`dr_${d.what}`)}: ${d.what === "layout" ? t(`dr_kind_${d.value}`) : d.what === "languages" ? t("dr_separate") : d.what === "icons" ? t("dr_each_entry") : ["theme", "menu_position", "spacing", "corners", "text_size"].includes(d.what) ? t(`dr_${d.value}`) : d.value}`, "studio-done"),
       list(t("dr_not_done"), q.refused, (d) => `${where(d)}${d.text} – ${t(`dr_why_${d.why}`)}`, "studio-not-done"));
   }
   /* Asks what the new draft should change. Gives {text, screen}, or null when the person goes back. */

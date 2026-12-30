@@ -20,6 +20,7 @@ from typing import Any
 from .. import browsers, proc
 from ..generators import FRONT_OWN, conformance, definition, output, serve
 from ..generators.stacks import FRONT_BUILD, FRONT_TEST, STACKS
+from ..harness import build_packages
 from ..integrations.loadtest import parse_jtl, summarize, tool_path
 from ..limits import Limits
 from . import evidence as ev_mod
@@ -57,6 +58,7 @@ class _Run:
     def __init__(self) -> None:
         self.rows: list[dict[str, str]] = []
         self.findings: list[Finding] = []
+        self.packages = False  # the build stopped at a package that is not on this computer
 
     def add(self, area: str, check: str, result: str, detail: str = "", *, severity: str = "blocker") -> bool:
         assert result in RESULTS
@@ -84,6 +86,10 @@ def _command(run: _Run, area: str, check: str, words: list[str], work: Path, tim
         run.add(area, check, "blocked", f"{words[0]} could not run: {e}")
         return None
     text = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout + done.stderr)
+    if done.returncode and build_packages.said_missing(text):
+        run.packages = True
+        run.add(area, check, "blocked", f"A package is not on this computer, and AAI builds without internet.\n{_cause(text)}")
+        return None
     run.add(area, check, "failed" if done.returncode else "passed", f"{' '.join(words)}\n{_cause(text)}" if done.returncode else "")
     return None if done.returncode else text
 
@@ -237,7 +243,7 @@ def run_gate(ws: Path, *, previous: dict[str, Any] | None = None, browser_checks
     done = [r["status"] for r in ev["traceability"]]
     ev["coverage"] = {"stories": len(done), "implemented": done.count("implemented"), "partial": done.count("partial"), "not_implemented": done.count("not implemented"),
                       "percent": round(100 * done.count("implemented") / len(done), 1) if done else 0.0}
-    ev |= {"results": run.rows, "summary": {k: sum(r["result"] == k for r in run.rows) for k in RESULTS}, "load": load, "base_url": base_url,
+    ev |= {"missing_packages": run.packages, "results": run.rows, "summary": {k: sum(r["result"] == k for r in run.rows) for k in RESULTS}, "load": load, "base_url": base_url,
            "tests": {"ran": not base_url, "files": files}, "logins": [], "access": [], "own_files": [*FRONT_OWN]}
     now, before = {f["key"] for f in run.findings}, {f["key"] for f in (previous or {}).get("findings", [])}
     ev["comparison"] = {"resolved": sorted(before - now), "remaining": sorted(before & now), "new": sorted(now - before) if previous else []}

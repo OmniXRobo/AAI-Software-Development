@@ -54,6 +54,17 @@ def _closed(env: dict[str, str]) -> dict[str, str]:
                   "npm_config_offline": "true", "COMPOSER_DISABLE_NETWORK": "1"}
 
 
+def _feed(caches: Path) -> None:
+    """Only the package files of NuGet go into the transfer package; unpacked beside them, as NuGet keeps them, they need twice the space."""
+    kept = caches / pr.CACHES["nuget"]
+    if kept.is_dir():
+        feed = caches / pr.CACHES["nuget-feed"]
+        feed.mkdir()
+        for f in sorted(kept.glob("*/*/*.nupkg")):
+            shutil.move(f, feed / f.name)
+        shutil.rmtree(kept)
+
+
 def _run(argv: list[str], cwd: Path, env: dict[str, str], paths: dict[str, Path], log: Log) -> None:
     log("  " + " ".join(argv))
     done = proc.run(pr.resolve_command(argv, env, paths), cwd=cwd, env=env, timeout=3600)
@@ -61,10 +72,16 @@ def _run(argv: list[str], cwd: Path, env: dict[str, str], paths: dict[str, Path]
         raise PackageError(f"{' '.join(argv)} ended with {done.returncode}:\n{(done.stdout + done.stderr)[-3000:]}")
 
 
-def _application(folder: Path, stack: str) -> None:
+def _application(folder: Path, stack: str, more: dict[str, Any] | None = None) -> None:
     from .. import generators
     from ..generators.references import REFERENCES
-    generators.into(folder, REFERENCES["hrms"](), stack)
+    more, bp = dict(more or {}), REFERENCES["hrms"]()
+    database = {"database": more.pop("database")} if "database" in more else {}
+    generators.into(folder, {**bp, **more, "stack": {**(bp.get("stack") or {}), "framework": stack, **database}}, stack)
+
+
+# Choices of a blueprint that bring packages of their own: every one of them has to build without the network.
+VARIANTS: dict[str, tuple[dict[str, Any], ...]] = {"aspnet": ({"exports": ["pdf"]}, {"exports": ["pdf"], "database": "sqlserver"})}
 
 
 def build(stack: str, caches: Path, tools: Path, *, network: bool, target_os: str = "", log: Log = print) -> None:
@@ -72,23 +89,28 @@ def build(stack: str, caches: Path, tools: Path, *, network: bool, target_os: st
     from ..generators import stacks
     base, paths = pr.environment(dict(os.environ), tools)
     env = cache_environment(base, caches)
+    if (caches / pr.CACHES["nuget-feed"]).is_dir():
+        env = pr.with_feed(env, caches)
     env = _open(env) if network else _closed(env)
-    with tempfile.TemporaryDirectory(prefix="aai-packages-") as tmp:
-        work = Path(tmp)
-        _application(work, stack)
-        for argv in stacks.commands(stack):
-            _run(argv, work, env, paths, log)
-        if network and target_os and target_os != ("windows" if os.name == "nt" else "linux"):
-            # npm has other packages for each system; the browser build of the target needs its own.
-            front = work / "frontend"
-            shutil.rmtree(front / "node_modules", ignore_errors=True)
-            system = {"windows": "win32", "linux": "linux"}[target_os]
-            _run(["npm", "--prefix", "frontend", "ci", f"--os={system}", "--cpu=x64", "--ignore-scripts", "--no-audit", "--no-fund"], work, env, paths, log)
-        for lock in ("backend/composer.lock", "frontend/package-lock.json"):
-            if network and (work / lock).is_file():
-                place = caches.parent / "locks" / stack
-                place.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(work / lock, place / Path(lock).name)
+    for n, more in enumerate(VARIANTS.get(stack, ({},))):
+        with tempfile.TemporaryDirectory(prefix="aai-packages-") as tmp:
+            work = Path(tmp)
+            _application(work, stack, more)
+            for argv in stacks.commands(stack):
+                if n == 0 or argv[0] != "npm":  # the user interface has the same packages in every variant
+                    _run(argv, work, env, paths, log)
+            if n:
+                continue
+            if network and target_os and target_os != ("windows" if os.name == "nt" else "linux"):
+                # npm has other packages for each system; the browser build of the target needs its own.
+                shutil.rmtree(work / "frontend/node_modules", ignore_errors=True)
+                system = {"windows": "win32", "linux": "linux"}[target_os]
+                _run(["npm", "--prefix", "frontend", "ci", f"--os={system}", "--cpu=x64", "--ignore-scripts", "--no-audit", "--no-fund"], work, env, paths, log)
+            for lock in ("backend/composer.lock", "frontend/package-lock.json"):
+                if network and (work / lock).is_file():
+                    place = caches.parent / "locks" / stack
+                    place.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(work / lock, place / Path(lock).name)
 
 
 # --- the list of packages -------------------------------------------------------------------------------------------------------------
@@ -279,6 +301,7 @@ def seed(stacks: list[str], target_os: str, tools: Path, place: Path, fetch: Cal
     for junk in [*caches.rglob("_remote.repositories"), *caches.rglob("*.lastUpdated"), *(caches / pr.CACHES["npm"]).glob("_logs")]:
         shutil.rmtree(junk) if junk.is_dir() else junk.unlink()
     packages = inventory(caches, place / "locks")
+    _feed(caches)
     checked = {}
     for stack in stacks:
         log(f"Building the example application with {stack} again, without the network")
