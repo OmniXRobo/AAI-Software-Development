@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse
 MB = 1024 * 1024
 # Uploads with a limit of their own (each needs a signed-in user with the permission for it). None: the route counts
 # the bytes itself while it writes them to disk.
-OWN_LIMITS: dict[str, int | None] = {"/api/voice/packages": None, "/api/patches": 500 * MB + 1,
+OWN_LIMITS: dict[str, int | None] = {"/api/voice/packages": None, "/api/project-import": None, "/api/patches": 500 * MB + 1,
                                      "/api/maps/layers": 2048 * MB, "/api/requirements-package": 50 * MB}
 # Reachable without signing in, so nothing large is ever read.
 PUBLIC = ("/api/auth/", "/api/public/", "/mcp")

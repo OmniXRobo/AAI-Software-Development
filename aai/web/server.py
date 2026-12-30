@@ -2217,6 +2217,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     routes_team.register(app, f, need=need, check_project=check_project)
     from . import routes_share
     routes_share.register(app, f, need=need, check_project=check_project)
+    from . import routes_transfer
+    routes_transfer.register(app, f, need=need, check_project=check_project)
     from . import routes_voice
     routes_voice.register(app, f, session=session, need=need, check_project=check_project,
                           visible_projects=visible_projects)

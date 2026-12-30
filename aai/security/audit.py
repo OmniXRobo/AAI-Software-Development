@@ -9,17 +9,18 @@ from __future__ import annotations
 import hashlib
 import threading
 import time
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 
-from ..storage.db import Database, dumps, now_iso
+from ..storage.db import Database, dumps, loads, now_iso
 from .redaction import redact
 
 GENESIS = "0" * 64
+COLUMNS = ("ts", "actor", "actor_type", "project_id", "action", "target", "result", "details")
 
 
 def _digest(prev_hash: str, row: dict[str, Any]) -> str:
-    payload = dumps({k: row[k] for k in ("ts", "actor", "actor_type", "project_id", "action", "target",
-                                         "result", "details")})
+    payload = dumps({k: row[k] for k in COLUMNS})
     return hashlib.sha256((prev_hash + payload).encode("utf-8")).hexdigest()
 
 
@@ -33,17 +34,28 @@ class AuditLog:
     def record(self, *, actor: str, action: str, result: str = "ok", actor_type: str = "user",
                project_id: int | None = None, target: str | None = None,
                details: dict[str, Any] | None = None) -> int:
+        with self.together() as db:
+            return self._append(db, {"ts": now_iso(), "actor": actor, "actor_type": actor_type, "project_id": project_id,
+                                     "action": action, "target": target, "result": result, "details": dumps(redact(details or {}))})
+
+    @contextmanager
+    def together(self) -> Iterator[Any]:
+        """A transaction in which records can be added with ``adopt``. The order of the two locks is that of ``record``."""
         with self._lock, self.db.transaction() as db:
-            last = db.one("SELECT hash FROM audit ORDER BY id DESC LIMIT 1")
-            prev = last["hash"] if last else GENESIS
-            row = {"ts": now_iso(), "actor": actor, "actor_type": actor_type, "project_id": project_id,
-                   "action": action, "target": target, "result": result, "details": dumps(redact(details or {}))}
-            h = _digest(prev, row)
-            cur = db.execute(
-                "INSERT INTO audit (ts, actor, actor_type, project_id, action, target, result, details, prev_hash, hash)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (row["ts"], actor, actor_type, project_id, action, target, result, row["details"], prev, h))
-            return int(cur.lastrowid)
+            yield db
+
+    @staticmethod
+    def _append(db: Any, row: dict[str, Any]) -> int:
+        last = db.one("SELECT hash FROM audit ORDER BY id DESC LIMIT 1")
+        prev = last["hash"] if last else GENESIS
+        cur = db.execute("INSERT INTO audit (ts, actor, actor_type, project_id, action, target, result, details, prev_hash, hash)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?)", (*(row[k] for k in COLUMNS), prev, _digest(prev, row)))
+        return int(cur.lastrowid)
+
+    def adopt(self, db: Any, row: dict[str, Any], source: str) -> None:
+        """A record of an imported project, with its own time and actor. ``source`` marks it for ever as not made on this computer."""
+        kept = loads(row["details"], {})
+        self._append(db, {**row, "details": dumps({**(kept if isinstance(kept, dict) else {"details": kept}), "imported_from": source})})
 
     def verify(self) -> dict[str, Any]:
         """Check the whole chain. Read in parts, so other work is not held up while a long log is checked."""

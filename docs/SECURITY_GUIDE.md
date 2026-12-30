@@ -53,6 +53,15 @@ This is the only part of AAI that sends project content to the internet by itsel
 * Switching on, switching off, saving the file, each send with changes and each new error are in the audit log.
 * To forbid it, block `api.github.com` for AAI's account in the firewall, or do not give anyone the permission.
 
+### Export and import of a project
+
+* Making and downloading the file needs `integrations.manage` for the project. Importing needs `system.control`. Export, download and import are in the audit log.
+* The file is not encrypted, and nothing in it is replaced. A password that somebody wrote into a file of the project or a conversation is in it. Accounts, passwords of connections, access keys and tokens of support channels are not.
+* An import does not trust the file. Every content is compared with its SHA-256, names that lead out of the project are refused, only known tables and columns are written, and all of it happens in one transaction. A problem leaves nothing behind.
+  The checksums find damage. They do not prove who made the file, so import only files that you know.
+* Nothing starts by itself afterwards: deliveries and tasks are paused, connections and schedules are off, and "Fully automated" is off. Git settings and hooks are never taken over.
+* Records of the audit log keep their time and person, are marked with the checksum of the file, and are chained again on this computer. People without an account here get one that is switched off and cannot be used to sign in.
+
 ## 6. Offline packages
 
 Checksums for every file, a signature (Ed25519), and refusal of unsigned packages once you trust a key. [OFFLINE_DEPLOYMENT.md](OFFLINE_DEPLOYMENT.md).
