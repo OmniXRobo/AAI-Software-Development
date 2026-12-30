@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
+from .. import __version__
 from ..generators import WORK
 from ..harness import blueprint_batches
 from ..storage.db import now_iso
@@ -121,7 +122,7 @@ class FullAuto:
                 p["context"].setdefault("prefer_model", {}).update({key: model, self._builder_of(p, key): model})
             if step == "set_aside":
                 aside[key] = {"at": now_iso(), "reason": why[:1500], "tried": [t["strategy"] for t in tried],
-                              "blocked_on": (stage["evidence"] or {}).get("blocked_on"), "checked": now_iso()}
+                              "blocked_on": (stage["evidence"] or {}).get("blocked_on"), "checked": now_iso(), "version": __version__}
             else:
                 aside.pop(key, None)
             self._save_ctx(pid, p["context"])
@@ -163,7 +164,11 @@ class FullAuto:
         """A step that was set aside because something was missing on the PC: at most every ten minutes, is it there?"""
         for s in p["stages"]:
             a = p["context"].get("set_aside", {}).get(s["key"])
-            if not a or s["status"] in DONE or not a.get("blocked_on"):
+            if not a or s["status"] in DONE:
+                continue
+            if s["key"] == "deploy_test" and not a.get("blocked_on") and a.get("version") != __version__:
+                return s["key"]  # set aside under another version of AAI: this one may start the application here
+            if not a.get("blocked_on"):
                 continue
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(a["checked"])).total_seconds()
             if age < RECHECK_SECONDS:
