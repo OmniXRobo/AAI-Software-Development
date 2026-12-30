@@ -234,9 +234,14 @@ def test_the_running_application_passes_its_own_checks_in_a_browser(tmp_path, st
     bp = REFERENCES["hrms"]()
     bp["design"] = {**(bp.get("design") or {}), "navigation": navigation}
     g.into(tmp_path, bp, stack)
+    # The checks build without internet, so the packages have to be in the npm cache of this computer first.
+    front = tmp_path.parent / f"{tmp_path.name}-packages"
+    shutil.copytree(tmp_path / "frontend", front)
+    done = subprocess.run([shutil.which("npm") or "npm", "ci", "--no-audit", "--no-fund", "--ignore-scripts"], cwd=front, capture_output=True, text=True, timeout=900)
+    assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
     got = generated.run_gate(tmp_path)
     rows = [r for r in got["results"] if r["area"] == "Browser"]
-    assert len(rows) >= 11 and not [r for r in got["results"] if r["result"] in ("failed", "blocked")], got["results"]
+    assert len(rows) >= 11 and not [r for r in got["results"] if r["result"] in ("failed", "blocked")], json.dumps([r for r in got["results"] if r["result"] != "passed"], indent=1)
 
 
 def shelf() -> dict:
