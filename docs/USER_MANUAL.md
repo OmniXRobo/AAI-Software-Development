@@ -59,6 +59,17 @@ Page **Delivery > Export and import**. It moves a complete project to another co
 In the file: prompts, requirements, stories, rules, data model, screens, test cases and results, code, documents, deliveries, tasks, approvals, conversations, defects, history, earlier versions of files, Git branches, and
 the data entered in the test application. Not in it: accounts, passwords of connections, access keys, downloaded libraries and build results. You can also open the ZIP and read it: `READ_ME.txt` says where to find what.
 
+## 6b. Demo data
+
+An administrator can fill an application that AAI generated with demo data, for a presentation or a trial.
+
+1. Deploy the application to the test server of this PC.
+2. Open **Delivery Pipeline** and go to the step **Deploy to the test server**.
+3. Press **Fill with demo data** and confirm. The page shows the table that the agent is filling.
+4. Open the application and sign in as `tester` to see all pages.
+
+The agent fills the empty tables: lists, master data and transactions. Tables that have records stay as they are. **Records in each table** shows what was made.
+
 ## 7. Long texts
 
 A pasted description, the instructions and result of a task, and the documents of a project are shown with their headings, lists, tables and code. On the page of a project, a long description starts folded: **Show all**

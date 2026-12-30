@@ -1,5 +1,13 @@
 # Known limitations
 
+## Version 2.6.11: demo data
+
+* It fills only applications that AAI generated from a blueprint, and only on the test server of this PC. It never writes to production.
+* It uses the first password of the test administrator. If you changed that password, the agent stops with a message.
+* It fills empty tables only. There is no button that takes the demo records out again. For an empty application, restart the PC, delete the folder `.aai_deploy/test/data` of the project and deploy it to the test server again.
+* The records are made up. Names, telephone numbers, plates and document numbers belong to nobody.
+* Tables of a trade that AAI does not know get general entries, unless the local model gives better ones. Look through the lists before you show them.
+
 ## Version 2.6.9
 
 * Both computers need 2.6.9 or later. A file from a newer version than the one on the other computer is refused with a message.

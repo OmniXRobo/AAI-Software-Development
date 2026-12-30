@@ -186,7 +186,7 @@ def test_the_button_starts_one_task_for_an_administrator(factory, workspace):
 
 @pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
 @pytest.mark.parametrize("ref,stack", [(r, s) for r in sorted(REFERENCES) for s in g.BACKENDS])
-def test_a_real_application_is_filled_once_with_records_that_fit(tmp_path, ref, stack):
+def test_the_running_application_is_filled_once_with_records_that_fit(tmp_path, ref, stack):
     if ONLY and f"{ref}-{stack}" not in ONLY:
         pytest.skip("not chosen")
     s, bp = stacks.STACKS[stack], REFERENCES[ref]()
