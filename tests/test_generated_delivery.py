@@ -324,6 +324,13 @@ def test_a_newer_aai_writes_an_application_with_findings_again(factory, fake_ser
     made = spec.read_bytes()
     spec.write_text("changed by an agent", encoding="utf-8")
     f.orchestrator.add_event(tid, "action", {"tool": "edit_file", "args": {"path": "frontend/e2e/app.spec.ts"}})
+    # An earlier task of this delivery, which a person retried after the finding: one file from before it, one from after it.
+    old = f.db.execute("INSERT INTO tasks (project_id, agent_id, title, instructions, status, created_by, created_at) VALUES (?,?,?,?,?,?,?)",
+                       (pid, "autonomous_coding", "Earlier", "x", "queued", f"pipeline:{p}", "2020-01-01T00:00:00.000+00:00")).lastrowid
+    for name in ("before.txt", "backend/Tests/After.cs"):
+        (ws / name).write_text("x", encoding="utf-8")
+        f.orchestrator.add_event(old, "action", {"tool": "write_file", "args": {"path": name}})
+    f.db.execute("UPDATE task_events SET ts='2020-01-01T00:00:01.000+00:00' WHERE task_id=? AND data LIKE '%before.txt%'", (old,))
     record = json.loads((ws / output.RECORD).read_text(encoding="utf-8"))
     (ws / output.RECORD).write_text(json.dumps({**record, "generator": made_by}), encoding="utf-8")
     f.db.execute("UPDATE pipeline_stages SET status='pending' WHERE pipeline_id=? AND seq > (SELECT seq FROM pipeline_stages WHERE pipeline_id=? AND key='development')", (p, p))
@@ -334,6 +341,7 @@ def test_a_newer_aai_writes_an_application_with_findings_again(factory, fake_ser
     assert ("written_again" in ctx) == again
     if again:
         assert "frontend/e2e/app.spec.ts" in ctx["written_again"]["set_aside"] and not ctx["fix_notes"]
+        assert f.orchestrator.task(old)["status"] == "cancelled" and (ws / "before.txt").is_file() and not (ws / "backend/Tests/After.cs").exists()
         P.evidence_gate = good
         for _ in range(4):
             drive(f)
