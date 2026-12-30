@@ -110,7 +110,7 @@ export function Menu({ label, name, look = 'btn', wide = true, children }: { lab
     }}>
       <summary className={look} aria-label={name}>{label}</summary><div className={`panel${wide ? ' wide' : ''}`} onClick={e => {
         // A choice closes the menu; a form in it stays open.
-        if (!wide && box.current && e.target instanceof Element && e.target.closest('.item')) box.current.open = false
+        if (!wide && box.current && e.target instanceof Element && e.target.closest('.item, #menu a')) box.current.open = false
       }}>{children}</div>
     </details>
   )

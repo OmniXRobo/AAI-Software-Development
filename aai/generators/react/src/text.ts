@@ -5,7 +5,9 @@ import type { Entity, Field, Labels, Language, Meta, Value } from './types'
 // Each line: English, Arabic.
 const TEXTS = {
   home: ['Home', 'الرئيسية'], sign_in: ['Sign in', 'تسجيل الدخول'], sign_out: ['Sign out', 'تسجيل الخروج'], username: ['User name', 'اسم المستخدم'], password: ['Password', 'كلمة المرور'],
-  menu: ['Menu', 'القائمة'], skip: ['Skip to the content', 'انتقل إلى المحتوى'], account: ['My account', 'حسابي'], people: ['People and units', 'المستخدمون والوحدات'], audit_all: ['Activity log', 'سجل النشاط'],
+  menu: ['Menu', 'القائمة'], all_pages: ['All pages', 'كل الصفحات'],
+  admin_only: ['This account manages people and settings only. The other pages belong to roles. Under People and units, add a person and choose the roles, then sign in as that person.', 'هذا الحساب يدير المستخدمين والإعدادات فقط. الصفحات الأخرى مرتبطة بالأدوار. أضف شخصًا واختر أدواره في «المستخدمون والوحدات»، ثم سجّل الدخول باسمه.'],
+  skip: ['Skip to the content', 'انتقل إلى المحتوى'], account: ['My account', 'حسابي'], people: ['People and units', 'المستخدمون والوحدات'], audit_all: ['Activity log', 'سجل النشاط'],
   reports: ['Reports', 'التقارير'], administration: ['Administration', 'الإدارة'], messages: ['Messages', 'الرسائل'], no_messages: ['No messages.', 'لا توجد رسائل.'], seen: ['Mark all as read', 'تحديد الكل كمقروء'],
   loading: ['Loading…', 'جارٍ التحميل…'], again: ['Try again', 'أعد المحاولة'], back: ['Back', 'رجوع'], close: ['Close', 'إغلاق'], cancel: ['Cancel', 'إلغاء'], save: ['Save', 'حفظ'], saved: ['Saved.', 'تم الحفظ.'],
   add: ['New', 'جديد'], edit: ['Edit', 'تعديل'], remove: ['Delete', 'حذف'], remove_sure: ['Delete this record? This cannot be undone.', 'هل تريد حذف هذا السجل؟ لا يمكن التراجع عن ذلك.'],

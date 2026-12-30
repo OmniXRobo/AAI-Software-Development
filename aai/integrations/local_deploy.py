@@ -141,6 +141,47 @@ def stop(state_file: Path) -> str:
     return f"stopped the earlier deployment (process {pid})"
 
 
+TRIAL = "tester"
+
+
+def _add_trial_person(ws: Path, cfg: dict[str, Any], port: int) -> None:
+    """An application made by AAI starts with an administrator, who sees no business page. So the trial gets a person with every
+    role as well, with the trial password of the administrator. What is there already stays as it is, and a failure stops nothing."""
+    from ..generators import output
+    admin = next((u for u in cfg.get("users") or [] if u.get("role") == "administrator"), None)
+    if not admin or output.record(ws) is None:
+        return
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}/api/", timeout=30, trust_env=False) as http:
+            got = http.post("login", json={"username": admin["username"], "password": admin["password"]})
+            if got.status_code != 200 or got.json().get("must_change"):
+                return _say("5. No trial person was added: the password of the administrator was changed.")
+            http.cookies.clear()
+            http.headers["Authorization"] = f"Bearer {got.json()['token']}"
+            if not any(u["username"] == TRIAL for u in http.get("users").raise_for_status().json()):
+                roles = [{"role": k, "until": None} for k, r in http.get("meta").raise_for_status().json()["roles"].items() if not r.get("closed")]
+                made = http.post("users", json={"username": TRIAL, "name": "Trial with every role", "org": None, "active": True, "admin": False,
+                                                "password": admin["password"], "must_change": False, "roles": roles})
+                if made.status_code >= 300:
+                    return _say(f"5. No trial person was added: {made.text[:300]}")
+            http.post("logout")
+        _say(TRIAL_READY)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        _say(f"5. No trial person was added: {e}")
+
+
+TRIAL_READY = f"5. The person {TRIAL} is there for the trial and has every role."
+
+
+def sign_in_hint(ws: Path, output: str) -> str:
+    """How to sign in on the test server on this PC, for the message of the stage. The trial password is the same in every application."""
+    if TRIAL_READY not in output:
+        return ""
+    admin = next((u for u in run_config(ws).get("users") or [] if u.get("role") == "administrator"), {})
+    return (f". Open it on this PC. Sign in as {TRIAL} to see every page, or as {admin.get('username')} to manage people and settings."
+            f" The first password of both is {admin.get('password')}")
+
+
 def _serve(cmd: list[str], folder: Path, env: dict[str, str], port: int, health: str, wait: float,
            state: dict[str, Any], data: str) -> int:
     """Start the server in the background and wait until it answers. Returns the exit code of the deployment."""
@@ -206,8 +247,11 @@ def _from_run_config(ws: Path, cfg: dict[str, Any], deploy: Path, port: int, wai
         start[0] = _python()
     env, cmd = _portable(env, start)
     program = Path(shutil.which(cmd[0], path=env.get("PATH")) or cmd[0]).resolve().name
-    return _serve(cmd, app, env, port, str(cfg.get("health") or "/"), wait, {"program": program},
+    code = _serve(cmd, app, env, port, str(cfg.get("health") or "/"), wait, {"program": program},
                   f". Its data is kept in {deploy / 'data'} between deployments.")
+    if code == 0:
+        _add_trial_person(ws, cfg, port)
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:

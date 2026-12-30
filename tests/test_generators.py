@@ -269,7 +269,16 @@ def test_the_running_application_starts_on_this_pc_as_the_test_server(tmp_path, 
     target = {"name": "This PC", "config": deploy.validate_deploy_target(local_deploy.local_target(port, "/api/health"))}
     try:
         got = deploy.run_deployment(target, ws, None, health_attempts=30)
-        assert got["ok"], got["output"]
+        assert got["ok"] and local_deploy.TRIAL_READY in got["output"], got["output"]
+        password = local_deploy.run_config(ws)["users"][0]["password"]
+        assert password in local_deploy.sign_in_hint(ws, got["output"]) and not local_deploy.sign_in_hint(ws, "")
+        pages = {}
+        for name in ("admin", local_deploy.TRIAL):
+            with httpx.Client(base_url=got["url"] + "/api/", trust_env=False, timeout=30) as http:
+                assert http.post("login", json={"username": name, "password": password}).json()["must_change"] is False
+                pages[name] = set(http.get("meta").json()["entities"])
+        assert pages["admin"] < pages[local_deploy.TRIAL]  # the trial person sees more
+        local_deploy._add_trial_person(ws, local_deploy.run_config(ws), port)  # a second deployment finds the person
     finally:
         local_deploy.stop(ws / ".aai_deploy/test/server.json")
 

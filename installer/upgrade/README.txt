@@ -1,10 +1,10 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.6 (code patch-060)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.7 (code patch-061)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.6.5 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.6.6 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -17,7 +17,9 @@ AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sig
 A pipeline continues at the row where it was. An approved document that was changed since is approved again before the next
 deployment. Whoever started a delivery cannot approve its production release, and AAI never releases to production
 without a person. If you work alone, add a second user with the role Release manager.
-NEW IN 2.6.6: "Use this PC as the test server" builds ASP.NET Core applications on Windows. A delivery whose test deployment
+NEW IN 2.6.7: the test server on this PC gets the person "tester" with every role, so you see every page of your application at
+once. The administrator reads on the first page how other people get their pages. A long menu across the top fits in one line.
+SINCE 2.6.6: "Use this PC as the test server" builds ASP.NET Core applications on Windows. A delivery whose test deployment
 failed tries it once more by itself after the upgrade.
 SINCE 2.6.5: the code review of an application that AAI made reads the code that people or agents changed, and no longer leaves
 the model alone with hundreds of files. Agents that write code cannot change an approved document any more. A document that one
@@ -66,6 +68,6 @@ person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V2.6.6.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V2.6.7.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

@@ -107,7 +107,7 @@ def _browser_tests(run: _Run, work: Path, base: str, chromium: str, keep: Path) 
     env = environment() | {"APP_URL": base, "APP_ADMIN_PASSWORD": conformance.ADMIN[1], "CHROMIUM": chromium, "CI": "1"}
     env, argv = ev_mod._portable(env, ["npm", "exec", "--", "playwright", "test"])
     try:
-        done = proc.run(argv, cwd=work / "frontend", env=env, timeout=900, limits=Limits.of({}))
+        done = proc.run(argv, cwd=work / "frontend", env=env, timeout=1800, limits=Limits.of({}))
     except (OSError, subprocess.TimeoutExpired) as e:
         run.add("Browser", "Playwright tests", "failed", str(e))
         return

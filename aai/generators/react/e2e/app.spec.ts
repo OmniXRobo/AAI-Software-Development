@@ -94,6 +94,18 @@ for (const language of ['English', 'Arabic']) for (const theme of ['Light', 'Dar
   })
 }
 
+test('every page of the menu opens for a person who has every role', async ({ page }) => {
+  test.setTimeout(400_000)
+  await signIn(page, KEEPER.name, KEEPER.password)
+  const links = await page.locator('#menu a').evaluateAll(all => all.map(a => a.getAttribute('href')!))
+  for (const path of links) {
+    await page.goto(path)
+    await expect(page.locator('#content h1'), path).toBeVisible()
+    await expect(page.getByText(/^(Loading…|جارٍ التحميل…)$/)).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), `${path} is wider than the window`).toBe(false)
+  }
+})
+
 const simple = (e: Entity) => e.can.create && !e.screen.hidden && Object.values(e.fields).every(f => !(f.required && f.writable && f.type === 'reference')) && e.fields[e.title[0]!]?.type === 'text'
 
 test('language and appearance change nothing that is typed, and both stay after a reload', async ({ page }) => {
