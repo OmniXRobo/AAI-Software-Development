@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readAsk, START, writeAsk } from './grid'
 import { dependents } from './inputs'
 import { hiddenFields, holds, layouts } from './layout'
+import { look } from './look'
 import { App } from './main'
 import { go } from './route'
 import { localTime, Text, utcTime } from './text'
@@ -285,5 +286,37 @@ test('the assistant fills in the form field by field, can be stopped, and never 
     expect(sent.some(s => s.address.startsWith('POST records'))).toBe(false)
   } finally {
     vi.useRealTimers()
+  }
+})
+
+test('an administrator without a role reads on the first page how the other pages are reached', async () => {
+  answers['GET meta'] = [200, { ...meta, entities: {}, modules: [], reports: {}, person: { ...meta.person, admin: true, roles: [] } }]
+  go('/')
+  const page = render(<App />)
+  await screen.findByText(/The other pages belong to roles/)
+  expect(screen.getAllByRole('link', { name: 'People and units' }).length).toBeGreaterThan(0)
+  page.unmount()
+  answers['GET meta'] = [200, { ...meta, person: { ...meta.person, admin: true, roles: ['owner'] } }]
+  render(<App />)
+  await screen.findByRole('navigation', { name: 'Menu' })
+  expect(screen.queryByText(/The other pages belong to roles/)).toBeNull()
+})
+
+test('across the top, the groups that find no room are behind one button', async () => {
+  const before = look.navigation
+  Object.assign(look, { navigation: 'top' })
+  try {
+    answers['GET meta'] = [200, { ...meta, modules: Array.from({ length: 12 }, (_, i) => ({ key: `m${i}`, label: `Module ${i}`, label_ar: `م ${i}`, entities: ['shop'] })) }]
+    go('/')
+    render(<App />)
+    const menu = await screen.findByRole('navigation', { name: 'Menu' })
+    expect(menu.querySelectorAll('summary').length).toBeLessThan(6)
+    expect(menu.querySelectorAll('a[href="/e/shop"]').length).toBe(12)
+    const more = screen.getByText('All pages').closest('details')!
+    more.open = true
+    fireEvent.click(more.querySelector('a')!)
+    expect(more.open).toBe(false)
+  } finally {
+    Object.assign(look, { navigation: before })
   }
 })

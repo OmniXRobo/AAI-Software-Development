@@ -152,12 +152,16 @@ function useParts(): Part[] {
   return parts.filter(p => p.entries.length > 0)
 }
 
+const IN_LINE = 5
+
 function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => void }) {
   const { meta, text } = useApp()
   const at = useRoute()
   const parts = useParts()
   const wide = useWide()
   const across = look.navigation === 'top' && wide
+  // Across the top there is room for one line. What does not fit is behind "All pages".
+  const inLine = across && parts.length > IN_LINE + 2 ? IN_LINE : parts.length
   const [open, setOpen] = useState(false)
   const [notes, setNotes] = useState(0)
   const count = useCallback(() => void api<Note[]>('GET', 'notes').then(all => setNotes(all.filter(n => !n.seen).length), () => {}), [])
@@ -198,11 +202,14 @@ function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => 
       <div className="rail">
         <Link to="/" className="brand"><span className="mark"><Icon name={look.icon} /></span><span>{name}</span></Link>
         <nav id="menu" aria-label={text.say('menu')}>
-          {parts.map(p => (p.key === '' ? <ul key="">{p.entries.map(line)}</ul>
+          {parts.slice(0, inLine).map(p => (p.key === '' ? <ul key="">{p.entries.map(line)}</ul>
             : across ? <Menu key={p.key} look="" wide={false} label={<><Icon name={p.icon} />{p.label}<Icon name="down" /></>}><ul>{p.entries.map(line)}</ul></Menu>
             : <details key={p.key} open={!isClosed(p.key) || p.entries.some(e => isHere(e.path))} onToggle={e => setClosed(p.key, !e.currentTarget.open)}>
                 <summary><Icon name={p.icon} />{p.label}<Icon name="down" /></summary><ul>{p.entries.map(line)}</ul>
               </details>))}
+          {inLine < parts.length && <Menu look="" wide={false} label={<><Icon name="menu" />{text.say('all_pages')}<Icon name="down" /></>}>
+            <div className="all">{parts.slice(inLine).map(p => <section key={p.key}><span className="part"><Icon name={p.icon} />{p.label}</span><ul aria-label={p.label}>{p.entries.map(line)}</ul></section>)}</div>
+          </Menu>}
         </nav>
       </div>
       {open && <div className="veil" onClick={() => setOpen(false)} />}

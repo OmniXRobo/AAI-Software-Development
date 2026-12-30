@@ -66,15 +66,21 @@ def health_check(url: str, *, verify: bool = True, attempts: int = 5, delay: flo
     return False, last
 
 
+# What a deployment command gets of AAI's own environment: where the programs are, and no secret. A build on Windows needs the
+# folders of the system too: without Program Files NuGet ends with "Value cannot be null. (Parameter 'path1')".
+FOR_THE_COMMAND = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOME", "PATHEXT", "COMSPEC", "AAI_TOOLS_DIR", "AAI_MAVEN_REPO",
+                   "JAVA_HOME", "MAVEN_OPTS", "OS", "SYSTEMDRIVE", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES",
+                   "COMMONPROGRAMFILES(X86)", "PROGRAMDATA", "ALLUSERSPROFILE", "APPDATA", "LOCALAPPDATA", "PROCESSOR_ARCHITECTURE",
+                   "NUMBER_OF_PROCESSORS", "DOTNET_ROOT", "NUGET_PACKAGES"}
+
+
 def run_deployment(connection: dict[str, Any], workspace: Path, secret: str | None,
                    health_attempts: int = 5) -> dict[str, Any]:
     cfg = connection["config"]
     workdir = (workspace / cfg["workdir"]).resolve()
     if workspace.resolve() not in (workdir, *workdir.parents):
         raise PermissionError("Deployment workdir escapes the workspace")
-    env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
-                                                                 "USERPROFILE", "HOME", "PATHEXT", "COMSPEC", "AAI_TOOLS_DIR",
-                                                                 "AAI_MAVEN_REPO", "JAVA_HOME", "MAVEN_OPTS")}
+    env = {k: v for k, v in os.environ.items() if k.upper() in FOR_THE_COMMAND}
     env.update({"AAI_ENVIRONMENT": cfg["environment"], "AAI_TARGET_URL": cfg["url"], "AAI_WORKSPACE": str(workspace)})
     if secret:
         env["AAI_DEPLOY_SECRET"] = secret

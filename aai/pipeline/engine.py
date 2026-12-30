@@ -30,6 +30,7 @@ from typing import Any
 
 from ..approvals.engine import ApprovalEngine
 from ..integrations import deploy as deploy_mod
+from ..integrations import local_deploy
 from ..integrations import tfs as tfs_mod
 from ..integrations.connections import ConnectionError_, ConnectionStore
 from ..orchestrator.engine import Orchestrator, OrchestratorError
@@ -2186,7 +2187,8 @@ class PipelineEngine(FullAuto, Generation):
         ctx.setdefault("deployments", {})[env] = {"url": conn["config"]["url"], "target": conn["name"], "at": now_iso()}
         self._save_ctx(p["id"], ctx)
         self._set_stage(stage["id"], "succeeded", evidence=result, message=f"Deployed to {conn['config']['url']}"
-                                                                           f" ({result['health']})")
+                                                                           f" ({result['health']})"
+                        + local_deploy.sign_in_hint(self._workspace(p), result["output"]))
         return True
 
     def _target(self, project_id: int, env: str) -> dict[str, Any] | None:

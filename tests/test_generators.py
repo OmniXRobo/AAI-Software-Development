@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
@@ -244,6 +245,42 @@ def test_the_running_application_passes_its_own_checks_in_a_browser(tmp_path, st
     got = generated.run_gate(tmp_path)
     rows = [r for r in got["results"] if r["area"] == "Browser"]
     assert len(rows) >= 11 and not [r for r in got["results"] if r["result"] in ("failed", "blocked")], json.dumps([r for r in got["results"] if r["result"] != "passed"], indent=1)
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+@pytest.mark.parametrize("stack", ["aspnet"])
+def test_the_running_application_starts_on_this_pc_as_the_test_server(tmp_path, stack):
+    """The deployment has an environment of its own. On Windows NuGet stopped in it: "Value cannot be null. (Parameter 'path1')"."""
+    from aai.integrations import deploy, local_deploy
+    from aai.quality import evidence, generated
+    if missing := [t for t in stacks.STACKS[stack].tools if not shutil.which(t)]:
+        pytest.skip(f"missing on this computer: {', '.join(missing)}")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    g.into(ws, REFERENCES["visa"](), stack)
+    filled = tmp_path / "packages"
+    shutil.copytree(ws / "frontend", filled / "frontend")
+    env, argv = evidence._portable(generated.environment(), stacks.FRONT_BUILD[0])
+    done = subprocess.run(argv, cwd=filled, env={**env, "npm_config_offline": "false"}, capture_output=True, text=True, timeout=900)
+    assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    target = {"name": "This PC", "config": deploy.validate_deploy_target(local_deploy.local_target(port, "/api/health"))}
+    try:
+        got = deploy.run_deployment(target, ws, None, health_attempts=30)
+        assert got["ok"] and local_deploy.TRIAL_READY in got["output"], got["output"]
+        password = local_deploy.run_config(ws)["users"][0]["password"]
+        assert password in local_deploy.sign_in_hint(ws, got["output"]) and not local_deploy.sign_in_hint(ws, "")
+        pages = {}
+        for name in ("admin", local_deploy.TRIAL):
+            with httpx.Client(base_url=got["url"] + "/api/", trust_env=False, timeout=30) as http:
+                assert http.post("login", json={"username": name, "password": password}).json()["must_change"] is False
+                pages[name] = set(http.get("meta").json()["entities"])
+        assert pages["admin"] < pages[local_deploy.TRIAL]  # the trial person sees more
+        local_deploy._add_trial_person(ws, local_deploy.run_config(ws), port)  # a second deployment finds the person
+    finally:
+        local_deploy.stop(ws / ".aai_deploy/test/server.json")
 
 
 def shelf() -> dict:

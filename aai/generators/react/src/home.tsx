@@ -79,6 +79,9 @@ export function HomePage({ at, on = '' }: { at: URL; on?: string }) {
         : <Head title={text.say('hello', { n: meta.person.name })} note={text.language === 'ar' ? meta.name_ar : meta.name}>
           {flows.slice(0, 3).map(([n, e], i) => <Link key={n} to={`/e/${n}/new`} className={`btn${i ? '' : ' primary'}`}><Icon name="plus" />{text.say('add')}: {text.label(e)}</Link>)}
         </Head>}
+      {!mine && meta.person.admin && meta.person.roles.length === 0 && (
+        <div className="banner info"><Icon name="info" /><div><p>{text.say('admin_only')}</p><p className="actions"><Link to="/people" className="btn">{text.say('people')}</Link></p></div></div>
+      )}
       <ScopeBar of={Object.values(meta.reports).filter(r => r.dashboard && (r.on ?? '') === on)} scope={scope} onScope={next => go(`${at.pathname}${query({ scope: inAddress(next) })}`, true)} />
       <Loaded of={board}>{b => {
         const known = b.reports.filter(r => meta.reports[r.key])

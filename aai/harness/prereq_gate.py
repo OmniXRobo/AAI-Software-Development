@@ -34,7 +34,7 @@ PACKAGES = {"AAI_Portable_Runtime_Windows_x64": ("java", "javac", "mvn", "node",
             "AAI_App_Packages_DotNet_Windows_x64": ("npm-packages", "nuget-packages")}
 # Folder names those packages are found under.
 BUNDLE_NAME = re.compile(r"(?i)portable[_ -]?runtime|runtime[_ -]?bundle|app[_ -]?packages")
-VERSION = "patch-059"  # shown by the patch installer, so a PC can be checked for the code it really runs
+VERSION = "patch-061"  # shown by the patch installer, so a PC can be checked for the code it really runs
 _lock = threading.Lock()
 _tried: dict[str, str] = {}  # bundle folder -> outcome, so a broken bundle is not re-verified on every task
 

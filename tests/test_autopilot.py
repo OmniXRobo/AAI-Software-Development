@@ -13,7 +13,8 @@ from test_pipeline import (PYN, STORIES, Model, act, approve, drive, env, server
                            tone_voice)
 
 from aai.approvals.engine import ApprovalError
-from aai.pipeline import breakdown
+from aai.integrations import deploy as deploy_mod
+from aai.pipeline import breakdown, full_auto
 from aai.web.server import create_app
 
 
@@ -253,6 +254,36 @@ def test_without_a_test_server_this_pc_is_used_and_without_production_a_package_
     assert status(f, p)["approve_production"] == "waiting"
     approve(f, p, "approve_production", users["release_manager"])
     assert P.get(p)["status"] == "completed"
+
+
+def test_a_failed_test_deployment_is_tried_again_once_after_an_upgrade(factory, fake_server, env, python_stack, monkeypatch):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Model()
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    good, calls = deploy_mod.run_deployment, []
+
+    def bad(connection, *a, **kw):
+        calls.append(connection["name"])
+        return {"ok": False, "exit_code": 3, "health": "not checked", "health_ok": False, "output": "FAILED: the build failed", "url": "", "target": "x", "environment": "test", "command": [], "seconds": 0}
+    monkeypatch.setattr(deploy_mod, "run_deployment", bad)
+    p = start(f, pid)
+    for _ in range(12):
+        drive(f)
+    tried = len(calls)
+    assert status(f, p)["deploy_test"] == "failed" and P.get(p)["context"]["set_aside"]["deploy_test"]["version"] == full_auto.__version__
+    for _ in range(3):
+        drive(f)
+    assert len(calls) == tried  # the same version does not try for ever
+    monkeypatch.setattr(full_auto, "__version__", "99.0.0")
+    for _ in range(12):
+        drive(f)
+    assert len(calls) == tried + 1 and status(f, p)["deploy_test"] == "failed"
+    monkeypatch.setattr(deploy_mod, "run_deployment", good)
+    monkeypatch.setattr(full_auto, "__version__", "99.0.1")
+    for _ in range(4):
+        drive(f)
+    assert status(f, p)["system_test"] == "succeeded" and "deploy_test" not in P.get(p)["context"]["set_aside"]
 
 
 def test_the_other_model_is_used_when_the_first_cannot_do_it(factory, fake_server, env, python_stack):  # noqa: F811
