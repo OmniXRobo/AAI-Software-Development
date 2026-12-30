@@ -23,7 +23,7 @@ from pathlib import Path
 PW = "Str0ng!Passw0rd#1"
 PAGES = ["dashboard", "command", "scorecard", "pipeline", "workflow", "approvals", "projects", "applications", "graph",
          "requirements", "blueprint", "reverse", "modernization", "rules", "datamodel", "flows", "matrix", "masterdata", "architecture", "uiux", "workspace",
-         "technology", "database", "integration", "share", "sourcecontrol", "tfs", "cicd", "deployments", "testing", "security",
+         "technology", "database", "integration", "share", "sourcecontrol", "transfer", "tfs", "cicd", "deployments", "testing", "security",
          "performance", "defects", "reports", "maps", "standup", "blockers", "identities", "notifications", "agents",
          "llm", "gpu", "voice", "support", "scheduler", "users", "roles", "audit", "settings", "health", "backup",
          "versions", "help", "team", "team-manager", "team-board", "team-code", "team-defects", "team-messages", "team-activity", "projects/new", *(f"blueprint:{part}" for part in ("tables", "screens", "menu", "dashboard", "flows", "rules", "roles", "connections", "technology", "versions", "build", "document"))]
