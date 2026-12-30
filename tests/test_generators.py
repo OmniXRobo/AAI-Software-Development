@@ -221,6 +221,29 @@ def test_the_running_application_behaves_as_described(tmp_path, ref, stack):
     assert len(got) >= 19
 
 
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+@pytest.mark.parametrize("stack", ["aspnet"])
+@pytest.mark.parametrize("navigation", ["side", "top"])
+def test_the_running_application_passes_its_own_checks_in_a_browser(tmp_path, stack, navigation):
+    """The menu across the top keeps its pages behind the name of their group. The browser tests looked for them at the side only."""
+    from aai.quality import generated
+    if missing := [t for t in stacks.STACKS[stack].tools if not shutil.which(t)]:
+        pytest.skip(f"missing on this computer: {', '.join(missing)}")
+    if not generated.browser():
+        pytest.skip("no Chromium, Chrome or Edge on this computer")
+    bp = REFERENCES["hrms"]()
+    bp["design"] = {**(bp.get("design") or {}), "navigation": navigation}
+    g.into(tmp_path, bp, stack)
+    # The checks build without internet, so the packages have to be in the npm cache of this computer first.
+    front = tmp_path.parent / f"{tmp_path.name}-packages"
+    shutil.copytree(tmp_path / "frontend", front)
+    done = subprocess.run([shutil.which("npm") or "npm", "ci", "--no-audit", "--no-fund", "--ignore-scripts"], cwd=front, capture_output=True, text=True, timeout=900)
+    assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+    got = generated.run_gate(tmp_path)
+    rows = [r for r in got["results"] if r["area"] == "Browser"]
+    assert len(rows) >= 11 and not [r for r in got["results"] if r["result"] in ("failed", "blocked")], json.dumps([r for r in got["results"] if r["result"] != "passed"], indent=1)
+
+
 def shelf() -> dict:
     """A table with lines below it, to be changed later."""
     may = {op: ["keeper"] for op in ("read", "create", "update", "delete")}

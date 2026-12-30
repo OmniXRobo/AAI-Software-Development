@@ -14,6 +14,12 @@ async function signIn(page: Page, name: string, password: string) {
   await expect(page.getByRole('navigation', { name: 'Menu' })).toBeVisible()
 }
 
+async function openPage(page: Page, name: string) { // with the menu across the top, or a closed group, the page is behind the name of its group
+  const link = page.locator('#menu a').filter({ hasText: name })
+  if (!(await link.isVisible())) await page.locator('#menu details').filter({ hasText: name }).locator('summary').click()
+  await link.click()
+}
+
 async function clean(page: Page, where: string) {
   await expect(page.getByText(/^(Loading…|جارٍ التحميل…)$/)).toHaveCount(0)
   const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
@@ -30,7 +36,7 @@ test.afterEach(() => expect(errors).toEqual([]))
 
 test('the administrator adds a unit and a person who has every role', async ({ page }) => {
   await signIn(page, 'admin', ADMIN)
-  await page.getByRole('link', { name: 'People and units' }).click()
+  await openPage(page, 'People and units')
   await page.getByRole('button', { name: 'New: Unit' }).click()
   await page.getByLabel('Code').fill(`C-${mark}`)
   await page.getByLabel('Name', { exact: true }).fill('Head office')
