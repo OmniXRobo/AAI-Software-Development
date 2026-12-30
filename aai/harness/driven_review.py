@@ -15,17 +15,24 @@ Now AAI does the review's bookkeeping, and the model only judges one file at a t
    quarter of the files could not be reviewed, the task fails instead of passing, so a review the model did not do
    never passes by default.
 
-It is on for apps built by the Spring Boot scaffold. Set AAI_DRIVEN_REVIEW=all to use it for every project, or
+It is on for apps built by the Spring Boot scaffold, and for those that a generator of AAI made (aai/generators). There the
+files that are still as AAI wrote them are not shown to the model: AAI's own verification has checked them, and the report names
+them. The model judges the files that people or agents wrote or changed.
+
+For other projects: Set AAI_DRIVEN_REVIEW=all to use it for every project, or
 AAI_DRIVEN_REVIEW=0 to give the review back to the agent loop.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
 from typing import Any
 
-SOURCE_EXT = {".java", ".py", ".js", ".ts", ".php", ".cs", ".go", ".kt"}
+from ..storage.db import now_iso
+
+SOURCE_EXT = {".java", ".py", ".js", ".ts", ".jsx", ".tsx", ".php", ".cs", ".go", ".kt"}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "target", "build", "dist", "docs", "test",
              "tests", "design_drafts", "quarantine", "backups", "static", "help"}
 TEST_NAME = re.compile(r"(^test_.*\.py$|_test\.py$|Tests?\.(java|kt|cs)$|\.(test|spec)\.[jt]s$)")
@@ -33,6 +40,7 @@ SECRET = re.compile(r"^\s*([\w.-]*(password|secret|token|api[-_]?key)[\w.-]*)\s*
 MAX_FILES = 40
 MAX_CHARS = 14000
 SEVERITY = ("high", "medium", "low")
+BY_AAI = "Done by AAI: its fixed checks"  # in every report that this module writes
 
 
 def enabled() -> bool:
@@ -50,16 +58,48 @@ def applies(ws: Path) -> bool:
         return False
 
 
+def generated(ws: Path) -> bool:
+    from ..quality import generated as made
+    return made.applies(ws)
+
+
+def as_aai_wrote(ws: Path) -> set[str]:
+    """The files of a generated application that nobody changed since AAI wrote them."""
+    from ..generators import output
+    out = set()
+    for name, was in (output.record(ws) or {"files": {}})["files"].items():
+        try:
+            if output.checksum((ws / name).read_bytes()) == was:
+                out.add(name)
+        except OSError:  # deleted, or not readable now
+            continue
+    return out
+
+
+def verified(ws: Path) -> bool:
+    """Did AAI's own verification of the running application pass?"""
+    from ..quality.evidence import EVIDENCE_JSON
+    try:
+        found = json.loads((ws / EVIDENCE_JSON).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(found, dict) and found.get("verdict") == "PASS"
+
+
 def source_files(ws: Path) -> list[str]:
+    from ..workspace.checkpoints import SKIP_DIRS as NO_SOURCE, built
     from .tools import aai_owned
-    out = []
+    out, skip = [], SKIP_DIRS | (NO_SOURCE | {"out", "cache"} if generated(ws) else set())
     for dirpath, dirnames, filenames in os.walk(ws):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+        dirnames[:] = sorted(d for d in dirnames if d not in skip and not d.startswith("."))
         for f in sorted(filenames):
             if Path(f).suffix in SOURCE_EXT and not TEST_NAME.search(f) and not aai_owned(ws, Path(dirpath, f)):
                 # fix v21: files AAI writes and rewrites itself (security, test users, screens) are not given to
                 # the model: their findings sent development to edit them (#64), and AAI's verification checks them
                 out.append(Path(dirpath, f).relative_to(ws).as_posix())
+    if generated(ws):
+        same = as_aai_wrote(ws)
+        out = [n for n in out if n not in same and not built(n)]
     return out
 
 
@@ -117,12 +157,15 @@ def _ask(runner: Any, agent: Any, state: dict[str, Any], hooks: Any, rel: str, t
     return _chat(runner, agent, state, hooks, system, f"File: {rel}\n" + untrusted(numbered), 1500)
 
 
-def report(issues: list[dict[str, Any]], reviewed: list[str], unreviewed: dict[str, str], model: str) -> tuple[str, str]:
+def report(issues: list[dict[str, Any]], reviewed: list[str], unreviewed: dict[str, str], model: str, same: int = 0) -> tuple[str, str]:
     verdict = "FAIL" if any(i["severity"] == "high" for i in issues) else "PASS"
     rows = sorted(issues, key=lambda i: (SEVERITY.index(i["severity"]), i["file"], i["line"] or 0))
     md = [f"VERDICT: {verdict}", "", "# Code review", "",
-          f"Done by AAI: its fixed checks, then {len(reviewed)} source file(s) shown to the model ({model}) one at"
-          " a time, with the answers checked and assembled by AAI.", ""]
+          f"{BY_AAI}, then {len(reviewed)} source file(s) shown to the model ({model}) one at"
+          f" a time, with the answers checked and assembled by AAI. Written {now_iso()[:19]} UTC.", ""]
+    if same:
+        md += [f"{same} files are exactly as AAI wrote them. No model judged them: AAI built, started and tested the application they make"
+               " (docs/aai/evidence/VERIFICATION_REPORT.md). The model saw the source files that people or agents wrote or changed.", ""]
     md += ["## Issues", ""]
     if rows:
         md += ["| Severity | File | Line | Found by | Problem | Fix |", "|---|---|---|---|---|---|"]
@@ -141,8 +184,12 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, sta
     from .loop import RunResult
     ws = Path(ctx.policy.workspace)
     files = source_files(ws)
-    if not files:
+    same = len(as_aai_wrote(ws)) if generated(ws) else 0
+    if not files and not same:
         return None
+    if same and not verified(ws):
+        return runner._fail(hooks, state, "The application has not passed the verification by AAI (docs/aai/evidence/VERIFICATION_REPORT.md), so its"
+                            " code review cannot pass. Repeat the step 'Platform verification' first.", "")
     state["review_done"] = True
     issues = fixed_checks(ws)
     hooks.emit("review_fixed_checks", {"issues": len(issues)})
@@ -170,7 +217,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, sta
     for rel in files[MAX_FILES:]:
         unreviewed[rel] = f"more than {MAX_FILES} source files; not reached"
     model = getattr(agent, "model_purpose", "") or "model"
-    verdict, md = report(issues, reviewed, unreviewed, model)
+    verdict, md = report(issues, reviewed, unreviewed, model, same)
     saved = runner.registry.execute(ctx, "save_artifact", {"kind": "review_report", "content": md})
     hooks.emit("review_report", {"verdict": verdict, "issues": len(issues), "reviewed": len(reviewed),
                                  "not_reviewed": len(unreviewed), "saved": saved.ok})
@@ -183,5 +230,6 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, sta
                " or choose a model that can review code.")
         return runner._fail(hooks, state, why, "")
     return RunResult("succeeded", f"Code review by AAI: verdict {verdict}, {len(issues)} issue(s), {len(reviewed)}"
-                     f" file(s) reviewed, {len(unreviewed)} not reviewed. See docs/aai/CODE_REVIEW.md.",
+                     f" file(s) reviewed, {len(unreviewed)} not reviewed"
+                     + (f", {same} files as AAI wrote and verified them" if same else "") + ". See docs/aai/CODE_REVIEW.md.",
                      state["step"], state=state)

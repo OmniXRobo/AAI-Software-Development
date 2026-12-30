@@ -36,6 +36,11 @@ class Agents(Model):
         super().__init__()
         self.stories, self.coding, self.fail_first = stories, [], False
 
+    def __call__(self, body):
+        if "You review ONE source file" in json.dumps(body):
+            return json.dumps({"issues": []})
+        return super().__call__(body)
+
     def scripts(self, task=""):
         out = super().scripts(task)
         flows = [act("propose_workflow", name=k, model=w) for k, w in VISA["workflows"].items()]
@@ -56,6 +61,7 @@ def without_builds(factory, monkeypatch):
     factory.pipelines._tools = lambda p, commands: {"missing": [], "tools": [], "auto_install": []}
     monkeypatch.setattr("aai.harness.loop.AgentRunner._verify", lambda self, ctx, commands: [{"argv": c, "ok": True, "exit_code": 0, "output": "ok"} for c in commands])
     monkeypatch.setattr("aai.harness.build_packages.lacking", lambda ws, env=None: [])
+    monkeypatch.setattr("aai.harness.driven_review.verified", lambda ws: True)  # the replaced verification leaves no record
     monkeypatch.setattr(performance, "possible", lambda ws, url: "The deployed application is a stand-in.")
     monkeypatch.setattr("aai.quality.system_test.run", lambda ws, url, commands=None: ("PASS", "VERDICT: PASS\n\nThe checks on the test server are replaced in this test.\n", {}))
 
@@ -351,8 +357,58 @@ def test_a_newer_aai_writes_an_application_with_findings_again(factory, fake_ser
         assert P.get(p)["context"]["written_again"] == ctx["written_again"]
 
 
+def test_a_review_that_read_no_code_is_done_again_and_the_requirements_come_back(factory, fake_server, env, without_builds, monkeypatch):  # noqa: F811
+    """The person's PC, 2.6.4: the review said that the requirements are missing, and the agent that had to repair this wrote its complaint over them."""
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A visa processing system, made with C#.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    drive(f)
+    assert stage(f, p, "code_review")["status"] == "succeeded", stage(f, p, "code_review")["message"]
+    ws = f.orchestrator.workspace(pid)
+    assert "No model judged them" in (ws / "docs/aai/CODE_REVIEW.md").read_text(encoding="utf-8")
+    wanted = ws / "docs/aai/REQUIREMENTS.md"
+    right = wanted.read_bytes()
+    f.checkpoints.create(pid, label="Before the task", actor="test")
+    tid = f.db.execute("INSERT INTO tasks (project_id, agent_id, title, instructions, status, created_by, created_at) VALUES (?,?,?,?,?,?,?)",
+                       (pid, "technical_recovery", "Repair", "x", "succeeded", f"pipeline:{p}", "2020-01-01T00:00:00.000+00:00")).lastrowid
+    for name in ("docs/aai/REQUIREMENTS.md", "backend/Tests/Wrong.cs"):
+        (ws / name).write_text("The requirements are not provided.", encoding="utf-8")
+        f.orchestrator.add_event(tid, "action", {"tool": "write_file", "args": {"path": name}})
+    ctx = P.get(p)["context"]
+    ctx["fix_notes"] = [{"stage": "code_review", "at": "2020-01-01T00:00:00.000+00:00", "detail": "Independent code review: verdict FAIL. The requirements are not provided."}]
+    ctx["written_again"], ctx["fix_cycles"], ctx["history"] = {"at": "2020-01-01"}, 2, []
+    P._save_ctx(p, ctx, "running")
+    f.db.execute("UPDATE pipeline_stages SET status='pending' WHERE pipeline_id=? AND seq >= (SELECT seq FROM pipeline_stages WHERE pipeline_id=? AND key='development')", (p, p))
+    # A change by a person stays, and what an agent wrote does not.
+    f.audit.record(actor="admin", action="workspace.save", project_id=pid, target="docs/aai/REQUIREMENTS.md")
+    assert P._put_back(P.get(p)) == []
+    f.db.execute("UPDATE audit SET target='x' WHERE action='workspace.save'")
+    drive(f)
+    ctx = P.get(p)["context"]
+    assert wanted.read_bytes() == right and not (ws / "backend/Tests/Wrong.cs").exists() and not ctx["fix_notes"]
+    assert ctx["written_again"]["set_aside"] == ["backend/Tests/Wrong.cs"] and stage(f, p, "code_review")["status"] == "succeeded"
+
+
+def test_agents_that_write_code_cannot_change_an_approved_document(tmp_path):
+    from aai.harness.policy import Policy, PolicyError
+    from aai.pipeline.artifacts import approved_documents
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/REQUIREMENTS.md").write_text("what people approved", encoding="utf-8")
+    policy = Policy(tmp_path, {"write_file"})
+    policy.guard = approved_documents("technical_recovery", "pipeline:2", tmp_path)
+    for name in ("docs/aai/REQUIREMENTS.md", "docs\\aai\\..\\aai\\REQUIREMENTS.md" if os.name == "nt" else "docs/aai/../aai/REQUIREMENTS.md"):
+        with pytest.raises(PolicyError, match="is approved and stays as it is"):
+            policy.resolve(name, for_write=True)
+    policy.resolve("docs/aai/dev_plan.json", for_write=True)
+    policy.resolve("docs/aai/REQUIREMENTS.md")
+    assert approved_documents("business_requirements", "pipeline:2", tmp_path) is None and approved_documents("autonomous_coding", "admin", tmp_path) is None
+
+
 def without_builds_again(factory, monkeypatch):
     monkeypatch.setattr("aai.harness.loop.AgentRunner._verify", lambda self, ctx, commands: [{"argv": c, "ok": True, "exit_code": 0, "output": "ok"} for c in commands])
+    monkeypatch.setattr("aai.harness.driven_review.verified", lambda ws: True)  # the replaced verification leaves no record
     monkeypatch.setattr(performance, "possible", lambda ws, url: "The deployed application is a stand-in.")
     monkeypatch.setattr("aai.quality.system_test.run", lambda ws, url, commands=None: ("PASS", "VERDICT: PASS\n\nThe checks on the test server are replaced in this test.\n", {}))
 

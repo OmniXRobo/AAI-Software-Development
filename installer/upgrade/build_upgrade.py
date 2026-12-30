@@ -26,6 +26,7 @@ RELEASE = "ce72234"
 DEBUGGERS = "aai/workspace/debugger_files/"  # they go into development_tools, not into the patch
 COMPONENTS = [
     {"type": "bugfix", "description": "Browser checks of generated applications with the menu across the top; a delivery with findings of an earlier version writes its application again"},
+    {"type": "bugfix", "description": "Code review of generated applications; approved documents are safe from agents that write code, and come back when one was replaced"},
     {"type": "bugfix", "description": "npm works also when the settings of the account name a wrong cache folder; agents cannot change these settings"},
     {"type": "bugfix", "description": "Builds without internet: the npm and NuGet packages of generated ASP.NET Core applications; missing packages no longer go to agents"},
     {"type": "feature", "description": "Optional AI development team: members with separate roles and Git branches, an AI project manager, independent testing and dashboards"},

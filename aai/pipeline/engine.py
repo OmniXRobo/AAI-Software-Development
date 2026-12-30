@@ -363,6 +363,7 @@ class PipelineEngine(FullAuto, Generation):
                  connections: ConnectionStore, audit: Any, max_fix_cycles: int = 5) -> None:
         self.db, self.orch, self.approvals, self.connections, self.audit = db, orchestrator, approvals, connections, audit
         self.max_fix_cycles = max_fix_cycles
+        self._documents_seen: dict[int, int] = {}  # delivery -> the newest task when its documents were checked
         self.browser_checks = True
         self.evidence_gate: Any = None  # tests replace the gate; production uses aai.quality.evidence.run_gate
         self.tfs_transport: Any = None  # tests only
@@ -632,6 +633,7 @@ class PipelineEngine(FullAuto, Generation):
         except Exception:  # noqa: BLE001 - never stop the loop
             traceback.print_exc()
         self._old_limits()
+        self._documents_back()
         self._blamed_on_code()
         for r in self.db.query("SELECT DISTINCT p.id FROM pipelines p WHERE p.status IN ('running','waiting')"
                                " OR (p.status='needs_attention' AND EXISTS (SELECT 1 FROM pipeline_stages s"
