@@ -43,7 +43,7 @@ public sealed partial class Words
         "like", "can", "could", "make", "create", "plan", "book", "prepare", "new", "available", "free", "next", "one", "will", "do", "does", "any", "some", "until", "till", "then", "also", "instead", "use", "take", "change",
         "set", "give", "show", "list", "how", "many", "which", "what", "why", "no", "not", "have", "has", "arrive", "arrival", "arriving", "leave", "leaving", "depart", "departure", "departing", "start", "starting", "end", "ending",
         "going", "go", "day", "date", "time", "clock", "o", "yes", "ok", "now", "hello", "hi", "thanks", "thank", "when", "where", "who", "all", "other", "another", "around", "between", "their", "them", "tell", "waiting", "wait",
-        "من", "الي", "في", "علي", "مع", "و", "او", "عن", "اريد", "اود", "ارجو", "رجاء", "انشئ", "انشاء", "جديده", "جديد", "متاح", "متاحه", "ساعه", "يوم", "حتى", "حتي", "هل", "كم", "عدد", "ما", "ماهي", "هي", "هو", "اي", "لماذا", "لا", "يوجد", "توجد", "وصول", "مغادره", "انطلاق", "اعرض", "عرض",
+        "انشا", "من", "الي", "في", "علي", "مع", "و", "او", "عن", "اريد", "اود", "ارجو", "رجاء", "انشئ", "انشاء", "جديده", "جديد", "متاح", "متاحه", "ساعه", "يوم", "حتى", "حتي", "هل", "كم", "عدد", "ما", "ماهي", "هي", "هو", "اي", "لماذا", "لا", "يوجد", "توجد", "وصول", "مغادره", "انطلاق", "اعرض", "عرض",
         "مدتها", "مده", "الان", "نعم", "شكرا", "مرحبا",
     ];
 
@@ -62,7 +62,7 @@ public sealed partial class Words
     {
         foreach (Match m in Parts().Matches(text))
         {
-            foreach (var part in Split(m.Value)) All.Add(new Word(part, Simple(part)));
+            foreach (var part in Split(m.Value)) All.Add(new Word(part, Simple(part) switch { "a.m" => "am", "p.m" => "pm", var plain => plain }));
         }
     }
 
