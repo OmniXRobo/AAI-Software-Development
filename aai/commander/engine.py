@@ -392,6 +392,13 @@ class Commander:
                     self.errors = [*self.errors[-19:], traceback.format_exc()[-2000:]]
         self._threads = [threading.Thread(target=loop, args=(self._wake, self.process_waiting, poll), daemon=True, name="aai-commander-talk"),
                          threading.Thread(target=loop, args=(self._work, self.tick, poll), daemon=True, name="aai-commander-work")]
+
+        def manuals() -> None:  # an upgrade brought newer ones, or a file was added while AAI was stopped
+            try:
+                self.library.scan()
+            except Exception:
+                self.errors = [*self.errors[-19:], traceback.format_exc()[-2000:]]
+        threading.Thread(target=manuals, daemon=True, name="aai-library").start()
         for t in self._threads:
             t.start()
 

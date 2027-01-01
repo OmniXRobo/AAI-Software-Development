@@ -188,7 +188,7 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
             c.library.scan()
         rows = c.library.items(projects=None)
         return {"items": [r for r in rows if not r["project_id"] or can_access_project(ctx.user.roles, ctx.user.projects, r["project_id"])],
-                "can_manage": admin, **({"folder": str(c.library.folder()), "shipped": str(lib.SHIPPED)} if admin else {})}
+                "can_manage": admin, **({"folder": str(c.library.folder()), "shipped": str(c.library.shipped())} if admin else {})}
 
     @app.post("/api/library/scan")
     def scan(ctx: Any = Depends(need("settings.write"))) -> dict[str, Any]:

@@ -201,3 +201,17 @@ def test_the_manuals_of_aai_are_there_in_both_languages_and_their_files_exist():
     for i in items:
         assert library.Library._inside(library.DOCS, i["file"]), i["file"]
         assert i["title"] and i["description"]
+
+
+def test_the_manuals_are_found_where_an_installation_puts_them(factory, monkeypatch, tmp_path):
+    """The installer puts docs beside the home folder; only in the source code and after an upgrade are they beside the program."""
+    monkeypatch.setattr(library, "SHIPPED", tmp_path / "nothing" / "library")
+    monkeypatch.setattr(library, "DOCS", tmp_path / "nothing")
+    docs = factory.settings.home.parent / "docs" / "library"
+    (docs / "en").mkdir(parents=True)
+    (docs / "en/user-manual.pdf").write_bytes(b"%PDF-1.4 x")
+    (docs / "catalog.json").write_text(json.dumps([{"file": "library/en/user-manual.pdf", "title": "AAI user manual", "language": "en"}]), "utf-8")
+    factory.commander.library.scan()
+    found = [i for i in factory.commander.library.items(projects=None) if i["title"] == "AAI user manual"]
+    assert len(found) == 1
+    assert factory.commander.library.path(factory.commander.library.item(found[0]["id"])) == docs / "en/user-manual.pdf"

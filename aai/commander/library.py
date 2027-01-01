@@ -118,13 +118,24 @@ class Library:
                 h.update(part)
         return h.hexdigest()
 
+    def _installed(self) -> Path:
+        """The documents of an installation lie beside its home folder; an upgrade puts the newer ones beside the program."""
+        return Path(self.f.settings.home).parent / "docs"
+
+    def shipped(self) -> Path:
+        beside = self._installed() / SHIPPED.name
+        return beside if not (SHIPPED / "catalog.json").is_file() and (beside / "catalog.json").is_file() else SHIPPED
+
+    def _document(self, rel: str) -> Path | None:
+        return self._inside(DOCS, rel) or self._inside(self._installed(), rel)
+
     def _shipped(self, found: set[str]) -> None:
         try:
-            items = json.loads((SHIPPED / "catalog.json").read_text(encoding="utf-8"))
+            items = json.loads((self.shipped() / "catalog.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
         for i in items:
-            path = self._inside(DOCS, str(i.get("file") or ""))
+            path = self._document(str(i.get("file") or ""))
             if path:
                 self._put(f"aai:{i['file']}", path, {"version": __version__, **i}, found)
 
@@ -175,7 +186,7 @@ class Library:
     def path(self, r: dict[str, Any]) -> Path:
         where, rest = r["source"].split(":", 1)
         if where == "aai":
-            found = self._inside(DOCS, rest)
+            found = self._document(rest)
         elif where == "folder":
             found = self._inside(self.folder(), rest)
         else:
