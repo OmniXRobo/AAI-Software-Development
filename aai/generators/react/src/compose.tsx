@@ -239,7 +239,7 @@ function Composer({ entity, page, kinds, start, record, begun: filledIn }: { ent
             <section key={p.key} className="card" id={`part-${p.key}`}>
               <header><h2><span className="part-no" aria-hidden="true">{i + 1}</span>{text.language === 'ar' ? p.title_ar : p.title}</h2></header>
               {note && <p className="quiet note" dir="auto">{note}</p>}
-              {p.fields && <><div className="fields c3">{p.fields.filter(n => e.fields[n]).map(n => (
+              {p.fields && <><div className="fields c3">{p.fields.filter(n => shownHere(e, n, top[n as keyof typeof top])).map(n => (
                 <Input key={n} entity={entity} name={n} value={(e.fields[n]!.writable ? node.values[n] : top[n as keyof typeof top]) ?? null} label={node.labels[n]} values={top} error={wrong('', n)} onChange={(v, label) => choose(n, v, label)} />
               ))}</div>{p.fields.map(n => facts(p, n))}</>}
               {kind && <Lines kind={kind} above={{ name: kind.link, values: top }} lines={node.lines[kind.entity] ?? []} place={kind.entity} wrong={wrong} at={at} onChange={lines => change({ ...node, lines: { ...node.lines, [kind.entity]: lines } })} />}
@@ -265,6 +265,9 @@ function Composer({ entity, page, kinds, start, record, begun: filledIn }: { ent
     </form>
   )
 }
+
+/** A field that only others may write is shown when it says something; what the application works out always stands there. */
+const shownHere = (e: Entity, n: string, v: unknown) => (f => !!f && (f.writable || !!f.compute || !!f.rollup || (v !== null && v !== undefined && v !== '')))(e.fields[n])
 
 /** A value and everything that depends on it. */
 function changed(e: Entity, l: Node, n: string, v: Value, label = ''): Node {
@@ -318,7 +321,7 @@ function Lines({ kind, above, lines, place, wrong, at, onChange }: {
             {at(here).map((p, n) => <p key={n} className="wrong" role="alert"><Icon name="warn" /> <Said problem={p} entity={kind.entity} /></p>)}
             {follows && <p className="follow"><Icon name="link" /><span><bdi>{Object.keys(kind.follow).map(n => l.labels[n]).filter(Boolean).join(' · ') || '–'}</bdi> <small>{text.say('follows', { n: `${name} ${i}` })}</small></span>
               <button type="button" className="btn plain small" onClick={() => confirm(text.say('unfollow_sure')) && set(i, { ...l, free: true })}>{text.say('unfollow')}</button></p>}
-            <div className="fields">{kind.fields.filter(n => e.fields[n] && !(follows && n in kind.follow)).map(n => (
+            <div className="fields">{kind.fields.filter(n => shownHere(e, n, l.values[n]) && !(follows && n in kind.follow)).map(n => (
               <Input key={n} entity={kind.entity} name={n} value={l.values[n] ?? null} label={l.labels[n]} values={values} error={wrong(here, n)} onChange={(v, label) => set(i, changed(e, l, n, v, label))} />
             ))}</div>
             {meta.map?.legs === kind.entity && <Distance line={l} onTake={(n, v) => set(i, changed(e, l, n, v))} />}

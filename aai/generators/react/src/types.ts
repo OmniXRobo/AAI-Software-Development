@@ -19,7 +19,7 @@ export interface Entity extends Labels {
   screen: { columns: string[]; sections: Section[]; sort: string; descending: boolean; hidden: boolean }
   workflow: null | {
     states: Record<string, Labels & { final: boolean; hours: number }>
-    transitions: Record<string, Labels & { comment: boolean; approvals: boolean; code?: boolean; fields?: string[]; required?: string[] }>
+    transitions: Record<string, Labels & { from?: string[]; to?: string; comment: boolean; approvals: boolean; code?: boolean; fields?: string[]; required?: string[] }>
   }
 }
 export interface Report extends Labels { entity: string; group_by: string; measure: string; field: string; chart: 'bar' | 'table' | 'figure' | 'list'; dashboard: boolean; columns?: string[]; sort?: string; descending?: boolean; on?: string | null; by?: 'day' | 'month' | null; period?: string | null; momentary?: boolean }
@@ -38,7 +38,7 @@ export interface LineKind { entity: string; link: string; order: string; minimum
 /** A page for one kind of work. */
 export interface Desk extends Labels {
   key: string; icon: string; note: string; note_ar: string; group: string; group_ar: string; entity: string; columns: string[]; actions: string[]; facts: string[]; compare: boolean; map: boolean
-  show: { entity: string; link: string; columns: string[] }[]; record: (Labels & { entity: string; link: string }) | null
+  above?: Record<string, string[]>; show: { entity: string; link: string; columns: string[]; of?: string }[]; record: (Labels & { entity: string; link: string }) | null
 }
 export interface Comparing { entity: string; lines: string; link: string; order: string; title: string[]; columns: (Labels & { key: string; from: string; to: string })[]; late: number }
 /** What is wrong with a record, the records it collides with, and where: trip_leg.0.leg_stop.1. */

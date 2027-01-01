@@ -156,9 +156,15 @@ def problems(bp: dict[str, Any], entities: dict, flows: dict, roles: set[str]) -
         out += blueprint._filter_problems(at, n, d.get("where", []), entities)
         known(at, n, [*d.get("columns", []), *d.get("facts", [])])
         out += [f"{at}: {a!r} is not a transition of {n}." for a in d.get("actions", []) if a not in flows.get(n, {}).get("transitions", {})]
+        for field, names in d.get("above", {}).items():
+            if not (up := entities[n]["fields"].get(field, {}).get("to")):
+                out.append(f"{at}.above: {n}.{field} is not a reference.")
+            else:
+                known(f"{at}.above", up, names)
         for s in d.get("show", []):
-            if not link(entities, s["entity"], n):
-                out.append(f"{at}.show: {s['entity']} has no line under {n}.")
+            of = entities[n]["fields"].get(s["of"], {}).get("to") if s.get("of") else n
+            if not of or not link(entities, s["entity"], of):
+                out.append(f"{at}.show: {s['entity']} has no line under {s.get('of') or n}.")
             else:
                 known(f"{at}.show", s["entity"], s.get("columns", []))
         if (r := d.get("record")) and entities.get(r["entity"], {}).get("fields", {}).get(r["link"], {}).get("to") != n:

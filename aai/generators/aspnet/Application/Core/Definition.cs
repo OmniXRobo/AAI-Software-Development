@@ -9,7 +9,8 @@ public record Role(string Label, string LabelAr, List<string> Includes, bool Clo
 public record Module(string Key, string Label, string LabelAr, List<string> Entities);
 public record Choice(JsonElement Value, string Label, string LabelAr);
 public record Compute(string Op, List<string> Fields);
-public record Rollup(string Entity, string Link, string? Field, string Fn);
+/// <summary>Filled: only the lines below where this field has a value count.</summary>
+public record Rollup(string Entity, string Link, string? Field, string Fn, string? Filled = null);
 /// <summary>A time relative to now: minutes for a time, days for a date. <see cref="Before"/>: the setting lies in the past.</summary>
 public record Relative(int Add = 0, string? Setting = null, bool Before = false);
 /// <summary>Field can lead to another record, such as vehicle.state. <see cref="Via"/>: the condition is about a line below, such as crew.trip, or with <see cref="All"/> about several
@@ -129,8 +130,8 @@ public record ComposeLines(string Entity, string Link, string Order, int Minimum
 public record ComposeEach(string Of, string Entity, string Link, Dictionary<string, string> Values);
 /// <summary>A page for one kind of work, such as the departures of a station: the records that wait, what to know about them, and what to do.</summary>
 public record Desk(string Key, string Label, string LabelAr, string Icon, string Note, string NoteAr, List<string> Roles, string Entity, List<Condition> Where, List<string> Columns, List<string> Actions, List<string> Facts,
-    List<DeskLines> Show, DeskRecord? Record, bool Compare, bool Map, string Group, string GroupAr);
-public record DeskLines(string Entity, string Link, List<string> Columns);
+    List<DeskLines> Show, DeskRecord? Record, bool Compare, bool Map, string Group, string GroupAr, Dictionary<string, List<string>>? Above = null);
+public record DeskLines(string Entity, string Link, List<string> Columns, string Of = "");
 /// <summary>A record that is written on this page about the chosen one, such as a departure of a leg.</summary>
 public record DeskRecord(string Entity, string Link, string Label, string LabelAr);
 /// <summary>Where the stations, legs and stops for the map are.</summary>

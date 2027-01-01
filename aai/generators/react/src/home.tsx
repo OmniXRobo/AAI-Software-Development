@@ -27,20 +27,26 @@ function ScopeBar({ scope, onScope, of, without = '' }: { of: Report[]; scope: S
   const { meta, text } = useApp()
   const all = (meta.report_filters ?? []).filter(n => n !== without)
   const names = all.filter(n => !n.includes('.'))
+  const [more, setMore] = useState(false)
   const momentary = of.some(r => r.momentary)
   const lists = useLoaded(() => Promise.all(names.map(n => api<Page>('GET', `records/${n}${asked({ size: 200 })}`))), names.join())
   if (!all.length && !without) return null
+  // Six filters fit into two lines. The others open with a button, and always when one of them is in use.
+  const few = all.length > 7 ? all.slice(0, 4) : all
+  const hidden = all.filter(n => !few.includes(n))
+  const used = hidden.filter(n => scope[n]).length
+  const shown = more || used > 0 ? all : few
   const set = (name: string, value: string) => onScope(Object.fromEntries(Object.entries({ ...scope, [name]: value }).filter(([, v]) => v !== '')))
   return (
     <Loaded of={lists}>{rows => (
       <div className="toolbar scope" role="group" aria-label={text.say('filter')}>
-        {names.map((n, i) => (
+        {names.map((n, i) => shown.includes(n) && (
           <Labelled key={n} label={text.label(meta.entities[n]!)}>{tie => (rows[i]!.total > rows[i]!.items.length ? <Finder tie={tie} entity={n} value={scope[n] ?? ''} onPick={v => set(n, v)} />
             : <select {...tie} value={scope[n] ?? ''} onChange={e => set(n, e.target.value)}><option value="">{text.say('everything')}</option>
               {rows[i]!.items.map(r => <option key={r.id} value={r.id}>{recordTitle(meta.entities[n]!, r, text)}</option>)}</select>
           )}</Labelled>
         ))}
-        {all.filter(n => n.includes('.')).map(n => {
+        {shown.filter(n => n.includes('.')).map(n => {
           const [table = '', field = ''] = n.split('.')
           const e = meta.entities[table]!
           const known: [string, string][] = field === 'sys_state' ? Object.entries(e.workflow?.states ?? {}).map(([k, s]) => [k, text.label(s)]) : (e.fields[field]?.values ?? []).map(v => [String(v.value), text.label(v)])
@@ -50,6 +56,7 @@ function ScopeBar({ scope, onScope, of, without = '' }: { of: Report[]; scope: S
         })}
         {momentary && <Labelled label={text.say('at_moment')}>{tie => <input {...tie} type="datetime-local" value={scope.at ?? ''} onChange={e => set('at', e.target.value)} />}</Labelled>}
         {(['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'to_day' : 'from')}>{tie => <input {...tie} type="date" value={scope[n] ?? ''} onChange={e => set(n, e.target.value)} />}</Labelled>)}
+        {hidden.length > 0 && used === 0 && <button type="button" className="btn plain" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="filter" />{text.say(more ? 'fewer_filters' : 'more_filters', { n: hidden.length })}</button>}
         {Object.keys(scope).some(n => n !== without) && <button className="btn plain" onClick={() => onScope(without && scope[without] ? { [without]: scope[without]! } : {})}><Icon name="close" />{text.say('clear')}</button>}
       </div>
     )}</Loaded>

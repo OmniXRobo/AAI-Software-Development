@@ -216,7 +216,7 @@
                         "properties": {"op": {"enum": ["multiply", "add", "subtract", "minutes", "day"]}, "fields": {"$ref": "#/$defs/names"}}},
             "rollup": {"type": "object", "required": ["entity", "link", "fn"], "additionalProperties": false,
                        "properties": {"entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "field": {"$ref": "#/$defs/name"},
-                                      "fn": {"enum": ["sum", "count", "min", "max"]}}},
+                                      "fn": {"enum": ["sum", "count", "min", "max"]}, "filled": {"$ref": "#/$defs/name"}}},
             "take": {"type": "object", "required": ["from"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/path"}, "always": {"type": "boolean"}}},
             "numbered": {"$ref": "#/$defs/name"}, "series": {"type": "object", "required": ["prefix"], "additionalProperties": false, "properties": {"prefix": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{0,11}$"}, "digits": {"type": "integer", "minimum": 1, "maximum": 8}}},
             "format": {"enum": ["currency", "percent", "email", "phone", "url", "multiline", "birthday", "expiry", "duration"]}
@@ -280,8 +280,8 @@
       "type": "array", "maxItems": 30, "items": {"type": "object", "required": ["key", "label", "entity", "roles"], "additionalProperties": false, "properties": {
         "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "icon": {"$ref": "#/$defs/name"}, "note": {"$ref": "#/$defs/text"}, "note_ar": {"$ref": "#/$defs/text"},
         "group": {"type": "string"}, "group_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}, "entity": {"$ref": "#/$defs/name"}, "where": {"$ref": "#/$defs/conditions"}, "columns": {"$ref": "#/$defs/names"},
-        "actions": {"$ref": "#/$defs/names"}, "facts": {"$ref": "#/$defs/names"}, "compare": {"type": "boolean"}, "map": {"type": "boolean"},
-        "show": {"type": "array", "maxItems": 8, "items": {"type": "object", "required": ["entity"], "additionalProperties": false, "properties": {"entity": {"$ref": "#/$defs/name"}, "columns": {"$ref": "#/$defs/names"}}}},
+        "actions": {"$ref": "#/$defs/names"}, "facts": {"$ref": "#/$defs/names"}, "above": {"type": "object", "additionalProperties": {"$ref": "#/$defs/names"}}, "compare": {"type": "boolean"}, "map": {"type": "boolean"},
+        "show": {"type": "array", "maxItems": 8, "items": {"type": "object", "required": ["entity"], "additionalProperties": false, "properties": {"entity": {"$ref": "#/$defs/name"}, "of": {"$ref": "#/$defs/name"}, "columns": {"$ref": "#/$defs/names"}}}},
         "record": {"type": "object", "required": ["entity", "link", "label"], "additionalProperties": false, "properties": {
           "entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}}}}}
     },

@@ -431,6 +431,8 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
         child = entities.get(r["entity"], {"fields": {}})["fields"]
         if child.get(r["link"], {}).get("to") != n:
             out.append(f"{at}.rollup: {r['entity']}.{r['link']} must be a reference to {n}.")
+        if r.get("filled") and r["filled"] not in child:
+            out.append(f"{at}.rollup.filled: {r['entity']} has no field {r['filled']}.")
         if r["fn"] == "sum" and child.get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{at}.rollup: needs a number field of {r['entity']}.")
         if r["fn"] in ("min", "max"):

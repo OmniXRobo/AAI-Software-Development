@@ -208,16 +208,18 @@ function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => 
   const own = parts.some(p => p.entries.some(e => e.path === at.pathname))
   const isHere = (path: string) => at.pathname === path || (!own && path !== '/' && at.pathname.startsWith(`${path}/`))
   const line = (e: Entry) => <li key={e.path}><Link to={e.path} aria-current={isHere(e.path) ? 'page' : undefined}><Icon name={e.icon} />{e.label}</Link></li>
-  const name = text.language === 'ar' ? meta.name_ar : meta.name
+  // A long menu begins with the work of this person; the other groups are one click away.
+  const long = parts.reduce((n, p) => n + p.entries.length, 0) > 24
+  const [name = '', under = ''] = (text.language === 'ar' ? meta.name_ar : meta.name).split(/ [-–] (.*)/s)
   return (
     <div className={`app${look.navigation === 'top' ? ' top' : ''}${open ? ' rail-open' : ''}`}>
       <a className="skip" href="#content">{text.say('skip')}</a>
       <div className="rail">
-        <Link to="/" className="brand"><span className="mark"><Icon name={look.icon} /></span><span>{name}</span></Link>
+        <Link to="/" className="brand"><span className="mark"><Icon name={look.icon} /></span><span>{name}{under && <small>{under}</small>}</span></Link>
         <nav id="menu" aria-label={text.say('menu')}>
           {parts.slice(0, inLine).map(p => (p.key === '' ? <ul key="">{p.entries.map(line)}</ul>
             : across ? <Menu key={p.key} look="" wide={false} label={<><Icon name={p.icon} />{p.label}<Icon name="down" /></>}><ul>{p.entries.map(line)}</ul></Menu>
-            : <details key={p.key} open={!isClosed(p.key) || p.entries.some(e => isHere(e.path))} onToggle={e => setClosed(p.key, !e.currentTarget.open)}>
+            : <details key={p.key} open={!isClosed(p.key, long && !p.key.startsWith('_desk')) || p.entries.some(e => isHere(e.path))} onToggle={e => setClosed(p.key, !e.currentTarget.open)}>
                 <summary><Icon name={p.icon} />{p.label}<Icon name="down" /></summary><ul>{p.entries.map(line)}</ul>
               </details>))}
           {inLine < parts.length && <Menu look="" wide={false} label={<><Icon name="menu" />{text.say('all_pages')}<Icon name="down" /></>}>

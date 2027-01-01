@@ -133,6 +133,11 @@ def _word(bp: dict[str, Any], name: str) -> dict[str, str]:
     return {"label": label, "label_ar": own.get(label.lower()) or ARABIC.get(label.lower(), label)}
 
 
+def _told(x: dict[str, Any]) -> dict[str, str]:
+    """The texts that a state or a step has of its own, such as Pre-approval with its hyphen."""
+    return {k: x[k] for k in ("label", "label_ar") if x.get(k)}
+
+
 def _labels(x: dict, name: str) -> dict[str, str]:
     return {"label": x.get("label") or blueprint.words(name), "label_ar": x.get("label_ar") or x.get("label") or blueprint.words(name)}
 
@@ -224,7 +229,8 @@ def _pages(bp: dict[str, Any]) -> dict[str, Any]:
     if bp.get("desks"):
         out["desks"] = [{"key": d["key"], **_labels(d, d["key"]), "icon": d.get("icon", ""), **both(d, "note"), **both(d, "group"), "roles": d["roles"], "entity": d["entity"], "where": d.get("where", []),
                          "columns": d.get("columns", []), "actions": d.get("actions", []), "facts": d.get("facts", []), "compare": d.get("compare", False), "map": d.get("map", False),
-                         "show": [{"entity": s["entity"], "link": work_pages.link(entities, s["entity"], d["entity"]), "columns": s.get("columns", [])} for s in d.get("show", [])],
+                         "above": d.get("above", {}),
+                         "show": [{"entity": s["entity"], "of": s.get("of", ""), "link": work_pages.link(entities, s["entity"], entities[d["entity"]]["fields"][s["of"]]["to"] if s.get("of") else d["entity"]), "columns": s.get("columns", [])} for s in d.get("show", [])],
                          "record": {**d["record"], "label_ar": d["record"].get("label_ar") or d["record"]["label"]} if d.get("record") else None} for d in bp["desks"]]
     if m := bp.get("map"):
         out["map"] = {"label": m.get("label", "Map"), "label_ar": m.get("label_ar", "الخريطة"), "roles": m.get("roles", ["*"]), "active": m.get("active", []), **{k: m[k] for k in ("entity", "station", "latitude", "longitude")},
@@ -357,9 +363,9 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     if flow:
         w = flow[1]
         out["workflow"] = {
-            "key": flow[0], "states": {s: {**_word(bp, s), "final": bool(d.get("final")), "hours": (d.get("timeout") or {}).get("hours", 0)}
+            "key": flow[0], "states": {s: {**_word(bp, s), **_told(d), "final": bool(d.get("final")), "hours": (d.get("timeout") or {}).get("hours", 0)}
                                        for s, d in w["states"].items()},
-            "transitions": {t: {**_word(bp, t), "from": d["from"], "to": d["to"], "roles": d["roles"], "comment": bool(d.get("comment")),
+            "transitions": {t: {**_word(bp, t), **_told(d), "from": d["from"], "to": d["to"], "roles": d["roles"], "comment": bool(d.get("comment")),
                                 "approvals": bool(d.get("approvals"))} for t, d in w["transitions"].items()}}
     return out
 

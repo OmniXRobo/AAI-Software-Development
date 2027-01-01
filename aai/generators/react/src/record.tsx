@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, intention, query, Refusal } from './api'
 import { Comparison } from './desk'
 import { Grid, recordTitle, START } from './grid'
@@ -396,11 +396,17 @@ function Copying({ entity, record, onClose }: { entity: string; record: Detail; 
 /** The way of the record through its states. States that end it badly appear only when the record is there. */
 function Progress({ entity, record }: { entity: string; record: Detail }) {
   const { meta, text } = useApp()
-  const states = Object.entries(meta.entities[entity]!.workflow!.states).filter(([s]) => s === record.state || tone(s) !== 'bad')
+  const flow = meta.entities[entity]!.workflow!
+  const order = Object.keys(flow.states)
+  // a state that is only reached by going back, such as one for corrections, is no step of the way
+  const back = (s: string) => { const into = Object.values(flow.transitions).filter(t => t.to === s && t.from); return into.length > 0 && into.every(t => t.from!.every(f => order.indexOf(f) > order.indexOf(s))) }
+  const states = Object.entries(flow.states).filter(([s]) => s === record.state || (tone(s) !== 'bad' && !back(s)))
+  const list = useRef<HTMLOListElement>(null)
+  useEffect(() => { const now = list.current?.querySelector<HTMLElement>('[aria-current]'); if (now && list.current) list.current.scrollLeft = now.offsetLeft - (list.current.clientWidth - now.offsetWidth) / 2 }, [record.state])
   const at = states.findIndex(([s]) => s === record.state)
   if (states.length < 2 || at < 0) return null
   return (
-    <section className="card"><ol className="flow" tabIndex={0} aria-label={text.say('flow')}>{states.map(([s, state], i) => (
+    <section className="card"><ol ref={list} className="flow" tabIndex={0} aria-label={text.say('flow')}>{states.map(([s, state], i) => (
       <li key={s} className={tone(record.state) === 'bad' ? '' : i < at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{text.label(state)}</li>
     ))}</ol></section>
   )

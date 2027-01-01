@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, intention, query } from './api'
-import { Said } from './compose'
+import { Facts, Said } from './compose'
 import { recordTitle } from './grid'
 import { iconOf, tone } from './look'
 import { Plan } from './map'
@@ -20,6 +20,11 @@ export function DeskPage({ desk: d }: { desk: Desk }) {
   const list = useLoaded(() => api<Page>('GET', `records/${d.entity}${query({ desk: d.key, q, page: String(page), size: '20' })}`), `${d.key}/${q}/${page}`)
   const chosen = Number(at.searchParams.get('id')) || null
   const pick = (id: number | null) => go(`${at.pathname}${query({ q, id: id ? String(id) : '' })}`, true)
+  // Beside the list there is room for the first entry; on a phone the list comes first.
+  const first = list.data?.items[0]?.id
+  useEffect(() => {
+    if (!chosen && first && window.matchMedia?.('(min-width: 62.01rem)').matches) go(`${at.pathname}${query({ q, id: String(first) })}`, true)
+  }, [chosen, first])
   const note = text.language === 'ar' ? d.note_ar : d.note
   return (
     <>
@@ -47,8 +52,7 @@ export function DeskPage({ desk: d }: { desk: Desk }) {
         </section>
         {chosen ? <Chosen key={`${d.key}/${chosen}`} desk={d} id={chosen} onDone={said => {
           tell(said)
-          pick(null)
-          void list.again()
+          void list.again().then(() => pick(null)) // the new list first, so that the next entry is chosen and not the finished one
         }} /> : <section className="card"><Empty icon={iconOf(d.icon || d.entity)}>{text.say('choose_one')}</Empty></section>}
       </div>
     </>
@@ -80,6 +84,7 @@ function Chosen({ desk: d, id, onDone }: { desk: Desk; id: number; onDone: (said
           <section className="card stack">
             <header><h2 dir="auto">{recordTitle(e, r, text)}</h2><State entity={d.entity} state={r.state} /></header>
             <dl className="facts compact">{facts.filter(n => e.fields[n]).map(n => <div key={n}><dt>{text.label(e.fields[n]!)}</dt><dd><Shown entity={e} row={r} name={n} /></dd></div>)}</dl>
+            {Object.entries(d.above ?? {}).map(([n, names]) => (e.fields[n] && r.values[n] ? <Facts key={n} entity={e.fields[n]!.to} id={Number(r.values[n])} fields={names} /> : null))}
             {!action && work.error && (work.error.problems.length ? <div role="alert" className="banner bad"><Icon name="error" /><ul className="plain">{work.error.problems.map((p, i) => <li key={i}><Said problem={p} /></li>)}</ul></div> : <Failure error={work.error} />)}
             {(steps.length > 0 || !own) && <footer className="row">
               {steps.map((a, i) => <button key={a} className={`btn${tone(a) === 'bad' ? ' danger' : i ? '' : ' primary'}`} disabled={work.busy} onClick={() => {
@@ -95,7 +100,7 @@ function Chosen({ desk: d, id, onDone }: { desk: Desk; id: number; onDone: (said
           {own && <section className="card"><header><h2>{text.language === 'ar' ? own.label_ar : own.label}</h2></header>{meta.compose?.[own.entity] ? <p><Link className="btn primary" to={`/e/${own.entity}/new${query({ of: own.link, id: String(id) })}`}><Icon name="edit" />{text.language === 'ar' ? own.label_ar : own.label}</Link></p>
             : <Written desk={own} id={id} title={recordTitle(e, r, text)} onDone={onDone} />}</section>}
           {compare && d.compare && <section className="card"><header><h2>{text.say('comparison')}</h2></header><Comparison of={compare} id={compare.entity === d.entity ? id : Number(r.values[up![0]])} /></section>}
-          {d.show.map(s => <section key={s.entity} className="card"><header><h2>{text.plural(meta.entities[s.entity]!)}</h2></header><Table entity={s.entity} link={s.link} id={id} columns={s.columns} /></section>)}
+          {d.show.map(s => <section key={s.entity} className="card"><header><h2>{text.plural(meta.entities[s.entity]!)}</h2></header><Table entity={s.entity} link={s.link} id={s.of ? Number(r.values[s.of]) : id} columns={s.columns} /></section>)}
           {trip && d.map && <section className="card"><header><h2>{text.label(meta.map!)}</h2></header><Plan trip={trip} /></section>}
           {action && <Decide title={text.label(flow!.transitions[action]!)} needsComment={Boolean(flow!.transitions[action]!.comment)} person={false} entity={d.entity} record={r} step={flow!.transitions[action]} error={work.error} busy={work.busy}
             onClose={() => setAction('')} onDone={(comment, to, more) => void act(action, comment, to, more)} />}

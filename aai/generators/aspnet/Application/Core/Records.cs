@@ -1411,10 +1411,10 @@ public sealed partial class Records(Database db, Person person)
             if (f.Rollup is not { } x) continue;
             if (!read.TryGetValue((x.Entity, x.Link), out var rows))
             {
-                var columns = e.Fields.Values.Where(g => g.Rollup is { } y && y.Entity == x.Entity && y.Link == x.Link && y.Fn != "count").Select(g => g.Rollup!.Field!).Distinct();
+                var columns = e.Fields.Values.Where(g => g.Rollup is { } y && y.Entity == x.Entity && y.Link == x.Link).SelectMany(g => new[] { g.Rollup!.Fn == "count" ? null : g.Rollup.Field, g.Rollup.Filled }).OfType<string>().Distinct();
                 read[(x.Entity, x.Link)] = rows = db.Rows($"SELECT {string.Join(", ", columns.Prepend("id"))} FROM {x.Entity} WHERE {x.Link} = ?", id).ToList();
             }
-            var lines = rows.Select(l => l[x.Fn == "count" ? "id" : x.Field!]).ToList();
+            var lines = rows.Where(l => x.Filled is null || l[x.Filled] is not (null or DBNull or "")).Select(l => l[x.Fn == "count" ? "id" : x.Field!]).ToList();
             if (x.Fn is "min" or "max")  // the first or the last day or time
             {
                 var times = lines.Select(l => (string?)Value(Definition.Of(x.Entity).Fields[x.Field!], l)).OfType<string>().Order(StringComparer.Ordinal).ToList();

@@ -33,7 +33,7 @@ public static class Meta
 
     private static object Desk(Person person, Desk d) => new
     {
-        d.Key, d.Label, d.LabelAr, d.Icon, d.Note, d.NoteAr, d.Group, d.GroupAr, d.Entity, d.Columns, d.Actions, d.Facts, d.Compare, d.Map, show = d.Show.Where(s => person.Has(Definition.Of(s.Entity).Access["read"])).ToList(),
+        d.Key, d.Label, d.LabelAr, d.Icon, d.Note, d.NoteAr, d.Group, d.GroupAr, d.Entity, d.Columns, d.Actions, d.Facts, d.Above, d.Compare, d.Map, show = d.Show.Where(s => person.Has(Definition.Of(s.Entity).Access["read"])).ToList(),
         record = d.Record is { } r && person.Has(Definition.Of(r.Entity).Access["create"]) ? r : null,
     };
 
@@ -54,7 +54,7 @@ public static class Meta
             {
                 e.Workflow.States, transitions = e.Workflow.Transitions.ToDictionary(t => t.Key, t => (object)new
                 {
-                    t.Value.Label, t.Value.LabelAr, t.Value.Comment, t.Value.Approvals, code = e.Steps?.GetValueOrDefault(t.Key)?.Code == true,
+                    t.Value.Label, t.Value.LabelAr, t.Value.From, t.Value.To, t.Value.Comment, t.Value.Approvals, code = e.Steps?.GetValueOrDefault(t.Key)?.Code == true,
                     fields = Seen(e.Steps?.GetValueOrDefault(t.Key)?.Fields ?? []), required = e.Steps?.GetValueOrDefault(t.Key)?.Required ?? [],
                 }),
             },

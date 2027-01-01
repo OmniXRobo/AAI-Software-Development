@@ -66,3 +66,5 @@ dialog.wide { inline-size: min(76rem, 96vw); } .manual iframe { inline-size: 100
 .speak.on { background: var(--bad); color: #fff; animation: pulse 1.4s infinite; } @keyframes pulse { 50% { box-shadow: 0 0 0 .5rem color-mix(in srgb, var(--bad) 25%, transparent); } } .voice { margin-block-start: .5rem; } @media (prefers-reduced-motion: reduce) { .speak.on { animation: none; } .face { transition: none; } }
 .about .field { max-inline-size: 30rem; } .page { padding-block-end: 6rem; }
 @media print { .companion { display: none; } }
+
+.chosen .scroll th, .chosen .scroll td { white-space: normal; padding-inline: .55rem; font-size: .88rem; } .chosen .scroll th { font-size: .8rem; }
