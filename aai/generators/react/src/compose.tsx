@@ -274,7 +274,7 @@ function Lines({ kind, above, lines, place, wrong, at, onChange }: {
             {at(here).map((p, n) => <p key={n} className="wrong" role="alert"><Icon name="warn" /> <Said problem={p} entity={kind.entity} /></p>)}
             {follows && <p className="follow"><Icon name="link" /><span><bdi>{Object.keys(kind.follow).map(n => l.labels[n]).filter(Boolean).join(' · ') || '–'}</bdi> <small>{text.say('follows', { n: `${name} ${i}` })}</small></span>
               <button type="button" className="btn plain small" onClick={() => confirm(text.say('unfollow_sure')) && set(i, { ...l, free: true })}>{text.say('unfollow')}</button></p>}
-            <div className="fields c3">{kind.fields.filter(n => e.fields[n] && !(follows && n in kind.follow)).map(n => (
+            <div className="fields">{kind.fields.filter(n => e.fields[n] && !(follows && n in kind.follow)).map(n => (
               <Input key={n} entity={kind.entity} name={n} value={l.values[n] ?? null} label={l.labels[n]} values={values} error={wrong(here, n)} onChange={(v, label) => set(i, changed(e, l, n, v, label))} />
             ))}</div>
             {meta.map?.legs === kind.entity && <Distance line={l} onTake={(n, v) => set(i, changed(e, l, n, v))} />}

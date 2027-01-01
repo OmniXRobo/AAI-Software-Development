@@ -107,6 +107,8 @@ public sealed partial class Records
                 wrong.AddRange(Told(e, "").Select(p => p with { Place = p.Place != "" ? p.Place : later.Places.GetValueOrDefault(p.About, "") }));
             }
         }
+        // A check that compares the lines of this record with each other names this record; a link to it would lead nowhere.
+        wrong = [.. wrong.Select(p => p with { Records = [.. p.Records.Where(r => r.Entity != entity || r.Id != id)] })];
         wrong = [.. wrong.DistinctBy(p => (p.Place, p.Message, string.Join(",", p.Fields?.Keys.ToList() ?? [])))];
         if (wrong.Count > 0 && !trial)
         {

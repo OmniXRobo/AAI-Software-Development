@@ -14,7 +14,7 @@ from typing import Any
 from .. import ui_kit
 from ..engineering import blueprint, datamodel, screen_layout
 from ..ui_kit import design
-from . import aspnet, definition, extras, laravel, output, spring
+from . import aspnet, definition, efcore, extras, laravel, output, spring
 
 VERSION = 2  # one more whenever a delivery that waits with findings gets better by writing its application again
 HERE = Path(__file__).parent
@@ -137,6 +137,10 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     files |= {f"frontend/{n}": d for n, d in _template("react", values | {"PUBLIC": f"../backend/{BACKENDS[stack].PUBLIC}", "EMPTY": str(stack != "laravel").lower()}).items()}
     files |= {f"frontend/src/{n}": d for n, d in ui_kit.files(s, script=False).items()} | {"docs/DESIGN_SYSTEM.md": design.document(s).encode()}
     files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}
+    if (bp.get("stack") or {}).get("orm") == "efcore":
+        if "sqlserver" not in kinds:
+            raise GeneratorError("The classes for Entity Framework Core are made for Microsoft SQL Server. Choose that database, or leave them out.")
+        files |= {f"backend/{n}": t.encode() for n, t in efcore.files(definition.database(bp)["entities"], len(database), values["DATABASE"]).items()}
     files |= {n: t.encode() for n, t in extras.files(bp, app, stack, values["DATABASE"]).items()}
     return {"files": files, "own": (*BACKENDS[stack].OWN, *FRONT_OWN, *PROJECT_OWN), "steps": database, "loses": loses, "definition": app}
 

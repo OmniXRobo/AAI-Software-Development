@@ -91,6 +91,8 @@ function Talk({ at }: { at: URL }) {
   const end = useRef<HTMLDivElement>(null)
   const draft = [...lines].reverse().flatMap(l => ('reply' in l && !l.done ? [l.reply.draft] : 'done' in l && l.done ? [null] : []))[0] ?? null
   useEffect(() => {
+    const log = end.current?.parentElement
+    if (log) log.scrollTop = log.scrollHeight
     end.current?.scrollIntoView?.({ block: 'nearest' })
   }, [lines])
   const ask = (mine: string, body: object) => work.run(async () => {
@@ -136,8 +138,7 @@ function Talk({ at }: { at: URL }) {
           {lines.map((l, i) => ('mine' in l ? <li key={i} className="mine"><p dir="auto">{l.mine}</p></li>
             : <li key={i}><Answer reply={l.reply} last={i === newest && !work.busy} done={l.done} onPick={p => void ask(p.label, { field: p.field, value: p.value })} onConfirm={send => void confirm(i, l.reply, send)} /></li>))}
           {work.busy && <li><p className="quiet">{text.say('assistant_works')}</p></li>}
-        </ol></div>
-        <div ref={end} />
+        </ol><div ref={end} /></div>
         <Failure error={work.error} />
         <form className="row" onSubmit={e => {
           e.preventDefault()
