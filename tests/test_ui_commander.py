@@ -249,3 +249,15 @@ def test_the_services_page_tests_and_saves(live, browser):  # noqa: F811
     expect(pg.locator(BY("cs-key-state"))).to_contain_text("A key is stored")
     assert pg.input_value(BY("cs-key")) == "" and "sk-test" not in pg.content()
     assert not pg.errors
+
+
+def test_without_speech_everything_works_by_typing(live, browser):  # noqa: F811
+    """No speech model and no voice: the page says so, nothing pretends to listen, and a typed request starts the agents."""
+    x = live(voice=False)
+    pg = enter(browser, x)
+    expect(pg.locator(BY("voice-button"))).to_be_disabled()
+    expect(pg.get_by_text("Voice input not available")).to_be_visible()
+    send(pg, SHOP)
+    expect(pg.locator("[data-author=commander]").first).to_contain_text("Yes, I understand")
+    pg.get_by_role("button", name="Start Project").click()
+    expect(pg.locator(BY("cm-agent-business_requirements"))).to_be_visible()
