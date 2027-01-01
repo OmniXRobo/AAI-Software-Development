@@ -16,6 +16,8 @@ from ..llm.types import ChatMessage, ChatRequest
 from ..security.rbac import PIPELINE_DECIDERS, can_access_project
 from . import brief as briefs
 from . import planner
+from .files import Files
+from .library import Library
 from .orders import DANGER, DELETE_PROJECT, Orders
 from .releases import Releases
 from .status import Status
@@ -34,8 +36,12 @@ class Commander:
         self.store = Store(f.db)
         self.releases = Releases(f)
         self.status = Status(f)
+        self.files = Files(f.settings.home)
         self.orders = Orders(f, self.store, self.releases, self.status)
+        self.orders.files = self.files
         self.watch = Watch(f, self.orders)
+        self.library = self.watch.library = Library(f)
+        f.scheduler.extra_ticks.append(self.library.tick)
         self._stop, self._wake, self._work = threading.Event(), threading.Event(), threading.Event()
         self._lock = threading.RLock()  # orders are carried out one after the other
         self._threads: list[threading.Thread] = []
@@ -88,10 +94,13 @@ class Commander:
         row = self.db.one("SELECT language FROM commander_messages WHERE conversation_id=? AND author='user' ORDER BY id DESC LIMIT 1", (cid,))
         return row["language"] if row else str(self.f.settings.get("ui.default_language", "en"))
 
-    def send(self, cid: int, user: Any, text: str, *, via: str = "text", language: str = "", attachments: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def send(self, cid: int, user: Any, text: str, *, via: str = "text", language: str = "", files: list[int] | None = None) -> dict[str, Any]:
         """Stores the complete message and returns at once. Nothing of a long instruction is cut off."""
         self.talk(cid, user)
         text = text.strip()
+        attachments = self.files.attached(cid, files or [])
+        if not text and attachments:
+            text = ", ".join(a["name"] for a in attachments)
         if not text:
             raise CommanderError("The message is empty.")
         if len(text) > MAX_TEXT:

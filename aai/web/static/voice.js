@@ -17,7 +17,7 @@
 
   Object.assign(window.I18N.en, {
     vd_dictate: "Dictate", vd_stop: "Stop", vd_cancel: "Cancel", vd_recording: "Recording", vd_paused_hint: "Pauses are fine; press Stop when you have finished.",
-    vd_piece: "Transcribing piece", vd_done: "Dictation added. Please review and edit before submitting.", vd_cancelled: "Dictation cancelled.",
+    vd_piece: "Transcribing piece", vd_done: "Dictation added. Please review and edit before submitting.", vd_nothing: "Nothing was understood. Please try again.", vd_cancelled: "Dictation cancelled.",
     vd_review: "Please check", vd_accept: "Use", vd_value: "check the value", vd_unavailable: "Voice is not available",
     vc_open: "Voice conversation", vc_title: "Voice conversation", vc_end: "End conversation", vc_mute: "Mute microphone", vc_unmute: "Unmute microphone", vc_pause: "Pause conversation", vc_resume: "Resume conversation", vc_paused: "Conversation paused: not listening and not speaking. Running tasks continue.",
     vc_stop_speaking: "Stop speaking", vc_handsfree: "Hands-free", vc_ptt: "Push to talk", vc_hold: "Hold to talk (or hold Space)",
@@ -32,7 +32,7 @@
   });
   Object.assign(window.I18N.ar, {
     vd_dictate: "إملاء", vd_stop: "إيقاف", vd_cancel: "إلغاء", vd_recording: "جارٍ التسجيل", vd_paused_hint: "التوقف المؤقت مقبول؛ اضغط إيقاف عند الانتهاء.",
-    vd_piece: "جارٍ تحويل الجزء", vd_done: "أضيف النص. يرجى مراجعته وتعديله قبل الإرسال.", vd_cancelled: "أُلغي الإملاء.",
+    vd_piece: "جارٍ تحويل الجزء", vd_done: "أضيف النص. يرجى مراجعته وتعديله قبل الإرسال.", vd_nothing: "لم يُفهم شيء. يرجى المحاولة مرة أخرى.", vd_cancelled: "أُلغي الإملاء.",
     vd_review: "يرجى التحقق", vd_accept: "استخدم", vd_value: "تحقق من القيمة", vd_unavailable: "الصوت غير متاح",
     vc_open: "محادثة صوتية", vc_title: "محادثة صوتية", vc_end: "إنهاء المحادثة", vc_mute: "كتم الميكروفون", vc_unmute: "تشغيل الميكروفون", vc_pause: "إيقاف المحادثة مؤقتاً", vc_resume: "استئناف المحادثة", vc_paused: "المحادثة متوقفة مؤقتاً: لا استماع ولا كلام. المهام الجارية مستمرة.",
     vc_stop_speaking: "أوقف الكلام", vc_handsfree: "بدون استخدام اليدين", vc_ptt: "اضغط للتحدث", vc_hold: "اضغط مطولاً للتحدث (أو مفتاح المسافة)",
@@ -148,6 +148,7 @@
         if (secs > 60 * (cfg.max_dictation_minutes || 60)) stop();
       }, 500);
       statusEl.textContent = t("voice_listening");
+      if (opts.onState) opts.onState("listening");
     }
     function cut(final, r) {
       r = r || rec; if (!r || !r.chunks.length) return r ? r.uploads : Promise.resolve();
@@ -180,11 +181,13 @@
       clearInterval(r.timer); canvas.dataset.stop = "1";
       await r.mic.close();
       statusEl.textContent = t("voice_transcribing");
+      if (opts.onState) opts.onState("processing");
       await cut(true, r);  // rec is already cleared, so pass the recording explicitly
       try { sessionStorage.removeItem("aai.voice.dictation"); } catch { /* ignore */ }
       fetch(`/api/voice/sessions/${r.s.token}`, { method: "DELETE", headers: csrfHeaders(), credentials: "same-origin" });
       panel.classList.add("hidden"); delete canvas.dataset.stop;
-      statusEl.textContent = t("vd_done");
+      statusEl.textContent = r.added ? t("vd_done") : t("vd_nothing");
+      if (opts.onState) opts.onState("idle");
       target.focus();
       if (r.added) showReview(r.added);
       if (opts.onDictated) opts.onDictated(r.added);
@@ -198,6 +201,7 @@
       fetch(`/api/voice/sessions/${r.s.token}`, { method: "DELETE", headers: csrfHeaders(), credentials: "same-origin" });
       panel.classList.add("hidden"); delete canvas.dataset.stop;
       statusEl.textContent = t("vd_cancelled");
+      if (opts.onState) opts.onState("idle");
     }
     async function showReview(text) {
       const items = await api("POST", `/api/voice/review${opts.project_id ? "?project_id=" + opts.project_id : ""}`, { text }).catch(() => []);
@@ -473,7 +477,7 @@
       } else status.textContent = "";
       if (!c.accepting) { mic.disabled = true; wave.disabled = true; status.textContent = t("vd_unavailable"); }
     });
-    return h("div", { class: "voice", testid: "voice-input" }, h("div", { class: "row" }, mic, wave, lang, status), d.panel, d.review);
+    return h("div", { class: "voice", testid: "voice-input" }, h("div", { class: "row" }, mic, opts.dictationOnly ? null : wave, lang, status), d.panel, d.review);
   }
 
 

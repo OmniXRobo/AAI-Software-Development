@@ -62,6 +62,7 @@ class Wait(Exception):
 class Orders:
     def __init__(self, f: Any, store: Any, releases: Any, status: Any) -> None:
         self.f, self.db, self.store, self.releases, self.status = f, f.db, store, releases, status
+        self.files: Any = None
 
     # ------------------------------------------------------------------ who may
     def user(self, username: str) -> Any:
@@ -192,6 +193,11 @@ class Orders:
         """The current instructions as a file in the project, where every agent can read them."""
         b = self.store.brief(project_id=pid)
         text = briefs.master_prompt(self.f.orchestrator.project(pid)["name"], b["body"] if b else briefs.empty(), self.store.said(conversation_id=None, project_id=pid), b["version"] if b else 0)
+        files = []
+        for m in self.store.attached(pid):
+            files += self.files.into(m["conversation_id"], m["attachments"], lambda rel, data: self.f.checkpoints.put(pid, rel, data))
+        if files:
+            text += "\n\n## FILES FROM THE CLIENT (in the project folder)\n\n" + "\n".join(f"- {x}" for x in files)
         self.f.checkpoints.put(pid, "docs/aai/commander/PROJECT_INSTRUCTIONS.md", text.encode("utf-8"))
         return text
 

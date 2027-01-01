@@ -72,14 +72,19 @@ class Store:
 
     def said(self, *, conversation_id: int | None, project_id: int | None) -> list[str]:
         """The person's own words about the project, oldest first: nothing of it is ever shortened."""
-        rows = self.db.query("SELECT id, text, data FROM commander_messages WHERE author='user' AND (conversation_id=? OR conversation_id IN"
+        rows = self.db.query("SELECT id, text, data, attachments FROM commander_messages WHERE author='user' AND (conversation_id=? OR conversation_id IN"
                              " (SELECT id FROM commander_conversations WHERE project_id=?)) ORDER BY id", (conversation_id or -1, project_id or -1))
         out = []
         for r in rows:
             data = loads(r["data"], {})
             if data.get("instruction") and (project_id is None or data.get("project_id") in (None, project_id)) and not (project_id is None and data.get("project_id")):
-                out.append(r["text"])
+                out.append(r["text"] + "".join(f"\n\n[{a['name']}]\n{a['text']}" for a in loads(r["attachments"], []) if a.get("text")))
         return out
+
+    def attached(self, project_id: int) -> list[dict[str, Any]]:
+        """The messages with files that belong to the project."""
+        rows = self.db.query("SELECT * FROM commander_messages WHERE author='user' AND attachments<>'[]' AND conversation_id IN (SELECT id FROM commander_conversations WHERE project_id=?) ORDER BY id", (project_id,))
+        return [m for m in map(self._message, rows) if m["data"].get("project_id") == project_id]
 
     # --------------------------------------------------------------------- project instructions
     def brief(self, *, conversation_id: int | None = None, project_id: int | None = None, version: int | None = None) -> dict[str, Any] | None:

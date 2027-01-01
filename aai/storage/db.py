@@ -1283,6 +1283,7 @@ MIGRATIONS: list[str] = [
         description TEXT NOT NULL DEFAULT '',
         language TEXT NOT NULL DEFAULT 'en',
         module TEXT NOT NULL DEFAULT '',
+        pages TEXT NOT NULL DEFAULT '{}',
         version TEXT NOT NULL DEFAULT '',
         duration INTEGER,
         size INTEGER NOT NULL DEFAULT 0,
