@@ -12,6 +12,7 @@ from .agents.catalog import AgentCatalog
 from .approvals.autopilot import Autopilot
 from .approvals.engine import ApprovalEngine
 from .backup import automatic_backup
+from .commander.engine import Commander
 from .config import Settings, load_settings
 from .enterprise import graph as graph_mod
 from .enterprise.catalog import AppCatalog
@@ -220,6 +221,7 @@ class Factory:
         self.scheduler.extra_ticks.append(lambda *_a: automatic_backup(self))
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary
+        self.commander = Commander(self)
         self.transfer = Transfer(self)
 
     def _voice_tick(self, *_a: Any) -> None:

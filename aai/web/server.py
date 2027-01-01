@@ -452,7 +452,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             f.pipelines.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
             f.teams.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
             f.voice_orch.start()
+            f.commander.start()
         yield
+        f.commander.stop()
         f.voice_orch.stop()
         f.teams.stop_runner()
         f.pipelines.stop_runner()
