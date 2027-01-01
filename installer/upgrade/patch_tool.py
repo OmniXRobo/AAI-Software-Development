@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 TARGET = "2.9.0"
 # The number of a patch only has to follow this PC's own patch history; the files are always the same. So the package holds
 # them once, and numbered() makes the patch with the number this PC needs. LAST is the number of this release.
-LAST = 68
+LAST = 69
 FILES = HERE / "patches" / "AAI_Upgrade_Files.zip"
 MANIFEST = "patch.json"
 PACKAGES = "AAI_App_Packages_DotNet_Windows_x64"  # npm and NuGet packages of generated applications, when this package holds them
