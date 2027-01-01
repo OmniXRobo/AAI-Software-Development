@@ -90,8 +90,9 @@ public sealed partial class Records
         {
             _later = null;
         }
-        if (wrong.Count == 0) wrong.AddRange(Judged(entity, id, later));
-        if (wrong.Count == 0 && step != "")
+        var complete = wrong.Count == 0;
+        if (complete) wrong.AddRange(Judged(entity, id, later));
+        if (complete && step != "")  // also when a check has failed already, so that the page shows everything at once
         {
             try
             {
@@ -156,6 +157,8 @@ public sealed partial class Records
         var there = db.Rows($"SELECT * FROM {kind.Entity} WHERE {kind.Link} = ? ORDER BY id", above).ToDictionary(r => (long)r["id"]!);
         string At(int i) => $"{(place == "" ? "" : place + ".")}{kind.Entity}.{i}";
         if (lines.Count < kind.Minimum) wrong.Add(new("lines", $"{e.Plural}: at least {kind.Minimum}.", $"{e.PluralAr}: {kind.Minimum} على الأقل.", [], "", $"{(place == "" ? "" : place + ".")}{kind.Entity}"));
+        // What somebody else changed is found before anything moves: removing a line gives the others new numbers.
+        var changed = lines.Where(l => l.Id is long known && l.Version is long seen && there.TryGetValue(known, out var r) && seen != (long)r["sys_version"]!).Select(l => (long)l.Id!).ToHashSet();
         foreach (var gone in there.Keys.Except(lines.Select(l => l.Id).OfType<long>()).ToList())
         {
             Deleted(kind.Entity, gone, (long)there[gone]["sys_version"]!);
@@ -174,6 +177,7 @@ public sealed partial class Records
             try
             {
                 if (line.Id is long known && !there.ContainsKey(known)) throw ApiError.NotFound();
+                if (line.Id is long old && changed.Contains(old)) throw Conflict(there[old]);
                 var id = db.Transaction(() => Line(kind.Entity, line, kind, before.GetValueOrDefault(line.Id ?? 0), above, later, i + 1).Id);
                 later.Places[(kind.Entity, id)] = At(i);
                 foreach (var under in kind.Lines) Lines(under, id, line, At(i), later, wrong);
@@ -198,7 +202,7 @@ public sealed partial class Records
         }
         if (kind is not null) values.Remove(kind.Link);
         var r = Find(entity, id, "update", true);
-        if (given.Version is long version && version != (long)r["sys_version"]!) throw Conflict(r);
+        if (kind is null && given.Version is long version && version != (long)r["sys_version"]!) throw Conflict(r);
         if (ClosedAbove(entity, r, "update") || Locked(entity, r)) throw Closed();
         before ??= Values(entity, r);
         var (row, warnings) = Checked(entity, before, values, id, "update");

@@ -40,7 +40,7 @@ export function Input({ entity, name, value, label = '', values, error, required
   )
 }
 
-interface Other { id: number; label: string; taken: { label: string; label_ar: string; title: string; from: string; to: string }[]; missing: { message: string; message_ar: string }[] }
+interface Other { id: number; label: string; taken: { label: string; label_ar: string; title: string; from: string; to: string }[]; missing: { message: string; message_ar: string }[]; state: { label: string; label_ar: string; value: string }[] }
 
 /** What the list above does not offer, and why. It asks only when somebody wants to know. */
 function Others({ path, parents }: { path: string; parents: Values }) {
@@ -54,7 +54,7 @@ function Others({ path, parents }: { path: string; parents: Values }) {
       <button type="button" className="btn plain small" aria-expanded={!!found} disabled={work.busy} onClick={() => (found ? setFound(null) : void work.run(async () => setFound(await api<Other[]>('GET', address))))}>{text.say(found ? 'hide_others' : 'show_others')}</button>
       <Failure error={work.error} />
       {found && (found.length === 0 ? <span className="quiet">{text.say('others_none')}</span> : <ul className="quiet">{found.map(o => {
-        const why = [...o.taken.map(u => `${[text.label(u), u.title].filter(Boolean).join(' ')}: ${text.time(u.from)} – ${text.time(u.to)}`), ...o.missing.map(m => (text.language === 'ar' ? m.message_ar : m.message))]
+        const why = [...o.state.map(s => `${text.label(s)}: ${s.value}`), ...o.taken.map(u => `${[text.label(u), u.title].filter(Boolean).join(' ')}: ${text.time(u.from)} – ${text.time(u.to)}`), ...o.missing.map(m => (text.language === 'ar' ? m.message_ar : m.message))]
         return <li key={o.id} dir="auto"><b>{o.label}</b>: {why.join('; ') || text.say('others_unfit')}</li>
       })}</ul>)}
     </span>

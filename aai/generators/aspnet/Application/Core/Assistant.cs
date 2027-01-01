@@ -424,6 +424,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         {
             var part = Known(Target.Fields[field].To, words).Where(k => k.Names.Exists(n => n.All.Exists(x => x.Plain.Length > 3 && words.All.Exists(w => !w.Used && Words.Same(w, x))))).ToList();
             if (part.Count is 0 or > Shows) continue;
+            // "to Abu Dhabi" is not the place from which it starts, also when the start is still unknown.
+            var spot = words.All.FindIndex(w => !w.Used && part.Exists(k => k.Names.Exists(n => n.All.Exists(x => x.Plain.Length > 3 && Words.Same(w, x)))));
+            if (field != asked && !words.After(spot, Ask(field).After) && Plan.Fields.Exists(f => f.Field != field && f.After.Count > 0 && Target.Fields[f.Field].To == Target.Fields[field].To && words.After(spot, f.After))) continue;
             foreach (var w in words.All.Where(w => part.Exists(k => k.Names.Exists(n => n.All.Exists(x => x.Plain.Length > 3 && Words.Same(w, x)))))) w.Used = true;
             Put(draft, field, part.Select(k => k.Id).ToList(), fresh);
             some = true;
@@ -923,7 +926,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
             if (p.All is not null)
             {
                 _records.ByAssistant(Made, (long)made["id"]!);
-                _records.Create(Plan.Entity, p.Values);  // what was asked for stays as it was, also when the trip changes later
+                _records.Create(Plan.Entity, p.Values.Where(v => _records.Enters(Plan.Entity, v.Key)).ToDictionary());  // what was asked for stays as it was, also when the trip changes later
             }
             db.Run("UPDATE sys_assistant SET result = ?, record_id = ?, title = ? WHERE id = ?", send ? "SUBMITTED" : "CONFIRMED", made["id"], made["number"], id);
             return new { entity = r["entity"], id = made["id"], number = made["number"], sent = send };
@@ -1403,6 +1406,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         var day = words.Day(DateOnly.ParseExact(Definition.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture))?.Day;
         var clock = words.Clocks();
         if (free && offer is not null) return Free(offer, taken, day, clock);
+        if (free && Plan.Lines.Find(l => l.Offer && Definition.Of(l.Entity).Fields[l.Field].To == entity) is { } line) return Free("", taken, day, clock, line);
         var date = e.Fields.TryGetValue(e.Screen.Sort, out var sorted) && sorted.Type is "date" or "datetime" ? e.Screen.Sort : entity == Plan.Entity ? Times[0] : "";
         if (day is { } on && date != "")
         {
@@ -1424,19 +1428,21 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     }
 
     /// <summary>What nobody uses in a time. The choices of the form answer it, so everything named here can be booked.</summary>
-    private Reply Free(string offer, Dictionary<string, long> taken, DateOnly? day, List<Words.Clock> clock)
+    private Reply Free(string offer, Dictionary<string, long> taken, DateOnly? day, List<Words.Clock> clock, AskingLine? line = null)
     {
         var now = DateTime.ParseExact(Definition.Clock(Definition.Now()), "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         var from = day is { } d ? d.ToDateTime(TimeOnly.MinValue).AddMinutes(clock.Count > 0 ? clock[0].Minutes : 0) : clock.Count > 0 ? now.Date.AddMinutes(clock[0].Minutes) : now;
         var until = clock.Count > 1 && clock[1].Minutes > clock[0].Minutes ? from.Date.AddMinutes(clock[1].Minutes) : day is not null && clock.Count == 0 ? from.AddDays(1) : from.AddHours(1);
-        var known = taken.Where(t => Target.Fields.ContainsKey(t.Key)).ToDictionary(t => t.Key, t => JsonSerializer.SerializeToElement(t.Value));
+        var known = taken.Where(t => (line is null ? Target : Goal).Fields.ContainsKey(t.Key)).ToDictionary(t => t.Key, t => JsonSerializer.SerializeToElement(t.Value));
         (known[Times[0]], known[Times[1]]) = (JsonSerializer.SerializeToElement(Utc(from)), JsonSerializer.SerializeToElement(Utc(until)));
-        var all = _records.Options(Plan.Entity, offer, known, "", true);
-        var e = Definition.Of(Target.Fields[offer].To);
+        // Drivers are lines of the trip: they are asked for with a trip at this time that is not saved.
+        var all = line is null ? _records.Options(Plan.Entity, offer, known, "", true) : _records.Options(line.Entity, line.Field, new() { [LinkOf(line.Entity)] = JsonSerializer.SerializeToElement(known) }, "", true);
+        var what = line is null ? Target.Fields[offer].To : Definition.Of(line.Entity).Fields[line.Field].To;
+        var e = Definition.Of(what);
         var many = all.Count == 100 ? T("at least 100", "100 على الأقل") : all.Count.ToString(CultureInfo.InvariantCulture);
         var span = $"{from:yyyy-MM-dd HH:mm} – {until:yyyy-MM-dd HH:mm}";
-        var reply = Told("question", "ANSWERED", T($"{many} {(all.Count == 1 ? e.Label : e.Plural)} can be booked from {from:yyyy-MM-dd HH:mm} to {until:yyyy-MM-dd HH:mm}.", $"يمكن حجز {many} {e.PluralAr} ({span})."), null, Target.Fields[offer].To);
-        reply.Links.AddRange(all.Take(Shows).Select(o => new Leads(Target.Fields[offer].To, o.Id, o.Label)));
+        var reply = Told("question", "ANSWERED", T($"{many} {(all.Count == 1 ? e.Label : e.Plural)} can be booked from {from:yyyy-MM-dd HH:mm} to {until:yyyy-MM-dd HH:mm}.", $"يمكن حجز {many} {e.PluralAr} ({span})."), null, what);
+        reply.Links.AddRange(all.Take(Shows).Select(o => new Leads(what, o.Id, o.Label)));
         return reply;
     }
 

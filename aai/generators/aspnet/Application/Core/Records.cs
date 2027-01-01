@@ -395,7 +395,9 @@ public sealed partial class Records(Database db, Person person)
         var unsaved = Unsaved(e, parents);
         // A path of a choice starts at a value of the form: trip.category is the category of the trip that is chosen there.
         var form = e.Fields.Keys.ToDictionary(n => n, n => Typed(n) is { } v ? e.Fields[n].Type is "integer" or "reference" ? long.Parse(v) : (object?)v : null);
-        var conditions = open ? f.Choices.Where(c => c.Path is null || form.GetValueOrDefault(c.Path.Split('.')[0]) is not null).ToList() : f.Choices;
+        // What is not entered yet does not limit the choice: vehicles can be looked at before the times are known. The checks look again when it is saved.
+        var conditions = f.Choices.Where(c => c.Path is null || (!open && (c.Path.Contains('.') || !e.Fields.ContainsKey(c.Path))) || form.GetValueOrDefault(c.Path.Split('.')[0]) is not null).ToList();
+        if (open) conditions = conditions.Where(c => new[] { c }.Concat(c.All ?? []).All(x => x.Path?.Split('.') is not [var first, var second, ..] || !e.Fields.TryGetValue(first, out var up) || up.Type != "reference" || !unsaved.TryGetValue(up.To, out var above) || above.GetValueOrDefault(second) is not null)).ToList();
         if (!all) q.Add(" AND ").Add(_access.Where(f.To, conditions, path => new Checks(db, _access, Name) { Unsaved = unsaved }.Reach(entity, form, path)));
         if (!all) q.Add(new Bookings(db) { Unsaved = unsaved }.Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
         // Each word stands somewhere in what the choice shows: its number, its names, or the names of the records that it names.
@@ -457,12 +459,29 @@ public sealed partial class Records(Database db, Person person)
         if (booking is null || new Bookings(db) { Unsaved = Unsaved(e, parents) }.Period(entity, booking, n => Given(e, parents, n)) is not var (from, until)) return [];
         var (start, end) = (Definition.Stored(Definition.Iso(from))!, Definition.Stored(Definition.Iso(until))!);
         var own = booking.PeriodOf == "" ? (entity, Id: Given(e, parents, "id") ?? (parents.TryGetValue("id", out var self) ? self.ToString() : "")) : (e.Fields[booking.PeriodOf].To, Id: parents.TryGetValue(booking.PeriodOf, out var up) && up.ValueKind == JsonValueKind.Object && up.TryGetProperty("id", out var known) ? known.ToString() : Given(e, parents, booking.PeriodOf) ?? "");
-        return Options(entity, field, parents, text, all: true).Where(o => !offered.Contains(o.Id)).Take(20).Select(o =>
+        var rest = Options(entity, field, parents, text, all: true).Where(o => !offered.Contains(o.Id)).Take(20).ToList();
+        if (rest.Count == 0) return [];
+        // A condition on the record itself that it does not meet: the vehicle whose status does not allow it to work.
+        var unmet = new List<(Condition Of, HashSet<long> Met)>();
+        foreach (var c in e.Fields[field].Choices.Where(c => c.Field != "" && c.Path is null && c.Via is null && _access.Readable(Definition.Of(to).Fields[c.Field.Split('.')[0]])))
         {
-            var (taken, missing) = Against(to, Plainly(to, o.Id)!, start, end);
-            return (object)new { o.Id, o.Label, taken = taken.Where(x => (x.Entity, x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)) != own).Select(Shown).ToList(), missing };
+            var q = new Sql($"SELECT id FROM {to} WHERE id IN ({string.Join(", ", rest.Select(_ => "?"))})", [.. rest.Select(o => (object?)o.Id)]).Add(" AND ").Add(_access.Where(to, [c]));
+            unmet.Add((c, db.Rows(q).Select(r => (long)r["id"]!).ToHashSet()));
+        }
+        return rest.Select(o =>
+        {
+            var row = Plainly(to, o.Id)!;
+            var (taken, missing) = Against(to, row, start, end);
+            var state = unmet.Where(u => !u.Met.Contains(o.Id)).Select(u => u.Of.Field.Split('.')[0]).Distinct().Select(n => (Of: Definition.Of(to).Fields[n], Value: row[n])).Select(x => new
+            {
+                x.Of.Label, x.Of.LabelAr, value = x.Of.Type == "reference" && x.Value is long up && Plainly(x.Of.To, up) is { } named ? Named(x.Of.To, named) : x.Value?.ToString() ?? "",
+            }).ToList();
+            return (object)new { o.Id, o.Label, taken = taken.Where(x => (x.Entity, x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)) != own).Select(Shown).ToList(), missing, state };
         }).ToList();
     }
+
+    /// <summary>Whether this person enters this field, or it is worked out.</summary>
+    public bool Enters(string entity, string field) => _access.Writable(Definition.Of(entity).Fields[field]);
 
     /// <summary>The records of a field without a value, when a field above it has one: the areas of the chosen city.</summary>
     private static Sql? Under(Entity e, string field, Dictionary<string, JsonElement> parents)
@@ -1386,18 +1405,24 @@ public sealed partial class Records(Database db, Person person)
         var e = Definition.Of(entity);
         var before = Values(entity, r);
         var after = new Row(before);
+        var read = new Dictionary<(string, string), List<Row>>();  // the lines below, read once for all totals
         foreach (var (n, f) in e.Fields)
         {
             if (f.Rollup is not { } x) continue;
-            var lines = db.Rows($"SELECT {(x.Fn == "count" ? "id" : x.Field)} AS v FROM {x.Entity} WHERE {x.Link} = ?", id);
+            if (!read.TryGetValue((x.Entity, x.Link), out var rows))
+            {
+                var columns = e.Fields.Values.Where(g => g.Rollup is { } y && y.Entity == x.Entity && y.Link == x.Link && y.Fn != "count").Select(g => g.Rollup!.Field!).Distinct();
+                read[(x.Entity, x.Link)] = rows = db.Rows($"SELECT {string.Join(", ", columns.Prepend("id"))} FROM {x.Entity} WHERE {x.Link} = ?", id).ToList();
+            }
+            var lines = rows.Select(l => l[x.Fn == "count" ? "id" : x.Field!]).ToList();
             if (x.Fn is "min" or "max")  // the first or the last day or time
             {
-                var times = lines.Select(l => (string?)Value(Definition.Of(x.Entity).Fields[x.Field!], l["v"])).OfType<string>().Order(StringComparer.Ordinal).ToList();
+                var times = lines.Select(l => (string?)Value(Definition.Of(x.Entity).Fields[x.Field!], l)).OfType<string>().Order(StringComparer.Ordinal).ToList();
                 after[n] = times.Count == 0 ? null : x.Fn == "min" ? times[0] : times[^1];
                 continue;
             }
             var sum = x.Fn == "count" ? lines.Count.ToString()
-                : lines.Select(l => RuleRuntime.Canonical("number", l["v"]) ?? "0").Aggregate("0", (a, b) => Amounts.Calculate("add", a, b));
+                : lines.Select(l => RuleRuntime.Canonical("number", l) ?? "0").Aggregate("0", (a, b) => Amounts.Calculate("add", a, b));
             after[n] = Value(f, Amounts.Rounded(sum, f.Scale));
         }
         after = Worked(entity, after);
@@ -1427,7 +1452,16 @@ public sealed partial class Records(Database db, Person person)
             else if (who.Via?.Split('.') is [var child, var link]) foreach (var line in db.Rows($"SELECT * FROM {child} WHERE {link} = ?", id)) named.Add(checks.Reach(child, line, who.Field).Value as string ?? "");
             else named.Add(checks.Reach(entity, row, who.Field).Value as string ?? "");
         }
-        foreach (var u in db.Rows("SELECT id, username FROM sys_users WHERE active = ?", true))
+        // Only accounts that can be meant are looked at, so that a step stays quick in an organisation with many accounts.
+        var all = new Sql("SELECT id, username FROM sys_users WHERE active = ?", true);
+        if (!note.Roles.Contains("*"))
+        {
+            all.Add(" AND (id = ?", owner ?? 0L);
+            foreach (var name in named.Where(n => n != "")) all.Add(" OR username = ?", name);
+            foreach (var role in Definition.All.Roles.Where(r => r.Value.Includes.Exists(note.Roles.Contains))) all.Add(" OR id IN (SELECT member FROM sys_user_roles WHERE role = ?)", role.Key);
+            all.Add(")");
+        }
+        foreach (var u in db.Rows(all.Add(" ORDER BY id")))
         {
             var (to, meant) = ((long)u["id"]!, Equals(u["id"], owner) || named.Contains((string)u["username"]!));
             if (to == person.Id || (!meant && note.Roles.Count == 0)) continue;

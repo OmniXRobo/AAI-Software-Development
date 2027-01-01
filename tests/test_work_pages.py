@@ -152,7 +152,8 @@ def test_the_running_application_saves_a_trip_with_its_legs_on_one_page(tmp_path
         # A trial says everything at once, with its place, and keeps nothing.
         wrong = trip("FAL-1", leg(dubai, abudhabi, "10:00", "08:00"), leg(abudhabi, alain, "07:00", "09:00"), driver=None)
         got = send(wrong, step="submit", **{"try": True})
-        assert {("trip_leg.0", "check"), ("trip_leg.1", "check")} == places(got), got
+        assert {("trip_leg.0", "check"), ("trip_leg.1", "check"), ("", "check")} == places(got), got
+        assert [p["message"] for p in got[1]["problems"] if p["place"] == ""] == ["The trip needs a first driver."], got  # what the step needs is told together with the faults of the legs
         assert got[1]["problems"][0]["message_ar"].startswith("المرحلة") and c.ask("GET", "records/trip")[1]["total"] == 0
         good = trip("FAL-1", leg(dubai, abudhabi, "08:00", "10:00", alain), leg(abudhabi, dubai, "11:00", "13:00"))
         got = send({**good, "lines": {**good["lines"], "crew": []}}, step="submit", **{"try": True})
