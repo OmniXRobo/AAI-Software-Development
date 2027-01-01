@@ -17,7 +17,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import datamodel, rules, schema_check, screen_layout, workflow
+from . import datamodel, rules, schema_check, screen_layout, work_pages, workflow
 
 SCHEMA = json.loads(Path(__file__).with_name("blueprint_schema.json").read_text(encoding="utf-8"))
 KEY = "application"  # a project has one blueprint
@@ -201,7 +201,15 @@ def problems(bp: Any) -> list[str]:
     out += _twice("dashboards", [d["key"] for d in bp.get("dashboards", [])]) + _twice("alerts", [a["key"] for a in bp.get("alerts", [])])
     for d in bp.get("dashboards", []):
         known_roles(f"dashboards.{d['key']}", d.get("roles", []))
-    out += [f"report_filters: {n!r} is not an entity." for n in bp.get("report_filters", []) if n not in entities]
+    for name in bp.get("report_filters", []):
+        n, _, f = name.partition(".")
+        if n not in entities:
+            out.append(f"report_filters: {n!r} is not an entity.")
+        elif f and f not in ("sys_state", "sys_number") and (entities[n]["fields"].get(f, {}).get("type") != "text"):
+            out.append(f"report_filters: {name!r} must be a text, the state (sys_state) or the number (sys_number) of {n}.")
+    for n, x in bp.get("entities", {}).items():
+        if n in entities:
+            out += work_pages.reach_problems(n, x.get("reach", {}), {f.partition(".")[0] for f in bp.get("report_filters", [])}, entities)
     for a in bp.get("alerts", []):
         at = f"alerts.{a['key']}"
         if a["entity"] not in entities:
@@ -219,7 +227,7 @@ def problems(bp: Any) -> list[str]:
         else:
             out += _people_problems(f"notifications[{i}]", entity, x.get("people", []), entities) + _text_problems(f"notifications[{i}]", entity, x, entities)
             out += [f"notifications[{i}]: name the roles or the people who get it."] if not x.get("roles") and not x.get("people") else []
-    return out
+    return out + work_pages.problems(bp, entities, flows, roles)
 
 
 def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict) -> list[str]:
@@ -234,7 +242,8 @@ def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict
     out += _twice(f"{at}.fields", asked)
     if sum(spec[f]["type"] == "datetime" for f in asked) != 2:
         out.append(f"{at}.fields: name the start and the end, two fields with date and time, in this order.")
-    out += [f"{at}.fields: {f} is neither a reference, a whole number nor a time." for f in asked if spec[f]["type"] not in ("reference", "integer", "datetime")]
+    out += [f"{at}.fields: {f} is neither a reference, a choice, a whole number nor a time." for f in asked if spec[f]["type"] not in ("reference", "integer", "datetime") and not spec[f].get("values")]
+    out += [f"{at}.fields.{f['field']}.choices: {v!r} is not one of the values." for f in p["fields"] for v in f.get("choices", {}) if v not in spec[f["field"]].get("values", [])]
     for f in p["fields"]:
         there = entities.get(spec[f["field"]].get("to", ""), {}).get("fields", {})
         if f.get("count_field") and there.get(f["count_field"], {}).get("type") != "integer":
@@ -245,11 +254,17 @@ def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict
         known |= new
     chosen = {n for f in asked for n, d in spec.items() if n in entities.get(spec[f].get("to", ""), {}).get("fields", {}) and d.get("to") and d["to"] == entities[spec[f]["to"]]["fields"][n].get("to")}
     out += [f"{at}.fields: the required field {f} is missing, so nothing could be saved." for f, d in spec.items() if d.get("required") and d.get("default") is None and f not in known | chosen and not _given(bp, name, f)]
+    if made := p.get("as"):
+        out += work_pages.made_as_problems(f"{at}.as", name, made, bp, entities)
+        if made["entity"] not in entities:
+            return out
+        name = made["entity"]
     if p.get("ready") and p["ready"] not in flows.get(name, {}).get("transitions", {}):
         out.append(f"{at}.ready: {p['ready']!r} is not a transition of {name}.")
     for i, x in enumerate(p.get("lines", []), 1):
         fields = entities.get(x["entity"], {}).get("fields", {})
-        if not any(f.get("to") == name and f.get("on_delete") == "cascade" for f in fields.values()):
+        above = {name, *([p["as"]["legs"]["entity"]] if p.get("as") else [])}
+        if not any(f.get("to") in above and f.get("on_delete") == "cascade" for f in fields.values()):
             out.append(f"{at}.lines[{i}]: {x['entity']} has no line under {name}.")
             continue
         wanted = {"field": "reference", "from": "datetime", "to": "datetime", "number": "integer", "place": "text"}
@@ -378,8 +393,8 @@ def _filter_problems(where: str, entity: str, conditions: list[dict], entities: 
             out.append(f"{where}: {c['field']} is not a date or a time.")
         elif "setting" in c and (not source or spec["type"] not in ("integer", "decimal")):
             out.append(f"{where}: only a number in a check can be compared with a setting.")
-        elif "plus" in c and (spec["type"] not in ("date", "datetime") or not source or "path" not in c):
-            out.append(f"{where}: 'plus' moves a date or a time to which 'path' leads in a check.")
+        elif "plus" in c and (spec["type"] not in ("date", "datetime", "integer") or not source or "path" not in c):
+            out.append(f"{where}: 'plus' moves a date, a time or a whole number to which 'path' leads in a check.")
         elif (by := c.get("plus", {}).get("path")) and _kind(entities, source, by) != "integer":
             out.append(f"{where}: {by!r} does not lead to a whole number here.")
         elif "path" in c and not (source and _follow(entities, source, c["path"])[0]):
@@ -401,7 +416,11 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
             out.append(f"{at}.filter_by: both {f} and {parent} must be references.")
         elif (link := entities[spec["to"]]["fields"].get(target, {})).get("type") != "reference" or link.get("to") != own[parent]["to"]:
             out.append(f"{at}.filter_by: {spec['to']}.{target} must be a reference to {own[parent]['to']}.")
-    if c := x.get("compute"):
+    c = x.get("compute")
+    if c and c["op"] == "day":  # the day of a time, where the application is used
+        if spec["type"] != "date" or len(c["fields"]) != 1 or own.get(c["fields"][0], {}).get("type") != "datetime":
+            out.append(f"{at}.compute: day makes a date from one time of {n}.")
+    elif c:
         out += [f"{at}.compute: {g!r} is not a {'time' if c['op'] == 'minutes' else 'number'} of {n}." for g in c["fields"]
                 if own.get(g, {}).get("type") not in (("datetime",) if c["op"] == "minutes" else ("integer", "decimal"))]
         if c["op"] == "minutes" and len(c["fields"]) != 2:
@@ -412,13 +431,20 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
         child = entities.get(r["entity"], {"fields": {}})["fields"]
         if child.get(r["link"], {}).get("to") != n:
             out.append(f"{at}.rollup: {r['entity']}.{r['link']} must be a reference to {n}.")
+        if r.get("filled") and r["filled"] not in child:
+            out.append(f"{at}.rollup.filled: {r['entity']} has no field {r['filled']}.")
         if r["fn"] == "sum" and child.get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{at}.rollup: needs a number field of {r['entity']}.")
-        if spec["type"] not in ("integer", "decimal"):
+        if r["fn"] in ("min", "max"):
+            if child.get(r.get("field", ""), {}).get("type") not in ("date", "datetime") or child[r["field"]]["type"] != spec["type"]:
+                out.append(f"{at}.rollup: {r['fn']} takes the first or last date or time of {r['entity']}, and {f} must be of the same kind.")
+        elif spec["type"] not in ("integer", "decimal"):
             out.append(f"{at}.rollup: {f} must be a number.")
     if link := x.get("numbered"):
         if spec["type"] != "integer" or own.get(link, {}).get("type") != "reference" or own[link].get("on_delete") != "cascade":
             out.append(f"{at}.numbered: a whole number counts the lines of a record, and {link!r} must be the link to it.")
+    if (r := x.get("series")) and (spec["type"] != "text" or spec.get("values") or spec.get("length", 0) < len(r["prefix"]) + r.get("digits", 4)):
+        out.append(f"{at}.series: {f} must be a text with room for {r['prefix']} and its number.")
     if t := x.get("take"):
         owner, last = _follow(entities, n, t["from"])
         if "." not in t["from"] or entities.get(owner, {"fields": {}})["fields"].get(last, {}).get("type") != spec["type"]:
@@ -501,6 +527,7 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
         for child, action in s.get("below", {}).items():
             if action not in flows.get(child, {}).get("transitions", {}) or not any(f.get("to") == n and f.get("on_delete") == "cascade" for f in entities[child]["fields"].values()):
                 out.append(f"{at}.below: {action!r} is not a transition of lines {child!r} below {n}.")
+        out += work_pages.written(at, n, s.get("records", []), entities, _follow)
         for part, kind in (("at", "datetime"), ("by", "text"), ("note", "text")):
             if (f := s.get("stamp", {}).get(part)) and own.get(f, {}).get("type") != kind:
                 out.append(f"{at}.stamp: {f} must be a {kind}.")
@@ -526,6 +553,8 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
         out += [f"{at}: {p!r} does not lead to a field." for p in [*c["match"].values(), *(c[p] for p in ("from", "to") if p in c)] if not _follow(entities, n, p)[0]]
         out += _filter_problems(at, c["table"], c.get("where", []), entities, n) + _filter_problems(at, n, c.get("when", []), entities, n)
         fields(at, c.get("changed", []))
+        if c.get("override") and _kind(entities, n, c["override"]) != "text":
+            out.append(f"{at}.override: {c['override']!r} must lead to the text with the reason.")
         out += [f"{at}.unless_none: {f!r} is not one of the fields of match." for f in c.get("unless_none", []) if f not in c["match"]]
         if any(p in c for p in ("valid_from", "valid_to")) and not ("from" in c and "to" in c):
             out.append(f"{at}: say from when to when the {c['table']} must be valid.")
@@ -579,12 +608,16 @@ def _limit_problems(n: str, kind: str, places: list[str], entities: dict, limits
     for place in places:
         *link, field = place.split(".")
         owner = n
-        if link:
-            above = entities[n]["fields"].get(link[0], {})
+        for step in link:
+            above = entities[owner]["fields"].get(step, {})
             if above.get("type") != "reference" or not above.get("required"):
-                out.append(f"{at}: {link[0]!r} must be a required reference of {n}.")
-                continue
+                out.append(f"{at}: {step!r} must be a required reference of {owner}.")
+                break
             owner = above["to"]
+        else:
+            step = ""
+        if step:
+            continue
         if field == "id" and owner == kind:
             continue
         x = entities[owner]["fields"].get(field, {})

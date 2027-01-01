@@ -51,8 +51,8 @@ def problems(flow: Any) -> list[str]:
     for name, t in moves.items():
         out += _transition_problems(name, t, states, moves, kinds, count)
     for name, s in states.items():
-        if not isinstance(s, dict) or set(s) - {"final", "description", "timeout"} or not isinstance(s.get("final", False), bool):
-            out.append(f"{name}: a state can have final, description and timeout.")
+        if not isinstance(s, dict) or set(s) - {"final", "description", "timeout", "label", "label_ar"} or not isinstance(s.get("final", False), bool):
+            out.append(f"{name}: a state can have final, label, label_ar, description and timeout.")
             continue
         if (limit := s.get("timeout")) is not None:
             t = moves.get(limit.get("transition")) if isinstance(limit, dict) else None
@@ -88,7 +88,7 @@ def _names(items: Any, *, some: bool = False) -> bool:
 def _transition_problems(name: str, t: Any, states: dict, moves: dict, kinds: dict, count: list[int]) -> list[str]:
     if not isinstance(t, dict):
         return [f"{name}: must be an object."]
-    out = [f"{name}: unknown part {k}" for k in sorted(set(map(str, t)) - {"from", "to", "roles", "when", "comment", "not_by", "approvals",
+    out = [f"{name}: unknown part {k}" for k in sorted(set(map(str, t)) - {"from", "to", "roles", "when", "label", "label_ar", "comment", "not_by", "approvals",
                                                                            "notify", "description"})]
     if not _names(t.get("from"), some=True) or set(t["from"]) - set(states):
         out.append(f"{name}.from: must be a list of states.")

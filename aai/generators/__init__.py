@@ -14,7 +14,7 @@ from typing import Any
 from .. import ui_kit
 from ..engineering import blueprint, datamodel, screen_layout
 from ..ui_kit import design
-from . import aspnet, definition, extras, laravel, output, spring
+from . import aspnet, definition, efcore, extras, laravel, output, spring
 
 VERSION = 2  # one more whenever a delivery that waits with findings gets better by writing its application again
 HERE = Path(__file__).parent
@@ -43,11 +43,11 @@ def _script(statements: list[str]) -> str:
 
 def _only_here(bp: dict[str, Any]) -> list[str]:
     """Parts of the blueprint that only the newest generator can turn into a program."""
-    found = {k for k in ("settings", "exports", "alerts", "dashboards", "report_filters", "settings_access", "manual") if bp.get(k)} | {k for k in ("defects", "assistant", "rights") if k in bp}
-    found |= {f"entities.{n}.{k}" for n, x in bp.get("entities", {}).items() for k in ("number_by", "steps", "checks", "hours", "replaced_in", "moves", "own_changes", "creates", "copies", "title_ar", "attachment_roles") if x.get(k)}
+    found = {k for k in ("settings", "exports", "alerts", "dashboards", "report_filters", "settings_access", "manual", "compose", "desks", "map", "compare", "library") if bp.get(k)} | {k for k in ("defects", "assistant", "rights") if k in bp}
+    found |= {f"entities.{n}.{k}" for n, x in bp.get("entities", {}).items() for k in ("number_by", "steps", "checks", "hours", "replaced_in", "moves", "own_changes", "creates", "copies", "title_ar", "attachment_roles", "reach") if x.get(k)}
     found |= {f"entities.{n}.available" for n, x in bp.get("entities", {}).items() if "available" in x}
     found |= {f"reports.{r['key']}" for r in bp.get("reports", []) if r.get("chart") == "list" or any(r.get(k) for k in ("on", "by", "period")) or "every" in r or r["measure"] == "days"}
-    found |= {f"fields.{n}.{f}" for n, fs in bp.get("fields", {}).items() for f, x in fs.items() if x.get("take") or x.get("numbered") or x.get("choices", {}).get("offer_only") or x.get("compute", {}).get("op") == "minutes"}
+    found |= {f"fields.{n}.{f}" for n, fs in bp.get("fields", {}).items() for f, x in fs.items() if x.get("take") or x.get("numbered") or x.get("series") or x.get("choices", {}).get("offer_only") or x.get("compute", {}).get("op") == "minutes" or x.get("rollup", {}).get("fn") in ("min", "max")}
     found |= {f"business_rules.{k}" for k, r in bp.get("business_rules", {}).items() if any(s.startswith("settings.") for s in r.get("sources", {}).values())}
     found |= {f"notifications.{x['event']}" for x in bp.get("notifications", []) if x.get("people") or "{" in x["text"]}
     asked = {f"entities.{n}.filters": [c for cs in x.get("filters", {}).values() for c in cs] for n, x in bp.get("entities", {}).items()}
@@ -137,6 +137,10 @@ def generate(bp: dict[str, Any], stack: str, *, old: dict[str, Any] | None = Non
     files |= {f"frontend/{n}": d for n, d in _template("react", values | {"PUBLIC": f"../backend/{BACKENDS[stack].PUBLIC}", "EMPTY": str(stack != "laravel").lower()}).items()}
     files |= {f"frontend/src/{n}": d for n, d in ui_kit.files(s, script=False).items()} | {"docs/DESIGN_SYSTEM.md": design.document(s).encode()}
     files |= {f"backend/{n}": t.encode() for n, t in BACKENDS[stack].files(bp, app, database).items()}
+    if (bp.get("stack") or {}).get("orm") == "efcore":
+        if "sqlserver" not in kinds:
+            raise GeneratorError("The classes for Entity Framework Core are made for Microsoft SQL Server. Choose that database, or leave them out.")
+        files |= {f"backend/{n}": t.encode() for n, t in efcore.files(definition.database(bp)["entities"], len(database), values["DATABASE"]).items()}
     files |= {n: t.encode() for n, t in extras.files(bp, app, stack, values["DATABASE"]).items()}
     return {"files": files, "own": (*BACKENDS[stack].OWN, *FRONT_OWN, *PROJECT_OWN), "steps": database, "loses": loses, "definition": app}
 

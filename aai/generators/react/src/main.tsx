@@ -1,13 +1,17 @@
 import { StrictMode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HelpPage } from './help'
+import { HelpKeys, LibraryPage, topicOf } from './library'
 import { AccountPage, AuditPage, DefectsPage, PasswordForm, PeoplePage, RolesPage, SettingsPage } from './admin'
 import { api, onExpired, onRights, query, Refusal } from './api'
-import { ActionsPage, AssistantPage } from './assistant'
+import { ActionsPage, assistantName, AssistantPage, Floating } from './assistant'
+import { ComposePage } from './compose'
 import { pages } from './custom'
+import { DeskPage } from './desk'
 import { ListPage, START, writeAsk } from './grid'
 import { HomePage, NotesPage, ReportPage, type Note } from './home'
 import { firstTheme, iconOf, isClosed, language as chosen, look, remember, setClosed, THEMES } from './look'
+import { MapPage } from './map'
 import { Bones, Failure, Icon, Labelled, Link, Menu, useWork } from './parts'
 import { NewPage, RecordPage } from './record'
 import { go, useRoute } from './route'
@@ -138,8 +142,15 @@ interface Part { key: string; label: string; icon: string; entries: Entry[] }
 /** Every page this person may open, in groups. The menu and the search show the same ones. */
 function useParts(): Part[] {
   const { meta, text } = useApp()
+  const groups = [...new Set((meta.desks ?? []).map(d => d.group))]
   const parts: Part[] = [
-    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...(meta.assistant?.use ? [{ path: '/assistant', label: text.say('assistant'), icon: 'star' }] : []), ...(meta.manual ? [{ path: '/help', label: text.say('help'), icon: 'info' }] : []), ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
+    { key: '', label: '', icon: '', entries: [{ path: '/', label: text.say('home'), icon: 'dashboard' }, ...Object.entries(meta.compose ?? {}).filter(([n]) => meta.entities[n]?.can.create).map(([n, c]) => ({ path: `/e/${n}/new`, label: text.language === 'ar' ? c.title_ar : c.title, icon: 'plus' })),
+      ...(meta.map ? [{ path: '/map', label: text.label(meta.map), icon: 'map' }] : []), ...(meta.assistant?.use ? [{ path: '/assistant', label: assistantName(meta, text), icon: 'star' }] : []),
+      ...(meta.library ? [{ path: '/manual', label: text.say('manual'), icon: 'file' }, { path: '/videos', label: text.say('videos'), icon: 'eye' }] : []), ...(meta.manual ? [{ path: '/help', label: text.say('help'), icon: 'info' }] : []), ...pages.map(p => ({ path: p.path, label: text.label(p), icon: iconOf(p.label) }))] },
+    ...groups.map(g => {
+      const own = meta.desks!.filter(d => d.group === g)
+      return { key: `_desk_${g}`, label: (text.language === 'ar' ? own[0]!.group_ar : g) || text.say('work'), icon: iconOf(g || 'task'), entries: own.map(d => ({ path: `/desk/${d.key}`, label: text.label(d), icon: d.icon || iconOf(d.label) })) }
+    }),
     { key: '_dashboards', label: text.say('dashboards'), icon: 'dashboard', entries: (meta.dashboards ?? []).map(d => ({ path: `/d/${d.key}`, label: text.label(d), icon: iconOf(d.label) })) },
     ...meta.modules.map(m => ({
       key: m.key, label: text.label(m), icon: iconOf(m.label),
@@ -193,18 +204,22 @@ function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => 
       window.removeEventListener('unhandledrejection', refused)
     }
   }, [meta.defects])
-  const isHere = (path: string) => at.pathname === path || (path !== '/' && at.pathname.startsWith(`${path}/`))
+  // A page with an entry of its own, such as Create Trip, is not also the list above it.
+  const own = parts.some(p => p.entries.some(e => e.path === at.pathname))
+  const isHere = (path: string) => at.pathname === path || (!own && path !== '/' && at.pathname.startsWith(`${path}/`))
   const line = (e: Entry) => <li key={e.path}><Link to={e.path} aria-current={isHere(e.path) ? 'page' : undefined}><Icon name={e.icon} />{e.label}</Link></li>
-  const name = text.language === 'ar' ? meta.name_ar : meta.name
+  // A long menu begins with the work of this person; the other groups are one click away.
+  const long = parts.reduce((n, p) => n + p.entries.length, 0) > 24
+  const [name = '', under = ''] = (text.language === 'ar' ? meta.name_ar : meta.name).split(/ [-–] (.*)/s)
   return (
     <div className={`app${look.navigation === 'top' ? ' top' : ''}${open ? ' rail-open' : ''}`}>
       <a className="skip" href="#content">{text.say('skip')}</a>
       <div className="rail">
-        <Link to="/" className="brand"><span className="mark"><Icon name={look.icon} /></span><span>{name}</span></Link>
+        <Link to="/" className="brand"><span className="mark"><Icon name={look.icon} /></span><span>{name}{under && <small>{under}</small>}</span></Link>
         <nav id="menu" aria-label={text.say('menu')}>
           {parts.slice(0, inLine).map(p => (p.key === '' ? <ul key="">{p.entries.map(line)}</ul>
             : across ? <Menu key={p.key} look="" wide={false} label={<><Icon name={p.icon} />{p.label}<Icon name="down" /></>}><ul>{p.entries.map(line)}</ul></Menu>
-            : <details key={p.key} open={!isClosed(p.key) || p.entries.some(e => isHere(e.path))} onToggle={e => setClosed(p.key, !e.currentTarget.open)}>
+            : <details key={p.key} open={!isClosed(p.key, long && !p.key.startsWith('_desk')) || p.entries.some(e => isHere(e.path))} onToggle={e => setClosed(p.key, !e.currentTarget.open)}>
                 <summary><Icon name={p.icon} />{p.label}<Icon name="down" /></summary><ul>{p.entries.map(line)}</ul>
               </details>))}
           {inLine < parts.length && <Menu look="" wide={false} label={<><Icon name="menu" />{text.say('all_pages')}<Icon name="down" /></>}>
@@ -226,6 +241,8 @@ function Shell({ switches, onSignOut }: { switches: ReactNode; onSignOut: () => 
         </header>
         <main id="content" className="page" tabIndex={-1}><Where at={at} onSeen={count} /></main>
       </div>
+      {meta.library && <HelpKeys topic={topicOf(at.pathname, Object.keys(meta.compose ?? {}))} />}
+      {meta.assistant?.use && at.pathname !== '/assistant' && <Floating at={at} />}
     </div>
   )
 }
@@ -277,10 +294,17 @@ function Where({ at, onSeen }: { at: URL; onSeen: () => void }) {
   const { meta, text } = useApp()
   const own = pages.find(p => p.path === at.pathname)
   if (own) return <>{own.show()}</>
-  const [, first = '', name = '', id = ''] = at.pathname.split('/').map(decodeURIComponent)
+  const [, first = '', name = '', id = '', more = ''] = at.pathname.split('/').map(decodeURIComponent)
   const e = Object.hasOwn(meta.entities, name) ? meta.entities[name] : undefined
   if (first === '') return <HomePage at={at} />
   if (first === 'd' && meta.dashboards?.some(d => d.key === name)) return <HomePage key={name} at={at} on={name} />
+  const desk = first === 'desk' && meta.desks?.find(d => d.key === name)
+  if (desk) return <DeskPage key={name} desk={desk} />
+  if (first === 'map' && meta.map) return <MapPage />
+  if (first === 'manual' && meta.library) return <LibraryPage key="manual" kind="manual" />
+  if (first === 'videos' && meta.library) return <LibraryPage key="videos" kind="videos" />
+  if (first === 'e' && e?.can.create && id === 'new' && meta.compose?.[name]) return <ComposePage key={at.href} entity={name} at={at} />
+  if (first === 'e' && e && /^\d{1,18}$/.test(id) && more === 'edit' && meta.compose?.[name]) return <ComposePage key={at.pathname} entity={name} id={Number(id)} at={at} />
   if (first === 'e' && e && id === '') return <ListPage entity={name} at={at} />
   if (first === 'e' && e?.can.create && id === 'new') return <NewPage key={at.href} entity={name} at={at} />
   if (first === 'e' && e && /^\d{1,18}$/.test(id)) return <RecordPage key={at.pathname} entity={name} id={Number(id)} />

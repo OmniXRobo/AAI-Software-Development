@@ -86,6 +86,7 @@ public sealed class Access(Database db, Person person)
     {
         if (by is null || given.Value is null) return given;
         var n = (by.Before ? -1 : 1) * (by.Add + Preferences.Of(db, by.Setting, 0) + (by.Path is { } p && reach(p).Item2 is { } more ? Convert.ToInt32(more) : 0));
+        if (given.Field?.Type == "integer") return (given.Field, Convert.ToInt64(given.Value) + n);
         if (given.Field?.Type == "date")
         {
             var day = DateOnly.ParseExact(given.Value.ToString()![..10], "yyyy-MM-dd");
@@ -154,12 +155,21 @@ public sealed class Access(Database db, Person person)
             foreach (var place in places)
             {
                 var chosen = new Sql("IN (SELECT record_id FROM sys_limits WHERE member = ? AND entity = ?)", person.Id, kind);
-                if (place.Split('.') is [var link, var field]) all.Add($" OR {link} IN (SELECT id FROM {Definition.Of(entity).Fields[link].To} WHERE {field} ").Add(chosen).Add(")");
-                else all.Add($" OR {place} ").Add(chosen);
+                all.Add(" OR ").Add(Up(entity, place, field => new Sql($"{field} ").Add(chosen)));
             }
             all.Add(")");
         }
         return all;
+    }
+
+    /// <summary>A condition about a field of the record itself, or of a record above it: leg.trip.vehicle_group.</summary>
+    public static Sql Up(string entity, string path, Func<string, Sql> condition)
+    {
+        var dot = path.IndexOf('.');
+        if (dot < 0) return condition(path);
+        var (link, rest) = (path[..dot], path[(dot + 1)..]);
+        var above = Definition.Of(entity).Fields[link].To;
+        return new Sql($"{link} IN (SELECT id FROM {above} WHERE ").Add(Up(above, rest, condition)).Add(")");
     }
 
     /// <summary>Records that wait for a decision of this person.</summary>

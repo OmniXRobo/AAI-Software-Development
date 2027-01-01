@@ -19,8 +19,37 @@ public sealed class Draft
     public int? Minutes { get; set; }
     public List<DraftLine> Lines { get; set; } = [];
     public string Asked { get; set; } = "";
+    /// <summary>The way goes on after the first leg: further stations, or back to the first one.</summary>
+    public List<DraftLeg> Legs { get; set; } = [];
 
-    public bool Empty => Values.Count == 0 && Day == "" && Start is null && End is null && Minutes is null && Lines.Count == 0 && Among.Count == 0;
+    public bool Empty => Legs.Count == 0 && Values.Count == 0 && Day == "" && Start is null && End is null && Minutes is null && Lines.Count == 0 && Among.Count == 0;
+}
+
+public sealed class DraftLeg
+{
+    public long To { get; set; }
+    public bool Back { get; set; }
+    /// <summary>The stations that the name can mean, when it is not clear yet.</summary>
+    public List<long> Among { get; set; } = [];
+    public string Day { get; set; } = "";
+    public int? Start { get; set; }
+    public int? End { get; set; }
+    public int? Minutes { get; set; }
+}
+
+/// <summary>What the person looks at while they ask. Only the page says it, so every record is read again with the rights of the person.</summary>
+public sealed class Here
+{
+    public string Page { get; set; } = "";
+    public string Entity { get; set; } = "";
+    public long? Id { get; set; }
+    public List<HereProblem> Problems { get; set; } = [];
+}
+
+public sealed class HereProblem
+{
+    public string Message { get; set; } = "";
+    public string MessageAr { get; set; } = "";
 }
 
 public sealed class DraftLine
@@ -56,6 +85,10 @@ public sealed class Reply
     /// <summary>The values found so far, for the normal form.</summary>
     public Dictionary<string, object?>? Form { get; set; }
     public Dictionary<string, string>? FormNames { get; set; }
+    /// <summary>The same for the page with all lines: the record and its legs, each with its values and their names.</summary>
+    public object? Page { get; set; }
+    /// <summary>The step that can follow at once, when the person says so.</summary>
+    public string Step { get; set; } = "";
 }
 
 /// <summary>Prepares a record from sentences, says why something is not possible, and answers questions about live data. It uses the rights of the person, tries everything
@@ -79,6 +112,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     private static Assisting Own => Definition.All.Assistant ?? throw ApiError.NotFound();
     private static Preparing Plan => Own.Prepare;
     private static Entity Target => Definition.Of(Plan.Entity);
+    /// <summary>What is made in the end: the record itself, or the trip that a request asks for.</summary>
+    private static string Made => Plan.As?.Entity ?? Plan.Entity;
+    private static Entity Goal => Definition.Of(Made);
     private static readonly List<string> Times = Definition.All.Assistant?.Prepare is { } p ? p.Fields.Where(f => Definition.Of(p.Entity).Fields[f.Field].Type == "datetime").Select(f => f.Field).ToList() : [];
     private string _model = Rules;
     private bool _missing;
@@ -88,12 +124,15 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
 
     private string T(string english, string arabic) => person.Arabic ? arabic : english;
 
+    /// <summary>A text that is chosen from a list, such as day or night.</summary>
+    private static bool Listed(Field f) => f.Type == "text" && f.Values.Count > 0;
+
     private string Label(Field f) => person.Arabic ? f.LabelAr : f.Label;
 
     private static Asking Ask(string field) => Plan.Fields.First(f => f.Field == field);
 
     // --- the conversation --------------------------------------------------------------------------------------------------
-    public Reply Say(string text, Draft? given, string field, string value)
+    public Reply Say(string text, Draft? given, string field, string value, Here? here = null)
     {
         if (!May(person, "use")) throw ApiError.Forbidden();
         if (text.Length > 1000) throw ApiError.Invalid(new() { ["text"] = "too_long" });
@@ -114,7 +153,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         var words = new Words(clean);
         if (words.All.Count == 0) return Help(draft);
         if (Again.Any(a => words.Has(a)) && words.All.Count < 6) return Told("prepare", "ANSWERED", T("I have forgotten the draft. What shall I prepare?", "تم مسح المسودة. ماذا أُحضّر؟"), new Draft());
-        var record = Numbered(words);
+        var record = Numbered(words) ?? Called(clean) ?? Pointed(words, here);
+        if (Why.Any(w => words.Has(w)) && here is { Problems.Count: > 0 } && words.All.Count < 12 && words.Clocks().Count == 0) return Shown(here, draft);
+        if (here is { Page.Length: > 0 } && record is null && ThisPage.Any(p => words.Has(p))) return About(here, draft);
         if (record is null && Manual.On && How.Any(h => words.Has(h)) && !words.Has("how many")) return FromManual(clean, draft);
         if (words.All.Any(w => Decides.Any(d => w.Plain == Words.Simple(d))) && (record is not null || Decides.Any(d => words.All[0].Plain == Words.Simple(d))) || (words.Has("sign in") && !words.Has("how many")))
         {
@@ -122,6 +163,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         }
         if (Why.Any(w => words.Has(w))) return Explain(words, draft);
         if (record is { } one) return Tell(one.Entity, one.Id);
+        if (Plan.As is not null && OneWay.Any(w => words.Has(w))) draft.Legs.Clear();
         if (words.All.Find(w => NumberLike().IsMatch(w.Plain)) is { } unknown) return Told("tell", "ANSWERED", T($"I have no data about {unknown.Raw}. It does not exist, or you may not see it.", $"لا توجد لدي بيانات عن {unknown.Raw}. غير موجود أو لا يمكنك رؤيته."), draft);
         var asks = words.Has("how many") || words.Has("كم") || words.Has("عدد") || new[] { "which", "show", "list", "what", "اعرض", "ما", "اي" }.Contains(words.All[0].Plain);
         if (asks && draft.Asked == "" && Question(words) is { } answer) return answer;
@@ -148,9 +190,17 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     /// <summary>Only what has the right form; whether a value exists and may be used is asked again each time.</summary>
     private static Draft Trusted(Draft d)
     {
-        d.Values = d.Values.Where(v => Target.Fields.TryGetValue(v.Key, out var f) && f.Type is "reference" or "integer" && long.TryParse(v.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _)).ToDictionary();
+        d.Values = d.Values.Where(v => Target.Fields.TryGetValue(v.Key, out var f) && (Listed(f) ? f.Values.Exists(x => x.Value.ToString() == v.Value) : f.Type is "reference" or "integer" && long.TryParse(v.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _))).ToDictionary();
         d.Among = d.Among.Where(a => Target.Fields.ContainsKey(a.Key)).ToDictionary();
         d.Lines = d.Lines.Where(l => l.Kind >= 0 && l.Kind < Plan.Lines.Count).Take(10).ToList();
+        d.Legs = Plan.As is null ? [] : d.Legs.Take(8).ToList();
+        foreach (var l in d.Legs)
+        {
+            if (!DateOnly.TryParseExact(l.Day, "yyyy-MM-dd", out _)) l.Day = "";
+            if (l.Start is < 0 or > 1439) l.Start = null;
+            if (l.End is < 0 or > 1439) l.End = null;
+            if (l.Minutes is < 1 or > 10000) l.Minutes = null;
+        }
         if (!DateOnly.TryParseExact(d.Day, "yyyy-MM-dd", out _)) d.Day = "";
         if (!DateOnly.TryParseExact(d.EndDay, "yyyy-MM-dd", out _)) d.EndDay = "";
         if (d.Start is < 0 or > 1439) d.Start = null;
@@ -168,9 +218,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     {
         if (!person.Has(Target.Access["create"]))
         {
-            return Told("prepare", "ANSWERED", T($"You have no permission to create {Target.Plural.ToLowerInvariant()}. I can answer questions about the data that you may see.", $"ليست لديك صلاحية لإنشاء {Target.PluralAr}. يمكنني الإجابة عن أسئلة حول البيانات المتاحة لك."), draft);
+            return Told("prepare", "ANSWERED", T($"You have no permission to create {Goal.Plural.ToLowerInvariant()}. I can answer questions about the data that you may see.", $"ليست لديك صلاحية لإنشاء {Goal.PluralAr}. يمكنني الإجابة عن أسئلة حول البيانات المتاحة لك."), draft);
         }
-        var named = Labels(Plan.Entity).Where(words.Take).Any();
+        var named = Labels(Made).Where(words.Take).Any();
         var pending = draft.Asked;
         var found = Fill(ref words, draft, text);
         foreach (var l in Plan.Fields.Where(f => f.Offer).Select(f => Target.Fields[f.Field].To).Concat(Plan.Lines.Where(l => l.Offer).Select(l => Definition.Of(l.Entity).Fields[l.Field].To)).SelectMany(Labels)) words.Take(l);
@@ -183,8 +233,8 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     }
 
     private Reply Help(Draft draft) => Told("help", _missing ? "UNAVAILABLE" : "ANSWERED", T(
-        $"I can prepare a {Target.Label.ToLowerInvariant()} from a sentence, say why a choice is not possible, and answer questions such as \"how many {Target.Plural.ToLowerInvariant()} are there today\". I never approve or sign in for anybody.",
-        $"يمكنني تحضير {Target.LabelAr} من جملة، وتوضيح سبب عدم إمكانية اختيار ما، والإجابة عن أسئلة مثل «كم عدد {Target.PluralAr} اليوم». لا أوافق ولا أسجل الحضور نيابة عن أحد."), draft);
+        $"I can prepare a {Goal.Label.ToLowerInvariant()} from a sentence, say why a choice is not possible, and answer questions such as \"how many {Goal.Plural.ToLowerInvariant()} are there today\". I never approve or sign in for anybody.",
+        $"يمكنني تحضير {Goal.LabelAr} من جملة، وتوضيح سبب عدم إمكانية اختيار ما، والإجابة عن أسئلة مثل «كم عدد {Goal.PluralAr} اليوم». لا أوافق ولا أسجل الحضور نيابة عن أحد."), draft);
 
     private Reply Told(string action, string result, string say, Draft? draft = null, string entity = "", long? id = null)
     {
@@ -197,7 +247,8 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     {
         r.Model = _model;
         r.ModelMissing = _missing;
-        if (r.Draft is { Empty: false } d && person.Has(Target.Access["create"]))
+        if (Plan.As is not null && r.Draft is { Empty: false } whole && person.Has(Goal.Access["create"])) r.Page = PageOf(whole);
+        else if (r.Draft is { Empty: false } d && person.Has(Target.Access["create"]))
         {
             var values = Input(d);
             r.Form = values.ToDictionary(v => v.Key, v => Definition.Plain(v.Value) is { } x && Target.Fields[v.Key].Type is "reference" or "integer" ? (object)long.Parse(x.ToString()!) : Definition.Plain(v.Value));
@@ -303,6 +354,11 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         }
         if (asked is "start" or "end" or "minutes" && sentence.All.Count > 0 && char.IsDigit(sentence.All[0].Plain[0])) sentence = new Words((asked == "minutes" ? "" : "at ") + text + (asked == "minutes" && sentence.All.Count == 1 ? " minutes" : ""));
         var (words, some) = (sentence, false);
+        if (Onward(words, draft, asked))
+        {
+            some = true;
+            if (asked.StartsWith("leg.", StringComparison.Ordinal)) (asked, draft.Asked) = ("", "");
+        }
         var length = Moments(draft) is var (was, over) ? (int)(over - was).TotalMinutes : 0;
         for (var span = words.Span(); span is { } s; span = words.Span())
         {
@@ -368,6 +424,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         {
             var part = Known(Target.Fields[field].To, words).Where(k => k.Names.Exists(n => n.All.Exists(x => x.Plain.Length > 3 && words.All.Exists(w => !w.Used && Words.Same(w, x))))).ToList();
             if (part.Count is 0 or > Shows) continue;
+            // "to Abu Dhabi" is not the place from which it starts, also when the start is still unknown.
+            var spot = words.All.FindIndex(w => !w.Used && part.Exists(k => k.Names.Exists(n => n.All.Exists(x => x.Plain.Length > 3 && Words.Same(w, x)))));
+            if (field != asked && !words.After(spot, Ask(field).After) && Plan.Fields.Exists(f => f.Field != field && f.After.Count > 0 && Target.Fields[f.Field].To == Target.Fields[field].To && words.After(spot, f.After))) continue;
             foreach (var w in words.All.Where(w => part.Exists(k => k.Names.Exists(n => n.All.Exists(x => x.Plain.Length > 3 && Words.Same(w, x)))))) w.Used = true;
             Put(draft, field, part.Select(k => k.Id).ToList(), fresh);
             some = true;
@@ -386,6 +445,16 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
                 fresh.Add("start");
             }
             Note(draft, fresh.Contains("end") ? "end" : "start", clock.Sure ? "" : "assumed");
+        }
+        foreach (var f in Plan.Fields.Where(f => Listed(Target.Fields[f.Field])))
+        {
+            foreach (var v in Target.Fields[f.Field].Values)
+            {
+                if (!new[] { v.Label, v.LabelAr }.Concat(f.Choices?.GetValueOrDefault(v.Value.ToString())?.Words ?? []).Where(words.Take).Any()) continue;
+                draft.Values[f.Field] = v.Value.ToString();
+                draft.Notes.Remove(f.Field);
+                some = true;
+            }
         }
         // Another start alone moves the end with it.
         if (length > 0 && fresh.Contains("start") && !fresh.Contains("end") && draft.Minutes is null) (draft.Minutes, draft.End, draft.EndDay) = (length, null, "");
@@ -464,6 +533,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         {
             var spec = Target.Fields[f.Field];
             if (spec.Type == "datetime") fields[f.Field] = $"{spec.Label}, date and time as yyyy-MM-dd HH:mm";
+            else if (Listed(spec)) fields[f.Field] = $"{spec.Label}, one of: {string.Join("; ", spec.Values.Select(v => v.Label))}";
             else if (spec.Type != "reference") fields[f.Field] = $"{spec.Label}, a number";
             else fields[f.Field] = $"{spec.Label}, one of: {string.Join("; ", Known(spec.To, new Words(text)).Take(60).Select(k => Title(spec.To, k.Id)))}";
         }
@@ -485,7 +555,12 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
             }
             else if (!draft.Values.ContainsKey(field))
             {
-                if (Target.Fields[field].Type != "reference")
+                if (Listed(Target.Fields[field]))
+                {
+                    if (Target.Fields[field].Values.Find(v => v.Label.Equals(value, StringComparison.OrdinalIgnoreCase)) is not { } choice) continue;
+                    draft.Values[field] = choice.Value.ToString();
+                }
+                else if (Target.Fields[field].Type != "reference")
                 {
                     if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _)) continue;
                     draft.Values[field] = value;
@@ -522,6 +597,13 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         else if (field == "move" && value.Length == 16 && DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) && Moments(d) is var (from, until))
         {
             var end = to + (until - from);
+            foreach (var l in d.Legs)  // the whole way moves by the same time
+            {
+                var by = (int)(to - from).TotalMinutes;
+                if (l.Day != "" && l.Start is { } at) l.Day = Day(DateTime.ParseExact(l.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture).AddMinutes(at + by));
+                l.Start = l.Start is { } s ? ((s + by) % 1440 + 1440) % 1440 : null;
+                l.End = l.End is { } e ? ((e + by) % 1440 + 1440) % 1440 : null;
+            }
             (d.Day, d.Start, d.EndDay, d.End, d.Minutes) = (Day(to), to.Hour * 60 + to.Minute, Day(end), end.Hour * 60 + end.Minute, null);
             foreach (var l in d.Lines.Where(l => Plan.Lines[l.Kind].Offer).ToList()) d.Lines.Remove(l);
             foreach (var f in Plan.Fields.Where(f => f.Offer)) d.Values.Remove(f.Field);
@@ -539,7 +621,13 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
                 d.Lines.Add(new DraftLine { Kind = kind, Id = id });
             }
         }
+        else if (field.Split('.') is ["leg", var place, "to"] && int.TryParse(place, out var which) && which >= 0 && which < d.Legs.Count) (d.Legs[which].To, d.Legs[which].Among) = (id, []);
         else if (Target.Fields.TryGetValue(field, out var f) && f.Type == "reference" && id > 0) Put(d, field, [id], []);
+        else if (f is not null && Listed(f) && f.Values.Exists(v => v.Value.ToString() == value))
+        {
+            d.Values[field] = value;
+            d.Notes.Remove(field);
+        }
     }
 
     private static string Day(DateTime at) => at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -560,8 +648,8 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     /// <summary>The draft as the values of a new record.</summary>
     private static Dictionary<string, JsonElement> Input(Draft d)
     {
-        var made = d.Values.ToDictionary(v => v.Key, v => JsonSerializer.SerializeToElement(long.Parse(v.Value, CultureInfo.InvariantCulture)));
-        if (Moments(d) is var (from, until)) (made[Times[0]], made[Times[1]]) = (JsonSerializer.SerializeToElement(Utc(from)), JsonSerializer.SerializeToElement(Utc(until)));
+        var made = d.Values.ToDictionary(v => v.Key, v => Listed(Target.Fields[v.Key]) ? JsonSerializer.SerializeToElement(v.Value) : JsonSerializer.SerializeToElement(long.Parse(v.Value, CultureInfo.InvariantCulture)));
+        if (Period(d) is var (from, until)) (made[Times[0]], made[Times[1]]) = (JsonSerializer.SerializeToElement(Utc(from)), JsonSerializer.SerializeToElement(Utc(until)));
         else if (d.Day != "" && d.Start is { } start) made[Times[0]] = JsonSerializer.SerializeToElement(Utc(DateTime.ParseExact(d.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture).AddMinutes(start)));
         return made;
     }
@@ -613,6 +701,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         {
             var spec = Target.Fields[f.Field];
             if (f.Optional) continue;
+            if (f.Offer && NextLeg(d, say) is { } first) return first;
             if (Times.IndexOf(f.Field) is >= 0 and var which)
             {
                 var (missing, question) = d.Day == "" ? ("day", T("On which day?", "في أي يوم؟")) : d.Start is null ? ("start", T($"{Label(spec)}: at what time?", $"{Label(spec)}: في أي ساعة؟"))
@@ -621,7 +710,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
                 var today = DateTime.ParseExact(Definition.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 return Question(d, say, missing, question, missing == "day" ? [new(T("Today", "اليوم"), "day", Day(today)), new(T("Tomorrow", "غداً"), "day", Day(today.AddDays(1)))] : []);
             }
+            if (Listed(spec) && ByHour(d, f) is { } meant && (!d.Values.ContainsKey(f.Field) || d.Notes.GetValueOrDefault(f.Field) == "assumed")) (d.Values[f.Field], d.Notes[f.Field]) = (meant, "assumed");
             if (d.Values.ContainsKey(f.Field)) continue;
+            if (Listed(spec)) return Question(d, say, f.Field, $"{Label(spec)}?", spec.Values.Select(v => new Pick(person.Arabic ? v.LabelAr : v.Label, f.Field, v.Value.ToString())).ToList());
             if (spec.Type != "reference") return Question(d, say, f.Field, $"{Label(spec)}?", []);
             var choices = Choices(d, f.Field);
             if (choices.Count == 0) return NothingFits(d, say, f.Field);
@@ -645,6 +736,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
             }
             return Question(d, say, ask, T($"Which {Label(Target.Fields[ask]).ToLowerInvariant()}?", $"ما {Label(Target.Fields[ask])}؟"), choices.Select(c => new Pick(c.Label, ask, c.Id.ToString(CultureInfo.InvariantCulture))).ToList());
         }
+        if (NextLeg(d, say) is { } leg) return leg;
         if (Waiting(d) is { } line)
         {
             var l = Plan.Lines[line.Kind];
@@ -657,6 +749,10 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         return Propose(d, say);
     }
 
+    /// <summary>The value that the hour of the start suggests. Before the first hour that is named the last one counts, as for a night.</summary>
+    private static string? ByHour(Draft d, Asking f) => d.Start is not { } start || f.Choices?.Where(c => c.Value.FromHour is not null).OrderBy(c => c.Value.FromHour).ToList() is not { Count: > 0 } hours ? null
+        : (hours.FindLast(c => c.Value.FromHour * 60 <= start) is { Key: not null } x ? x : hours[^1]).Key;
+
     private Reply Question(Draft d, List<string> say, string asked, string question, List<Pick> picks)
     {
         d.Asked = asked;
@@ -668,7 +764,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     // --- trying without writing ----------------------------------------------------------------------------------------------
     private sealed record Attempt(Shown? Made, List<Shown> Lines, ApiError? Refused, string Field, Dictionary<string, List<Offer>> Offers, ApiError? Later);
 
-    private static string LinkOf(string line) => Definition.Of(line).Fields.First(f => f.Value.To == Plan.Entity && f.Value.Cascade).Key;
+    private static string LinkOf(string line) => Definition.Of(line).Fields.First(f => (f.Value.To == Made || (Plan.As is { } a && f.Value.To == a.Legs.Entity)) && f.Value.Cascade).Key;
+
+    private static bool UnderLeg(string line) => Plan.As is { } a && Definition.Of(line).Fields[LinkOf(line)].To == a.Legs.Entity;
 
     /// <summary>The values of the lines. Lines with a time lie evenly between start and end.</summary>
     private static List<(int Kind, long Id, Dictionary<string, JsonElement> Values)> LinesOf(Draft d)
@@ -702,7 +800,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         long id;
         try
         {
-            id = (long)_records.Create(Plan.Entity, Input(d))["id"]!;
+            id = Make(Input(d), d);
         }
         catch (ApiError x) when (x.Status is not 403)
         {
@@ -723,7 +821,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         foreach (var (kind, _, values) in LinesOf(d))
         {
             var plan = Plan.Lines[kind];
-            values[LinkOf(plan.Entity)] = JsonSerializer.SerializeToElement(id);
+            values[LinkOf(plan.Entity)] = JsonSerializer.SerializeToElement(UnderLeg(plan.Entity) ? FirstLeg(id) : id);
             try
             {
                 var fields = new[] { plan.Field, plan.Place, plan.From, plan.To }.Concat(plan.Set.Keys).Where(n => n != "").ToList();
@@ -737,7 +835,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         ApiError? later = null;
         try
         {
-            if (Plan.Ready != "") _records.Ready(Plan.Entity, id, Plan.Ready);
+            if (Plan.Ready != "") _records.Ready(Made, id, Plan.Ready);
         }
         catch (ApiError x)
         {
@@ -747,7 +845,11 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         if (d.Notes.ContainsKey("day") || d.Notes.ContainsKey("start")) notes[Times[0]] = "assumed";
         if (d.Notes.ContainsKey("end")) notes[Times[1]] = "assumed";
         var show = Plan.Fields.SelectMany(f => Enumerable.Reverse(Above(Target, f.Field)).Append(f.Field)).Distinct().ToList();
-        return new Attempt(new Shown(Plan.Entity, _records.Get(Plan.Entity, id), notes, show), lines, null, "", offers, later);
+        if (Plan.As is not { } a) return new Attempt(new Shown(Plan.Entity, _records.Get(Plan.Entity, id), notes, show), lines, null, "", offers, later);
+        var legs = _records.All(a.Legs.Entity, [new(a.Legs.Link, id)], 20).Select(l => (long)l["id"]!).Order().Select(l => new Shown(a.Legs.Entity, _records.Get(a.Legs.Entity, l), [], [a.Legs.From, a.Legs.Start, a.Legs.To, a.Legs.End])).ToList();
+        var own = a.Values.ToDictionary(v => v.Key, v => notes.GetValueOrDefault(v.Value, "")).Where(v => v.Value != "").ToDictionary();
+        foreach (var t in Goal.Fields.Where(f => f.Value.Rollup is { Fn: "min" or "max" }).Select(f => f.Key)) if (notes.ContainsKey(Times[0])) own[t] = "assumed";
+        return new Attempt(new Shown(Made, _records.Get(Made, id), own, [.. Goal.Title, .. a.Values.Keys, .. Goal.Fields.Where(f => f.Value.Rollup is not null).Select(f => f.Key)]), [.. legs, .. lines], null, "", offers, later);
     });
 
     /// <summary>The first choices of a line that every check accepts. The list of the form is longer: it cannot know the duty of a driver.</summary>
@@ -778,9 +880,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     {
         var tried = Try(d);
         if (tried.Refused is not null || tried.Later is not null) return NotPossible(d, say, tried);
-        var input = JsonSerializer.Serialize(new Proposal(Input(d), LinesOf(d).Select(l => new ProposalLine(Plan.Lines[l.Kind].Entity, LinkOf(Plan.Lines[l.Kind].Entity), l.Values)).ToList()), Definition.Json);
-        var title = ((Row)tried.Made!.Item)["values"] is Row values ? _records.TitleOf(Plan.Entity, Whole(values)) : "";
-        var id = Log("prepare", "PROPOSED", Plan.Entity, null, title, input);
+        var input = JsonSerializer.Serialize(new Proposal(Input(d), LinesOf(d).Select(l => new ProposalLine(Plan.Lines[l.Kind].Entity, LinkOf(Plan.Lines[l.Kind].Entity), l.Values)).ToList(), Plan.As is null ? null : Complete(Input(d), d, true)), Definition.Json);
+        var title = ((Row)tried.Made!.Item)["values"] is Row values ? _records.TitleOf(Made, Whole(values)) : "";
+        var id = Log("prepare", "PROPOSED", Made, null, title, input);
         say.Add(T("Please check the summary. Nothing is saved until you confirm it. You can also write what to change.", "يرجى مراجعة الملخص. لا يُحفظ شيء قبل تأكيدك. يمكنك أيضاً كتابة ما تريد تغييره."));
         var picks = new List<Pick>();
         foreach (var f in Plan.Fields.Where(f => f.Offer))
@@ -792,36 +894,42 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
             var l = Plan.Lines[int.Parse(key[5..], CultureInfo.InvariantCulture)];
             picks.AddRange(all.Where(o => !d.Lines.Exists(x => key == $"line.{x.Kind}" && x.Id == o.Id)).Take(3).Select(o => new Pick($"{Label(Definition.Of(l.Entity).Fields[l.Field])}: {o.Label}", key, o.Id.ToString(CultureInfo.InvariantCulture))));
         }
-        return Finished(new Reply { Say = string.Join(' ', say), Result = "PROPOSED", Draft = d, Summary = [tried.Made, .. tried.Lines], Proposal = id, Picks = picks });
+        return Finished(new Reply { Say = string.Join(' ', say), Result = "PROPOSED", Draft = d, Summary = [tried.Made, .. tried.Lines], Proposal = id, Picks = picks, Step = Plan.As is { Step: not "" } a && person.Has(Goal.Workflow!.Transitions[a.Step].Roles) ? a.Step : "" });
     }
 
     private static Row Whole(Row values)
     {
-        var row = Target.Fields.Keys.ToDictionary(n => n, n => values.GetValueOrDefault(n));
+        var row = Goal.Fields.Keys.ToDictionary(n => n, n => values.GetValueOrDefault(n));
         row["id"] = 0L;
         return row;
     }
 
     private sealed record ProposalLine(string Entity, string Link, Dictionary<string, JsonElement> Values);
-    private sealed record Proposal(Dictionary<string, JsonElement> Values, List<ProposalLine> Lines);
+    private sealed record Proposal(Dictionary<string, JsonElement> Values, List<ProposalLine> Lines, Whole? All = null);
 
-    /// <summary>Writes the summary that the person has seen, and only the newest one.</summary>
-    public object Confirm(long id)
+    /// <summary>Writes the summary that the person has seen, and only the newest one. With <paramref name="send"/> it also takes the first step, such as submit, because the person said so. Every later decision is made by people.</summary>
+    public object Confirm(long id, bool send = false)
     {
         if (!May(person, "use")) throw ApiError.Forbidden();
         return db.Transaction<object>(() =>
         {
             var r = db.Row($"SELECT * FROM {db.Locked("sys_assistant")} WHERE id = ? AND username = ?{db.Lock}", id, person.Username) ?? throw ApiError.NotFound();
-            if ((string?)r["result"] == "CONFIRMED") return new { entity = r["entity"], id = r["record_id"], number = r["title"] };
+            if ((string?)r["result"] is "CONFIRMED" or "SUBMITTED") return new { entity = r["entity"], id = r["record_id"], number = r["title"], sent = (string?)r["result"] == "SUBMITTED" };
             if ((string?)r["result"] != "PROPOSED" || db.Count(new Sql("FROM sys_assistant WHERE username = ? AND result = ? AND id > ?", person.Username, "PROPOSED", id)) > 0)
             {
                 throw new ApiError(409, "old_summary", "There is a newer summary. Please confirm that one.") { Arabic = "يوجد ملخص أحدث. يرجى تأكيده." };
             }
             if (string.CompareOrdinal(Definition.Iso(r["at"]), Definition.Now(-86400)) < 0) throw new ApiError(409, "old_summary", "This summary is older than a day. Please prepare it again.") { Arabic = "مضى على هذا الملخص أكثر من يوم. يرجى تحضيره من جديد." };
             var p = JsonSerializer.Deserialize<Proposal>((string)r["proposal"]!, Definition.Json)!;
-            var made = _records.Prepared((string)r["entity"]!, p.Values, p.Lines.Select(l => (l.Entity, l.Link, l.Values)).ToList());
-            db.Run("UPDATE sys_assistant SET result = ?, record_id = ?, title = ? WHERE id = ?", "CONFIRMED", made["id"], made["number"], id);
-            return new { entity = r["entity"], id = made["id"], number = made["number"] };
+            send = send && Plan.As is { Step: not "" };
+            var made = p.All is { } all ? (Row)_records.Compose(Made, all, send ? Plan.As!.Step : "", "", false) : _records.Prepared((string)r["entity"]!, p.Values, p.Lines.Select(l => (l.Entity, l.Link, l.Values)).ToList());
+            if (p.All is not null)
+            {
+                _records.ByAssistant(Made, (long)made["id"]!);
+                _records.Create(Plan.Entity, p.Values.Where(v => _records.Enters(Plan.Entity, v.Key)).ToDictionary());  // what was asked for stays as it was, also when the trip changes later
+            }
+            db.Run("UPDATE sys_assistant SET result = ?, record_id = ?, title = ? WHERE id = ?", send ? "SUBMITTED" : "CONFIRMED", made["id"], made["number"], id);
+            return new { entity = r["entity"], id = made["id"], number = made["number"], sent = send };
         });
     }
 
@@ -935,6 +1043,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     private bool Complete(Draft d)
     {
         d.Lines.RemoveAll(l => Plan.Lines[l.Kind].From != "");
+        foreach (var f in Plan.Fields.Where(f => !f.Optional && Listed(Target.Fields[f.Field]))) d.Values.TryAdd(f.Field, ByHour(d, f) ?? Target.Fields[f.Field].Values[0].Value.ToString());
         foreach (var f in Plan.Fields.Where(f => !f.Optional && !f.Offer && Target.Fields[f.Field].Type == "reference"))
         {
             if (d.Values.ContainsKey(f.Field)) continue;
@@ -954,7 +1063,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         {
             try
             {
-                _records.Create(Plan.Entity, Input(x));
+                Make(Input(x), x);
                 return null;
             }
             catch (ApiError e) when (e.Status is not 403)
@@ -989,7 +1098,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         if (line < 0) offers = _records.Options(Plan.Entity, field, Input(d), "", true);
         else
         {
-            offers = _records.Trial(() => Possible(Plan.Lines[line], (long)_records.Create(Plan.Entity, Input(d))["id"]!));
+            offers = _records.Trial(() => Possible(Plan.Lines[line], Make(Input(d), d)));
         }
         // All of the group, or those with the category and the other values that the person named.
         var there = Definition.Of(spec.To);
@@ -1006,13 +1115,13 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
                 {
                     var input = Input(d);
                     if (line < 0) input[field] = JsonSerializer.SerializeToElement(id);
-                    var made = (long)_records.Create(Plan.Entity, input)["id"]!;
+                    var made = Make(input, d);
                     if (line >= 0)
                     {
                         var l = Plan.Lines[line];
                         _records.Create(l.Entity, new(l.Set) { [l.Field] = JsonSerializer.SerializeToElement(id), [LinkOf(l.Entity)] = JsonSerializer.SerializeToElement(made) });
                     }
-                    if (Plan.Ready != "") _records.Ready(Plan.Entity, made, Plan.Ready);
+                    if (Plan.Ready != "") _records.Ready(Made, made, Plan.Ready);
                     return null;
                 }
                 catch (ApiError x) when (x.Status is not 403)
@@ -1047,11 +1156,210 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         return reply;
     }
 
+    private static readonly string[] OneWay = ["one way", "no return", "without return", "ذهاب فقط", "بدون عوده"];
+    private static readonly string[] ThisRecord = ["this trip", "this record", "this vehicle", "this driver", "this one", "the selected", "selected trip", "هذه الرحله", "هذا السجل", "هذه المركبه", "هذا السائق", "الرحله المحدده"];
+    private static readonly string[] ThisPage = ["this page", "this screen", "where am i", "what can i do here", "هذه الصفحه", "هذه الشاشه", "اين انا"];
+    private static readonly string[] About_ = ["status", "state", "where is", "where", "about", "details", "next", "حاله", "وضع", "اين", "تفاصيل"];
+
+    /// <summary>A record by its name in the sentence: a trip by its call sign, and when the question is about a state also a vehicle or a driver.</summary>
+    private (string Entity, long Id)? Called(string text)
+    {
+        if (Plan.As is null) return null;
+        var words = new Words(text);
+        if (Hits(words, [Made]) is [{ Ids.Count: 1 } trip] && Enumerable.Range(trip.At, trip.Length).Any(i => words.All[i].Plain.Any(char.IsDigit))) return (Made, trip.Ids[0]);
+        if (!About_.Any(a => words.Has(a))) return null;
+        var others = Plan.Fields.Where(f => f.Offer).Select(f => Target.Fields[f.Field].To).Concat(Plan.Lines.Where(l => l.Offer).Select(l => Definition.Of(l.Entity).Fields[l.Field].To));
+        return Hits(new Words(text), others) is [{ Ids.Count: 1 } other] ? (other.Entity, other.Ids[0]) : null;
+    }
+
+    /// <summary>The record on the page, when the person points at it.</summary>
+    private static (string Entity, long Id)? Pointed(Words words, Here? here) =>
+        here is { Id: { } id } && Definition.All.Entities.ContainsKey(here.Entity) && ThisRecord.Any(t => words.Has(t)) ? (here.Entity, id) : null;
+
+    /// <summary>The problems that the page shows now, such as those of the trip that is being written.</summary>
+    private Reply Shown(Here here, Draft draft)
+    {
+        var reply = Told("explain", "ANSWERED", T("The page cannot go on because of this:", "لا يمكن المتابعة في هذه الصفحة للأسباب التالية:"), draft);
+        reply.Reasons = here.Problems.Take(10).Select(p => new Because("", new ApiError(422, "check", Cut(p.Message)) { Arabic = Cut(p.MessageAr) }.Body())).ToList();
+        return reply;
+
+        static string Cut(string s) => s.Length > 400 ? s[..400] : s;
+    }
+
+    private Reply About(Here here, Draft draft)
+    {
+        var (kind, name) = here.Page.Split(':') is [var k, var n] ? (k, n) : (here.Page, "");
+        var say = "";
+        if (kind == "desk" && Definition.All.Desks?.Find(d => d.Key == name) is { } desk && person.Has(desk.Roles)) say = T($"{desk.Label}: {desk.Note}", $"{desk.LabelAr}: {desk.NoteAr}");
+        else if (kind == "compose" && Definition.All.Compose?.GetValueOrDefault(name) is { } page) say = T($"{page.Title}: {string.Join(", ", page.Parts.Select(p => p.Title))}. Everything is on one page; I can also prepare it for you.", $"{page.TitleAr}: {string.Join("، ", page.Parts.Select(p => p.TitleAr))}. كل شيء في صفحة واحدة، ويمكنني تحضيره لك.");
+        else if (kind == "dashboard" && Definition.All.Dashboards?.Find(d => d.Key == name) is { } board) say = T($"{board.Label}: figures and charts from the records that you may see. The filters above them apply to all.", $"{board.LabelAr}: أرقام ورسوم من السجلات المتاحة لك. وتطبق عوامل التصفية عليها كلها.");
+        else if (kind == "entity" && Definition.All.Entities.TryGetValue(name, out var e) && person.Has(e.Access["read"])) say = T($"{e.Plural}: find, filter and open records here.", $"{e.PluralAr}: ابحث هنا عن السجلات وافتحها.");
+        var reply = Told("manual", "ANSWERED", say != "" ? say : T("Press F1 for the part of the manual about this page.", "اضغط F1 لعرض جزء الدليل الخاص بهذه الصفحة."), draft);
+        return reply;
+    }
+
+    /// <summary>What comes next for a record, and who does it.</summary>
+    private string Ahead(string entity, Row item)
+    {
+        if (Definition.Of(entity).Workflow is not { } flow || item["state"] is not string state || !flow.States.TryGetValue(state, out var now)) return "";
+        var next = flow.Transitions.Where(t => t.Value.From.Contains(state) && t.Value.Roles.Count > 0).ToList();
+        string Roles(List<string> roles) => string.Join(person.Arabic ? "، " : ", ", roles.Where(Definition.All.Roles.ContainsKey).Select(r => T(Definition.All.Roles[r].Label, Definition.All.Roles[r].LabelAr)));
+        var steps = next.Select(t => $"{T(t.Value.Label, t.Value.LabelAr)} ({Roles(t.Value.Roles)})").Take(6).ToList();
+        return T($"Its state is {now.Label}.", $"حالته: {now.LabelAr}.") + (steps.Count == 0 ? "" : T($" Next: {string.Join("; ", steps)}.", $" التالي: {string.Join("؛ ", steps)}."));
+    }
+
+    // --- a request that becomes a trip with legs ------------------------------------------------------------------------------
+    /// <summary>Reads "then to Al Ain at 2 PM" and "return at 4 PM", and marks those words as understood.</summary>
+    private bool Onward(Words words, Draft draft, string asked)
+    {
+        if (Plan.As is not { } a) return false;
+        if (asked.Split('.') is ["leg", var n, var what] && int.TryParse(n, out var open) && open < draft.Legs.Count && words.All.Count > 0)
+        {
+            var leg = draft.Legs[open];
+            if (what == "to" && Stations(words) is { Count: > 0 } named)
+            {
+                (leg.To, leg.Among) = named.Count == 1 ? (named[0], []) : (0L, named);
+                return true;
+            }
+            var said = new Words((char.IsDigit(words.All[0].Plain[0]) ? "at " : "") + string.Join(' ', words.All.Select(w => w.Raw)));
+            if (what == "end" && said.Span() is { } span) leg.Minutes = span.Minutes;
+            else if (said.Clocks() is [var clock, ..]) _ = what == "end" ? leg.End = clock.Minutes : leg.Start = clock.Minutes;
+            else return false;
+            words.Use(0, words.All.Count);
+            return true;
+        }
+        var starts = a.Back.Select(p => (Phrase: p, Back: true)).Concat(a.Onward.Select(p => (Phrase: p, Back: false))).OrderByDescending(p => p.Phrase.Length)
+            .Select(p => (At: words.Place(new Words(p.Phrase)), p.Back, new Words(p.Phrase).All.Count)).Where(p => p.At >= 0).OrderBy(p => p.At).ThenByDescending(p => p.Count).ToList();
+        var some = false;
+        var until = -1;
+        for (var i = 0; i < starts.Count; i++)
+        {
+            var (at, back, length) = starts[i];
+            if (at < until) continue;
+            var end = starts.Skip(i + 1).Where(s => s.At >= at + length).Select(s => s.At).FirstOrDefault(words.All.Count);
+            until = at + length;
+            words.Use(at, length);
+            var part = new Words(string.Join(' ', words.All.Skip(at + length).Take(end - at - length).Select(w => w.Raw)));
+            var leg = back ? draft.Legs.Find(l => l.Back) : null;
+            if (leg is null) draft.Legs.Add(leg = new DraftLeg { Back = back });
+            else if (part.All.Count == 0) continue;
+            some = true;
+            if (!back && Stations(part) is { Count: > 0 } where) (leg.To, leg.Among) = where.Count == 1 ? (where[0], []) : (0L, where);
+            if (part.Day(DateOnly.ParseExact(Definition.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture)) is { } day) leg.Day = day.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (part.Span() is { } takes)
+            {
+                leg.Minutes = takes.Minutes;
+                part.Use(takes.At, takes.Length);
+            }
+            foreach (var clock in part.Clocks())
+            {
+                if (part.After(clock.At, Ends, 3) || (leg.Start is not null && clock.At > 2)) leg.End = clock.Minutes;
+                else leg.Start = clock.Minutes;
+            }
+            if (part.All.Count == end - at - length) for (var k = 0; k < part.All.Count; k++) if (part.All[k].Used) words.All[at + length + k].Used = true;
+        }
+        return some;
+    }
+
+    /// <summary>The stations that a name means: the station itself, or all stations of a city or an area.</summary>
+    private List<long> Stations(Words words)
+    {
+        var field = Plan.As!.Legs.Destination;
+        var (spec, above) = (Target.Fields[field], Above(Target, field));
+        var hits = Hits(words, above.Select(n => Target.Fields[n].To).Prepend(spec.To));
+        if (hits.Find(h => h.Entity == spec.To) is { } own) return own.Ids;
+        var fixedBy = new List<KeyValuePair<string, object?>>();
+        foreach (var n in above.Where(spec.FilterBy.ContainsKey)) if (hits.Find(h => h.Entity == Target.Fields[n].To) is { Ids.Count: 1 } hit) fixedBy.Add(new(spec.FilterBy[n], hit.Ids[0]));
+        return fixedBy.Count == 0 ? [] : _records.All(spec.To, fixedBy, 24).Select(r => (long)r["id"]!).ToList();
+    }
+
+    /// <summary>When a leg after the first one departs and arrives. Without a day it is the next time at which the clock shows this; the way back takes as long as the way there.</summary>
+    private static (DateTime From, DateTime Until)? LegTime(Draft d, int i)
+    {
+        if (i < 0) return Moments(d);
+        if (LegTime(d, i - 1) is not var (first, before) || d.Legs[i].Start is not { } start) return null;
+        var l = d.Legs[i];
+        var from = (l.Day == "" ? before.Date : DateTime.ParseExact(l.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture)).AddMinutes(start);
+        if (l.Day == "" && from < before) from = from.AddDays(1);
+        if (l.Minutes is { } minutes) return (from, from.AddMinutes(minutes));
+        if (l.End is { } end) return (from, from.Date.AddMinutes(end) is var at && at <= from ? at.AddDays(1) : at);
+        return l.Back && i == 0 ? (from, from + (before - first)) : null;
+    }
+
+    /// <summary>From the first departure to the last arrival.</summary>
+    private static (DateTime From, DateTime Until)? Period(Draft d) => Moments(d) is not var (from, until) ? null : d.Legs.Count == 0 ? (from, until) : LegTime(d, d.Legs.Count - 1) is var (_, last) ? (from, last) : null;
+
+    private Reply? NextLeg(Draft d, List<string> say)
+    {
+        if (Plan.As is not { } a) return null;
+        for (var i = 0; i < d.Legs.Count; i++)
+        {
+            var l = d.Legs[i];
+            var (number, goal) = (i + 2, Definition.Of(a.Legs.Entity));
+            if (!l.Back && l.To == 0)
+            {
+                var all = l.Among.Count > 0 ? l.Among : _records.All(Target.Fields[a.Legs.Destination].To, [], 24).Select(r => (long)r["id"]!).ToList();
+                return Question(d, say, $"leg.{i}.to", T($"{goal.Label} {number}: to which station?", $"{goal.LabelAr} {number}: إلى أي محطة؟"), all.Select(s => new Pick(Title(Target.Fields[a.Legs.Destination].To, s), $"leg.{i}.to", s.ToString(CultureInfo.InvariantCulture))).ToList());
+            }
+            if (l.Start is null) return Question(d, say, $"leg.{i}.start", T($"{goal.Label} {number}: departure at what time?", $"{goal.LabelAr} {number}: في أي ساعة المغادرة؟"), []);
+            if (LegTime(d, i) is null) return Question(d, say, $"leg.{i}.end", T($"{goal.Label} {number}: arrival at what time?", $"{goal.LabelAr} {number}: في أي ساعة الوصول؟"), []);
+        }
+        return null;
+    }
+
+    /// <summary>The whole record for the page with all lines and for saving it. A draft that is not complete gives what is known.</summary>
+    private static Whole Complete(Dictionary<string, JsonElement> input, Draft d, bool lines)
+    {
+        var a = Plan.As!;
+        var values = a.Values.Where(v => input.ContainsKey(v.Value)).ToDictionary(v => v.Key, v => input[v.Value]);
+        var legs = new List<Whole>();
+        var at = input.GetValueOrDefault(a.Legs.Origin);
+        for (var i = -1; i < d.Legs.Count; i++)
+        {
+            var leg = new Dictionary<string, JsonElement>();
+            var to = i < 0 ? input.GetValueOrDefault(a.Legs.Destination) : d.Legs[i].Back ? input.GetValueOrDefault(a.Legs.Origin) : d.Legs[i].To > 0 ? JsonSerializer.SerializeToElement(d.Legs[i].To) : default;
+            if (at.ValueKind == JsonValueKind.Number) leg[a.Legs.From] = at;
+            if (to.ValueKind == JsonValueKind.Number) leg[a.Legs.To] = to;
+            if (LegTime(d, i) is var (from, until)) (leg[a.Legs.Start], leg[a.Legs.End]) = (JsonSerializer.SerializeToElement(Utc(from)), JsonSerializer.SerializeToElement(Utc(until)));
+            else if (i < 0 && input.TryGetValue(Times[0], out var start)) leg[a.Legs.Start] = start;
+            legs.Add(new Whole(null, null, leg, []));
+            at = to;
+        }
+        var all = new Dictionary<string, List<Whole>> { [a.Legs.Entity] = legs };
+        foreach (var (kind, _, line) in lines ? LinesOf(d) : [])
+        {
+            var entity = Plan.Lines[kind].Entity;
+            var under = UnderLeg(entity) ? legs[0].Lines! : all;
+            if (!under.TryGetValue(entity, out var there)) under[entity] = there = [];
+            there.Add(new Whole(null, null, line, []));
+        }
+        return new Whole(null, null, values, all);
+    }
+
+    /// <summary>Makes the record of these values, inside a trial. Returns its id.</summary>
+    private long Make(Dictionary<string, JsonElement> input, Draft d) =>
+        Plan.As is null ? (long)_records.Create(Plan.Entity, input)["id"]! : (long)((Row)_records.Compose(Made, Complete(input, d, false), "", "", false))["id"]!;
+
+    private long FirstLeg(long id) => _records.All(Plan.As!.Legs.Entity, [new(Plan.As.Legs.Link, id)], 20).Min(r => (long)r["id"]!);
+
+    /// <summary>The draft for the page with all lines. References carry their names, because the page does not know them yet.</summary>
+    private object PageOf(Draft d)
+    {
+        return Of(Made, Complete(Input(d), d, true));
+
+        object Of(string entity, Whole w) => new
+        {
+            values = w.Values,
+            labels = w.Values!.Where(v => Definition.Of(entity).Fields[v.Key].Type == "reference" && v.Value.TryGetInt64(out var id) && id > 0).ToDictionary(v => v.Key, v => Title(Definition.Of(entity).Fields[v.Key].To, v.Value.GetInt64())),
+            lines = w.Lines!.ToDictionary(l => l.Key, l => l.Value.Select(x => Of(l.Key, x)).ToList()),
+        };
+    }
+
     private Reply Tell(string entity, long id)
     {
         var item = _records.Get(entity, id);
         var e = Definition.Of(entity);
-        var reply = Told("tell", "ANSWERED", T("This is the record. Texts in it are shown as they were written.", "هذا هو السجل. تُعرض النصوص كما كُتبت."), null, entity, id);
+        var reply = Told("tell", "ANSWERED", $"{T("This is the record. Texts in it are shown as they were written.", "هذا هو السجل. تُعرض النصوص كما كُتبت.")} {Ahead(entity, item)}".Trim(), null, entity, id);
         reply.Record = new(entity, item, [], e.Screen.Sections.SelectMany(s => s.Fields).ToList() is { Count: > 0 } all ? all : [.. e.Fields.Keys]);
         reply.Links.Add(new(entity, id, Title(entity, id)));
         return reply;
@@ -1088,7 +1396,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         foreach (var spot in Hits(words, refs.Select(f => f.Value.To)).GroupBy(h => h.At))
         {
             var fits = refs.Where(f => spot.Any(h => h.Entity == f.Value.To && h.Ids.Count == 1) && !taken.ContainsKey(f.Key)).Select(f => f.Key).ToList();
-            var chosen = entity == Plan.Entity ? fits.Find(n => Plan.Fields.Exists(f => (f.Field == n || Above(Target, f.Field).Contains(n)) && f.After.Count > 0 && words.After(spot.Key, f.After))) ?? fits.FirstOrDefault() : fits.FirstOrDefault();
+            var chosen = entity == Made ? fits.Find(n => Plan.Fields.Exists(f => (f.Field == n || Above(Target, f.Field).Contains(n)) && f.After.Count > 0 && words.After(spot.Key, f.After))) ?? fits.FirstOrDefault() : fits.FirstOrDefault();
             if (chosen is null) continue;
             taken[chosen] = spot.First(h => h.Entity == e.Fields[chosen].To).Ids[0];
             filter.Add(new { field = chosen, op = "=", value = taken[chosen] });
@@ -1098,6 +1406,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         var day = words.Day(DateOnly.ParseExact(Definition.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture))?.Day;
         var clock = words.Clocks();
         if (free && offer is not null) return Free(offer, taken, day, clock);
+        if (free && Plan.Lines.Find(l => l.Offer && Definition.Of(l.Entity).Fields[l.Field].To == entity) is { } line) return Free("", taken, day, clock, line);
         var date = e.Fields.TryGetValue(e.Screen.Sort, out var sorted) && sorted.Type is "date" or "datetime" ? e.Screen.Sort : entity == Plan.Entity ? Times[0] : "";
         if (day is { } on && date != "")
         {
@@ -1119,19 +1428,21 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     }
 
     /// <summary>What nobody uses in a time. The choices of the form answer it, so everything named here can be booked.</summary>
-    private Reply Free(string offer, Dictionary<string, long> taken, DateOnly? day, List<Words.Clock> clock)
+    private Reply Free(string offer, Dictionary<string, long> taken, DateOnly? day, List<Words.Clock> clock, AskingLine? line = null)
     {
         var now = DateTime.ParseExact(Definition.Clock(Definition.Now()), "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         var from = day is { } d ? d.ToDateTime(TimeOnly.MinValue).AddMinutes(clock.Count > 0 ? clock[0].Minutes : 0) : clock.Count > 0 ? now.Date.AddMinutes(clock[0].Minutes) : now;
         var until = clock.Count > 1 && clock[1].Minutes > clock[0].Minutes ? from.Date.AddMinutes(clock[1].Minutes) : day is not null && clock.Count == 0 ? from.AddDays(1) : from.AddHours(1);
-        var known = taken.Where(t => Target.Fields.ContainsKey(t.Key)).ToDictionary(t => t.Key, t => JsonSerializer.SerializeToElement(t.Value));
+        var known = taken.Where(t => (line is null ? Target : Goal).Fields.ContainsKey(t.Key)).ToDictionary(t => t.Key, t => JsonSerializer.SerializeToElement(t.Value));
         (known[Times[0]], known[Times[1]]) = (JsonSerializer.SerializeToElement(Utc(from)), JsonSerializer.SerializeToElement(Utc(until)));
-        var all = _records.Options(Plan.Entity, offer, known, "", true);
-        var e = Definition.Of(Target.Fields[offer].To);
+        // Drivers are lines of the trip: they are asked for with a trip at this time that is not saved.
+        var all = line is null ? _records.Options(Plan.Entity, offer, known, "", true) : _records.Options(line.Entity, line.Field, new() { [LinkOf(line.Entity)] = JsonSerializer.SerializeToElement(known) }, "", true);
+        var what = line is null ? Target.Fields[offer].To : Definition.Of(line.Entity).Fields[line.Field].To;
+        var e = Definition.Of(what);
         var many = all.Count == 100 ? T("at least 100", "100 على الأقل") : all.Count.ToString(CultureInfo.InvariantCulture);
         var span = $"{from:yyyy-MM-dd HH:mm} – {until:yyyy-MM-dd HH:mm}";
-        var reply = Told("question", "ANSWERED", T($"{many} {(all.Count == 1 ? e.Label : e.Plural)} can be booked from {from:yyyy-MM-dd HH:mm} to {until:yyyy-MM-dd HH:mm}.", $"يمكن حجز {many} {e.PluralAr} ({span})."), null, Target.Fields[offer].To);
-        reply.Links.AddRange(all.Take(Shows).Select(o => new Leads(Target.Fields[offer].To, o.Id, o.Label)));
+        var reply = Told("question", "ANSWERED", T($"{many} {(all.Count == 1 ? e.Label : e.Plural)} can be booked from {from:yyyy-MM-dd HH:mm} to {until:yyyy-MM-dd HH:mm}.", $"يمكن حجز {many} {e.PluralAr} ({span})."), null, what);
+        reply.Links.AddRange(all.Take(Shows).Select(o => new Leads(what, o.Id, o.Label)));
         return reply;
     }
 
