@@ -125,7 +125,7 @@
           stopSpeaking();
           await ensure();
           await api("POST", `/api/commander/conversations/${cid}/messages`, { text: value, via: bySpeech && !words ? "voice" : "text", files: files.map((x) => x.id) });
-          if (!words) { text.value = ""; grow(); } files = []; drawFiles(); hint.hidden = true;  // only now: what was not sent stays
+          if (!words) { text.value = ""; grow(); voiceBox.querySelector(".vd-review").replaceChildren(); voiceBox.querySelector("[data-testid=voice-status]").textContent = ""; } files = []; drawFiles(); hint.hidden = true;  // only now: what was not sent stays
           await poll(); log.scrollTop = log.scrollHeight;
         } finally { sendBtn.disabled = false; }
       });
@@ -216,7 +216,7 @@
       if (!s) return strip.replaceChildren(h("p", { class: "muted" }, t("cm_pick")));
       const c = s.tasks, r = s.releases[0], ring = h("progress", { max: 100, value: s.percent, "aria-label": t("cm_done"), testid: "cm-progress" });
       strip.replaceChildren(
-        h("div", { class: "cm-fact wide" }, h("span", { class: "muted small" }, h("a", { href: `#/projects/${s.project.id}` }, s.project.name)), h("b", { testid: "cm-phase" }, s.phase ? `${S.lang === "ar" ? s.phase.title_ar : s.phase.title}: ${t(`cm_state_${s.phase.state}`)}` : t("cm_none")),
+        h("div", { class: "cm-fact wide" }, h("span", { class: "muted small" }, h("a", { href: `#/projects/${s.project.id}` }, s.project.name)), h("b", { testid: "cm-phase" }, s.phase ? `${S.lang === "ar" ? s.phase.title_ar : s.phase.title}: ${t(`cm_state_${s.phase.state}`)}` : t("cm_no_delivery")),
           h("div", { class: "cm-progress" }, ring, h("span", { testid: "cm-percent" }, `${num(s.percent)}% ${s.percent_of === "tasks" ? t("cm_of_tasks") : t("cm_done")}`))),
         h("div", { class: "cm-fact", testid: "cm-task-counts" }, h("span", { class: "muted small" }, t("cm_tasks")), h("span", { class: "cm-counts" }, [["completed", c.completed], ["pending", c.pending], ["failed", c.failed], ["blocked", c.blocked]].map(([k, n]) => h("span", { class: n && (k === "failed" || k === "blocked") ? "bad" : "", testid: `cm-count-${k}` }, h("b", {}, num(n)), ` ${t(`cm_${k}`)}`)))),
         fact(t("cm_build"), outcome(s.build && s.build.state), s.build && ago(s.build.at), "cm-build"), fact(t("cm_tests"), outcome(s.tests && s.tests.state), s.tests && s.tests.evidence, "cm-tests"),

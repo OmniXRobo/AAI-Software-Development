@@ -16,7 +16,13 @@
     box.addEventListener("close", () => { video.pause(); video.removeAttribute("src"); video.load(); });
     video.play().catch(() => {});
   }
-  const openItem = (x) => (x.kind === "video" ? play(x) : window.open(url(x, x.pages && x.pages[here()]), "_blank", "noopener"));
+  async function read(x) {
+    const r = await fetch(url(x), { credentials: "same-origin" });
+    if (!r.ok) throw new Error(t("lb_none"));
+    const text = await r.text();
+    dialog(x.title, h("div", { testid: "lb-document" }, x.file.endsWith(".md") ? A.markdown(text) : h("pre", { dir: "auto" }, text)), "lb-document-dialog").classList.add("lb-wide");
+  }
+  const openItem = (x) => (x.kind === "video" ? play(x) : x.kind === "document" && !x.file.endsWith(".pdf") ? guarded(() => read(x)) : window.open(url(x, x.pages && x.pages[here()]), "_blank", "noopener"));
 
   function card(x) {
     return h("article", { class: "lb-item card", testid: `lb-item-${x.id}`, "data-kind": x.kind, "data-language": x.language },

@@ -27,10 +27,10 @@
 .cm > .card { margin: 0; display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
 .cm-head { display: flex; align-items: center; gap: .9rem; padding: .8rem 1rem; background: var(--falcon); color: #fff; border-bottom: 2px solid var(--falcon-line); }
 .cm-head .falcon-dot { border-color: var(--falcon); }
-.cm-title h2 { margin: 0; font-size: 1.1rem; }
+.cm-title { flex: none; } .cm-title h2 { margin: 0; font-size: 1.1rem; white-space: nowrap; }
 .cm-state-word { font-size: .88rem; color: #cfe0ea; }
 .cm-tools { margin-inline-start: auto; display: flex; gap: .4rem; min-width: 0; }
-.cm-tools select { max-width: 15rem; min-width: 6rem; }
+.cm-tools select { max-width: 15rem; min-width: 5rem; flex: 0 1 15rem; }
 .cm-tools .btn { white-space: nowrap; } .cm-tools .btn.ghost { color: #fff; } .cm-tools .btn.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .14); }
 .cm-choice .check { flex: 0 0 auto; }
 .cm-choice { display: flex; align-items: center; gap: .75rem; padding: .55rem 1rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
@@ -61,6 +61,7 @@
 .cm-counts { display: flex; flex-wrap: wrap; gap: .2rem 1rem; } .cm-counts .bad { color: var(--bad); }
 .cm-note { background: var(--warn-soft); color: var(--warn); padding: .35rem .6rem; border-radius: var(--radius-s); } .cm-note .muted { color: inherit; } .cm-note a { color: inherit; font-weight: 600; }
 .cm-pane { flex: 1; overflow-y: auto; padding: .8rem 1rem; min-height: 0; }
+.cm-who { font-weight: 400; } .cm-who b { font-weight: 600; } .cm-agent summary { font-weight: 400; }
 .cm-agent { border-bottom: 1px solid var(--border); padding: .5rem 0; } .cm-agent summary { display: flex; align-items: center; gap: .6rem; cursor: pointer; list-style: none; } .cm-agent summary::-webkit-details-marker { display: none; }
 .cm-who { flex: 1; min-width: 0; display: flex; flex-direction: column; } .cm-who .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-led { width: .6rem; height: .6rem; border-radius: 50%; background: var(--surface-3); flex: none; } .cm-led.on { background: #2c8fb8; animation: cm-pulse 1.8s infinite; }

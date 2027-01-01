@@ -63,7 +63,7 @@ The tab **Project instructions** has 22 sections, from the objective to the expe
 
 ![The project instructions with their versions](commander-brief.png)
 
-Lines that begin with *Assumed* were added by AAI because you said nothing about the matter. Change them if they are wrong.
+Lines that begin with *AAI standard, not said by you* were added by AAI because you said nothing about the matter. Change them if they are wrong.
 
 ## Follow the work {#activity}
 

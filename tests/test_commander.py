@@ -462,7 +462,7 @@ def test_switch_projects_and_ask_for_the_real_state(talk):
     talk.agents.say["Regression Testing Agent"] = PASSED[:]
     talk.work()
     s = talk.c.status.project(b)
-    assert s["tasks"]["completed"] == 2 and s["percent"] == 100 and s["tests"]["state"] == "passed" and s["tests"]["evidence"] == "1 test actions by the agent"
+    assert s["tasks"]["completed"] == 2 and s["percent"] == 100 and s["tests"]["state"] == "passed" and s["tests"]["evidence"] == "1 test action by the agent"
 
 
 def test_secrets_never_reach_the_conversation(talk):

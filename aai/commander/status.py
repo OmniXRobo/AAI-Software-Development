@@ -44,8 +44,8 @@ def verdict(db: Any, task: dict[str, Any]) -> tuple[str, str, list[str]]:
     found += [d for d in (x.strip()[:300] for x in DEFECT.findall(text)) if d not in found and d.casefold() not in ("none", "-", "no")]
     ran = db.one("SELECT COUNT(*) AS n FROM task_events WHERE task_id=? AND kind='action' AND (" + " OR ".join(["data LIKE ?"] * len(RAN)) + ")",
                  (task["id"], *[f'%"tool": "{x}"%' for x in RAN]))["n"]
-    parts = [f"{sum(bool(c.get('ok')) for c in checks)} of {len(checks)} checks by AAI passed"] if checks else []
-    parts += [f"{ran} test actions by the agent"] if ran else []
+    parts = [f"{sum(bool(c.get('ok')) for c in checks)} of {len(checks)} AAI checks passed"] if checks else []
+    parts += [f"{ran} test {'action' if ran == 1 else 'actions'} by the agent"] if ran else []
     said = VERDICT.search(text)
     if found or (said and said.group(1).upper() == "FAILED") or any(not c.get("ok") for c in checks):
         return "failed", ", ".join(parts), found or [text[:300] or "The checks did not pass."]

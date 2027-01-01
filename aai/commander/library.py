@@ -24,6 +24,7 @@ from .store import CommanderError
 KINDS = {".pdf": "manual", ".mp4": "video", ".webm": "video", ".md": "document", ".txt": "document", ".html": "document"}
 MIME = {".pdf": "application/pdf", ".mp4": "video/mp4", ".webm": "video/webm", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".html": "text/plain; charset=utf-8", ".vtt": "text/vtt; charset=utf-8"}
 SHIPPED = Path(__file__).resolve().parents[2] / "docs" / "library"
+DOCS = SHIPPED.parent  # the catalogue may also name the other documents of AAI
 MAX_UPLOAD = 2 * 1024 ** 3
 
 
@@ -123,7 +124,7 @@ class Library:
         except (OSError, ValueError):
             return
         for i in items:
-            path = self._inside(SHIPPED, str(i.get("file") or ""))
+            path = self._inside(DOCS, str(i.get("file") or ""))
             if path:
                 self._put(f"aai:{i['file']}", path, {"version": __version__, **i}, found)
 
@@ -174,7 +175,7 @@ class Library:
     def path(self, r: dict[str, Any]) -> Path:
         where, rest = r["source"].split(":", 1)
         if where == "aai":
-            found = self._inside(SHIPPED, rest)
+            found = self._inside(DOCS, rest)
         elif where == "folder":
             found = self._inside(self.folder(), rest)
         else:
