@@ -19,6 +19,8 @@ WHAT IT INSTALLS
   AAI {version}, Java 17, Maven, Node.js, .NET SDK, the packages for ASP.NET Core and React applications, Git,
   the debuggers for .NET and PHP, Ollama (AI engine) and one AI model that fits the memory:
     22 GB or more: gpt-oss:20b     12 to 21 GB: qwen2.5-coder:7b     7 to 11 GB: qwen2.5-coder:3b
+  Most of the memory must also be free (15, 8 or 4 GB). If other programs use it, AAI is installed without a model.
+  Do not use a server that runs something important, such as trading programs: the AI takes all processors while it works.
   Another model: open a command window in this folder and run  SETUP_VPS.cmd -Model NAME
   Not included: PHP and Composer, SQL Server.
 

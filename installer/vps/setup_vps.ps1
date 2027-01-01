@@ -42,16 +42,18 @@ $vram = 0
 if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
     try { $vram = [math]::Round([double](@(& nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)[0]) / 1024) } catch { }
 }
+$idle = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
 if (-not $Model -and -not $NoModel) {
-    if ($ram -ge 22 -or $vram -ge 15) { $Model = "gpt-oss:20b" }
-    elseif ($ram -ge 12) { $Model = "qwen2.5-coder:7b" }
-    elseif ($ram -ge 7) { $Model = "qwen2.5-coder:3b" }
-    else { $NoModel = $true; Warn "This server has $ram GB of memory. An AI model needs at least 8 GB, better 32 GB. AAI is installed without one." }
+    # The size of the server decides, and what its other programs leave free: a model that does not fit slows all of them down.
+    if ($vram -ge 15 -or ($ram -ge 22 -and $idle -ge 15)) { $Model = "gpt-oss:20b" }
+    elseif ($ram -ge 12 -and $idle -ge 8) { $Model = "qwen2.5-coder:7b" }
+    elseif ($ram -ge 7 -and $idle -ge 4) { $Model = "qwen2.5-coder:3b" }
+    else { $NoModel = $true; Warn "No AI model was installed: this server has $ram GB of memory and only $idle GB of it are free. The agents need a model to work. Close other programs or take a larger server (32 GB is recommended), then start SETUP_VPS.cmd again." }
 }
 $free = [math]::Round((Get-PSDrive -Name (Split-Path -Qualifier $InstallDir).TrimEnd(':')).Free / 1GB)
 $need = if ($NoModel) { 12 } elseif ($Model -eq "gpt-oss:20b") { 35 } else { 25 }
 if ($free -lt $need) { Fail "$need GB of free disk space are needed; $free GB are free." }
-Ok "$ram GB memory, $free GB free disk, graphics card memory: $vram GB"
+Ok "$ram GB memory ($idle GB free), $free GB free disk, graphics card memory: $vram GB"
 foreach ($line in Get-Content (Join-Path $Parts "SHA256SUMS")) {
     $sum, $name = $line -split "  ", 2
     $file = Join-Path $Parts $name
