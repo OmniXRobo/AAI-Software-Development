@@ -14,8 +14,10 @@ public record Rollup(string Entity, string Link, string? Field, string Fn);
 public record Relative(int Add = 0, string? Setting = null, bool Before = false);
 /// <summary>Field can lead to another record, such as vehicle.state. <see cref="Via"/>: the condition is about a line below, such as crew.trip, or with <see cref="All"/> about several
 /// values of one line. <see cref="Of"/>: it is about the record in this reference. <see cref="None"/>: no such record. <see cref="Path"/>: the value comes from the record that is checked.</summary>
+/// <summary>Moves the value of a path: by a fixed number, a setting and a number of the record that is checked, all in the same unit.</summary>
+public record Shift(int Add = 0, string? Setting = null, string? Path = null, string Unit = "minutes", bool Before = false);
 public record Condition(string Field = "", string Op = "", JsonElement? Value = null, string? User = null, string? Via = null, string? Of = null, List<Condition>? All = null, bool None = false,
-    string? Path = null, Relative? Now = null)
+    string? Path = null, Relative? Now = null, Shift? Plus = null, string? Setting = null)
 {
     /// <summary>What <see cref="Path"/> leads to.</summary>
     [JsonIgnore]
@@ -51,6 +53,11 @@ public record StepOptions(bool Code, List<string> Fields, List<string> Required,
 public record Check(string Key, string Table, Dictionary<string, string> Match, List<Condition> Where, string Latest, string ValidFrom, string ValidTo, string From, string To,
     List<string> Steps, List<string> AboveSteps, string Message, string MessageAr, string Link, string Above, int AtLeast, int? AtMost = null, List<Condition>? When = null,
     List<string>? Changed = null, bool Others = false, bool OnlySteps = false, List<string>? UnlessNone = null);
+/// <summary>These people change a line, such as the driver, also while the record above is closed for changes, in these states.</summary>
+public record Replacing(List<string> States, List<string> Roles);
+/// <summary>How long a resource, such as a driver, may work in any period of so many minutes, or in any row of so many days.</summary>
+public record Hours(string Key, string Resource, string PeriodOf, string From, string To, string RealFrom, string RealTo, string Less, int Minutes, int Days, string Setting,
+    List<string> FreeStates, List<string> Steps, string Message, string MessageAr);
 /// <summary>A change here makes a step of the record above.</summary>
 public record Move(string On, string Link, string Action, List<Condition> When, List<Condition> Every, List<string> UnlessStates, Dictionary<string, string> Set, bool SetFilled = false, List<Condition>? Among = null);
 public record Setting(string Label, string LabelAr, string Help, string HelpAr, int Default, int Minimum, int Maximum, bool SecondPerson);
@@ -64,7 +71,7 @@ public record Entity(string Label, string LabelAr, string Plural, string PluralA
     Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
     Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
     List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null,
-    Copying? Copies = null, List<Fit>? Available = null);
+    Copying? Copies = null, List<Fit>? Available = null, List<Hours>? Hours = null, Replacing? ReplacedIn = null);
 /// <summary>What must be true of a resource, such as a driver, at the first and at the last minute of a period. Otherwise the message says why it is not available.</summary>
 public record Fit(List<Condition> Where, string Message, string MessageAr);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,

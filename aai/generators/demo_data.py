@@ -85,12 +85,15 @@ class Filler:
         # What other tables ask of a table before they take one of its records: present, or absent.
         self.needed: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         self.blocks: set[str] = set()
+        self.shunned: dict[str, set[str]] = {}
         for n, e in self.entities.items():
             for c in e.get("checks", []):
                 if c.get("at_least"):
                     self.needed.setdefault(c["table"], []).append((n, c))
-                else:
+                elif c["table"] != n and not any(w.get("plus") for w in c["where"]) and not re.search("equipment$", c["table"]):
                     self.blocks.add(c["table"])
+                elif c["table"] != n:  # only some states of it are in the way
+                    self.shunned.setdefault(c["table"], set()).update(v for w in c["where"] if w.get("field") == "sys_state" and w["op"] == "in" and not any(x.get("plus") for x in c["where"]) for v in w["value"])
 
     # --- what the tables are ------------------------------------------------------------------------------------------------
     def _lists(self) -> dict[str, list[words.Pair]]:
@@ -159,7 +162,7 @@ class Filler:
                     if n in self.needed or s["to"] in self._guarded(n):
                         hard["go", s["to"]].add(("make", n))
                 elif self.entities[s["to"]]["workflow"] and not SKIPPED.search(f):
-                    asks = any(c["field"] == "sys_state" for c in s["choices"]) or any(c["table"] == s["to"] for c in e.get("checks", []))
+                    asks = any(c.get("field") == "sys_state" for c in s["choices"]) or any(c["table"] == s["to"] for c in e.get("checks", []))
                     (hard if asks and s["required"] else soft)["make", n].add(("go", s["to"]))
             for c in e.get("checks", []):
                 if c["table"] != n:
@@ -295,15 +298,15 @@ class Filler:
         if not flow:
             return ""
         first = self.initial.get(n) or next(iter(flow["states"]))
-        ways = self._ways(n, first)
+        ways = {s: w for s, w in self._ways(n, first).items() if s not in self.shunned.get(n, ())}
         good = [s for s in ways if not NEGATIVE.search(s)] or [first]
         bad = sorted((s for s in ways if NEGATIVE.search(s) and s != first), key=lambda s: "cancel" not in s)
         turn = k // 6
         odd = lambda states: states[0 if turn % 2 == 0 else 1 + turn // 2 % (len(states) - 1) if len(states) > 1 else 0]  # noqa: E731
         if "cancel" in n and parent and not re.search("cancel", parent.goal):
             return next((s for s in bad if "refus" in s or "reject" in s), first)
-        asked = [v for m, c in self.needed.get(n, []) for w in c["where"] if w["field"] == "sys_state" for v in (w["value"] if isinstance(w.get("value"), list) else [w.get("value")])]
-        asked += [v for e in self.entities.values() for s in e["fields"].values() if s["type"] == "reference" and s["to"] == n for w in s["choices"] if w["field"] == "sys_state"
+        asked = [v for m, c in self.needed.get(n, []) for w in c["where"] if w.get("field") == "sys_state" for v in (w["value"] if isinstance(w.get("value"), list) else [w.get("value")])]
+        asked += [v for e in self.entities.values() for s in e["fields"].values() if s["type"] == "reference" and s["to"] == n for w in s["choices"] if w.get("field") == "sys_state"
                   for v in (w["value"] if isinstance(w.get("value"), list) else [w.get("value")])]
         wanted = next((s for s in asked if s in ways), None) or next((s for s in good if ACTIVE.search(s) and not re.match("open", s)), None)
         unusual = k % 6 == 5
@@ -337,12 +340,15 @@ class Filler:
         way = self._ways(n, row.state).get(row.goal, [])
         for t in way:
             self._pause()
+            self._inspected(row, t)
             step, spec = flow["transitions"][t], self.entities[n].get("steps", {}).get(t) or {}
             comment = self._remark(n, t, row.k)
             body: dict[str, Any] = {"comment": comment if step["comment"] or step["approvals"] else ""}
             if wanted := [f for f in {*spec.get("fields", []), *spec.get("required", [])} if row.values.get(f) in (None, "")]:
                 got = self._write(row.entity, row, wanted)
                 body["values"] = {f: v for f, v in got.items() if f in wanted}
+                # A step asks only for ticks that mean yes: "same as on the document".
+                body["values"] |= {f: True for f in wanted if self.entities[n]["fields"][f]["type"] == "boolean"}
             status, got = 0, {}
             for c in self.staff[1:] + self.staff[:1] if DECIDED.search(t) else self.staff:
                 status, got = self._act(c, row, t, body)
@@ -359,6 +365,19 @@ class Filler:
                 self.stuck.setdefault(f"{n}: {t}", _told(got))
                 return
             self.steps[n] += 1
+
+    def _inspected(self, row: Row, t: str) -> None:
+        """What a step asks for about this record and one of its lines: the inspection of the vehicle that is there now."""
+        for line in list(self.kids.get((row.entity, row.id), [])):
+            for c in self.entities[line.entity].get("checks", []):
+                up = self.values.parent(line.entity)
+                mine = [f for f, x in c["match"].items() if x == up]
+                if c.get("above") != row.entity or t not in c.get("above_steps", []) or not c.get("only_steps") or not mine or len(c["match"]) != 2:
+                    continue
+                other = next(f for f in c["match"] if f not in mine)
+                about = self.by_id.get((self.entities[c["table"]]["fields"][other]["to"], line.values.get(c["match"][other])))
+                if about and not any(r.values.get(mine[0]) == row.id and r.values.get(other) == about.id for r in self.rows[c["table"]]):
+                    self.create(c["table"], row.k, None, row.start, None, {mine[0]: row, other: about})
 
     def _act(self, c: Client, row: Row, action: str, body: dict[str, Any]) -> tuple[int, Any]:
         status, got = c.ask("POST", f"records/{row.entity}/{row.id}/actions/{action}", {"version": row.version, "to": "", **body})
@@ -570,6 +589,9 @@ class Filler:
                 offered = {o["id"] for o in got} if status == 200 and isinstance(got, list) else set()
                 if found := self._choose(n, f, s, refs, parent, k, variant, values, offered, person, self._taken(n, f, s, up, parent, refs)):
                     refs[f], values[f] = found, found.id
+            for m, c in self.needed.get(n, []):  # what a later step asks of this record itself
+                if m == n and c["match"] == {"id": "id"}:
+                    values |= {w["field"]: True for w in c["where"] if w.get("value") is True and w.get("field") in e["fields"] and e["fields"][w["field"]]["write_roles"] != []}
             if variant == TRIES - 1:
                 values = {f: v for f, v in values.items() if e["fields"][f]["required"]}
             status, got = self.staff[0].ask("POST", f"records/{n}", {"values": values})

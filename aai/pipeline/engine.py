@@ -364,6 +364,7 @@ class PipelineEngine(FullAuto, Generation):
                  connections: ConnectionStore, audit: Any, max_fix_cycles: int = 5) -> None:
         self.db, self.orch, self.approvals, self.connections, self.audit = db, orchestrator, approvals, connections, audit
         self.max_fix_cycles = max_fix_cycles
+        self._safe_seen: dict[int, tuple[int, str]] = {}  # delivery -> the version of the blueprint whose safety checks were looked at, and the hour
         self._documents_seen: dict[int, int] = {}  # delivery -> the newest task when its documents were checked
         self.browser_checks = True
         self.evidence_gate: Any = None  # tests replace the gate; production uses aai.quality.evidence.run_gate
@@ -636,6 +637,7 @@ class PipelineEngine(FullAuto, Generation):
         self._old_limits()
         self._documents_back()
         self._blamed_on_code()
+        self._safer_again()
         for r in self.db.query("SELECT DISTINCT p.id FROM pipelines p WHERE p.status IN ('running','waiting')"
                                " OR (p.status='needs_attention' AND EXISTS (SELECT 1 FROM pipeline_stages s"
                                " JOIN tasks t ON s.task_id=t.id WHERE s.pipeline_id=p.id AND s.key IN ('test_design','ui_ux','development')"

@@ -795,6 +795,9 @@ def complete(bp: dict[str, Any], text: str, lists: set[str] | None = None, state
     d = Design(bp, text, lists)
     for pattern in STATED if stated else PATTERNS:
         pattern(d)
+    if stated:
+        from . import safety_checks
+        safety_checks.add(d)
     for part in ("entities", "fields", "screens", "settings", "workflows", "business_rules", "reports", "alerts", "notifications", "dashboards", "manual"):
         if not d.bp[part]:
             del d.bp[part]

@@ -25,6 +25,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<Database>();
     db.Migrate();
+    Records.Adopt(db);
     Rights.Load(db);
     if (args.Contains("tick"))
     {

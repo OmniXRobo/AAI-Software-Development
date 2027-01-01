@@ -29,6 +29,9 @@
       "properties": {
         "path": {"$ref": "#/$defs/path"}, "of": {"$ref": "#/$defs/name"}, "all": {"$ref": "#/$defs/conditions"}, "none": {"type": "boolean"},
         "now": {"type": "object", "additionalProperties": false, "properties": {"add": {"type": "integer", "minimum": -5256000, "maximum": 5256000}, "setting": {"$ref": "#/$defs/name"}, "before": {"type": "boolean"}}},
+        "plus": {"type": "object", "additionalProperties": false, "properties": {"add": {"type": "integer", "minimum": 0, "maximum": 5256000}, "setting": {"$ref": "#/$defs/name"}, "path": {"$ref": "#/$defs/path"},
+                 "unit": {"enum": ["minutes", "days", "months"]}, "before": {"type": "boolean"}}},
+        "setting": {"$ref": "#/$defs/name"},
         "field": {"$ref": "#/$defs/path"}, "op": {"enum": ["=", "!=", "<", "<=", ">", ">=", "in", "is_empty", "is_not_empty"]},
         "value": {}, "user": {"enum": ["id", "username", "org"]}, "via": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,29}[.][a-z][a-z0-9_]{0,29}$"}
       }
@@ -157,11 +160,17 @@
                              "label": {"type": "string"}, "label_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}, "people": {"type": "array", "items": {"$ref": "#/$defs/people"}}, "text": {"type": "string"}, "text_ar": {"type": "string"}}}}}},
           "number_by": {"type": "object", "required": ["link", "format"], "additionalProperties": false, "properties": {"link": {"$ref": "#/$defs/name"}, "format": {"$ref": "#/$defs/name"}}},
           "steps": {"type": "object", "additionalProperties": {"$ref": "#/$defs/step"}},
-          "checks": {"type": "array", "maxItems": 30, "items": {"$ref": "#/$defs/check"}},
+          "hours": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["key", "resource", "from", "to", "setting", "message"], "additionalProperties": false, "properties": {
+            "key": {"$ref": "#/$defs/name"}, "resource": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"},
+            "real_from": {"$ref": "#/$defs/name"}, "real_to": {"$ref": "#/$defs/name"}, "less": {"$ref": "#/$defs/name"},
+            "minutes": {"type": "integer", "minimum": 1, "maximum": 527040}, "days": {"type": "integer", "minimum": 1, "maximum": 366}, "setting": {"$ref": "#/$defs/name"},
+            "free_states": {"$ref": "#/$defs/names"}, "steps": {"$ref": "#/$defs/names"}, "message": {"$ref": "#/$defs/text"}, "message_ar": {"$ref": "#/$defs/text"}}}},
+          "checks": {"type": "array", "maxItems": 60, "items": {"$ref": "#/$defs/check"}},
           "moves": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/move"}},
           "limits": {"type": "object", "additionalProperties": {
             "type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$"}}},
-          "workflow": {"$ref": "#/$defs/key"}, "locked_states": {"$ref": "#/$defs/names"}, "attachments": {"type": "boolean"}, "attachment_roles": {"$ref": "#/$defs/names"},
+          "workflow": {"$ref": "#/$defs/key"}, "locked_states": {"$ref": "#/$defs/names"},
+          "replaced_in": {"type": "object", "required": ["states", "roles"], "additionalProperties": false, "properties": {"states": {"$ref": "#/$defs/names"}, "roles": {"$ref": "#/$defs/names"}}}, "attachments": {"type": "boolean"}, "attachment_roles": {"$ref": "#/$defs/names"},
           "reversal": {"type": "object", "required": ["states", "roles", "negate"], "additionalProperties": false,
                        "properties": {"states": {"$ref": "#/$defs/names"}, "roles": {"$ref": "#/$defs/names"}, "negate": {"$ref": "#/$defs/names"}}}
         }

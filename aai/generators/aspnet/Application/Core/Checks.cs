@@ -27,6 +27,16 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
                 foreach (var line in db.Rows($"SELECT id FROM {name} WHERE {c.Link} = ? ORDER BY id", id)) One(name, (long)line["id"]!, c);
             }
         }
+        foreach (var (name, e) in Definition.All.Entities)
+        {
+            foreach (var h in e.Hours ?? [])
+            {
+                // What really happened is always written down; only a new plan can be refused.
+                if (action == "update" ? !new[] { h.Resource, h.PeriodOf, h.From, h.To }.Any(n => !Equals(before.GetValueOrDefault(n), after.GetValueOrDefault(n))) : action != "create" && !h.Steps.Contains(action)) continue;
+                if (name == entity) Worked(name, id, h);
+                else if (h.PeriodOf != "" && e.Fields[h.PeriodOf].To == entity) foreach (var line in db.Rows($"SELECT id FROM {name} WHERE {h.PeriodOf} = ? ORDER BY id", id)) Worked(name, (long)line["id"]!, h);
+            }
+        }
         var said = _failed.Distinct().ToList();
         if (said.Count > 0) throw new ApiError(422, "check", string.Join("\n", said.Select(x => x.Text)), null, said.Select(x => x.Text)) { Arabic = string.Join("\n", said.Select(x => x.Arabic)) };
     }
@@ -49,7 +59,7 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
     {
         var row = db.Row($"SELECT * FROM {entity} WHERE id = ?", id)!;
         var there = Definition.Of(c.Table);
-        if (c.When is { Count: > 0 } when && db.Count(new Sql($"FROM {entity} WHERE id = ? AND ", id).Add(access.Where(entity, when))) == 0) return;
+        if (c.When is { Count: > 0 } when && db.Count(new Sql($"FROM {entity} WHERE id = ? AND ", id).Add(access.Where(entity, when, path => Reach(entity, row, path)))) == 0) return;
         if (c.UnlessNone is { Count: > 0 } some)  // nothing is said about this one at all, so nothing is limited
         {
             var said = new Sql($"FROM {c.Table} WHERE 1 = 1");
@@ -74,6 +84,45 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
         var count = db.Count(new Sql($"FROM {c.Table} WHERE ").Add(fits));
         if (count >= c.AtLeast && (c.AtMost is null || count <= c.AtMost)) return;
         _failed.Add((Said(entity, row, c.Message), Said(entity, row, c.MessageAr, "", true)));
+    }
+
+    /// <summary>The work of a resource together with this record: never more than the setting, in whatever period that touches this record.</summary>
+    private void Worked(string entity, long id, Hours h)
+    {
+        var row = db.Row($"SELECT * FROM {entity} WHERE id = ?", id)!;
+        if (row[h.Resource] is not long resource) return;
+        // Two people who plan the same person at the same moment wait for each other here.
+        db.Rows($"SELECT id FROM {db.Locked(Definition.Of(entity).Fields[h.Resource].To)} WHERE id = ?{db.Lock}", resource);
+        var (owner, join, part) = h.PeriodOf == "" ? (entity, "", "u") : (Definition.Of(entity).Fields[h.PeriodOf].To, $" JOIN {Definition.Of(entity).Fields[h.PeriodOf].To} p ON p.id = u.{h.PeriodOf}", "p");
+        // What really happened counts as soon as it is known; until then the plan.
+        string Time(string real, string planned) => real == "" ? $"{part}.{planned}" : $"COALESCE({part}.{real}, {part}.{planned})";
+        var (from, to) = (Time(h.RealFrom, h.From), Time(h.RealTo, h.To));
+        var q = new Sql($"SELECT u.id, {from} AS starts, {to} AS ends, {(h.Less == "" ? "0" : $"{part}.{h.Less}")} AS less FROM {entity} u{join} WHERE u.{h.Resource} = ? AND {from} IS NOT NULL AND {to} IS NOT NULL", resource);
+        if (h.FreeStates.Count > 0) q.Add($" AND ({part}.sys_state IS NULL OR NOT (").Add(Access.In($"{part}.sys_state", [.. h.FreeStates])).Add("))");
+        if (db.Rows(new Sql($"SELECT y.* FROM (").Add(q).Add(") y WHERE y.id = ?", id)).FirstOrDefault() is not { } mine) return;
+        var (start, end) = (Definition.Moment(mine["starts"]), Definition.Moment(mine["ends"]));
+        var reach = h.Days > 0 ? (h.Days + 1) * 1440 : h.Minutes;
+        q.Add($" AND {from} < ? AND {to} > ?", Definition.Moved(mine["ends"], reach), Definition.Moved(mine["starts"], -reach));
+        var all = db.Rows(q).Select(r => (From: Definition.Moment(r["starts"]), To: Definition.Moment(r["ends"]), Less: Convert.ToInt32(r["less"] ?? 0),
+            Day: DateOnly.ParseExact(Definition.Clock(r["starts"])[..10], "yyyy-MM-dd"))).ToList();
+        double most;
+        if (h.Days > 0)
+        {
+            var day = DateOnly.ParseExact(Definition.Clock(mine["starts"])[..10], "yyyy-MM-dd");
+            most = Enumerable.Range(0, h.Days).Max(i => all.Where(u => u.Day <= day.AddDays(i) && u.Day > day.AddDays(i - h.Days)).Sum(u => Math.Max(0, (u.To - u.From).TotalMinutes - u.Less)));
+        }
+        else
+        {
+            // The largest sum is always in a period that ends with some work or begins with some work.
+            var span = TimeSpan.FromMinutes(h.Minutes);
+            most = all.SelectMany(u => new[] { u.To, u.From + span }).Where(x => x > start && x - span < end)
+                .Select(x => all.Sum(u => Math.Max(0, ((u.To < x ? u.To : x) - (u.From > x - span ? u.From : x - span)).TotalMinutes))).DefaultIfEmpty(0).Max();
+        }
+        var limit = Preferences.Of(db, h.Setting, 0);
+        if (most <= limit) return;
+        static string Long(double minutes) => $"{(int)minutes / 60}:{(int)minutes % 60:00}";
+        string Filled(string text) => text.Replace("{worked}", Long(most)).Replace("{limit}", Long(limit));
+        _failed.Add((Said(entity, row, Filled(h.Message)), Said(entity, row, Filled(h.MessageAr), "", true)));
     }
 
     /// <summary>A text with the values of the record in its places, such as {vehicle.code}.</summary>

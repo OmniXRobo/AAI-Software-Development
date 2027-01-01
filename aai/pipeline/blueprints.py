@@ -16,7 +16,7 @@ from ..engineering import blueprint, form_review, workflow
 from ..generators import BACKENDS, FRONT_OWN, definition
 from ..generators.stacks import STACKS, STANDARD, problems as stack_problems
 from ..ui_kit import design
-from . import criteria
+from . import criteria, safety_checks
 from .artifacts import ARTIFACTS
 
 KEY = blueprint.KEY
@@ -191,7 +191,7 @@ def versions(knowledge: Any, pid: int) -> list[dict[str, Any]]:
     return [] if rows and untouched(knowledge.models.get(rows[0]["id"])["body"]) else rows
 
 
-def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]:
+def compose(knowledge: Any, ws: Path, project: dict[str, Any], stack: str = "") -> dict[str, Any]:
     """A new draft: ``body``, ``taken`` (versions of the parts that were taken over), ``left_out`` and ``problems``."""
     pid = project["id"]
     last = next(iter(versions(knowledge, pid)), None)
@@ -214,6 +214,10 @@ def compose(knowledge: Any, ws: Path, project: dict[str, Any]) -> dict[str, Any]
         bp["design"] = look
     _complete(bp)
     left_out = fit(bp)
+    if (stack or bp["stack"].get("framework", STANDARD["framework"])) == "aspnet":  # the other back ends have no checks between tables
+        bp, added = safety_checks.complete(bp)
+        for key, n, text in added:
+            _assume(bp, key, f"{text}."[:4000], [n])
     refused = any(a["id"] == "AS-FORMS" and a.get("status") == "rejected" for a in bp.get("assumptions", []))
     if not refused and not blueprint.problems(bp) and (arranged := form_review.sensible(bp)):
         _assume(bp, "AS-FORMS", f"AAI arranged the forms of {', '.join(blueprint.words(n) for n in arranged)} itself: sections, controls and examples. Only what people see, not the data.", arranged, "low")

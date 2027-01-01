@@ -58,6 +58,7 @@ public sealed class Access(Database db, Person person)
             return new Sql($"{c.Field[..dot]} IN (SELECT id FROM {to} WHERE ").Add(Where(to, c with { Field = c.Field[(dot + 1)..] })).Add(")");
         }
         if (c.Now is { } now) return Where(c.Field, c.Op, Moment(Definition.Of(entity).Fields[c.Field], now));
+        if (c.Setting is { } setting) return Where(c.Field, c.Op, (long)Preferences.Of(db, setting, 0));
         if (c.Path is not null) return Where(c.Field, c.Op, Fitting(Definition.Of(entity).Fields.GetValueOrDefault(c.Field), c.Bound));
         return Where(c);
     }
@@ -65,7 +66,7 @@ public sealed class Access(Database db, Person person)
     /// <summary>All conditions together, with the values of the record that is checked in the places of their paths.</summary>
     public Sql Where(string entity, IEnumerable<Condition> conditions, Func<string, (Field?, object?)>? reach = null)
     {
-        Condition Filled(Condition c) => reach is null ? c : c with { Bound = c.Path is { } p ? reach(p) : default, All = c.All?.Select(Filled).ToList() };
+        Condition Filled(Condition c) => reach is null ? c : c with { Bound = c.Path is { } p ? Shifted(reach(p), c.Plus, reach) : default, All = c.All?.Select(Filled).ToList() };
         var all = new Sql("(1 = 1");
         foreach (var c in conditions) all.Add(" AND ").Add(Where(entity, Filled(c)));
         return all.Add(")");
@@ -78,6 +79,21 @@ public sealed class Access(Database db, Person person)
         return f.Type == "date"
             ? DateOnly.ParseExact(At is null ? Definition.Today() : Definition.Clock(At)[..10], "yyyy-MM-dd").AddDays(add).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
             : Definition.Moved(At ?? Definition.Now(), add);
+    }
+
+    /// <summary>A date or a time, moved as the blueprint says. A number that is not filled in moves nothing.</summary>
+    private (Field?, object?) Shifted((Field? Field, object? Value) given, Shift? by, Func<string, (Field?, object?)> reach)
+    {
+        if (by is null || given.Value is null) return given;
+        var n = (by.Before ? -1 : 1) * (by.Add + Preferences.Of(db, by.Setting, 0) + (by.Path is { } p && reach(p).Item2 is { } more ? Convert.ToInt32(more) : 0));
+        if (given.Field?.Type == "date")
+        {
+            var day = DateOnly.ParseExact(given.Value.ToString()![..10], "yyyy-MM-dd");
+            return (given.Field, (by.Unit == "months" ? day.AddMonths(n) : day.AddDays(by.Unit == "days" ? n : n / 1440)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (by.Unit != "months") return (given.Field, Definition.Moved(given.Value, by.Unit == "days" ? n * 1440 : n));
+        var at = Definition.Moment(given.Value);
+        return (given.Field, Definition.Moved(given.Value, (int)(at.AddMonths(n) - at).TotalMinutes));
     }
 
     /// <summary>A time as the other table keeps it: the day in the time zone of the application, or the time itself.</summary>

@@ -30,6 +30,7 @@ COMPONENTS = [
     {"type": "bugfix", "description": "Test deployment of ASP.NET Core applications on this Windows PC; a failed one is tried once more after an upgrade"},
     {"type": "feature", "description": "Generated applications: a trial person with every role on the test server, a hint for the administrator, one line for a long menu across the top"},
     {"type": "feature", "description": "Export and import: a complete project as one ZIP file, to go on with it on another computer that has AAI"},
+    {"type": "feature", "description": "Generated ASP.NET Core applications: safety checks of hours, rest, licences, training, defects, equipment, closures and inspections; existing applications get them once"},
     {"type": "feature", "description": "Demo Data Agent: fills the application on the test server with lists, master data and transactions that fit together"},
     {"type": "bugfix", "description": "User manual and support runbook of generated applications are written by AAI from the application, without a model"},
     {"type": "bugfix", "description": "npm works also when the settings of the account name a wrong cache folder; agents cannot change these settings"},
