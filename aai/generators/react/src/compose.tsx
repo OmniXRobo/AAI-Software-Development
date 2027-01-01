@@ -250,11 +250,11 @@ function Composer({ entity, page, kinds, start, record, begun: filledIn }: { ent
       <aside className="review">
         <section className="card stack">
           <header><h2>{text.say('review')}</h2>{trying && <span className="chip">{text.say('checking')}</span>}{!trying && trial && !trial.problems.length && <span className="chip good"><Icon name="check" />{text.say('no_problems')}</span>}</header>
-          <Summary entity={e} kinds={kinds} node={node} totals={{ ...counted, ...(trial?.record?.values ?? {}) }} />
           <div role="status" className="stack">
             {!whole && <div className="banner"><Icon name="info" /><div>{text.say('still_missing', { n: Object.values(holes).reduce((a, b) => a + b.length, 0) })}</div></div>}
             {said.length > 0 && <div className="banner bad"><Icon name="warn" /><div><p><b>{text.say('problems', { n: said.length })}</b></p><ul className="plain">{said.map((p, i) => <li key={i}><Said problem={p} place={placed(meta, text, p.place)} entity={p.place ? p.place.split('.').at(-2)! : entity} /></li>)}</ul></div></div>}
           </div>
+          <div className="all" tabIndex={0} role="group" aria-label={text.say('review')}><Summary entity={e} kinds={kinds} node={node} totals={{ ...counted, ...(trial?.record?.values ?? {}) }} /></div>
           {work.error && !work.error.problems.length && <Failure error={work.error} />}
           <footer className="row end">
             <button type="button" className="btn" disabled={work.busy} onClick={() => save('')}><Icon name="save" />{text.say('save_draft')}</button>
