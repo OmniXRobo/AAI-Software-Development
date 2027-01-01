@@ -68,7 +68,7 @@ def test_out_of_one_computer_and_into_another(app, page, browser, second, tmp_pa
         p.wait_for_selector(BY("tf-done"))
         assert p.locator(BY("tf-numbers")).count() == 1  # project 1 was in use there
         p.click(BY("tf-open"))
-        p.wait_for_selector("text=Arrived")
+        p.locator(BY("project-summary"), has_text="Arrived").wait_for()  # the name is also in lists that are not visible
     finally:
         context.close()
     new = there.db.one("SELECT id FROM projects WHERE name='Arrived'")["id"]
