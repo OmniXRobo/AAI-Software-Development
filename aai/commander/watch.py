@@ -3,6 +3,7 @@ corrected and tested again, and tells the person what really happened. It never 
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from ..orchestrator.engine import OrchestratorError
@@ -21,6 +22,7 @@ class Watch:
     def __init__(self, f: Any, orders: Orders) -> None:
         self.f, self.db, self.orders, self.store, self.releases, self.status = f, f.db, orders, orders.store, orders.releases, orders.status
         self.library: Any = None
+        self.patience = 15.0  # seconds
 
     def order(self, o: dict[str, Any]) -> list[str]:
         """One look at a working order. Returns what is new for the person."""
@@ -218,15 +220,22 @@ class Watch:
             d["pipeline"] = None
             return False
         self._technology(p, o)
-        done_now = []
+        done_now, again = [], []
         for _, en, ar, keys, _k in PHASES:
             states = [s["status"] for s in p["stages"] if s["key"] in keys]
             done = bool(states) and all(s in ("succeeded", "skipped") for s in states)
-            if done and not seen.get(en):
-                done_now.append(ar if lang == "ar" else en)
+            title = ar if lang == "ar" else en
+            if done and not seen.get(en) and not seen.get("told:" + en):  # every phase is announced once, not after each correction
+                done_now.append(title)
+                seen["told:" + en] = True
+            if seen.get(en) and not done and not seen.get("again:" + en):
+                again.append(title)
+                seen["again:" + en] = True
             seen[en] = done
         if done_now and "first" in seen and p["status"] != "completed":
             said.append(" ".join(say(lang, "phase_done", phase=x) for x in done_now))
+        if again:
+            said.append(say(lang, "phase_again", phase=", ".join(again)))
         seen["first"] = True
         for s in p["stages"]:
             mark = f"{s['status']}:{s['approval_id'] or ''}:{p['cycle']}"
@@ -234,6 +243,12 @@ class Watch:
             if s["status"] in ("waiting", "failed", "blocked"):
                 if old == mark:
                     continue
+                if s["status"] != "waiting":  # the delivery corrects many failures by itself: only one that stays is told
+                    first = seen.get("f:" + s["key"]) or [mark, time.time()]
+                    fresh = "f:" + s["key"] not in seen or first[0] != mark
+                    seen["f:" + s["key"]] = [mark, time.time()] if fresh else first
+                    if fresh or time.time() - first[1] < self.patience:
+                        continue
                 seen["s:" + s["key"]] = mark
                 if s["status"] == "waiting":
                     w = [x for x in self.status.waiting(o["project_id"], p) if x["id"] == s["approval_id"] or x["stage"] == s["key"]]

@@ -71,8 +71,8 @@ class Status:
         for key, en, ar, keys, kinds in PHASES:
             steps = [{"kind": "stage", "key": k, "title": stages[k]["title"], "status": stages[k]["status"], "message": redact_text(str(stages[k]["message"] or ""))[:600],
                       "started_at": stages[k]["started_at"], "finished_at": stages[k]["finished_at"], "task_id": stages[k]["task_id"]} for k in keys if k in stages]
-            own = [t for t in tasks if (t["agent_id"] in FIXERS) == (key == "fixing") and (key == "fixing" or t["stage"] in kinds)
-                   and not any(s["task_id"] == t["id"] for s in stages.values())]
+            own = [t for t in tasks if (t["agent_id"] in FIXERS or bool(t["fixes"])) == (key == "fixing") and (key == "fixing" or t["stage"] in kinds)
+                   and (key == "fixing" or not any(s["task_id"] == t["id"] for s in stages.values()))]
             steps += [{"kind": "task", "key": f"task-{t['id']}", "title": t["title"], "status": t["status"], "message": redact_text(str(t["error"] or ""))[:600],
                        "started_at": t["started_at"], "finished_at": t["finished_at"], "task_id": t["id"], "agent": self.name(t["agent_id"])} for t in own]
             states = [s["status"] for s in steps]
@@ -137,7 +137,7 @@ class Status:
         """Panel D and B of the screen in one answer."""
         project = self.f.orchestrator.project(pid)
         p = self.pipeline(pid)
-        tasks = self.db.query("SELECT id, project_id, title, agent_id, stage, status, error, attempts, started_at, finished_at, created_at, model_used FROM tasks WHERE project_id=? ORDER BY id", (pid,))
+        tasks = self.db.query("SELECT id, project_id, title, agent_id, stage, status, error, attempts, started_at, finished_at, created_at, model_used, instructions LIKE '%FAILURES TO FIX FROM LATER STAGES%' AS fixes FROM tasks WHERE project_id=? ORDER BY id", (pid,))
         counts = {"completed": sum(t["status"] == "succeeded" for t in tasks), "pending": sum(t["status"] in OPEN for t in tasks), "failed": sum(t["status"] in ("failed", "rejected") for t in tasks),
                   "blocked": sum(t["status"] == "blocked" for t in tasks), "cancelled": sum(t["status"] == "cancelled" for t in tasks)}
         phases = self.phases(pid, p, tasks)

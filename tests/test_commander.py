@@ -51,6 +51,7 @@ def talk(factory, fake_server):
 class Talk:
     def __init__(self, factory, agents, who="boss", mode="assisted"):
         self.f, self.c, self.agents, self.who = factory, factory.commander, agents, who
+        self.c.watch.patience = 0
         self.cid = self.c.start_talk(self.user, mode=mode)["id"]
 
     @property

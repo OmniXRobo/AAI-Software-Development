@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PW = "Str0ng!Passw0rd#1"
-PAGES = ["dashboard", "command", "scorecard", "pipeline", "workflow", "approvals", "projects", "applications", "graph",
+PAGES = ["commander", "library", "commander-services", "dashboard", "command", "scorecard", "pipeline", "workflow", "approvals", "projects", "applications", "graph",
          "requirements", "blueprint", "reverse", "modernization", "rules", "datamodel", "flows", "matrix", "masterdata", "architecture", "uiux", "workspace",
          "technology", "database", "integration", "share", "sourcecontrol", "transfer", "tfs", "cicd", "deployments", "testing", "security",
          "performance", "defects", "reports", "maps", "standup", "blockers", "identities", "notifications", "agents",
@@ -148,6 +148,22 @@ def seed(f) -> dict[str, int]:
             "prompt_tokens": 2000 + i, "completion_tokens": 300, "latency_ms": 9000 + i * 50})(), None)
     from aai.generators import references
     f.models.save(ids[0], "blueprint", "application", "HR Management", references.REFERENCES["hrms"](), by="omar")
+    # A conversation with AAI Commander about the first project: instructions, a change, a question and messages to agents
+    from aai.commander import brief
+    talk = f.commander.store.new_talk("admin", project_id=ids[0], title="Bus Trip Booking")
+    say = f.commander.store.say
+    say(talk["id"], "user", PROMPT, via="voice")
+    say(talk["id"], "commander", "Yes, I understand. I will analyse your requirements, prepare the project instructions and coordinate the relevant development, design, testing and deployment agents.", data={"brief": True})
+    old = brief.with_standards(brief.sort_text("Create a bus trip booking application. A seat costs AED 25.50. Use a blue design. Employees book seats and managers approve trips."))
+    new, changes = brief.apply_changes(old, [{"op": "add", "section": "branding", "text": "Use a blue and white theme."}])
+    f.commander.store.save_brief(old, conversation_id=talk["id"], project_id=ids[0], changes=[], reason="First instructions", by="admin", status="approved")
+    f.commander.store.save_brief(new, conversation_id=talk["id"], project_id=ids[0], changes=changes, reason="Use a blue and white theme.", by="admin", status="approved")
+    f.commander.store.new_order(conversation_id=talk["id"], message_id=None, project_id=ids[0], username="admin", title="Deploy", language="en", status="waiting_confirmation",
+                                steps=[{"action": "deploy", "status": "pending", "args": {}}])
+    say(talk["id"], "user", "لا تنشر المشروع الآن. نفذ اختبارات الأمان أولاً.", language="ar")
+    say(talk["id"], "commander", "**Please confirm.** I will do this:", data={"card": True, "danger": True, "order": 1, "steps": ["Deploy the latest version to the test server"]})
+    f.commander.store.note(ids[0], "commander", "functional_testing", "assign", "Test the booking of a seat and report every defect.", task_id=3)
+    f.commander.store.note(ids[0], "functional_testing", "commander", "result", "14 tests passed.", task_id=3)
     return {"project": ids[0], "pipeline": pipe}
 
 
