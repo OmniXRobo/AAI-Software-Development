@@ -208,6 +208,25 @@ def test_the_running_application_saves_a_trip_with_its_legs_on_one_page(tmp_path
 
 
 @pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_a_library_inside_the_project_is_built_and_too_many_requests_are_refused(tmp_path, monkeypatch):
+    """The manuals and videos are in the folder of the project, as after an import on another computer."""
+    shelf = tmp_path / "backend/Application/help"
+    shelf.mkdir(parents=True)
+    (shelf / "book.pdf").write_bytes(b"%PDF-1.4 book")
+    (shelf / "library.json").write_text(json.dumps({"manuals": {"en": {"file": "book.pdf", "pages": {}}}, "videos": []}), encoding="utf-8")
+    monkeypatch.setenv("REQUESTS_PER_MINUTE", "60")
+    monkeypatch.setenv("REFUSALS_PER_MINUTE", "8")
+    with _aspnet(tmp_path, routes() | {"library": True}, "library-aspnet") as app:
+        assert list(tmp_path.glob("backend/out/help/library.json")) and list(tmp_path.glob("backend/out/help/book.pdf"))
+        w = conformance.World(app.base)
+        c = w.person("planner1", "A-SALES", "planner")
+        seen = [c.ask("GET", "meta")[0] for _ in range(70)]
+        assert seen[0] == 200 and seen[-1] == 429 and set(seen) == {200, 429}
+        guesses = [conformance.httpx.post(app.base + "/api/login", json={"username": "nobody", "password": str(n)}, trust_env=False) for n in range(12)]
+        assert guesses[0].status_code == 401 and guesses[-1].status_code == 429 and guesses[-1].headers["retry-after"] == "60"
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
 def test_the_assistant_prepares_a_trip_with_several_legs_and_submits_it_only_when_told(tmp_path):
     with _aspnet(tmp_path, routes(), "falcon-aspnet") as app:
         w = conformance.World(app.base)
