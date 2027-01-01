@@ -9,6 +9,7 @@ import time
 import pytest
 
 from aai.commander import library
+from aai.voice.online import SECRET
 from commander_app import PASSED, PW, Live
 from conftest import act
 from test_ui_browser import BY, browser, browser_or_skip, sync_api, ui  # noqa: F401 - the fixture
@@ -237,8 +238,10 @@ def test_f1_opens_the_manual_and_f2_the_videos(live, browser, monkeypatch, tmp_p
 
 def test_the_services_page_tests_and_saves(live, browser):  # noqa: F811
     x = live()
+    x.f.secrets.delete(SECRET)  # the store of Windows belongs to the computer: another test may have left a key there
     pg = enter(browser, x)
     pg.evaluate("location.hash = '#/commander-services'")
+    expect(pg.locator(BY("cs-key-state"))).to_contain_text("No key is stored")
     pg.click(BY("cs-test-llm"))
     expect(pg.locator(BY("cs-llm-result"))).to_contain_text("m1")
     pg.check(BY("cs-online"))

@@ -36,6 +36,7 @@ def test_the_page_is_public_but_closed(people):  # noqa: F811
 
 def inside(pg, frame="ds-frame"):
     pg.wait_for_selector(f"{BY(frame)}[data-ready]")
+    pg.wait_for_timeout(800)  # Chrome drops clicks into a frame of another origin that appeared or moved about half a second ago
     return pg.frame_locator(BY(frame))
 
 
