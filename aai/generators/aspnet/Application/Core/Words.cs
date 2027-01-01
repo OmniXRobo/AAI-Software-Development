@@ -11,11 +11,20 @@ public sealed partial class Words
     {
         public string Raw { get; } = raw;
         public string Plain { get; } = plain;
+        /// <summary>two and ثلاثه as 2 and 3, for days, hours and spans. Names keep their words.</summary>
+        public string Digits { get; } = Counted.GetValueOrDefault(plain, plain);
         public bool Used { get; set; }
         public HashSet<string> Forms { get; } = FormsOf(plain);
     }
 
     public sealed record Clock(int At, int Minutes, bool Sure);
+
+    private static readonly Dictionary<string, string> Counted = new()
+    {
+        ["two"] = "2", ["three"] = "3", ["four"] = "4", ["five"] = "5", ["six"] = "6", ["seven"] = "7", ["eight"] = "8", ["nine"] = "9", ["ten"] = "10", ["eleven"] = "11", ["twelve"] = "12",
+        ["ثلاثه"] = "3", ["ثلاث"] = "3", ["اربعه"] = "4", ["اربع"] = "4", ["خمسه"] = "5", ["خمس"] = "5", ["سته"] = "6", ["ست"] = "6", ["سبعه"] = "7", ["سبع"] = "7", ["ثمانيه"] = "8", ["ثماني"] = "8", ["تسعه"] = "9", ["تسع"] = "9", ["عشره"] = "10", ["عشر"] = "10",
+        ["الواحده"] = "1", ["الثانيه"] = "2", ["الثالثه"] = "3", ["الرابعه"] = "4", ["الخامسه"] = "5", ["السادسه"] = "6", ["السابعه"] = "7", ["الثامنه"] = "8", ["التاسعه"] = "9", ["العاشره"] = "10",
+    };
 
     private static readonly string[] Weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
     private static readonly string[] WeekdaysAr = ["احد", "اثنين", "ثلاثاء", "اربعاء", "خميس", "جمعه", "سبت"];
@@ -149,7 +158,7 @@ public sealed partial class Words
     private static int Named(Word w, string[] english, string[] arabic) =>
         Array.FindIndex(english, n => w.Plain == n) is >= 0 and var e ? e : Array.FindIndex(arabic, n => w.Forms.Contains(n));
 
-    private int? Whole(int at) => at >= 0 && at < All.Count && !All[at].Used && int.TryParse(All[at].Plain, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+    private int? Whole(int at) => at >= 0 && at < All.Count && !All[at].Used && int.TryParse(All[at].Digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
 
     /// <summary>A day that the sentence names. Sure is false when it had to be chosen, such as the Monday that comes next.</summary>
     public (DateOnly Day, bool Sure)? Day(DateOnly today)
@@ -166,6 +175,7 @@ public sealed partial class Words
                 return Found(from, i + 2 - from, today.AddDays(2), true);
             }
             if (w.Plain is "tomorrow" or "غدا" or "غد" or "بكره" or "بكرا") return Found(i, 1, today.AddDays(1), true);
+            if (w.Plain == "بعد" && (Next(i, 1, "يومين") || Next(i, 1, "يومان"))) return Found(i, 2, today.AddDays(2), true);
             if (w.Plain is "in" or "بعد" && Whole(i + 1) is { } days and < 400 && i + 2 < All.Count && All[i + 2].Forms.Overlaps(["day", "يوم", "ايام"])) return Found(i, 3, today.AddDays(days), true);
             if (Named(w, Weekdays, WeekdaysAr) is >= 0 and var weekday) return Found(i, 1, today.AddDays((weekday - (int)today.DayOfWeek + 6) % 7 + 1), false);
             var month = Named(w, Months, MonthsAr);
@@ -203,7 +213,7 @@ public sealed partial class Words
             var unit = All[i + 1].Plain == "ساعه" ? 60 : All[i + 1].Forms.Overlaps(Minute) ? 1 : All[i + 1].Forms.Overlaps(Hour) && !All[i + 1].Plain.StartsWith("ال", StringComparison.Ordinal) ? 60 : 0;
             if (unit == 0) continue;
             if (All[i].Plain is "an" or "one" && unit == 60) return (i, 2, 60);
-            if (decimal.TryParse(All[i].Plain, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n) && n is > 0 and < 5000) return (i, 2, (int)Math.Round(n * unit));
+            if (decimal.TryParse(All[i].Digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n) && n is > 0 and < 5000) return (i, 2, (int)Math.Round(n * unit));
         }
         return null;
     }
@@ -215,12 +225,12 @@ public sealed partial class Words
         for (var i = 0; i < All.Count; i++)
         {
             if (All[i].Used) continue;
-            var w = All[i].Plain;
+            var w = All[i].Digits;
             if (w is "noon" or "midday" || (w == "midnight")) found.Add(new(i, w == "midnight" ? 0 : 720, true));
             else if (Regex.Match(w, @"\A([01]?\d|2[0-3])([:.]([0-5]\d))?\z") is { Success: true } m)
             {
                 var (hour, minute) = (int.Parse(m.Groups[1].Value), m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0);
-                var half = Enumerable.Range(i + 1, 4).Where(k => k < All.Count).TakeWhile(k => k == i + 1 || !char.IsDigit(All[k].Plain[0]))
+                var half = Enumerable.Range(i + 1, 4).Where(k => k < All.Count).TakeWhile(k => k == i + 1 || !char.IsDigit(All[k].Digits[0]))
                     .FirstOrDefault(k => All[k].Forms.Overlaps(Morning) || All[k].Forms.Overlaps(Evening), -1);
                 var follows = i + 1 < All.Count ? All[i + 1].Plain : "";
                 var bare = !m.Groups[2].Success;

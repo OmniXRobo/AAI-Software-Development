@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, intention, query, Refusal } from './api'
 import { dependents, Input } from './inputs'
-import { Failure, Head, Icon, Link, Loaded, useLoaded, useWork } from './parts'
+import { Failure, Head, Icon, Labelled, Link, Loaded, useLoaded, useWork } from './parts'
 import { go, holdPage } from './route'
 import { localTime, useApp, type Text } from './text'
 import { recordTitle } from './grid'
@@ -322,7 +322,8 @@ function Lines({ kind, above, lines, place, wrong, at, onChange }: {
             {follows && <p className="follow"><Icon name="link" /><span><bdi>{Object.keys(kind.follow).map(n => l.labels[n]).filter(Boolean).join(' · ') || '–'}</bdi> <small>{text.say('follows', { n: `${name} ${i}` })}</small></span>
               <button type="button" className="btn plain small" onClick={() => confirm(text.say('unfollow_sure')) && set(i, { ...l, free: true })}>{text.say('unfollow')}</button></p>}
             <div className="fields">{kind.fields.filter(n => shownHere(e, n, l.values[n]) && !(follows && n in kind.follow)).map(n => (
-              <Input key={n} entity={kind.entity} name={n} value={l.values[n] ?? null} label={l.labels[n]} values={values} error={wrong(here, n)} onChange={(v, label) => set(i, changed(e, l, n, v, label))} />
+              e.fields[n]!.writable ? <Input key={n} entity={kind.entity} name={n} value={l.values[n] ?? null} label={l.labels[n]} values={values} error={wrong(here, n)} onChange={(v, label) => set(i, changed(e, l, n, v, label))} />
+                : <Labelled key={n} label={text.label(e.fields[n]!)}>{tie => <input {...tie} readOnly value={text.show(e.fields[n]!, worked(e, l.values, text)[n] ?? l.values[n] ?? null, l.labels[n])} />}</Labelled>
             ))}</div>
             {meta.map?.legs === kind.entity && <Distance line={l} onTake={(n, v) => set(i, changed(e, l, n, v))} />}
             {Object.entries(kind.facts ?? {}).map(([n, shown]) => (l.values[n] ? <Facts key={n} entity={e.fields[n]!.to} id={Number(l.values[n])} fields={shown} /> : null))}
@@ -373,7 +374,7 @@ export function Facts({ entity, id, fields }: { entity: string; id: number; fiel
   const e = meta.entities[entity]
   const r = useLoaded(() => api<Detail>('GET', `records/${entity}/${id}`), `${entity}/${id}`)
   if (!e || r.error || !r.data) return null
-  return <dl className="facts compact">{fields.filter(n => e.fields[n]).map(n => <div key={n}><dt>{text.label(e.fields[n]!)}</dt><dd dir="auto">{text.show(e.fields[n]!, r.data!.values[n] ?? null, r.data!.labels[n]) || '–'}</dd></div>)}</dl>
+  return <dl className="facts compact">{fields.filter(n => e.fields[n]).map(n => <div key={n}><dt>{text.label(e.fields[n]!)}</dt><dd><span dir="auto">{text.show(e.fields[n]!, r.data!.values[n] ?? null, r.data!.labels[n]) || '–'}</span></dd></div>)}</dl>
 }
 
 /** The whole record in a few lines, as it will be saved. */

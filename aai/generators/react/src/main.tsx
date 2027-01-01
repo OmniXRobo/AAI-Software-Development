@@ -157,7 +157,7 @@ function useParts(): Part[] {
       entries: m.entities.filter(n => meta.entities[n] && !meta.entities[n]!.screen.hidden).map(n => ({ path: `/e/${n}`, label: text.plural(meta.entities[n]!), icon: iconOf(n) })),
     })),
     // A single figure of the first page needs no page of its own in the menu.
-    { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
+    { key: '_reports', label: text.say('reports'), icon: 'report', entries: Object.entries(meta.reports).filter(([, r]) => !(r.dashboard && r.chart === 'figure')).filter(([k, r], i, list) => !list.some(([l, o], j) => l !== k && text.label(o) === text.label(r) && (o.dashboard ? !r.dashboard || j < i : !r.dashboard && j < i)) ).map(([k, r]) => ({ path: `/r/${k}`, label: text.label(r), icon: 'trend' })) },
     { key: '_admin', label: text.say('administration'), icon: 'shield', entries: [...(meta.person.admin ? [{ path: '/people', label: text.say('people'), icon: 'users' }] : []), ...(meta.rights ? [{ path: '/roles', label: text.say('role_rights'), icon: 'shield' }] : []), ...(meta.settings ? [{ path: '/settings', label: text.say('settings'), icon: 'settings' }] : []), ...(meta.defects?.see ? [{ path: '/defects', label: text.say('defects'), icon: 'error' }] : []), ...(meta.assistant?.see ? [{ path: '/assistant/actions', label: text.say('assistant_actions'), icon: 'star' }] : []), ...(meta.person.admin ? [{ path: '/audit', label: text.say('audit_all'), icon: 'history' }] : [])] },
   ]
   return parts.filter(p => p.entries.length > 0)
