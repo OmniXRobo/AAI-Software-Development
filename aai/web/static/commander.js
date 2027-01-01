@@ -232,7 +232,7 @@
         h("summary", {}, h("span", { class: `cm-led${active ? " on" : ""}`, "aria-hidden": "true" }), h("span", { class: "cm-who" }, h("b", {}, S.lang === "ar" && window.LABEL_AR[a.agent] ? window.LABEL_AR[a.agent] : a.name), h("span", { class: "muted small", dir: "auto" }, active ? doing(a.doing) || a.task : a.task)), a.check === "unproven" ? h("span", { class: "pill" }, t("cm_unproven")) : a.check === "failed" ? pill("failed") : pill(a.status)),
         h("dl", { class: "cm-facts" }, [[t("cm_tasks"), h("a", { href: `#/workflow/${a.task_id}`, dir: "auto" }, `#${a.task_id} ${a.task}`)], [label("role"), label(a.role)], [t("cm_started"), a.started_at ? fmt(a.started_at) : "—"], [t("cm_last"), ago(a.last_activity)], [t("cm_attempt"), num(a.attempt)],
           [t("cm_deliveries"), `${num(a.completed)} ${t("cm_completed")}, ${num(a.failed)} ${t("cm_failed")}, ${num(a.open)} ${t("cm_pending")}`], a.blocker ? [t("cm_blocker"), h("span", { class: "error", dir: "auto" }, a.blocker)] : null, a.summary ? [t("cm_result"), h("span", { dir: "auto" }, a.summary)] : null,
-          a.message ? [t("cm_latest_message"), h("span", { dir: "auto" }, a.message.body)] : null].filter(Boolean).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+          a.message ? [t("cm_latest_message"), h("span", { dir: "auto" }, a.message.body.replace(/^#+ .*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 240))] : null].filter(Boolean).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
         h("a", { class: "btn small", href: `#/workflow/${a.task_id}` }, t("cm_open_task")));
     }
     const openOnes = new Set();

@@ -16,7 +16,7 @@ from ..security.rbac import can_access_project, can_approve_stage, has_permissio
 from ..storage.db import dumps, loads
 from . import brief as briefs
 from . import planner
-from .status import ACTIVE
+from .status import ACTIVE, PHASES
 from .store import CommanderError
 from .words import say, step_title, word, word_all
 
@@ -312,7 +312,8 @@ class Orders:
         pipe = self.f.pipelines.start(project_id=pid, request=text, created_by=user.username, title=name, options={k: v for k, v in (("design", design), ("technology", tech)) if v})
         o["data"]["pipeline"] = pipe
         p = self.f.pipelines.get(pipe)
-        first = next((s["title"] for s in p["stages"] if s["status"] in ("running", "waiting", "pending")), "")
+        stage = next((s for s in p["stages"] if s["status"] in ("running", "waiting", "pending")), {"title": "", "key": ""})
+        first = next((ar for _, _, ar, keys, _ in PHASES if stage["key"] in keys), stage["title"]) if o["language"] == "ar" else stage["title"]
         self.store.note(pid, "commander", "business_requirements", "assign", text, order_id=o["id"], task_id=next((s["task_id"] for s in p["stages"] if s["task_id"]), None))
         return say(o["language"], "created" if any(s["action"] == "create_project" for s in o["steps"]) else "started", name=name, first=first)
 

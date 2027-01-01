@@ -5,6 +5,10 @@
   "language": "en",
   "pages": {
    "login": 1,
+   "dashboard": 1,
+   "command": 1,
+   "reports": 1,
+   "scorecard": 1,
    "commander": 2,
    "voice": 4,
    "brief": 5,
@@ -75,7 +79,7 @@
  },
  {
   "file": "library/en/build-a-project.mp4",
-  "duration": 54,
+  "duration": 53,
   "kind": "video",
   "language": "en",
   "module": "commander",
@@ -93,7 +97,7 @@
  },
  {
   "file": "library/en/help-and-services.mp4",
-  "duration": 27,
+  "duration": 28,
   "kind": "video",
   "language": "en",
   "module": "library",
@@ -106,6 +110,10 @@
   "language": "ar",
   "pages": {
    "login": 1,
+   "dashboard": 1,
+   "command": 1,
+   "reports": 1,
+   "scorecard": 1,
    "commander": 2,
    "voice": 4,
    "brief": 5,
@@ -185,7 +193,7 @@
  },
  {
   "file": "library/ar/follow-and-change.mp4",
-  "duration": 75,
+  "duration": 76,
   "kind": "video",
   "language": "ar",
   "module": "pipeline",

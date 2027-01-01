@@ -2,7 +2,7 @@
 
 AAI turns your words into tested software. You describe what you want, AI agents do the work, and you decide at the points that matter. Everything on the screens is real: a test that did not run is never shown as passed.
 
-## Start {#login}
+## Start {#login dashboard command reports scorecard}
 
 1. Open AAI in your browser and sign in with the account that your administrator gave you.
 2. The menu is at the side. You see only the pages that your role allows.

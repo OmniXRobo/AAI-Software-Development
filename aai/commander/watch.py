@@ -15,7 +15,6 @@ from .status import BAD, OPEN, PHASES, TEST_STAGES, verdict
 from .words import say, word
 
 MAX_RETRIES, MAX_ROUNDS = 2, 3
-PHASE_OF = {k: (en, ar) for _, en, ar, keys, _ in PHASES for k in keys}
 
 
 class Watch:

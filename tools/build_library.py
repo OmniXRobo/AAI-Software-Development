@@ -94,6 +94,8 @@ def pictures(lang: str, work: Path, browser_path: str | None) -> Path:
     """The pages of the running program, with example data: small for videos, normal for the manual."""
     sys.path[:0] = [str(ROOT), str(ROOT / "tests"), str(ROOT / "tools")]
     import ui_check
+
+    from aai.commander import planner
     from commander_app import PASSED, PW, Live
     from conftest import act
     from playwright.sync_api import expect, sync_playwright
@@ -106,6 +108,12 @@ def pictures(lang: str, work: Path, browser_path: str | None) -> Path:
     x.voices.seconds = 0.3
     x.agents.say["Regression Testing Agent"] = PASSED[:]
     x.agents.say["Business Requirements Agent"] = [act("write_file", path=f"docs/notes/topic-{i}.md", content=f"# Topic {i}\n") for i in range(400)]
+    plan, rules = planner.plan, {}
+
+    def scripted(gateway, text, *, situation, names, **kw):  # the answer of a language model that understands the example
+        rules.update(planner.by_rules(text, situation, names))
+        return plan(gateway, text, situation=situation, names=names, **kw)
+    planner.plan, planner.ask_model = scripted, lambda *a, **k: dict(rules)
     with sync_playwright() as p:
         b = p.chromium.launch(**({"executable_path": browser_path} if browser_path else {}), args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={wav}"])
         ctx = b.new_context(viewport={"width": 1280, "height": 640}, device_scale_factor=1.5, locale="ar" if lang == "ar" else "en")
@@ -157,6 +165,7 @@ def pictures(lang: str, work: Path, browser_path: str | None) -> Path:
         pid = x.project("Gold Shop" if lang == "en" else "متجر الذهب")
         pg.click(BY("cm-new"))
         pg.reload()
+        pg.click("#sidebar-toggle")
         pg.click(BY("cm-new"))
         pg.select_option(BY("cm-project"), str(pid))
         send(TEST[lang])

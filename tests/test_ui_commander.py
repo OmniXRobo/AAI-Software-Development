@@ -2,6 +2,7 @@
 the project instructions, the agents at work, changes, answers aloud, Arabic, and the keys F1 and F2."""
 
 import json
+import os
 import re
 import time
 
@@ -37,7 +38,7 @@ def speaking(tmp_path):
     from test_voice_orchestrator import speechlike
     wav.write_bytes(speechlike(3))
     with sync_api.sync_playwright() as p:
-        b = p.chromium.launch(executable_path="/opt/pw-browsers/chromium" if __import__("os").path.exists("/opt/pw-browsers/chromium") else None,
+        b = p.chromium.launch(executable_path=os.environ.get("AAI_TEST_BROWSER") or next((x for x in ("/opt/pw-browsers/chromium",) if os.path.isfile(x)), None),
                               args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={wav}", "--autoplay-policy=no-user-gesture-required"])
         yield b
         b.close()
