@@ -1,8 +1,8 @@
-import type { Ask } from './types'
+import type { Ask, Problem } from './types'
 
 /** The server refused a request. `fields` says for each field why. */
 export class Refusal extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly fields: Record<string, string> = {}, readonly reasons: string[] = [], readonly arabic = '') {
+  constructor(readonly status: number, readonly code: string, message: string, readonly fields: Record<string, string> = {}, readonly reasons: string[] = [], readonly arabic = '', readonly problems: Problem[] = []) {
     super(message)
   }
 }
@@ -39,7 +39,7 @@ export async function api<T>(method: string, path: string, body?: unknown, key?:
   if (answer.ok) return data as T
   const error = data.error ?? {}
   if (answer.status === 401 && error.code === 'session') expired()
-  throw new Refusal(answer.status, error.code ?? 'server', error.message ?? 'The server could not do this.', error.fields ?? {}, error.reasons ?? [], error.message_ar ?? '')
+  throw new Refusal(answer.status, error.code ?? 'server', error.message ?? 'The server could not do this.', error.fields ?? {}, error.reasons ?? [], error.message_ar ?? '', error.problems ?? [])
 }
 
 export function query(values: Record<string, string>): string {

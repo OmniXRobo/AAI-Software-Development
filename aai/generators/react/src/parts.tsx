@@ -62,16 +62,16 @@ export function Loaded<T>({ of, children }: { of: { data: T | null; error: Refus
   return of.data === null ? <div className="card stack" role="status"><span className="sr">{text.say('loading')}</span><Bones /></div> : <>{children(of.data)}</>
 }
 
-export function Link({ to, children, ...more }: { to: string; children: ReactNode; className?: string; 'aria-current'?: 'page'; 'aria-label'?: string }) {
-  return <a href={to} {...more} onClick={e => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return
+export function Link({ to, children, blank, ...more }: { to: string; children: ReactNode; blank?: boolean; className?: string; 'aria-current'?: 'page'; 'aria-label'?: string }) {
+  return <a href={to} {...more} {...(blank ? { target: '_blank', rel: 'noreferrer' } : {})} onClick={e => {
+    if (blank || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return
     e.preventDefault()
     go(to)
   }}>{children}</a>
 }
 
 /** A window over the page. The browser keeps the focus inside and closes it with Escape. */
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null)
   const id = useId()
   const { text } = useApp()
@@ -81,7 +81,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     return () => d?.close()
   }, [])
   return (
-    <dialog ref={box} aria-labelledby={id} onCancel={e => {
+    <dialog ref={box} className={wide ? 'wide' : undefined} aria-labelledby={id} onCancel={e => {
       e.preventDefault()
       onClose()
     }}>
@@ -192,7 +192,13 @@ export function Failure({ error }: { error: Refusal | null }) {
   const { text } = useApp()
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => box.current?.focus(), [error])
-  return error && <div role="alert" tabIndex={-1} ref={box} className="banner bad"><Icon name="error" /><div>{text.refusal(error)}</div></div>
+  return error && <div role="alert" tabIndex={-1} ref={box} className="banner bad"><Icon name="error" /><div>{text.refusal(error)}<Collisions error={error} /></div></div>
+}
+
+/** The records that stand in the way, to look at in another tab. */
+function Collisions({ error }: { error: Refusal }) {
+  const all = error.problems.flatMap(p => p.records)
+  return all.length > 0 && <p>{all.map(r => <Link key={`${r.entity}${r.id}`} blank to={`/e/${r.entity}/${r.id}`} className="nowrap"><Icon name="link" /><span dir="auto">{r.title}</span> </Link>)}</p>
 }
 
 export function State({ entity, state }: { entity: string; state: string }) {

@@ -67,6 +67,9 @@ public sealed partial class Records
     }
 
     /// <summary>A new record with its lines, all or nothing. The history says that the assistant prepared it.</summary>
+    /// <summary>Marks in the log that the assistant prepared this record and a person confirmed it.</summary>
+    public void ByAssistant(string entity, long id) => Audited(entity, id, "assistant", []);
+
     public Row Prepared(string entity, Dictionary<string, JsonElement> values, List<(string Entity, string Link, Dictionary<string, JsonElement> Values)> lines)
     {
         var made = Create(entity, values);

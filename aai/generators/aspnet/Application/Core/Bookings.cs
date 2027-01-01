@@ -5,6 +5,9 @@ namespace Application.Core;
 /// <summary>A resource that one record uses for a time, such as the vehicle of a trip, is not given to a second one for the same time.</summary>
 public sealed class Bookings(Database db)
 {
+    /// <summary>Periods of records of a form that are not saved yet; their id is -1.</summary>
+    public Dictionary<string, Row> Unsaved { get; init; } = [];
+
     private sealed record Use(string Entity, Booking Booking, long Id, long Resource, object? From, object? To);
 
     /// <summary>The record that holds the period and the state: the record itself or the one above it.</summary>
@@ -79,6 +82,7 @@ public sealed class Bookings(Database db)
     {
         var mine = Mine(entity, id);
         var below = new List<(Over Over, string Entity, long Id, string Text, string Arabic)>();
+        var taken = new List<(Problem Problem, string Field)>();
         // Whoever wants the same resource waits here for the one before. Always in the same order, so that two people never wait for each other.
         foreach (var (table, resource) in mine.Select(u => (To(u), u.Resource)).Distinct().OrderBy(x => x.Item1, StringComparer.Ordinal).ThenBy(x => x.Resource))
         {
@@ -105,12 +109,18 @@ public sealed class Bookings(Database db)
                         continue;
                     }
                     if (db.Rows(q.Add($" ORDER BY u.id{db.Page(1)}")).FirstOrDefault() is not { } other) continue;
-                    var owner = Owner(name, b).Entity;
-                    var by = visible(owner, (long)other["owner"]!) ? $" by {Definition.Of(owner).Label} {named(owner, (long)other["owner"]!)}" : "";
-                    throw new ApiError(409, "booked", $"{named(To(u), u.Resource)} is already used{by} from {Definition.Clock(other["starts"])} to {Definition.Clock(other["ends"])}.",
-                        new() { [u.Booking.Resource] = "booked" });
+                    var (owner, at_) = (Owner(name, b).Entity, (long)other["owner"]!);
+                    var seen = visible(owner, at_);
+                    var (title_, from, to) = (seen ? named(owner, at_) : "", Definition.Clock(other["starts"]), Definition.Clock(other["ends"]));
+                    taken.Add((new("booked", $"{named(To(u), u.Resource)} is already used{(seen ? $" by {Definition.Of(owner).Label} {title_}" : "")} from {from} to {to}.",
+                        $"{named(To(u), u.Resource)} مستخدم بالفعل{(seen ? $" في {Definition.Of(owner).LabelAr} {title_}" : "")} من {from} إلى {to}.", seen ? [new(owner, at_, title_)] : []) { About = (u.Entity, u.Id) }, u.Booking.Resource));
                 }
             }
+        }
+        if (taken.Count > 0)
+        {
+            var said = taken.Select(x => x.Problem).DistinctBy(x => x.Message).ToList();
+            throw new ApiError(409, "booked", string.Join("\n", said.Select(x => x.Message)), taken.Select(x => x.Field).Distinct().ToDictionary(x => x, _ => "booked")) { Arabic = string.Join("\n", said.Select(x => x.MessageAr)), Problems = said };
         }
         if (below.Count > 0 && !confirmed)
         {
@@ -145,7 +155,7 @@ public sealed class Bookings(Database db)
         object? from = given(mine.From), until = given(mine.To);
         if (mine.PeriodOf != "")
         {
-            var r = long.TryParse(given(mine.PeriodOf), out var id) ? db.Row($"SELECT {mine.From} AS starts, {mine.To} AS ends FROM {Owner(entity, mine).Entity} WHERE id = ?", id) : null;
+            var r = given(mine.PeriodOf) == "-1" && Unsaved.TryGetValue(Owner(entity, mine).Entity, out var made) ? new Row { ["starts"] = made[mine.From], ["ends"] = made[mine.To] } : long.TryParse(given(mine.PeriodOf), out var id) ? db.Row($"SELECT {mine.From} AS starts, {mine.To} AS ends FROM {Owner(entity, mine).Entity} WHERE id = ?", id) : null;
             (from, until) = (r?["starts"], r?["ends"]);
         }
         return from is null or "" || until is null or "" ? null : (from, until);

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from ..engineering import blueprint, datamodel, rules, workflow
+from ..engineering import blueprint, datamodel, rules, work_pages, workflow
 
 SYSTEM_TABLES: dict[str, Any] = {
     "sys_org": {"description": "Companies, their branches and departments", "fields": {
@@ -133,6 +133,11 @@ def _word(bp: dict[str, Any], name: str) -> dict[str, str]:
     return {"label": label, "label_ar": own.get(label.lower()) or ARABIC.get(label.lower(), label)}
 
 
+def _told(x: dict[str, Any]) -> dict[str, str]:
+    """The texts that a state or a step has of its own, such as Pre-approval with its hyphen."""
+    return {k: x[k] for k in ("label", "label_ar") if x.get(k)}
+
+
 def _labels(x: dict, name: str) -> dict[str, str]:
     return {"label": x.get("label") or blueprint.words(name), "label_ar": x.get("label_ar") or x.get("label") or blueprint.words(name)}
 
@@ -164,17 +169,19 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
     if "rights" in bp:
         out["rights"] = {"conflicts": [{"rights": x["rights"], "message": x["message"], "message_ar": x.get("message_ar") or x["message"]} for x in bp["rights"].get("conflicts", [])]}
     if a := bp.get("assistant"):
-        asked = {"after": [], "words": [], "count_field": "", "count_words": [], "offer": False, "optional": False}
+        asked = {"after": [], "words": [], "count_field": "", "count_words": [], "offer": False, "optional": False, "choices": {}}
         line = {"words": [], "from": "", "to": "", "number": "", "place": "", "offer": False, "set": {}}
-        out["assistant"] = {"roles": a["roles"], "see": a.get("see", []), "words": a.get("words", {}), "examples": [{"text": x["text"], "text_ar": x.get("text_ar") or x["text"]} for x in a.get("examples", [])], "prepare": {"entity": a["prepare"]["entity"], "ready": a["prepare"].get("ready", ""),
+        out["assistant"] = {"roles": a["roles"], "see": a.get("see", []), "name": a.get("name", ""), "name_ar": a.get("name_ar") or a.get("name", ""), "avatar": a.get("avatar", "star"), "voice": a.get("voice", False), "words": a.get("words", {}), "examples": [{"text": x["text"], "text_ar": x.get("text_ar") or x["text"]} for x in a.get("examples", [])], "prepare": {"entity": a["prepare"]["entity"], "ready": a["prepare"].get("ready", ""), **({"as": _made_as(bp, a["prepare"]["as"])} if a["prepare"].get("as") else {}),
                             "fields": [asked | f for f in a["prepare"]["fields"]], "lines": [line | x for x in a["prepare"].get("lines", [])]}}
     if bp.get("dashboards"):
-        out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"])} for d in bp["dashboards"]]
+        out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"]), **{k: d[k] for k in ("about", "facts") if d.get(k)},
+                              **({"show": [{"columns": [], **s} for s in d["show"]]} if d.get("show") else {})} for d in bp["dashboards"]]
     if bp.get("report_filters"):
         out["report_filters"] = bp["report_filters"]
     if bp.get("alerts"):
         out["alerts"] = [{"key": a["key"], **_labels(a, a["key"]), "entity": a["entity"], "where": a["where"], "roles": a.get("roles", []), "people": a.get("people", []),
                           "text": a["text"], "text_ar": a.get("text_ar") or a["text"]} for a in bp["alerts"]]
+    out |= _pages(bp)
     placed = {n for m in bp.get("modules", []) for n in m["entities"]}
     out["modules"] = [{"key": m["key"], **_labels(m, m["key"]), "entities": m["entities"]} for m in bp.get("modules", [])]
     if rest := [n for n in entities if n not in placed]:
@@ -201,6 +208,54 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
         out["notifications"] += [{"event": f"{name}.{t}", "roles": s["notify"], "text": f"{out['entities'][name]['label']}: {blueprint.words(t)}",
                                   "text_ar": f"{out['entities'][name]['label_ar']}: {_word(bp, t)['label_ar']}"}
                                  for t, s in w["transitions"].items() if s.get("notify")]
+    return out
+
+
+def _pages(bp: dict[str, Any]) -> dict[str, Any]:
+    """The pages for daily work. Only when the blueprint has them, because not every back end knows them."""
+    entities, out = bp["data_model"]["entities"], {}
+
+    def both(x: dict, name: str) -> dict[str, str]:
+        return {name: x.get(name, ""), f"{name}_ar": x.get(f"{name}_ar") or x.get(name, "")}
+
+    def lines(x: dict, above: str) -> dict[str, Any]:
+        return {"entity": x["entity"], "link": work_pages.link(entities, x["entity"], above), "order": x.get("order", ""), "minimum": x.get("minimum", 0), "follow": x.get("follow", {}),
+                "fields": x["fields"], "lines": [lines(y, x["entity"]) for y in x.get("lines", [])], **({"facts": x["facts"]} if x.get("facts") else {}),
+                **({"each": {**x["each"], "link": work_pages.link(entities, x["each"]["entity"], entities[above]["fields"][x["each"]["of"]]["to"])}} if x.get("each") else {})}
+    if bp.get("compose"):
+        out["compose"] = {n: {**both(c, "title"), "step": c.get("step", ""), "parts": [
+            {"key": p["key"], **both(p, "title"), **both(p, "note"), **({"fields": p["fields"]} if p.get("fields") else {}), **({"lines": lines(p["lines"], n)} if p.get("lines") else {}),
+             **({"facts": p["facts"]} if p.get("facts") else {})} for p in c["parts"]]} for n, c in bp["compose"].items()}
+    if bp.get("desks"):
+        out["desks"] = [{"key": d["key"], **_labels(d, d["key"]), "icon": d.get("icon", ""), **both(d, "note"), **both(d, "group"), "roles": d["roles"], "entity": d["entity"], "where": d.get("where", []),
+                         "columns": d.get("columns", []), "actions": d.get("actions", []), "facts": d.get("facts", []), "compare": d.get("compare", False), "map": d.get("map", False),
+                         "above": d.get("above", {}),
+                         "show": [{"entity": s["entity"], "of": s.get("of", ""), "link": work_pages.link(entities, s["entity"], entities[d["entity"]]["fields"][s["of"]]["to"] if s.get("of") else d["entity"]), "columns": s.get("columns", [])} for s in d.get("show", [])],
+                         "record": {**d["record"], "label_ar": d["record"].get("label_ar") or d["record"]["label"]} if d.get("record") else None} for d in bp["desks"]]
+    if m := bp.get("map"):
+        out["map"] = {"label": m.get("label", "Map"), "label_ar": m.get("label_ar", "الخريطة"), "roles": m.get("roles", ["*"]), "active": m.get("active", []), **{k: m[k] for k in ("entity", "station", "latitude", "longitude")},
+                      "legs": {**m["legs"], "link": work_pages.link(entities, m["legs"]["entity"], m["entity"])},
+                      "stops": {"kind": "", **m["stops"], "link": work_pages.link(entities, m["stops"]["entity"], m["legs"]["entity"])} if m.get("stops") else None}
+    if bp.get("compare"):
+        out["compare"] = [{"entity": c["entity"], "lines": c["lines"], "link": work_pages.link(entities, c["lines"], c["entity"]), "order": c.get("order", ""), "title": c["title"], "late": c.get("late", 0),
+                           "columns": [{"label_ar": x["label"], **x} for x in c["columns"]]} for c in bp["compare"]]
+    if bp.get("library"):
+        out["library"] = True
+    return out
+
+
+def _made_as(bp: dict[str, Any], x: dict[str, Any]) -> dict[str, Any]:
+    legs = {**x["legs"], "link": work_pages.link(bp["data_model"]["entities"], x["legs"]["entity"], x["entity"])}
+    return {"entity": x["entity"], "values": x["values"], "legs": legs, "back": x.get("back", []), "onward": x.get("onward", []), "step": bp.get("compose", {}).get(x["entity"], {}).get("step", "")}
+
+
+def _ways(entities: dict, here: str, path: str) -> list[tuple[str, str, dict]]:
+    """Each step of a way with the table in which it starts."""
+    out = []
+    for part in path.split("."):
+        fields = entities[here]["fields"]
+        out.append((part, here, fields))
+        here = fields[part].get("to", "") if part in fields else part
     return out
 
 
@@ -237,6 +292,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             "choices": t.get("choices", {}).get("where", []), "sort": t.get("choices", {}).get("sort", ""), "descending": t.get("choices", {}).get("descending", False),
             "compute": t.get("compute"), "rollup": t.get("rollup"), "format": t.get("format", ""),
             "given": blueprint._given(bp, name, f)}
+        if t.get("series"):
+            fields[f] |= {"series": {"digits": 4, **t["series"]}, "required": False}
         if t.get("numbered"):
             fields[f] |= {"numbered": t["numbered"], "required": False}  # an empty number is the next one
     texted = [f for f, s in fields.items() if s["type"] == "text" and not s["values"]]
@@ -258,7 +315,7 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     if x.get("number_by"):
         out["number_by"] = x["number_by"]
     if x.get("steps"):
-        out["steps"] = {k: {"code": s.get("code", False), "fields": s.get("fields", []), "required": s.get("required", []), "clear": s.get("clear", []), "stamp": s.get("stamp", {}), **({"below": s["below"]} if s.get("below") else {}),
+        out["steps"] = {k: {"code": s.get("code", False), "fields": s.get("fields", []), "required": s.get("required", []), "clear": s.get("clear", []), "stamp": s.get("stamp", {}), **({"below": s["below"]} if s.get("below") else {}), **({"records": s["records"]} if s.get("records") else {}),
                             "opens": {"minutes": 0, "setting": "", **s["opens"]} if s.get("opens") else None} for k, s in x["steps"].items()}
     if x.get("checks"):
         out["checks"] = [{"where": [], "latest": "", "valid_from": "", "valid_to": "", "from": "", "to": "", "steps": [], "above_steps": [], **c,
@@ -290,6 +347,9 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             fields[f]["period"] = sorted({*fields[f].get("period", []), *(p.split(".")[0] for p in paths)})
     if x.get("moves"):
         out["moves"] = [{"on": "create", "action": "", "when": [], "every": [], "unless_states": [], "set": {}, **m} for m in x["moves"]]
+    if x.get("reach"):
+        out["reach"] = {k: [[{"name": p, "link": work_pages.link(bp["data_model"]["entities"], p, here) if p not in fs else ""} for p, here, fs in _ways(bp["data_model"]["entities"], name, way)] for way in ways]
+                        for k, ways in x["reach"].items()}
     if x.get("limits"):
         out["limits"] = x["limits"]
     if x.get("bookings"):  # only then, because not every back end knows them
@@ -303,9 +363,9 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     if flow:
         w = flow[1]
         out["workflow"] = {
-            "key": flow[0], "states": {s: {**_word(bp, s), "final": bool(d.get("final")), "hours": (d.get("timeout") or {}).get("hours", 0)}
+            "key": flow[0], "states": {s: {**_word(bp, s), **_told(d), "final": bool(d.get("final")), "hours": (d.get("timeout") or {}).get("hours", 0)}
                                        for s, d in w["states"].items()},
-            "transitions": {t: {**_word(bp, t), "from": d["from"], "to": d["to"], "roles": d["roles"], "comment": bool(d.get("comment")),
+            "transitions": {t: {**_word(bp, t), **_told(d), "from": d["from"], "to": d["to"], "roles": d["roles"], "comment": bool(d.get("comment")),
                                 "approvals": bool(d.get("approvals"))} for t, d in w["transitions"].items()}}
     return out
 

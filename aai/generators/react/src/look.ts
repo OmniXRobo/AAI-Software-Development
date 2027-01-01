@@ -39,8 +39,8 @@ export function remember(key: string, value: string) {
 }
 
 export const language = (): Language | '' => (['en', 'ar'] as const).find(l => l === remembered('language')) ?? ''
-export const isClosed = (group: string) => remembered(`menu.${group}`) === 'closed'
-export const setClosed = (group: string, closed: boolean) => remember(`menu.${group}`, closed ? 'closed' : '')
+export const isClosed = (group: string, otherwise = false) => ((was => (was ? was === 'closed' : otherwise))(remembered(`menu.${group}`)))
+export const setClosed = (group: string, closed: boolean) => remember(`menu.${group}`, closed ? 'closed' : 'open')
 
 /** The choice of the person, then what the computer asks for, then what the design system says. */
 export function firstTheme(): Theme {

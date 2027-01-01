@@ -74,9 +74,13 @@ def described(choice: dict[str, str]) -> dict[str, str]:
 
 
 def problems(choice: Any) -> list[str]:
-    if not isinstance(choice, dict) or set(choice) - set(CHOICES):
+    if not isinstance(choice, dict) or set(choice) - {*CHOICES, "orm"}:
         return [f"The technology has the parts {', '.join(CHOICES)}."]
     out = []
+    if choice.get("orm") not in (None, "efcore"):
+        out.append("The part orm can only be efcore: classes and migrations for Entity Framework Core beside the application.")
+    elif choice.get("orm") and choice.get("database") != "sqlserver":
+        out.append("The classes for Entity Framework Core are made for Microsoft SQL Server.")
     for key, options in CHOICES.items():
         found = next((c for c in options if c["id"] == choice.get(key)), None)
         if found is None:

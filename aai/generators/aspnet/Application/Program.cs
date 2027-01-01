@@ -10,6 +10,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = ar
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);  // its lines about requests hold the whole address, and with it what people searched for
 builder.Services.AddSingleton(new Settings(builder.Configuration));
 builder.Services.AddSingleton(new Speech(builder.Configuration));
+builder.Services.AddSingleton<Routing>();
 builder.Services.AddScoped<Database>();
 #if SQLSERVER
 builder.Services.AddWindowsService();  // Windows can start and stop it as a service; elsewhere this does nothing

@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, intention, query, Refusal } from './api'
+import { Comparison } from './desk'
 import { Grid, recordTitle, START } from './grid'
 import { dependents, Input } from './inputs'
 import { hiddenFields, layoutOf, sectionLook } from './layout'
 import { tone } from './look'
+import { Plan } from './map'
 import { Dialog, Empty, Failure, Head, Icon, Labelled, Link, Loaded, Menu, State, Tabs, useLoaded, useWork } from './parts'
 import { go, holdPage } from './route'
 import { localTime, useApp, utcTime, type Text } from './text'
@@ -48,7 +50,7 @@ export function NewPage({ entity, at }: { entity: string; at: URL }) {
 }
 
 /** Saves. When something lies in the same time, it asks first, and saves only if the person still wants it. */
-async function sure(text: Text, save: (more: { confirm?: true }) => Promise<Detail>): Promise<Detail> {
+export async function sure(text: Text, save: (more: { confirm?: true }) => Promise<Detail>): Promise<Detail> {
   try {
     return await save({})
   } catch (e) {
@@ -58,8 +60,8 @@ async function sure(text: Text, save: (more: { confirm?: true }) => Promise<Deta
 }
 
 /** The form of a record. Of an existing record it sends only what was changed. */
-export function Form({ entity, id, fresh, start, labels, watch, save, onCancel }: {
-  entity: string; id?: number; fresh?: boolean; start: Values; labels: Record<string, string>; watch?: Values; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
+export function Form({ entity, id, fresh, start, labels, watch, fixed = [], save, onCancel }: {
+  entity: string; id?: number; fresh?: boolean; start: Values; labels: Record<string, string>; watch?: Values; fixed?: string[]; save: (values: Values, key: string) => Promise<void>; onCancel: () => void
 }) {
   const { meta, text } = useApp()
   const e = meta.entities[entity]!
@@ -88,7 +90,7 @@ export function Form({ entity, id, fresh, start, labels, watch, save, onCancel }
   }
   const [missing, setMissing] = useState<Record<string, string>>({})
   const wrong: Record<string, string> = { ...work.error?.fields, ...missing }
-  const all = shown(entity, e, values, true)
+  const all = shown(entity, e, values, true).map(s => ({ ...s, fields: s.fields.filter(n => !fixed.includes(n)) })).filter(s => s.fields.length)
   // Going step by step helps with a new record. Whoever corrects one goes straight to the place.
   const plan = layoutOf(entity).layout
   const mode = e.screen.sections.length < 2 || !all.length ? 'page' : plan === 'steps' && !fresh ? 'tabs' : plan
@@ -226,6 +228,7 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
     }
   }
   const flow = e.workflow
+  const compare = meta.compare?.find(c => c.entity === entity)
   const nameOf = (a: string) => (flow?.transitions[a] ? text.label(flow.transitions[a]) : text.maybe(a))
   const act = (r: Detail, a: string, comment = '', to = '', more: StepValues = {}) => work.run(async () =>
     done(await api('POST', a === 'reverse' ? `records/${entity}/${id}/reverse` : `records/${entity}/${id}/actions/${a}`, { version: r.version, comment, to, ...more }, more.values || more.code ? intention() : `${entity}-${id}-${r.version}-${a}`)))
@@ -234,6 +237,8 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
       const children = e.children.filter(c => meta.entities[c.entity])
       const tabs: [string, string, () => ReactNode][] = [
         ...children.map((c): [string, string, () => ReactNode] => [`${c.entity}.${c.field}`, text.plural(meta.entities[c.entity]!), () => <Lines key={c.entity} entity={c.entity} field={c.field} id={id} open={r.can.update} />]),
+        ...(compare ? [['comparison', text.say('comparison'), () => <Comparison of={compare} id={id} />] as [string, string, () => ReactNode]] : []),
+        ...(meta.map?.entity === entity ? [['map', text.label(meta.map), () => <Plan trip={id} />] as [string, string, () => ReactNode]] : []),
         ...(e.calendar ? [['calendar', text.say('calendar'), () => <Calendar entity={entity} id={id} />] as [string, string, () => ReactNode]] : []),
         ...(e.attachments ? [['files', text.say('files'), () => <Files entity={entity} id={id} may={e.can.update} />] as [string, string, () => ReactNode]] : []),
         ['changes', text.say('changes'), () => <Changes entity={entity} record={r} />],
@@ -244,7 +249,9 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
           <Head title={recordTitle(e, r, text)} beside={<State entity={entity} state={r.state} />} note={text.say('last_change', { n: r.updated_by, m: text.time(r.updated_at) })}
             crumbs={[['/', text.say('home')], [`/e/${entity}`, text.plural(e)]]}>
             {!editing && <>
-              {r.can.update && <button className="btn" onClick={() => {
+              {meta.dashboards?.filter(d => d.about === entity).map(d => <Link key={d.key} className="btn" to={`/d/${d.key}${query({ scope: JSON.stringify({ [entity]: String(id) }) })}`}><Icon name="dashboard" />{text.label(d)}</Link>)}
+              {r.can.update && meta.compose?.[entity] && <Link className="btn" to={`/e/${entity}/${id}/edit`}><Icon name="edit" />{text.say('edit')}</Link>}
+              {r.can.update && !meta.compose?.[entity] && <button className="btn" onClick={() => {
                 setHints([])
                 setEditing(true)
               }}><Icon name="edit" />{text.say('edit')}</button>}
@@ -308,9 +315,9 @@ export function RecordPage({ entity, id }: { entity: string; id: number }) {
   )
 }
 
-interface StepValues { values?: Values; employee_no?: string; code?: string }
+export interface StepValues { values?: Values; employee_no?: string; code?: string }
 
-function Decide({ title, needsComment, person, entity, record, step, error, busy, onClose, onDone }: {
+export function Decide({ title, needsComment, person, entity, record, step, error, busy, onClose, onDone }: {
   title: string; needsComment: boolean; person: boolean; entity: string; record: Detail; step?: { code?: boolean; fields?: string[]; required?: string[] }; error: Refusal | null; busy: boolean
   onClose: () => void; onDone: (comment: string, to: string, more: StepValues) => void
 }) {
@@ -389,11 +396,17 @@ function Copying({ entity, record, onClose }: { entity: string; record: Detail; 
 /** The way of the record through its states. States that end it badly appear only when the record is there. */
 function Progress({ entity, record }: { entity: string; record: Detail }) {
   const { meta, text } = useApp()
-  const states = Object.entries(meta.entities[entity]!.workflow!.states).filter(([s]) => s === record.state || tone(s) !== 'bad')
+  const flow = meta.entities[entity]!.workflow!
+  const order = Object.keys(flow.states)
+  // a state that is only reached by going back, such as one for corrections, is no step of the way
+  const back = (s: string) => { const into = Object.values(flow.transitions).filter(t => t.to === s && t.from); return into.length > 0 && into.every(t => t.from!.every(f => order.indexOf(f) > order.indexOf(s))) }
+  const states = Object.entries(flow.states).filter(([s]) => s === record.state || (tone(s) !== 'bad' && !back(s)))
+  const list = useRef<HTMLOListElement>(null)
+  useEffect(() => { const now = list.current?.querySelector<HTMLElement>('[aria-current]'); if (now && list.current) list.current.scrollLeft = now.offsetLeft - (list.current.clientWidth - now.offsetWidth) / 2 }, [record.state])
   const at = states.findIndex(([s]) => s === record.state)
   if (states.length < 2 || at < 0) return null
   return (
-    <section className="card"><ol className="flow" tabIndex={0} aria-label={text.say('flow')}>{states.map(([s, state], i) => (
+    <section className="card"><ol ref={list} className="flow" tabIndex={0} aria-label={text.say('flow')}>{states.map(([s, state], i) => (
       <li key={s} className={tone(record.state) === 'bad' ? '' : i < at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>{text.label(state)}</li>
     ))}</ol></section>
   )

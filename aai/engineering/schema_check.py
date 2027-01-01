@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 KNOWN = {"$schema", "$defs", "$ref", "title", "description", "type", "required", "properties", "additionalProperties", "items", "enum", "const",
-         "pattern", "minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum"}
+         "pattern", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems", "minimum", "maximum"}
 _TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
 
 
@@ -44,6 +44,8 @@ def problems(value: Any, schema: dict[str, Any], root: dict[str, Any] | None = N
     elif isinstance(value, list):
         if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", 10 ** 9):
             out.append(f"{where}: must have {schema.get('minItems', 0)} to {schema.get('maxItems', 'any number of')} entries.")
+        if schema.get("uniqueItems") and any(item in value[:i] for i, item in enumerate(value)):
+            out.append(f"{where}: an entry is there twice.")
         for i, item in enumerate(value, 1):
             if "items" in schema and len(out) < limit:
                 out += problems(item, schema["items"], root, f"{where}[{i}]", limit)

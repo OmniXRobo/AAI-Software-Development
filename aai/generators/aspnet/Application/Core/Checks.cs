@@ -9,11 +9,25 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
     [GeneratedRegex(@"\{([a-z0-9_.]+)\}")]
     private static partial Regex Place();
 
-    private readonly List<(string Text, string Arabic)> _failed = [];
+    private readonly List<Problem> _failed = [];
+
+    /// <summary>Checks that did not hold but that an authorised person set aside with a reason.</summary>
+    public List<(string Entity, long Id, string Key)> Overridden { get; } = [];
+
+    /// <summary>Records of a form that are not saved yet; their id is -1.</summary>
+    public Dictionary<string, Row> Unsaved { get; init; } = [];
 
     /// <summary>After a change of a record: its own checks, and those of the lines below it that look at it. All that fail are named together.</summary>
     public void Run(string entity, long id, string action, Row before, Row after)
     {
+        var said = Collect(entity, id, action, before, after).DistinctBy(x => x.Message).ToList();
+        if (said.Count > 0) throw new ApiError(422, "check", string.Join("\n", said.Select(x => x.Message)), null, said.Select(x => x.Message)) { Arabic = string.Join("\n", said.Select(x => x.MessageAr)), Problems = said };
+    }
+
+    /// <summary>The same without refusing: everything that does not hold.</summary>
+    public List<Problem> Collect(string entity, long id, string action, Row before, Row after)
+    {
+        _failed.Clear();
         bool Changed(Check c) => c.Changed is not { Count: > 0 } names || names.Any(n => !Equals(before.GetValueOrDefault(n), after.GetValueOrDefault(n)));
         foreach (var c in Definition.Of(entity).Checks ?? [])
         {
@@ -37,8 +51,7 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
                 else if (h.PeriodOf != "" && e.Fields[h.PeriodOf].To == entity) foreach (var line in db.Rows($"SELECT id FROM {name} WHERE {h.PeriodOf} = ? ORDER BY id", id)) Worked(name, (long)line["id"]!, h);
             }
         }
-        var said = _failed.Distinct().ToList();
-        if (said.Count > 0) throw new ApiError(422, "check", string.Join("\n", said.Select(x => x.Text)), null, said.Select(x => x.Text)) { Arabic = string.Join("\n", said.Select(x => x.Arabic)) };
+        return [.. _failed];
     }
 
     /// <summary>What a path such as trip.vehicle.category leads to: the kind of value, and the value.</summary>
@@ -49,7 +62,7 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
         for (var i = 0; i < parts.Length - 1 && at is not null; i++)
         {
             var to = Definition.Of(entity).Fields[parts[i]].To;
-            at = at[parts[i]] is { } next ? db.Row($"SELECT * FROM {to} WHERE id = ?", next) : null;
+            at = at[parts[i]] is { } next ? next is -1L && Unsaved.TryGetValue(to, out var made) ? made : db.Row($"SELECT * FROM {to} WHERE id = ?", next) : null;
             entity = to;
         }
         return (Definition.Of(entity).Fields.GetValueOrDefault(parts[^1]), at?[parts[^1]]);
@@ -83,7 +96,27 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
         if (c.ValidTo != "") fits.Add($" AND ({c.ValidTo} IS NULL OR {c.ValidTo} >= ?)", Access.Fitting(there.Fields[c.ValidTo], Reach(entity, row, c.To)));
         var count = db.Count(new Sql($"FROM {c.Table} WHERE ").Add(fits));
         if (count >= c.AtLeast && (c.AtMost is null || count <= c.AtMost)) return;
-        _failed.Add((Said(entity, row, c.Message), Said(entity, row, c.MessageAr, "", true)));
+        if (c.Override != "" && Reach(entity, row, c.Override).Value is not null)
+        {
+            Overridden.Add((entity, id, c.Key));
+            return;
+        }
+        // What is there too often can be opened: the other trip, or the record that the other line belongs to.
+        var links = c.AtMost is { } most && count > most ? db.Rows(new Sql($"SELECT * FROM {c.Table} WHERE ").Add(fits).Add($" ORDER BY id DESC{db.Page(5)}")).Select(r => LinkTo(c.Table, r)).OfType<Link>().Distinct().ToList() : [];
+        _failed.Add(new("check", Said(entity, row, c.Message), Said(entity, row, c.MessageAr, "", true), links, c.Override) { About = (entity, id) });
+    }
+
+    /// <summary>The record to open for a row of a table: itself, or the one above it when the table has no page of its own. Null when this person may not see it.</summary>
+    public Link? LinkTo(string table, Row r)
+    {
+        var e = Definition.Of(table);
+        if (e.Screen.Hidden && e.Fields.FirstOrDefault(f => f.Value.Cascade && r[f.Key] is long) is { Key: { } up, Value: { } f })
+        {
+            return db.Row($"SELECT * FROM {f.To} WHERE id = ?", r[up]) is { } above ? LinkTo(f.To, above) : null;
+        }
+        var id = (long)r["id"]!;
+        var seen = e.Access["read"].Count > 0 && db.Count(new Sql($"FROM {table} WHERE id = ? AND ", id).Add(access.Limit(table, "read"))) > 0;
+        return seen ? new(table, id, named(table, id)) : null;
     }
 
     /// <summary>The work of a resource together with this record: never more than the setting, in whatever period that touches this record.</summary>
@@ -122,7 +155,7 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
         if (most <= limit) return;
         static string Long(double minutes) => $"{(int)minutes / 60}:{(int)minutes % 60:00}";
         string Filled(string text) => text.Replace("{worked}", Long(most)).Replace("{limit}", Long(limit));
-        _failed.Add((Said(entity, row, Filled(h.Message)), Said(entity, row, Filled(h.MessageAr), "", true)));
+        _failed.Add(new("check", Said(entity, row, Filled(h.Message)), Said(entity, row, Filled(h.MessageAr), "", true), []) { About = (entity, id) });
     }
 
     /// <summary>A text with the values of the record in its places, such as {vehicle.code}.</summary>

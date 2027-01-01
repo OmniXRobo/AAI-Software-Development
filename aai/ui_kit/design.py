@@ -256,11 +256,11 @@ def icon(words: str) -> str:
 
 ICONS = [(n, re.compile(rf"\b(?:{w})")) for n, w in (
     ("calendar", "appoint|leave|booking|reservation|schedul|calendar|event|attendance|shift|holiday"), ("route", "trip|route|journey|deliver|shipment|dispatch"),
-    ("bus", "bus|vehicle|fleet|truck|car\\b|cars\\b|driver"), ("cart", "purchase|order|cart|sale|requisition"), ("money", "payment|salary|payroll|invoice|account|expense|budget|fee|loan|transaction|price|tax|cost"),
+    ("bus", "bus|vehicle|fleet|truck|car\\b|cars\\b"), ("cart", "purchase|order|cart|sale|requisition"), ("money", "payment|salary|payroll|invoice|account|expense|budget|fee|loan|transaction|price|tax|cost"),
     ("box", "product|item|stock|inventory|warehouse|material|asset|goods|equipment"), ("flag", "lead|opportunit|campaign|goal|milestone|project"), ("tool", "maintenance|repair|work order|service|job"),
     ("file", "document|contract|application|request|claim|certificate|licen[cs]e|permit|visa|report|policy|quotation|case"), ("map", "country|emirate|city|area|location|address|site|region|branch|station|depot"),
     ("building", "supplier|vendor|compan|department|bank|hotel|school|hospital|ward|room|bed|organi[sz]ation|unit"), ("star", "rating|review|grade|exam|course|class|subject|training"),
-    ("user", "patient|student|employee|customer|client|applicant|member|guest|person|staff|contact|doctor|teacher|user|people|passenger|candidate"),
+    ("user", "patient|student|employee|customer|client|applicant|member|guest|person|staff|contact|doctor|teacher|driver|user|people|passenger|candidate"),
     ("settings", "setup|setting|type|categor|status|kind|config"), ("mail", "mail|message|notice"), ("shield", "role|permission|security|audit|risk|inspection|compliance"),
     # what a screen is for, when its words name no thing from above
     ("bell", "alert|warning|notif|alarm|remind"), ("warn", "incident|breakdown|accident|problem|error|fault|emergenc"), ("lock", "sign[ -]?(in|out|on)|password|log ?(in|out)|session|access|identity|code"),
