@@ -384,6 +384,8 @@ class PipelineEngine(FullAuto, Generation):
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self.deploy_hold: Any = None  # (project id) -> why nothing is deployed now, or ""; set by AAI Commander
+        self.deploy_listeners: list[Any] = []  # called with (project id, environment, result) after every deployment
         if hasattr(orchestrator, "lifecycle_listeners"):
             orchestrator.lifecycle_listeners.append(self._wake.set)
         self._thread: threading.Thread | None = None
@@ -1741,6 +1743,9 @@ class PipelineEngine(FullAuto, Generation):
         if len(named) == 2 and "node" in named and not re.search(r"node\.?js|\bexpress\b", str(p["request"]), re.I):
             named.remove("node")  # React and TypeScript are the screens; the other name is the back end
         by_id = {o["id"]: o for o in TECH_OPTIONS}
+        chosen = ((p.get("context") or {}).get("options") or {}).get("technology")
+        if chosen in by_id:
+            return dict(by_id[chosen]), "chosen by a person for this delivery"
         if len(named) == 1:
             return dict(by_id[named[0]]), "named in the request"
         language = str((self.orch.project(p["project_id"]).get("technology") or {}).get("language") or "").lower()
@@ -2190,6 +2195,11 @@ class PipelineEngine(FullAuto, Generation):
 
     def _run_deploy(self, p: dict[str, Any], stage: dict[str, Any], d: dict[str, Any]) -> bool:
         env = d["environment"]
+        held = self.deploy_hold(p["project_id"]) if self.deploy_hold else ""
+        if held:  # a person said "do not deploy yet": everything else goes on
+            if stage["message"] != held:
+                self._set_stage(stage["id"], "pending", message=held)
+            return False
         conn = self._target(p["project_id"], env)
         if conn is None:
             self._no_target(stage, env)
@@ -2200,6 +2210,8 @@ class PipelineEngine(FullAuto, Generation):
         self.audit.record(actor="pipeline", actor_type="system", action=f"deploy.{env}", project_id=p["project_id"],
                           target=f"pipeline:{p['id']}", result="ok" if result["ok"] else "failed",
                           details={k: result[k] for k in ("target", "exit_code", "health")})
+        for listener in self.deploy_listeners:
+            listener(p["project_id"], env, result)
         ctx = p["context"]
         if not result["ok"]:
             detail = f"Deployment to {env} failed: exit {result['exit_code']}, {result['health']}\n{result['output'][-1500:]}"
@@ -2408,6 +2420,26 @@ class PipelineEngine(FullAuto, Generation):
                               target=f"pipeline:{pid}", details={"files": saved, "chars": len(text)})
         self.advance(pid)
         return entry
+
+    def amend(self, pid: int, *, text: str, user: Any, design: dict[str, Any] | None = None, technology: str = "") -> None:
+        """A later instruction of the client becomes part of the request of this delivery: every step that starts after it
+        works from it. What was asked before stays readable above it."""
+        if not set(user.roles) & (PIPELINE_DECIDERS | self.DESIGN_ROLES):
+            raise PipelineError("You may not change the request of this delivery.")
+        with self._lock:
+            p = self.get(pid)
+            ctx = p["context"]
+            added = f"\n\nLATER INSTRUCTION ({now_iso()[:16]}, {user.username}). Where it differs from the text above, it counts:\n{text.strip()}"
+            ctx["request"] = str(ctx.get("request") or p["request"]) + added
+            options = ctx.setdefault("options", {})
+            if design:
+                options["design"] = {**(options.get("design") or {}), **design}
+            if technology:
+                options["technology"] = technology
+            self.db.execute("UPDATE pipelines SET request=? WHERE id=?", (str(p["request"]) + added, pid))
+            self._save_ctx(pid, ctx)
+        self.audit.record(actor=user.username, action="pipeline.amend", project_id=p["project_id"], target=f"pipeline:{pid}",
+                          details={"chars": len(text), "design": design or {}, "technology": technology})
 
     def _describe_image(self, path: Path, mime: str, note: str) -> str:
         """With a vision-capable model routed as 'vision', write what the uploaded mock-up shows next to it.

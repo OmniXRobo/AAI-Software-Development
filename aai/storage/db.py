@@ -1190,6 +1190,111 @@ MIGRATIONS: list[str] = [
         data TEXT NOT NULL
     )
     """,
+    # 26: AAI Commander (one conversation that runs the whole factory) and the Help & Learning Centre
+    """
+    CREATE TABLE commander_conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL,
+        title TEXT NOT NULL,
+        project_id INTEGER REFERENCES projects(id),
+        mode TEXT NOT NULL DEFAULT 'assisted',
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_commander_conversations ON commander_conversations(username, updated_at);
+    CREATE TABLE commander_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES commander_conversations(id),
+        author TEXT NOT NULL,
+        text TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'en',
+        via TEXT NOT NULL DEFAULT 'text',
+        status TEXT NOT NULL DEFAULT 'done',
+        attachments TEXT NOT NULL DEFAULT '[]',
+        data TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_commander_messages ON commander_messages(conversation_id, id);
+    CREATE INDEX idx_commander_messages_open ON commander_messages(status);
+    CREATE TABLE commander_briefs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER REFERENCES commander_conversations(id),
+        project_id INTEGER REFERENCES projects(id),
+        version INTEGER NOT NULL,
+        body TEXT NOT NULL,
+        changes TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'draft',
+        reason TEXT NOT NULL DEFAULT '',
+        changed_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_commander_briefs ON commander_briefs(project_id, version);
+    CREATE INDEX idx_commander_briefs_talk ON commander_briefs(conversation_id, version);
+    CREATE TABLE commander_orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES commander_conversations(id),
+        message_id INTEGER REFERENCES commander_messages(id),
+        project_id INTEGER REFERENCES projects(id),
+        username TEXT NOT NULL,
+        title TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'en',
+        status TEXT NOT NULL,
+        steps TEXT NOT NULL DEFAULT '[]',
+        data TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_commander_orders ON commander_orders(status);
+    CREATE INDEX idx_commander_orders_project ON commander_orders(project_id, id);
+    CREATE TABLE commander_agent_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        order_id INTEGER REFERENCES commander_orders(id),
+        task_id INTEGER REFERENCES tasks(id),
+        sender TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_commander_agent_messages ON commander_agent_messages(project_id, id);
+    CREATE TABLE commander_releases (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id),
+        environment TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'deploy',
+        checkpoint_id INTEGER REFERENCES ws_checkpoints(id),
+        approval_id INTEGER REFERENCES approvals(id),
+        status TEXT NOT NULL,
+        requested_by TEXT NOT NULL,
+        result TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_commander_releases ON commander_releases(project_id, environment, id);
+    CREATE TABLE library_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL UNIQUE,
+        project_id INTEGER REFERENCES projects(id),
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        language TEXT NOT NULL DEFAULT 'en',
+        module TEXT NOT NULL DEFAULT '',
+        pages TEXT NOT NULL DEFAULT '{}',
+        version TEXT NOT NULL DEFAULT '',
+        duration INTEGER,
+        size INTEGER NOT NULL DEFAULT 0,
+        sha256 TEXT NOT NULL DEFAULT '',
+        download INTEGER NOT NULL DEFAULT 1,
+        missing INTEGER NOT NULL DEFAULT 0,
+        made_at TEXT NOT NULL,
+        indexed_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_library_items ON library_items(kind, project_id)
+    """,
 ]
 
 

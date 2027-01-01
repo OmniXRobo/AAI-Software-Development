@@ -2,6 +2,12 @@
 
 Every page is there in English and Arabic; the language switch is at the top. Ctrl+K finds a page.
 
+## AAI Commander: speak or type the whole request
+
+Press the falcon at the top of any page. Press the microphone and speak, or type. Read the text that appears, correct it and press Send. Commander writes the project instructions beside the conversation; change them if you want, then press **Start Project**. It leads the agents, has defects corrected and tells you the real result. You can interrupt at any time: "Stop the current UI changes. Use a blue and white theme instead."
+
+**F1** opens the illustrated PDF manual at the page you are on, **F2** the training videos. The technical side is in [AAI_COMMANDER.md](AAI_COMMANDER.md).
+
 ## 1. From an idea to an application
 
 1. **Projects**, New project. Name it and choose who develops it: a single AI agent, described here, or an [AI team](#8-ai-team).

@@ -25,6 +25,11 @@ from patch_tool import FILES, LAST, PACKAGES  # noqa: E402
 RELEASE = "ce72234"
 DEBUGGERS = "aai/workspace/debugger_files/"  # they go into development_tools, not into the patch
 COMPONENTS = [
+    {"type": "feature", "description": "AAI Commander: a whole request by voice or text in English and Arabic becomes project instructions, tasks for the right agents, corrections, tests and deployments"},
+    {"type": "feature", "description": "Help and Learning Centre with the keys F1 and F2: PDF manuals and training videos of AAI and of the projects, in English and Arabic"},
+    {"type": "feature", "description": "Commander services: model, speech recognition and voices on one page; an online speech service only after the administrator approves it"},
+    {"type": "feature", "description": "Generated ASP.NET Core applications: pages for daily work with all lines, desks, maps, comparisons and journals of steps"},
+    {"type": "migration", "description": "Database version 26: tables for conversations, project instructions, orders, releases and the library are added, nothing is removed"},
     {"type": "bugfix", "description": "Browser checks of generated applications with the menu across the top; a delivery with findings of an earlier version writes its application again"},
     {"type": "bugfix", "description": "Code review of generated applications; approved documents are safe from agents that write code, and come back when one was replaced"},
     {"type": "bugfix", "description": "Test deployment of ASP.NET Core applications on this Windows PC; a failed one is tried once more after an upgrade"},

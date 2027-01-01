@@ -100,6 +100,16 @@ class Installed:
                 "projects": [p["name"] for p in json.loads(web.open(url + "/api/projects", timeout=30).read())],
                 "page": "<title>" in web.open(url + "/", timeout=30).read().decode()}
 
+    def library(self) -> dict:
+        """The manuals and videos that AAI brings: found, and a file really opens."""
+        web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(CookieJar()))
+        url = json.loads(self.aai("status"))["url"].rstrip("/")
+        web.open(urllib.request.Request(url + "/api/auth/login", json.dumps({"username": "admin", "password": PASSWORD}).encode(), {"Content-Type": "application/json"}), timeout=30).read()
+        items = json.loads(web.open(url + "/api/library", timeout=60).read())["items"]
+        manual = next((i for i in items if i["file"] == "user-manual.pdf"), None)
+        return {"manuals": sum(i["file"] == "user-manual.pdf" for i in items), "videos": sum(i["kind"] == "video" for i in items),
+                "opens": bool(manual) and web.open(f"{url}/api/library/{manual['id']}/file", timeout=60).read(5) == b"%PDF-"}
+
     def content(self) -> dict:
         con = sqlite3.connect(f"{(self.root / 'home/data/aai.db').as_uri()}?mode=ro", uri=True)
         try:
@@ -149,6 +159,7 @@ def main() -> int:
         fresh.seed()
         fresh.start()
         expect("new installation: sign-in, version, project", fresh.sign_in(), {"version": new, "projects": ["Kept project"], "page": True})
+        expect("new installation: manuals and videos", fresh.library(), {"manuals": 2, "videos": 6, "opens": True})
         before = fresh.content()
         backup = next(w for w in fresh.aai("backup").replace('"', " ").replace(",", " ").split() if w.endswith(".zip")).replace("\\\\", "\\")
         fresh.aai("stop")
@@ -178,6 +189,8 @@ def main() -> int:
                 print("\n".join("        " + ln for ln in done.stdout.splitlines()), flush=True)
                 expect(f"{step}: exit code", done.returncode, 0)
                 expect(f"{step}: sign-in, version, project", old.sign_in(), {"version": version, "projects": ["Kept project"], "page": True})
+                if step == "apply":
+                    expect(f"{step}: manuals and videos", old.library(), {"manuals": 2, "videos": 6, "opens": True})
                 after = old.content()
                 if after != before:
                     explain(old)

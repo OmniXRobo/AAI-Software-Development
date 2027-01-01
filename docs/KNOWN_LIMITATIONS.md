@@ -1,5 +1,15 @@
 # Known limitations
 
+## Version 2.8.0: AAI Commander
+
+* A PDF or picture that you attach goes to the agents. Commander does not read its content.
+* A rollback brings back the program files of an application. Changes of its database stay.
+* A step that runs is never cut off. "Stop" takes effect after the current step of an agent, which can take minutes with a slow model.
+* Without a language model Commander understands the usual requests with fixed rules, in English and Arabic, and says so. Unusual ones get a question.
+* The quality of speech recognition depends on the installed Whisper model. The small one makes mistakes in Arabic and in names: read the text before you send it.
+* The titles of tasks and steps are in English also when the page is in Arabic.
+* A conversation belongs to the person who began it. Other people of the project see the instructions, the messages of the agents and the state, not the conversation.
+
 ## Version 2.6.12: safety checks
 
 * These checks exist only in applications with the ASP.NET Core back end, and only where the documents describe the tables: a check of the experience needs the number of months at the type of vehicle and the first day of driving at the driver.

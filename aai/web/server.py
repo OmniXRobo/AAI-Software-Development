@@ -452,7 +452,9 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             f.pipelines.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
             f.teams.start_runner(float(f.settings.get("pipeline.poll_seconds", 3)))
             f.voice_orch.start()
+            f.commander.start()
         yield
+        f.commander.stop()
         f.voice_orch.stop()
         f.teams.stop_runner()
         f.pipelines.stop_runner()
@@ -1733,7 +1735,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
 
     @app.get("/api/voice/tts")
     def tts_status(ctx: Ctx = Depends(need("dashboard.view"))) -> dict[str, Any]:
-        return f.speech.status()
+        return f.voice_hub.tts_status()
 
     @app.post("/api/voice/speak")
     async def tts_speak(body: SpeakIn, ctx: Ctx = Depends(need("dashboard.view"))) -> Response:
@@ -1743,7 +1745,7 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
             ident = f.identities.get(body.agent_id)
             voice_id = voice_id or ident["voice_id"]
             gender, rate = ident["gender"], ident["speaking_rate"]
-        audio, v = await run_in_threadpool(lambda: f.speech.synthesize(body.text, language=body.language,
+        audio, v = await run_in_threadpool(lambda: f.voice_hub.synthesize(body.text, language=body.language,
                                                                         voice_id=voice_id, gender=gender, rate=rate))
         return Response(audio, media_type="audio/wav", headers={"X-AAI-Voice": v["id"], "Cache-Control": "no-store"})
 
@@ -2250,6 +2252,8 @@ def create_app(factory: Factory, *, start_workers: bool = True, secure_cookie: b
     routes_share.register(app, f, need=need, check_project=check_project)
     from . import routes_transfer
     routes_transfer.register(app, f, need=need, check_project=check_project)
+    from . import routes_commander
+    routes_commander.register(app, f, need=need, check_project=check_project)
     from . import routes_voice
     routes_voice.register(app, f, session=session, need=need, check_project=check_project,
                           visible_projects=visible_projects)

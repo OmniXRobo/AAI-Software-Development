@@ -16,6 +16,7 @@ LAYERS = [
     {"harness", "quality", "knowledge", "integrations", "operations", "enterprise", "agents"},
     {"pipeline", "orchestrator", "workspace", "standup", "support", "management", "reports", "voice", "demo", "maps",
      "patches", "notify", "backup", "team", "transfer"},
+    {"commander"},  # leads all of them, like a person
     {"app"},
     {"web", "cli", "acceptance", "__main__"},
 ]

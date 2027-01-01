@@ -288,6 +288,7 @@ class EngineHub:
         self.stt_queue = InferenceQueue(int(self.cfg.get("stt_concurrency", 1)))
         self.tts_queue = InferenceQueue(int(self.cfg.get("tts_concurrency", 2)))
         self.failures: list[dict[str, Any]] = []
+        self.online: Any = None  # voice/online.py: what the offline engines cannot do, when an administrator allows it
         self._status_cache: tuple[float, list[dict[str, Any]]] | None = None
 
     # -- status
@@ -298,13 +299,21 @@ class EngineHub:
         self._status_cache = (time.time(), out)
         return out
 
+    def add_online(self, service: Any) -> None:
+        """Last in the order: a recording leaves this computer only when no offline engine could do the work."""
+        self.online = service
+        self.stt[service.id] = service
+        self._status_cache = None
+
     def stt_available(self) -> list[str]:
         return [s["id"] for s in self.stt_status() if s["available"]]
 
     def tts_status(self) -> dict[str, Any]:
-        if self.speech is None:
-            return {"available": False, "reason": "no text-to-speech engine configured", "voices": [], "languages": []}
-        return self.speech.status()
+        own = self.speech.status() if self.speech is not None else {"available": False, "reason": "no text-to-speech engine configured", "voices": [], "languages": []}
+        if self.online is None or not self.online.ready():
+            return own
+        return {**own, "available": True, "reason": own["reason"] if own["available"] else "online speech service",
+                "voices": [*own["voices"], *self.online.voices()], "languages": ["ar", "en"]}
 
     # -- operations
     def transcribe(self, samples: Any, *, language: str | None = None, prompt: str | None = None,
@@ -331,10 +340,18 @@ class EngineHub:
 
     def synthesize(self, text: str, *, language: str, voice_id: str | None = None, gender: str = "",
                    rate: float = 1.0, priority: int = 0) -> tuple[bytes, dict[str, Any]]:
-        if self.speech is None:
-            raise EngineError("no text-to-speech engine configured")
-        return self.tts_queue(priority, lambda: self.speech.synthesize(text, language=language, voice_id=voice_id,
-                                                                       gender=gender, rate=rate))
+        online = self.online is not None and self.online.ready()
+        if online and str(voice_id or "").startswith("online:"):
+            return self.tts_queue(priority, lambda: self.online.synthesize(text, language=language, voice_id=voice_id, rate=rate))
+        try:
+            if self.speech is None:
+                raise EngineError("no text-to-speech engine configured")
+            return self.tts_queue(priority, lambda: self.speech.synthesize(text, language=language, voice_id=voice_id,
+                                                                           gender=gender, rate=rate))
+        except (EngineError, ValueError):
+            if not online:
+                raise
+            return self.tts_queue(priority, lambda: self.online.synthesize(text, language=language, rate=rate))
 
     def warm_up(self) -> dict[str, Any]:
         """Load the preferred STT model and each language's first voice once, so the first user does not wait."""

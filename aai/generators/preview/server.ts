@@ -7,7 +7,7 @@ import type { Condition, Entity, Field, Labels, Meta, Value, Values } from './ty
 
 interface FullField extends Field {
   read_roles: string[]; write_roles: string[]; choices: Condition[]; sort: string; descending: boolean; unique: boolean; given: boolean
-  compute: null | { op: 'multiply' | 'add' | 'subtract'; fields: string[] }; rollup: null | { entity: string; link: string; field?: string; fn: 'sum' | 'count' }
+  compute: null | { op: 'multiply' | 'add' | 'subtract'; fields: string[] }; rollup: null | { entity: string; link: string; field: string | null; fn: 'sum' | 'count' }
 }
 interface FullStep extends Labels { from: string[]; to: string; roles: string[]; comment: boolean; approvals: boolean }
 interface FullEntity extends Omit<Entity, 'fields' | 'can' | 'workflow'> {
