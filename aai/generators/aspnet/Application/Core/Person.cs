@@ -9,6 +9,17 @@ public sealed record Person(long Id, string Username, string Name, bool Admin, b
     /// <summary>Whether the assistant acts for this person now. It can do less than the person.</summary>
     public bool Assistant { get; init; }
 
+    /// <summary>The kind of browser and device of this request, such as "Chrome, Windows". The full text of the browser and the network address are not kept.</summary>
+    public string Device { get; init; } = "";
+
+    public static string DeviceOf(string agent)
+    {
+        string First(params (string Mark, string Name)[] known) => known.FirstOrDefault(k => agent.Contains(k.Mark, StringComparison.OrdinalIgnoreCase)).Name ?? "";
+        var browser = First(("Edg", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox", "Firefox"), ("Chrome", "Chrome"), ("CriOS", "Chrome"), ("Safari", "Safari"));
+        var system = First(("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux"));
+        return string.Join(", ", new[] { browser, system }.Where(x => x != "")) is { Length: > 0 } both ? both : "Other";
+    }
+
     public static bool Yes(object? v) => v is bool b ? b : v is not null && Convert.ToInt64(v) != 0;
 
     public static Person? Load(Database db, long id)

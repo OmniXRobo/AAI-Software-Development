@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-PLACES = ("$now", "$person", "$name", "$comment", "$action", "$from", "$to")
+PLACES = ("$now", "$person", "$name", "$device", "$comment", "$action", "$from", "$to")
 
 
 def link(entities: dict, line: str, above: str) -> str:

@@ -1219,7 +1219,7 @@ public sealed partial class Records(Database db, Person person)
             var text = Definition.Plain(v)?.ToString();
             object? said = text switch
             {
-                "$now" => now, "$person" => person.Username, "$name" => person.Name, "$comment" => comment == "" ? null : comment, "$action" => action, "$from" => from, "$to" => to,
+                "$now" => now, "$person" => person.Username, "$name" => person.Name, "$device" => person.Device, "$comment" => comment == "" ? null : comment, "$action" => action, "$from" => from, "$to" => to,
                 _ when text?.StartsWith("$field.", StringComparison.Ordinal) == true => new Checks(db, _access, Name).Reach(entity, new Row(ForDatabase(entity, after)) { ["id"] = id }, text[7..]).Value,
                 _ => Definition.Plain(v),
             };

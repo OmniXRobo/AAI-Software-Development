@@ -33,7 +33,7 @@ public static class Api
             Assistant.Tried(db, person, $"{c.Request.Method} {c.Request.Path}");
             throw ApiError.ForPeople();
         }
-        return person with { Assistant = assisted, Arabic = (c.Request.Headers["X-Language"] is { Count: > 0 } said ? said : c.Request.Query["language"]) == "ar" };
+        return person with { Assistant = assisted, Device = Person.DeviceOf(c.Request.Headers.UserAgent.ToString()), Arabic = (c.Request.Headers["X-Language"] is { Count: > 0 } said ? said : c.Request.Query["language"]) == "ar" };
     }
 
     private static Person Of(HttpContext c, Database db) =>
