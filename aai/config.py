@@ -126,6 +126,15 @@ DEFAULTS: dict[str, Any] = {
               "progress_updates": "milestones", "progress_min_interval_seconds": 15,
               "transcript_retention_days": 30, "store_audio": False, "llm_route": "voice", "memory_turns": 12,
               "echo_similarity": 0.75, "warm_up": True},
+    # An online speech service (OpenAI-compatible: /v1/audio/transcriptions and /v1/audio/speech). Off until an administrator turns
+    # it on; used only for what the offline engines cannot do, and only when its host is in "llm.allowed_hosts". Its key is
+    # the secret "voice.online.api_key". What is spoken leaves this computer then.
+    "speech_online": {"enabled": False, "base_url": "", "stt_model": "whisper-1", "tts_model": "tts-1", "voice_en": "alloy", "voice_ar": "alloy", "timeout_seconds": 120},
+    # AAI Commander: the voice of its answers (empty: the first voice of the language) and whether it reads them out.
+    # think_seconds: after this time without an answer of the language model fixed rules read the message.
+    "commander": {"voice_en": "", "voice_ar": "", "rate": 1.0, "speak_replies": True, "think_seconds": 90},
+    # Help and Learning Centre: the folder for manuals and videos of your organisation (relative: in AAI's home folder).
+    "library": {"folder": "library", "download": True},
     # Offline spoken replies: Piper voice files (<voice>.onnx + .onnx.json) copied into models_dir. "voices" maps a
     # voice id to "male"/"female" when the name is not a well-known Piper voice.
     "tts": {"enabled": True, "models_dir": "models/piper", "voices": {}},

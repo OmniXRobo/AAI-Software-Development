@@ -193,6 +193,22 @@ def test_a_record_of_every_table_arrives_and_all_numbers_still_fit_together(fact
     assert made["tasks"] and other.db.execute("INSERT INTO decisions (project_id, ts, title, body, author) VALUES (?,?,?,?,?)", (pid, "t", "t", "b", "a")).lastrowid > by
 
 
+def test_a_conversation_that_went_on_with_another_project_does_not_stop_the_way(factory, other):
+    """Commander switches projects inside a conversation. The order stays with its conversation; instructions and messages arrive without the link."""
+    pid, second = (factory.orchestrator.create_project(name=n, created_by="admin") for n in ("One", "Two"))
+    store = factory.commander.store
+    talk = store.new_talk("omar", project_id=second, title="Two")
+    order = store.new_order(conversation_id=talk["id"], message_id=None, project_id=pid, username="omar", title="Work", language="en", steps=[])
+    store.save_brief({}, conversation_id=talk["id"], project_id=pid, changes=[], reason="First", by="omar")
+    store.note(pid, "commander", "ui_ux_design", "assign", "Blue and white.", order_id=order["id"])
+    file = export(factory, pid)
+    for name in (None, "One again"):
+        at = arrived(other, file, *([name] if name else []))["project_id"]
+        assert other.db.one("SELECT COUNT(*) AS n FROM commander_orders WHERE project_id=?", (at,))["n"] == 0
+        assert other.db.one("SELECT conversation_id FROM commander_briefs WHERE project_id=?", (at,)) == {"conversation_id": None}
+        assert other.db.one("SELECT order_id, body FROM commander_agent_messages WHERE project_id=?", (at,)) == {"order_id": None, "body": "Blue and white."}
+
+
 def test_numbers_in_text_and_json_are_raised_only_when_they_are_records_of_the_project():
     s = Shift(1000, {"tasks": {5, 6}, "ws_checkpoints": {9}, "approvals": {5}, "change_requests": {3}, "pipelines": {2}, "projects": {1}, "pipeline_stages": {8}})
     assert s.marks("task:5:dep:6") == "task:1005:dep:1006" and s.marks("task:7 subtask:5 x-task:5 task:5a") == "task:7 subtask:5 x-task:5 task:5a"

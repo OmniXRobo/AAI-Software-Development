@@ -1,10 +1,10 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.6.12 (code patch-066)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.8.0 (code patch-068)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
 TO INSTALL (Linux):   unpack it and run  bash apply.sh /path/to/AAI
 
-No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.6.11 and on every 1.0.26 installation,
+No administrator rights and no internet are needed. It works on versions 1.1.0 to 2.6.12 and on every 1.0.26 installation,
 with or without the later patches.
 
 What it does: finds AAI (%USERPROFILE%\AAI_Software_Factory, or the folder this one is unpacked in, or %AAI_ROOT%),
@@ -17,7 +17,11 @@ AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sig
 A pipeline continues at the row where it was. An approved document that was changed since is approved again before the next
 deployment. Whoever started a delivery cannot approve its production release, and AAI never releases to production
 without a person. If you work alone, add a second user with the role Release manager.
-NEW IN 2.6.12: safety checks between people, vehicles, routes and times in ASP.NET Core applications that AAI generated: rest and
+NEW IN 2.8.0: AAI Commander, the falcon at the top of every page. Speak or type a whole request in English or Arabic, check the
+text, press Send and then Start Project. Commander writes the project instructions, leads the agents, has defects corrected and
+tells you the real result. F1 opens the manual at the page you are on, F2 the training videos. Nothing else to install: without
+speech models it works by typing. The database goes to version 26: tables are added, nothing is removed.
+SINCE 2.6.12: safety checks between people, vehicles, routes and times in ASP.NET Core applications that AAI generated: rest and
 working hours, kind of licence, experience, training, defects, equipment, closures, inspections. In Fully automated mode a delivery
 whose application lacks them is made again once by itself. A person still approves the production release.
 SINCE 2.6.11: the Demo Data Agent. Delivery Pipeline, step "Deploy to the test server", button "Fill with demo data": it fills the
@@ -77,6 +81,6 @@ person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V2.6.12.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V2.8.0.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

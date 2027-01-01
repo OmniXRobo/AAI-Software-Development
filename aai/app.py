@@ -12,6 +12,7 @@ from .agents.catalog import AgentCatalog
 from .approvals.autopilot import Autopilot
 from .approvals.engine import ApprovalEngine
 from .backup import automatic_backup
+from .commander.engine import Commander
 from .config import Settings, load_settings
 from .enterprise import graph as graph_mod
 from .enterprise.catalog import AppCatalog
@@ -66,6 +67,7 @@ from .support.engine import SupportEngine
 from .transfer.service import Transfer
 from .voice.speech import SpeechService
 from .voice.engines import EngineHub
+from .voice.online import OnlineSpeech
 from .voice.orchestrator import VoiceOrchestrator
 from .voice.transcriber import VoiceService
 from .workspace.assistant import CodeAssistant
@@ -220,6 +222,8 @@ class Factory:
         self.scheduler.extra_ticks.append(lambda *_a: automatic_backup(self))
         self.maps = MapStore(self.db, home=settings.home, audit=self.audit)
         self.reports.extra_kinds["map"] = self.maps.summary
+        self.voice_hub.add_online(OnlineSpeech(settings, self.secrets, self.audit))
+        self.commander = Commander(self)
         self.transfer = Transfer(self)
 
     def _voice_tick(self, *_a: Any) -> None:

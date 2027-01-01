@@ -20,7 +20,7 @@
   // ---------------- navigation ----------------
   // [group, icon, [[page, permission]]]: a page shows its groups by the work people do, not by module.
   const MENU = [
-    ["g_overview", "overview", [["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
+    ["g_overview", "overview", [["commander", "project.read"], ["library", "dashboard.view"], ["dashboard", "dashboard.view"], ["approvals", "project.read"], ["command", "management.view"], ["reports", "management.view"], ["scorecard", "management.view"]]],
     ["g_delivery", "build", [["projects", "project.read"], ["pipeline", "project.read"], ["workflow", "project.read"], ["workspace", "project.read"], ["sourcecontrol", "project.read"], ["transfer", "integrations.manage"]]],
     ["g_team", "team", [["team", "project.read"], ["team-manager", "project.read"], ["team-board", "project.read"], ["team-code", "project.read"], ["team-defects", "project.read"], ["team-messages", "project.read"], ["team-activity", "project.read"]]],
     ["g_design", "design", [["requirements", "project.read"], ["blueprint", "project.read"], ["architecture", "project.read"], ["uiux", "project.read"], ["rules", "project.read"], ["datamodel", "project.read"], ["flows", "project.read"], ["matrix", "project.read"],
@@ -29,7 +29,7 @@
       ["deployments", "project.read"], ["support", "project.read"]]],
     ["g_connect", "connect", [["integration", "project.read"], ["share", "integrations.manage"], ["tfs", "project.read"], ["database", "project.read"]]],
     ["g_meetings", "meet", [["standup", "project.read"], ["blockers", "project.read"], ["identities", "dashboard.view"], ["notifications", "dashboard.view"]]],
-    ["g_ai", "ai", [["agents", "dashboard.view"], ["llm", "dashboard.view"], ["gpu", "dashboard.view"], ["voice", "task.create"], ["scheduler", "project.read"]]],
+    ["g_ai", "ai", [["agents", "dashboard.view"], ["llm", "dashboard.view"], ["gpu", "dashboard.view"], ["voice", "task.create"], ["commander-services", "settings.write"], ["scheduler", "project.read"]]],
     ["g_admin", "admin", [["health", "dashboard.view"], ["backup", "system.control"], ["technology", "dashboard.view"], ["versions", "dashboard.view"], ["users", "users.manage"],
       ["roles", "users.manage"], ["audit", "audit.read"], ["settings", "settings.write"], ["help", "dashboard.view"]]],
   ];
@@ -1213,7 +1213,7 @@
   PAGES.help = async (page) => {
     const steps = ["help_1", "help_2", "help_3", "help_4", "help_5"];
     page.append(h("div", { class: "split" }, h("div", { class: "card" }, h("h3", {}, t("help_start")), h("ol", { class: "steps" }, steps.map((k) => h("li", {}, t(k))))),
-      h("div", {}, h("div", { class: "card" }, h("h3", {}, t("help_keys")), h("p", {}, h("kbd", {}, "Ctrl"), " + ", h("kbd", {}, "K"), ` ${t("go_hint")}`)),
+      h("div", {}, h("div", { class: "card" }, h("h3", {}, t("help_keys")), h("p", {}, h("kbd", {}, "Ctrl"), " + ", h("kbd", {}, "K"), ` ${t("go_hint")}`), h("p", {}, h("kbd", {}, "F1"), ` ${t("lb_f1")}`), h("p", {}, h("kbd", {}, "F2"), ` ${t("lb_f2")}`), h("a", { class: "btn", href: "#/library" }, t("library"))),
         h("div", { class: "card" }, h("h3", {}, t("help_docs")), h("p", { class: "muted" }, t("help_docs_note")), h("ul", {}, ["USER_MANUAL.md", "ADMIN_MANUAL.md", "INSTALLATION_GUIDE.md", "OFFLINE_DEPLOYMENT.md", "TROUBLESHOOTING.md", "SECURITY_GUIDE.md", "ENTERPRISE_ARCHITECTURE.md", "KNOWN_LIMITATIONS.md"].map((x) => h("li", {}, h("code", {}, `docs/${x}`))))))),
       h("div", { class: "card" }, h("h3", {}, t("all_pages")), h("div", { class: "grid" }, MENU.map(([g, sign, items]) => { const seen = items.filter(([, perm]) => can(perm));
         return seen.length ? h("div", {}, h("h4", {}, icon(sign), " ", t(g)), h("ul", { class: "plain" }, seen.map(([k]) => h("li", {}, h("a", { href: `#/${k}` }, t(k)))))) : null; }))));

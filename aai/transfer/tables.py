@@ -81,6 +81,12 @@ TABLES = (
     Table("team_task_runs", _of("teams", "team_id"), ("team_id", "team_task_id", "member_id", "task_id", "merge_id", "message_id"), ("result",)),
     Table("team_checks", _of("teams", "team_id"), ("team_id", "team_task_id", "merge_id", "defect_id")),
     Table("team_snapshots", _of("teams", "team_id"), ("team_id",)),
+    Table("commander_conversations"),
+    Table("commander_messages", _of("commander_conversations", "conversation_id"), ("conversation_id",), ("data", "attachments")),
+    Table("commander_orders", numbers=("conversation_id", "message_id"), json=("steps", "data")),
+    Table("commander_briefs", numbers=("conversation_id",), json=("body", "changes")),
+    Table("commander_agent_messages", numbers=("order_id", "task_id")),
+    Table("commander_releases", numbers=("checkpoint_id", "approval_id"), json=("result",)),
 )
 BY_NAME = {t.name: t for t in TABLES}
 AUDIT = Table("audit", json=("details",), marks=("target",))  # goes into the chain of the other computer, see AuditLog.adopt
@@ -96,6 +102,7 @@ LEFT_OUT = {
     "llm_imports": "models of the computer", "llm_bench_runs": "models of the computer", "llm_bench_results": "models of the computer",
     "patches": "AAI itself", "app_dependencies": "links to other projects", "command_questions": "questions about all projects",
     "notifications": "messages to people of the computer", "email_log": "messages to people of the computer",
+    "library_items": "made again from the files",
     "voice_sessions": "spoken words of people", "voice_segments": "spoken words of people", "voice_watches": "spoken words of people",
 }
 
@@ -105,11 +112,12 @@ MARKS = {"task": "tasks", "dep": "tasks", "approval": "approvals", "pipeline": "
          "meeting": "meetings", "sprint": "sprints", "action_item": "action_items", "standup_schedule": "standup_schedules", "blocker": "blockers", "connection": "connections",
          "report": "report_runs", "report_schedule": "report_schedules", "map_layer": "map_layers", "app": "app_catalog", "support_channel": "support_channels",
          "support_conversation": "support_conversations", "support_ticket": "support_tickets", "project": "projects", "team": "teams", "team_member": "team_members",
-         "team_task": "team_tasks", "team_message": "team_messages", "team_merge": "team_merges", "team_check": "team_checks"}
+         "team_task": "team_tasks", "team_message": "team_messages", "team_merge": "team_merges", "team_check": "team_checks",
+         "commander_order": "commander_orders", "release": "commander_releases"}
 KEYS = {"project_id": "projects", "projects": "projects", "task_id": "tasks", "task": "tasks", "tasks": "tasks", "depends_on": "tasks", "proposals": "proposals", "last_task_id": "tasks",
         "parent_id": "tasks", "fix_task_id": "tasks", "impact_task_id": "tasks", "approval_id": "approvals", "approval": "approvals", "pipeline_id": "pipelines", "pipeline": "pipelines",
         "checkpoint": "ws_checkpoints", "checkpoint_id": "ws_checkpoints", "snapshot_id": "ws_checkpoints", "scan_id": "security_scans", "defect_id": "defects",
-        "model_id": "eng_models", "change_requests": "change_requests", "meeting_id": "meetings", "blocker": "team_messages"}
+        "model_id": "eng_models", "change_requests": "change_requests", "meeting_id": "meetings", "blocker": "team_messages", "release_id": "commander_releases", "order_id": "commander_orders"}
 LISTS = {"tasks", "projects", "change_requests"}  # a number right after such a name is a count
 MARK = re.compile(r"(?<![\w-])([a-z_]+):(\d+)(?![\w-])")
 # Folders in the project folder that are named after a task.
