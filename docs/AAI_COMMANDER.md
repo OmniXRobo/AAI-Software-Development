@@ -50,6 +50,7 @@ Commander never deletes projects or data. Everything runs with the rights of the
 |---|---|
 | `llm.routes.commander` | Models for Commander; empty: as the other agents |
 | `commander.voice_en`, `voice_ar`, `rate`, `speak_replies` | Spoken answers |
+| `commander.think_seconds` | 90. After this time without an answer of the model, fixed rules read the message |
 | `speech_online.*` | Online speech, off by default. The key is the secret `voice.online.api_key` |
 | `library.folder`, `library.download` | Folder of your organisation, and whether files may be downloaded |
 

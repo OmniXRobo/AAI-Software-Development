@@ -54,6 +54,14 @@ STANDARD = {
     "video": "Narrated training video in English and Arabic, when a voice is installed.",
     "deliverables": "Source code, tests with their results, deployment package, user manual and release notes.",
 }
+STANDARD_AR = {
+    "security": "دخول بكلمات مرور محمية، وأدوار وصلاحيات يتحقق منها الخادم، والتحقق من المدخلات، وسجل تدقيق. لا أسرار في الشيفرة المصدرية.",
+    "testing": "اختبارات وظيفية واختبارات آلية للواجهة وواجهات البرمجة والأمان والأداء. لكل معيار قبول اختبار.",
+    "deployment": "النشر على خادم الاختبار أولاً. يوافق شخص على الإصدار الإنتاجي.",
+    "manual": "دليل المستخدم بالعربية والإنجليزية بصيغة PDF وكصفحات مساعدة.",
+    "video": "فيديو تدريبي بالعربية والإنجليزية مع تعليق صوتي عند توفر صوت.",
+    "deliverables": "الشيفرة المصدرية، والاختبارات مع نتائجها، وحزمة النشر، ودليل المستخدم، وملاحظات الإصدار.",
+}
 
 COLOURS = {
     "black": "#111111", "white": "#ffffff", "gold": "#c9a227", "golden": "#c9a227", "silver": "#c0c0c0", "blue": "#1d4fc4", "navy": "#12284c", "green": "#1f7a4d",
@@ -90,7 +98,7 @@ TOPICS: list[tuple[str, str]] = [
     ("api", r"\b(api|rest|endpoints?|graphql)\b|واجهة برمجة"),
     ("security", r"\b(security|secure|encrypt\w*|permissions?|authoriz\w*|authentication|two[- ]factor|audit log|gdpr|password)\b|أمان|صلاحيات|تشفير|كلمة المرور"),
     ("architecture", r"\b(architecture|microservices?|monolith|cloud|scalab\w*|modular)\b|معمارية"),
-    ("rules", r"\b(must not|only if|at least|at most|not allowed|no more than|maximum|minimum|discount|vat|tax|if the|when a|when the|approval|approved by|policy|free (?:delivery|shipping))\b"
+    ("rules", r"يوافق|موافقة|يعتمد المدير|سعر|رسوم\b|خصم|ضريبة|الحد الأ|لا يجوز|لا يسمح|\b(must not|only if|at least|at most|not allowed|no more than|maximum|minimum|discount|vat|tax|if the|when a|when the|approval|approved by|policy|free (?:delivery|shipping))\b"
               r"|يجب ألا|لا يجوز|على الأقل|كحد أقصى|خصم|ضريبة|إذا"),
     ("ui_ux", r"\b(design|layout|ui|ux|screens?|responsive|mobile[- ]friendly|home ?page|look and feel|professional|modern|animation|menu|navigation|arabic|rtl)\b|تصميم|شاشة|واجهة|الصفحة الرئيسية"),
     ("users", r"\b(customers|employees|managers|administrators|admins|drivers|students|patients|visitors|suppliers|users are|for users|target)\b|العملاء|الموظف|المستخدمين|السائق"),
@@ -127,7 +135,20 @@ def clean(body: Any) -> dict[str, list[str]]:
 
 
 def sentences(text: str) -> list[str]:
-    return [s.strip(" \t-*•") for s in SENTENCE.split(text) if s and s.strip(" \t-*•.")]
+    return [c for s in SENTENCE.split(text) if s and s.strip(" \t-*•.") for c in _clauses(s.strip(" \t-*•"))]
+
+
+def _clauses(s: str) -> list[str]:
+    """Speech recognition joins Arabic sentences with commas. Each clause is a sentence again; the items of a list stay together."""
+    if len(s) < 90 or s.count("،") < 2:
+        return [s]
+    out: list[str] = []
+    for part in re.split(r"(?<=،)\s+", s):
+        if out and (len(part.split()) < 4 or len(out[-1].split()) < 4):
+            out[-1] += " " + part
+        else:
+            out.append(part)
+    return [x.rstrip("،") for x in out]
 
 
 def facts(text: str) -> dict[str, list[str]]:

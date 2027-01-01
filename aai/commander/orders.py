@@ -238,8 +238,8 @@ class Orders:
         model = ""
         try:
             for part in briefs.pieces(said):
-                r = self.f.gateway.chat("commander", planner.ChatRequest([planner.ChatMessage("system", briefs.prompt(language)), planner.ChatMessage("user", part)],
-                                                                         json_mode=True, temperature=0.1, max_tokens=4000), slot_timeout=600, retries=0)
+                r = planner.chat(self.f.gateway, planner.ChatRequest([planner.ChatMessage("system", briefs.prompt(language)), planner.ChatMessage("user", part)],
+                                                                          json_mode=True, temperature=0.1, max_tokens=4000), wait=600, seconds=300)
                 new = briefs.clean(briefs.read_json(r.content or ""))
                 made, model = briefs.merge(made, new) if made else new, r.model_id
         except Exception as e:  # no model or no JSON: the words of the person, sorted, are a complete instruction too
@@ -257,10 +257,10 @@ class Orders:
         return model
 
     def do_create_project(self, o: dict[str, Any], step: dict[str, Any], user: Any) -> str:
-        if o["data"].get("brief") == "todo":
-            raise Wait("")  # the instructions are still being written
         cid, args = o["conversation_id"], step["args"]
         full = self.store.talk(cid)["mode"] == "full_auto"
+        if full and o["data"].get("brief") == "todo":
+            raise Wait("")  # the model still writes the instructions out. Who pressed Start gets exactly the version that they saw.
         note = ""
         if full and not set(user.roles) & PIPELINE_DECIDERS:
             full, note = False, " " + say(o["language"], "no_autopilot")
@@ -422,7 +422,9 @@ class Orders:
     def do_test(self, o: dict[str, Any], step: dict[str, Any], user: Any) -> str:
         pid, kinds, lang = self.pid(o), step["args"]["kinds"], o["language"]
         if not self._has_code(pid) and not self.team(pid):
-            raise CommanderError("There is no application to test in this project yet.")
+            coming = (self.status.pipeline(pid) or {}).get("status") not in (None, "completed", "cancelled")
+            raise CommanderError("There is no application to test yet. The delivery runs these tests when the application is built, before any deployment." if coming
+                                 else "There is no application to test in this project yet.")
         if self.team(pid):
             return self._work(o, step, "\n".join(TEST_DUTY[k] for k in kinds), ", ".join(word(lang, "kind", k) for k in kinds) + " tests", [planner.TEST_AGENTS[kinds[0]]])
         before, out, notes = list(o["data"].get("last") or []), [], []

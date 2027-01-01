@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
+from ..llm import stop
 from ..llm.types import ChatMessage, ChatRequest
 from . import brief as briefs
 
@@ -88,14 +90,23 @@ def language_of(text: str, other: str = "en") -> str:
 
 
 # ------------------------------------------------------------------------------------------------ with a language model
-def ask_model(gateway: Any, text: str, *, state: str, history: str, agents: dict[str, str], wait: float) -> dict[str, Any] | None:
+def chat(gateway: Any, req: ChatRequest, *, wait: float, seconds: float) -> Any:
+    """One answer of the model of Commander, given up after ``seconds``: a person waits for it, and the rules can go on without."""
+    end = time.monotonic() + seconds
+    try:
+        with stop.stopping(lambda: time.monotonic() > end):
+            return gateway.chat("commander", req, slot_timeout=min(wait, seconds), retries=0)
+    except stop.Stopped:
+        raise TimeoutError(f"no answer within {seconds:.0f} seconds") from None
+
+
+def ask_model(gateway: Any, text: str, *, state: str, history: str, agents: dict[str, str], wait: float, seconds: float = 90) -> dict[str, Any] | None:
     """The plan of the language model, or None when none answers or the answer is no plan."""
     system = SYSTEM.format(actions="\n".join(f"- {k}: {v}" for k, v in ACTIONS.items()), sections=", ".join(briefs.KEYS),
                            agents="\n".join(f"- {k}: {v}" for k, v in agents.items()), state=state[:5000], history=history[-3000:] or "-")
     # A long message is an instruction as a whole: its beginning and its end say what is wanted. The full text goes into the project instructions.
     short = text if len(text) < 5000 else text[:3500] + "\n[...]\n" + text[-1200:]
-    response = gateway.chat("commander", ChatRequest([ChatMessage("system", system), ChatMessage("user", short)], json_mode=True, temperature=0.0, max_tokens=1200),
-                            slot_timeout=wait, retries=0)
+    response = chat(gateway, ChatRequest([ChatMessage("system", system), ChatMessage("user", short)], json_mode=True, temperature=0.0, max_tokens=1200), wait=wait, seconds=seconds)
     plan = briefs.read_json(response.content or "")
     if not isinstance(plan, dict) or not isinstance(plan.get("actions"), list):
         return None
@@ -341,6 +352,10 @@ def checked(plan: dict[str, Any], text: str, *, known: dict[str, Any], situation
             actions.append({"action": a, "args": args})
     if any(a["action"] == "create_project" for a in actions):
         actions = [next(a for a in actions if a["action"] == "create_project")]
+    actions.sort(key=lambda a: 0 if a["action"] in ("pause", "cancel", "hold_deployment") else 1)  # a stop after new work would stop that work too
+    for a in actions:  # nobody works with a summary of the model alone
+        if a["action"] in ("change", "assign") and plan.get("planner") and " ".join(text.split()) not in " ".join(a["args"]["instructions"].split()):
+            a["args"]["instructions"] = f"{a['args']['instructions']}\n\nThe person's own words:\n{text}"[:20000]
     work = [a for a in actions if a["action"] not in READ_ONLY]
     if work:
         actions = [a for a in actions if a["action"] not in ("answer", "ask")]
@@ -352,33 +367,39 @@ def _line(text: Any) -> str:
     return " ".join(str(text).split())[:180]
 
 
-def plan(gateway: Any, text: str, *, situation: dict[str, Any], state: str, history: str, known: dict[str, Any], names: list[str]) -> dict[str, Any]:
+def plan(gateway: Any, text: str, *, situation: dict[str, Any], state: str, history: str, known: dict[str, Any], names: list[str], seconds: float = 90) -> dict[str, Any]:
     """The checked plan for a message. A stop must not wait behind the work that it stops: when the message interrupts and
     the model is busy with an agent, the rules decide at once."""
     rules = by_rules(text, situation, names)
     urgent = any(a["action"] in ("pause", "cancel", "hold_deployment") for a in rules["actions"])
     busy = any(q.get("in_flight") or q.get("waiting") for q in gateway.queue_status().values() if isinstance(q, dict)) if hasattr(gateway, "queue_status") else False
     why = "the model is busy" if urgent and busy else ""
+    sure = rules["actions"][0]["action"] == "create_project" and not situation.get("project")  # the instructions are written out afterwards anyway
     if not why:
         duties = {k: (a.get("name") or k) for k, a in known.items() if k in ORDER or a.get("stage") in ("development", "testing", "security")}
         try:
-            raw = ask_model(gateway, text, state=state, history=history, agents=duties, wait=20 if urgent else 600)
+            raw = ask_model(gateway, text, state=state, history=history, agents=duties, wait=20 if urgent else 600, seconds=min(seconds, 45) if sure else seconds)
             if raw is not None:
                 good = checked(raw, text, known=known, situation=situation, names=names)
-                return _not_less(good, checked(rules, text, known=known, situation=situation, names=names))
+                return _not_less(good, checked(rules, text, known=known, situation=situation, names=names), situation)
             why = "the answer was no plan"
         except Exception as e:  # no model, no answer in time, or no JSON: the rules read the message
             why = str(e)[:200] or type(e).__name__
     return {**checked(rules, text, known=known, situation=situation, names=names), "no_model": why}
 
 
-def _not_less(model: dict[str, Any], rules: dict[str, Any]) -> dict[str, Any]:
+def _not_less(model: dict[str, Any], rules: dict[str, Any], situation: dict[str, Any]) -> dict[str, Any]:
     """What protects the person is never left to the model alone: a stop, a hold of the deployment and a new project count when
     the rules are sure and the model only chats."""
     have = {a["action"] for a in model["actions"]}
     for a in reversed(rules["actions"]):
         if a["action"] in ("hold_deployment", "pause", "cancel") and a["action"] not in have and not ({"pause", "cancel"} & have and a["action"] != "hold_deployment"):
             model["actions"].insert(0, a)
+    first = rules["actions"][0]["action"]
+    # A small model takes a wish for a new project, a defect for a new requirement, and makes up a state.
+    wrong = ("create_project" in have and first != "create_project" and bool(situation.get("project"))) or (have == {"change"} and first == "assign") or (have == {"answer"} and first == "report")
+    if wrong and first != "answer":
+        model.update(actions=rules["actions"], changes=rules["changes"])
     if have <= {"answer", "ask"} and rules["actions"][0]["action"] == "create_project":
         model["actions"] = rules["actions"]
     model["actions"] = [a for a in model["actions"] if a["action"] != "answer"] or model["actions"]

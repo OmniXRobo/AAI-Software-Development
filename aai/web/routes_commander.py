@@ -68,7 +68,8 @@ def register(app: FastAPI, f: Any, *, need: Callable[[str], Any], check_project:
     # ------------------------------------------------------------------ conversation
     @app.get("/api/commander")
     def overview(ctx: Any = Depends(need("project.read"))) -> dict[str, Any]:
-        return {"conversations": c.store.talks(ctx.user.username), "sections": [{"key": k, "title": t, "title_ar": a} for k, t, a in briefs.SECTIONS],
+        return {"conversations": c.store.talks(ctx.user.username), "sections": [{"key": k, "title": t, "title_ar": a, **({"standard": briefs.ASSUMED + briefs.STANDARD[k], "standard_ar": "(معيار AAI، لم تذكره أنت) " + briefs.STANDARD_AR[k]} if k in briefs.STANDARD else {})}
+                                                                                   for k, t, a in briefs.SECTIONS],
                 "can": {"full_auto": bool(set(ctx.user.roles) & PIPELINE_DECIDERS), "create": has_permission(ctx.user.roles, "project.create"), "task": has_permission(ctx.user.roles, "task.create"),
                         "control": has_permission(ctx.user.roles, "task.control"), "providers": has_permission(ctx.user.roles, "settings.write")},
                 "speech": f.settings.get("commander", {})}

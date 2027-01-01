@@ -232,7 +232,7 @@
         h("summary", {}, h("span", { class: `cm-led${active ? " on" : ""}`, "aria-hidden": "true" }), h("span", { class: "cm-who" }, h("b", {}, S.lang === "ar" && window.LABEL_AR[a.agent] ? window.LABEL_AR[a.agent] : a.name), h("span", { class: "muted small", dir: "auto" }, active ? doing(a.doing) || a.task : a.task)), a.check === "unproven" ? h("span", { class: "pill" }, t("cm_unproven")) : a.check === "failed" ? pill("failed") : pill(a.status)),
         h("dl", { class: "cm-facts" }, [[t("cm_tasks"), h("a", { href: `#/workflow/${a.task_id}`, dir: "auto" }, `#${a.task_id} ${a.task}`)], [label("role"), label(a.role)], [t("cm_started"), a.started_at ? fmt(a.started_at) : "—"], [t("cm_last"), ago(a.last_activity)], [t("cm_attempt"), num(a.attempt)],
           [t("cm_deliveries"), `${num(a.completed)} ${t("cm_completed")}, ${num(a.failed)} ${t("cm_failed")}, ${num(a.open)} ${t("cm_pending")}`], a.blocker ? [t("cm_blocker"), h("span", { class: "error", dir: "auto" }, a.blocker)] : null, a.summary ? [t("cm_result"), h("span", { dir: "auto" }, a.summary)] : null,
-          a.message ? [t("cm_latest_message"), h("span", { dir: "auto" }, a.message.body.replace(/^#+ .*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 240))] : null].filter(Boolean).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+          a.message ? [t("cm_latest_message"), h("span", { dir: "auto" }, a.message.body.replace(/^#+ .*$/gm, "").replace(/\s+/g, " ").trim().replace(/^(.{240}).+$/, "$1…"))] : null].filter(Boolean).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
         h("a", { class: "btn small", href: `#/workflow/${a.task_id}` }, t("cm_open_task")));
     }
     const openOnes = new Set();
@@ -247,12 +247,13 @@
       if (left() || tab !== "brief" || editing) return;
       if (!b) { pane.replaceChildren(empty(t("cm_no_brief"))); return; }
       const name = (k) => { const s = d.sections.find((y) => y.key === k); return S.lang === "ar" ? s.title_ar : s.title; };
+      const shown = (s, line) => S.lang === "ar" && s.standard && line === s.standard ? s.standard_ar : line;  // AAI's own lines; the words of the person are never translated
       const edit = d.can.task ? h("button", { class: "btn small", type: "button", testid: "cm-brief-edit", onclick: () => { editing = true; form(); } }, t("cm_edit")) : null;
       const filled = d.sections.filter((s) => b.body[s.key].length), blank = d.sections.filter((s) => !b.body[s.key].length);
-      pane.replaceChildren(h("div", { class: "cm-brief", testid: "cm-brief" }, h("div", { class: "card-head" }, h("span", {}, h("b", { testid: "cm-brief-version" }, `${t("cm_version")} ${num(b.version)}`), " ", pill(b.status), h("span", { class: "muted small" }, ` ${b.changed_by} · ${fmt(b.created_at)}`)), edit),
-        filled.map((s) => h("section", { testid: `cm-section-${s.key}` }, h("h4", {}, name(s.key)), h("ul", {}, b.body[s.key].slice(0, 200).map((line) => h("li", { dir: "auto" }, line)), b.body[s.key].length > 200 ? h("li", { class: "muted" }, `+ ${num(b.body[s.key].length - 200)}`) : null))),
+      pane.replaceChildren(h("div", { class: "cm-brief", testid: "cm-brief" }, h("div", { class: "card-head" }, h("span", {}, h("b", { testid: "cm-brief-version" }, `${t("cm_version")} ${num(b.version)}`), " ", pill(b.status), h("span", { class: "muted small" },  " ", h("bdi", {}, b.changed_by), " · ", h("bdi", {}, fmt(b.created_at)))), edit),
+        filled.map((s) => h("section", { testid: `cm-section-${s.key}` }, h("h4", {}, name(s.key)), h("ul", {}, b.body[s.key].slice(0, 200).map((line) => h("li", {}, h("bdi", {}, shown(s, line)))), b.body[s.key].length > 200 ? h("li", { class: "muted" }, `+ ${num(b.body[s.key].length - 200)}`) : null))),
         blank.length ? h("p", { class: "muted small", testid: "cm-brief-blank" }, `${t("cm_empty_section")}: ${blank.map((s) => name(s.key)).join(", ")}`) : null,
-        h("details", { testid: "cm-brief-history" }, h("summary", {}, t("cm_history")), h("ul", { class: "plain cm-history" }, x.versions.map((v) => h("li", {}, h("b", {}, `${t("cm_version")} ${num(v.version)}`), h("span", { class: "muted small" }, ` ${v.changed_by} · ${fmt(v.created_at)}`), v.reason ? h("p", { class: "small", dir: "auto" }, v.reason) : "",
+        h("details", { testid: "cm-brief-history" }, h("summary", {}, t("cm_history")), h("ul", { class: "plain cm-history" }, x.versions.map((v) => h("li", {}, h("b", {}, `${t("cm_version")} ${num(v.version)}`), h("span", { class: "muted small" },  " ", h("bdi", {}, v.changed_by), " · ", h("bdi", {}, fmt(v.created_at))), v.reason ? h("p", { class: "small", dir: "auto" }, v.reason) : "",
           v.changes.slice(0, 30).map((c) => h("div", { class: "small", dir: "auto" }, h("span", { class: "muted" }, `${name(c.section)}, ${t(`cm_${c.op}`)}: `), c.old ? h("del", {}, c.old) : "", " ", c.text ? h("ins", {}, c.text) : ""))))))));
       function form() {
         const areas = d.sections.map((s) => [s.key, h("textarea", { rows: Math.min(12, Math.max(2, b.body[s.key].length + 1)), dir: "auto", testid: `cm-edit-${s.key}` }, b.body[s.key].join("\n"))]);

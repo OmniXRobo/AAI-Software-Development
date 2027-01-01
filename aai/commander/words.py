@@ -203,7 +203,21 @@ STEP = {
 }
 
 
+# Reasons that the services give in English.
+REASONS_AR = {
+    "There is no application to test in this project yet.": "لا يوجد تطبيق للاختبار في هذا المشروع بعد.",
+    "There is no application to test yet. The delivery runs these tests when the application is built, before any deployment.": "لا يوجد تطبيق للاختبار بعد. سيجري مسار التسليم هذه الاختبارات عندما يُبنى التطبيق، وقبل أي نشر.",
+    "There is no application to deploy in this project yet.": "لا يوجد تطبيق للنشر في هذا المشروع بعد.",
+    "There is no application to describe in this project yet.": "لا يوجد تطبيق لكتابة دليله في هذا المشروع بعد.",
+    "There are no project instructions yet. Tell me what the application has to do.": "لا توجد تعليمات للمشروع بعد. أخبرني بما يجب أن يفعله التطبيق.",
+    "Only a task outside a delivery or a team that is not running can go to another agent.": "يمكن نقل المهمة إلى وكيل آخر فقط إذا كانت خارج التسليم أو الفريق ولم تكن قيد التنفيذ.",
+    "This task belongs to another project.": "هذه المهمة تابعة لمشروع آخر.",
+}
+
+
 def say(language: str, key: str, **values: Any) -> str:
+    if language == "ar" and "why" in values:
+        values["why"] = REASONS_AR.get(str(values["why"]), values["why"])
     return str((AR if language == "ar" else EN)[key]).format(**values)
 
 

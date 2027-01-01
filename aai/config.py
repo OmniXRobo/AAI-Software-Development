@@ -131,7 +131,8 @@ DEFAULTS: dict[str, Any] = {
     # the secret "voice.online.api_key". What is spoken leaves this computer then.
     "speech_online": {"enabled": False, "base_url": "", "stt_model": "whisper-1", "tts_model": "tts-1", "voice_en": "alloy", "voice_ar": "alloy", "timeout_seconds": 120},
     # AAI Commander: the voice of its answers (empty: the first voice of the language) and whether it reads them out.
-    "commander": {"voice_en": "", "voice_ar": "", "rate": 1.0, "speak_replies": True},
+    # think_seconds: after this time without an answer of the language model fixed rules read the message.
+    "commander": {"voice_en": "", "voice_ar": "", "rate": 1.0, "speak_replies": True, "think_seconds": 90},
     # Help and Learning Centre: the folder for manuals and videos of your organisation (relative: in AAI's home folder).
     "library": {"folder": "library", "download": True},
     # Offline spoken replies: Piper voice files (<voice>.onnx + .onnx.json) copied into models_dir. "voices" maps a

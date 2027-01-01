@@ -1,25 +1,25 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:08.371
+00:00:00.000 --> 00:00:08.812
 The right side shows the phase, the progress and the tasks. Open an agent to see its task, its last activity, its result and its problem.
 
 2
-00:00:09.000 --> 00:00:15.606
+00:00:09.500 --> 00:00:16.106
 The timeline has ten phases, from the analysis of the requirements to the documentation. Open a phase to see each step.
 
 3
-00:00:16.500 --> 00:00:23.756
+00:00:17.000 --> 00:00:24.314
 Say what should be different, also while agents work. Commander records the change, and only the work that it touches is done again.
 
 4
-00:00:24.500 --> 00:00:31.559
+00:00:25.000 --> 00:00:32.059
 Ask for a test. A test counts as passed only when it really ran. Defects go back to a developer and are tested again.
 
 5
-00:00:32.500 --> 00:00:41.637
+00:00:33.000 --> 00:00:42.288
 Say: do not deploy yet, first run all security tests. Nothing goes to a server until you allow it again. Production always needs the approval of another person.
 
 6
-00:00:42.500 --> 00:00:48.595
+00:00:43.000 --> 00:00:49.444
 What waits for you is on the page Approvals. Open it, read the result, and approve it or send it back with a reason.

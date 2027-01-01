@@ -97,7 +97,7 @@
  },
  {
   "file": "library/en/help-and-services.mp4",
-  "duration": 28,
+  "duration": 26,
   "kind": "video",
   "language": "en",
   "module": "library",
@@ -193,7 +193,7 @@
  },
  {
   "file": "library/ar/follow-and-change.mp4",
-  "duration": 76,
+  "duration": 75,
   "kind": "video",
   "language": "ar",
   "module": "pipeline",

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 
 import pytest
 
@@ -131,6 +132,16 @@ def test_arabic_is_answered_in_arabic(talk):
     assert talk.c.store.brief(conversation_id=talk.cid)["body"]["branding"] == ["استخدم اللونين الأسود والذهبي."]
 
 
+def test_arabic_sentences_that_speech_recognition_joined_are_sorted(talk):
+    """What Whisper really wrote for five spoken sentences: commas instead of full stops."""
+    talk.say("انشئ متجرًا الكترونيًا لبيع الأجهزة الكهربائية، يحتاج العملاء إلى سلة مشتريات وتوصيل ودفع بالبطاقة، سعر التوصيل 25 درهماً، استخدام اللون الأسود والذهب، يوافق المدير على كل استرجاع.")
+    body = talk.c.store.brief(conversation_id=talk.cid)["body"]
+    assert body["objective"] == ["انشئ متجرًا الكترونيًا لبيع الأجهزة الكهربائية"]
+    assert body["branding"] == ["استخدام اللون الأسود والذهب"]
+    assert any("يوافق المدير" in x for x in body["rules"])
+    assert "سلة مشتريات" in json.dumps(body, ensure_ascii=False)
+
+
 def test_a_very_long_instruction_is_never_shortened(talk):
     long = "Create a booking system. " + " ".join(f"Rule {i}: room type R{i} costs AED {100 + i} per night." for i in range(1500))
     talk.say(long)
@@ -217,6 +228,22 @@ def test_a_plan_of_the_model_is_checked(talk):
     no = planner.checked({"actions": [{"action": "deploy", "args": {"environment": "production"}}]}, "Do not deploy yet", known=known, situation={}, names=[])
     assert [a["action"] for a in no["actions"]] == ["hold_deployment"]
     assert planner.checked({"actions": [{"action": "approve", "args": {"what": "all"}}]}, "How is it going?", known=known, situation={}, names=[])["actions"][0]["action"] == "answer"
+
+
+@pytest.mark.parametrize("text, answer, want", [  # answers that a real small model (Qwen2.5 3B) gave
+    ("Stop the current UI changes. Use a blue and white theme instead.",
+     [("change", {"title": "UI Changes", "area": "ui"}), ("pause", {"what": "UI Changes"})], ["pause", "change"]),
+    ("Customers should be able to leave a star rating on each product.", [("create_project", {"name": "Star Rating System"})], ["change"]),
+    ("The checkout is very slow and sometimes the payment page shows an error. Please look after it.",
+     [("change", {"title": "Checkout", "instructions": "The checkout process is slow.", "area": "functional"})], ["assign"]),
+    ("What is the tester doing at the moment?", [("answer", {})], ["report"]),
+])
+def test_mistakes_of_a_small_model_are_corrected(factory, text, answer, want):
+    raw = {"actions": [{"action": a, "args": args} for a, args in answer], "changes": [], "planner": "small"}
+    where = {"known": factory.catalog.agents, "situation": {"project": {"id": 1}, "built": True, "has_frontend": True}, "names": ["Shop"]}
+    plan = planner._not_less(planner.checked(raw, text, **where), planner.checked(planner.by_rules(text, where["situation"], ["Shop"]), text, **where), where["situation"])
+    assert [a["action"] for a in plan["actions"]] == want
+    assert all(text[:30] in a["args"]["instructions"] for a in plan["actions"] if a["action"] in ("change", "assign"))
 
 
 def test_an_unavailable_agent_is_named_and_replaced(talk, monkeypatch):
@@ -525,6 +552,32 @@ def test_commander_says_when_no_language_model_answers(talk, monkeypatch):
     monkeypatch.setattr(talk.f.gateway, "chat", down)
     heard = talk.say("Run the functional tests.")
     assert "the local model is not running" in heard and "I have started these tests" in heard
+
+
+def test_a_slow_model_does_not_keep_the_person_waiting(talk):
+    """The rules go on after the time that the setting allows; the call to the model is ended."""
+    talk.project()
+    talk.f.settings.data["commander"]["think_seconds"] = 1
+    talk.agents.plan = lambda user: time.sleep(8) or {"actions": [{"action": "pause", "args": {}}]}
+    start = time.monotonic()
+    heard = talk.say("Add a login page to the website.")
+    assert time.monotonic() - start < 6
+    assert "no answer within 1 seconds" in heard
+    assert talk.order()["status"] == "waiting_confirmation"
+
+
+def test_start_takes_the_version_that_the_person_saw(talk, monkeypatch):
+    """The model still writes the sections out when Start is pressed: the project starts at once, and the late answer changes nothing."""
+    monkeypatch.setattr(talk.c, "_write", lambda oid: None)
+    talk.say(SHOP)
+    seen = talk.c.store.brief(conversation_id=talk.cid)
+    o = talk.order()
+    assert o["data"]["brief"] == "todo"
+    talk.ok()
+    pid = talk.order()["project_id"]
+    assert pid and talk.c.store.brief(project_id=pid)["body"] == seen["body"]
+    assert talk.c.orders.write_brief(talk.cid, "en") == "person"
+    assert talk.c.store.brief(project_id=pid)["body"] == seen["body"]
 
 
 def test_the_server_works_in_the_background(talk):

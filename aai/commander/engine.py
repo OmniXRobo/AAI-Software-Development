@@ -213,7 +213,8 @@ class Commander:
         known = self.f.catalog.agents
         situation = {**self.orders.situation(pid), "draft": bool(draft)}
         history = "\n".join(f"{x['author']}: {x['text'][:400]}" for x in self.store.messages(cid, limit=9) if x["id"] < m["id"])
-        plan = planner.plan(self.f.gateway, text, situation=situation, state=self._state(pid, draft), history=history, known=known, names=list(names))
+        plan = planner.plan(self.f.gateway, text, situation=situation, state=self._state(pid, draft), history=history, known=known, names=list(names),
+                            seconds=float(self.f.settings.data["commander"]["think_seconds"]))
         actions = plan["actions"]
         kinds = {a["action"] for a in actions}
         data = {**m["data"], "planner": plan["planner"], "actions": [a["action"] for a in actions]}
