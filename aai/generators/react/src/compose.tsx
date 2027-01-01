@@ -3,8 +3,9 @@ import { api, intention, query, Refusal } from './api'
 import { dependents, Input } from './inputs'
 import { Failure, Head, Icon, Link, Loaded, useLoaded, useWork } from './parts'
 import { go, holdPage } from './route'
-import { useApp, type Text } from './text'
-import type { Composing, Detail, Entity, LineKind, Linked, Meta, Problem, Value, Values } from './types'
+import { localTime, useApp, type Text } from './text'
+import { recordTitle } from './grid'
+import type { Composing, Detail, Entity, LineKind, Linked, Meta, Page, Problem, Value, Values } from './types'
 
 /** A line of the page: a leg, a stop, a driver. `key` stays the same while it moves up or down. */
 interface Node { key: string; id?: number; version?: number; values: Values; labels: Record<string, string>; free?: boolean; lines: Record<string, Node[]> }
@@ -41,6 +42,33 @@ function totals(e: Entity, node: Node): Values {
   return found
 }
 
+/** One line for each line of the chosen record, such as each leg of a trip, with the values that are known already. */
+async function begun(meta: Meta, text: Text, k: LineKind, id: number): Promise<Given[]> {
+  const e = meta.entities[k.each!.entity]
+  if (!e) return []
+  const got = await api<Page>('GET', `records/${k.each!.entity}${query({ filter: JSON.stringify([{ field: k.each!.link, op: '=', value: id }]), size: '100', sort: e.screen.sort, dir: 'asc' })}`)
+  return Promise.all(got.items.map(async r => ({
+    values: Object.fromEntries(Object.entries(k.each!.values).map(([n, of]) => [n, of === 'id' ? r.id : r.values[of] ?? null])),
+    labels: Object.fromEntries(Object.entries(k.each!.values).map(([n, of]) => [n, of === 'id' ? recordTitle(e, r, text) : r.labels[of] ?? ''])),
+    lines: Object.fromEntries(await Promise.all(k.lines.filter(x => x.each).map(async x => {
+      const from = k.each!.values[x.each!.of]
+      const up = from === 'id' ? r.id : Number(from && r.values[from])
+      return [x.entity, up ? await begun(meta, text, x, up) : []] as const
+    }))),
+  })))
+}
+
+/** What follows from two times while somebody writes: the minutes between them, and the day. */
+function worked(e: Entity, values: Values, text: Text): Values {
+  const found: Values = {}
+  for (const [n, f] of Object.entries(e.fields)) {
+    const [a, b] = (f.compute?.fields ?? []).map(x => values[x])
+    if (f.compute?.op === 'minutes' && a && b) found[n] = Math.floor((Date.parse(`${b}Z`) - Date.parse(`${a}Z`)) / 60000)
+    if (f.compute?.op === 'day' && a) found[n] = localTime(String(a), text.timezone).slice(0, 10)
+  }
+  return found
+}
+
 /** What the next line begins with: the origin of a leg is the destination of the leg before it. */
 function followed(kind: LineKind, lines: Node[]): Node[] {
   return lines.map((l, i) => {
@@ -65,7 +93,6 @@ export function ComposePage({ entity, id, at }: { entity: string; id?: number; a
   const { meta, text } = useApp()
   const page = meta.compose![entity]!
   const e = meta.entities[entity]!
-  const old = useLoaded(async () => (id ? api<{ record: Detail; lines: Record<string, Stored[]> }>('GET', `compose/${entity}/${id}`) : { record: null, lines: {} }), String(id ?? 'new'))
   const fields = page.parts.flatMap(p => p.fields ?? [])
   const kinds = page.parts.flatMap(p => (p.lines && meta.entities[p.lines.entity] ? [p.lines] : []))
   const title = text.language === 'ar' ? page.title_ar : page.title
@@ -74,10 +101,19 @@ export function ComposePage({ entity, id, at }: { entity: string; id?: number; a
     given.now = null
     return now
   })
+  const [of, above] = [at.searchParams.get('of') ?? '', Number(at.searchParams.get('id'))]
+  const old = useLoaded(async (): Promise<{ record: Detail | null; lines: Record<string, Stored[]>; known: Given | null }> => {
+    if (id) return { ...await api<{ record: Detail; lines: Record<string, Stored[]> }>('GET', `compose/${entity}/${id}`), known: null }
+    const target = e.fields[of]?.type === 'reference' && above ? meta.entities[e.fields[of]!.to] : undefined
+    if (!target) return { record: null, lines: {}, known: asked }
+    const up = await api<Detail>('GET', `records/${e.fields[of]!.to}/${above}`)
+    const lines = await Promise.all(kinds.filter(k => k.each?.of === of).map(async k => [k.entity, await begun(meta, text, k, above)] as const))
+    return { record: null, lines: {}, known: { values: { [of]: above }, labels: { [of]: recordTitle(target, up, text) }, lines: Object.fromEntries(lines) } }
+  }, `${id ?? 'new'} ${of} ${above}`)
   return (
-    <Loaded of={old}>{({ record, lines }) => {
+    <Loaded of={old}>{({ record, lines, known }) => {
       const start: Node = record ? { key: 'top', id: record.id, version: record.version, values: record.values, labels: record.labels, lines: Object.fromEntries(Object.entries(lines).map(([n, all]) => [n, all.map(read)])) }
-        : { key: 'top', values: { ...first(e, fields), ...asked?.values }, labels: asked?.labels ?? {}, lines: Object.fromEntries(kinds.map(k => [k.entity, asked?.lines[k.entity]?.map(g => filled(meta, k, g)) ?? Array.from({ length: k.minimum }, () => fresh(meta, k))])) }
+        : { key: 'top', values: { ...first(e, fields), ...known?.values }, labels: known?.labels ?? {}, lines: Object.fromEntries(kinds.map(k => [k.entity, known?.lines[k.entity]?.map(g => filled(meta, k, g)) ?? Array.from({ length: k.minimum }, () => fresh(meta, k))])) }
       for (const k of kinds) { // an origin that somebody chose differently before stays as it is
         start.lines[k.entity] = (start.lines[k.entity] ?? []).map((l, i, all) => (i && l.id && Object.entries(k.follow).some(([to, of]) => l.values[to] !== all[i - 1]!.values[of]) ? { ...l, free: true } : l))
       }
@@ -85,7 +121,7 @@ export function ComposePage({ entity, id, at }: { entity: string; id?: number; a
         <>
           <Head title={record ? `${title}: ${record.number}` : title} crumbs={[['/', text.say('home')], [`/e/${entity}`, text.plural(e)]]} note={text.say('compose_note')} />
           {record && !record.can.update ? <div className="banner warn"><Icon name="lock" /><div>{text.say('no_change')} <Link to={`/e/${entity}/${record.id}`}>{text.say('open_record')}</Link></div></div>
-            : <Composer entity={entity} page={page} kinds={kinds} start={start} record={record} begun={Boolean(asked)} />}
+            : <Composer entity={entity} page={page} kinds={kinds} start={start} record={record} begun={Boolean(known)} />}
         </>
       )
     }}</Loaded>
@@ -94,11 +130,11 @@ export function ComposePage({ entity, id, at }: { entity: string; id?: number; a
 
 const WAIT = 700
 
-function Composer({ entity, page, kinds, start, record, begun }: { entity: string; page: Composing; kinds: LineKind[]; start: Node; record: Detail | null; begun: boolean }) {
+function Composer({ entity, page, kinds, start, record, begun: filledIn }: { entity: string; page: Composing; kinds: LineKind[]; start: Node; record: Detail | null; begun: boolean }) {
   const { meta, text, tell } = useApp()
   const e = meta.entities[entity]!
   const [node, setNode] = useState(start)
-  const [touched, setTouched] = useState(begun)
+  const [touched, setTouched] = useState(filledIn)
   const [missing, setMissing] = useState(false) // from the first try to save on, what is empty is marked
   const [trial, setTrial] = useState<Trial | null>(null)
   const [trying, setTrying] = useState(false)
@@ -110,6 +146,7 @@ function Composer({ entity, page, kinds, start, record, begun }: { entity: strin
     setTouched(true)
     setKey(intention())
   }
+  const counted = { ...totals(e, node), ...worked(e, { ...node.values, ...totals(e, node) }, text) }
   useEffect(() => {
     holdPage(touched ? () => confirm(text.say('leave_sure')) : null)
     const ask = (x: BeforeUnloadEvent) => touched && x.preventDefault()
@@ -119,7 +156,14 @@ function Composer({ entity, page, kinds, start, record, begun }: { entity: strin
       holdPage(null)
     }
   }, [touched, text])
-  const top = { ...node.values, ...totals(e, node), id: node.id ?? null }
+  const top = { ...node.values, ...counted, id: node.id ?? null }
+  const choose = (n: string, v: Value, label?: string) => {
+    const next = changed(e, node, n, v, label)
+    change(next)
+    for (const k of kinds.filter(x => x.each?.of === n && v && !(node.lines[x.entity] ?? []).some(l => l.id))) {
+      void begun(meta, text, k, Number(v)).then(all => setNode(now => (now.values[n] === v ? { ...now, lines: { ...now.lines, [k.entity]: all.map(g => filled(meta, k, g)) } } : now)), () => {})
+    }
+  }
   const own = page.parts.flatMap(p => p.fields ?? [])
   const sent = useMemo(() => {
     const plain = (of: Entity, l: Node, fields: string[]): Values => Object.fromEntries(fields.filter(n => of.fields[n]?.writable && (l.id || !empty(l.values[n]))).map(n => [n, empty(l.values[n]) ? null : l.values[n]!]))
@@ -196,7 +240,7 @@ function Composer({ entity, page, kinds, start, record, begun }: { entity: strin
               <header><h2><span className="part-no" aria-hidden="true">{i + 1}</span>{text.language === 'ar' ? p.title_ar : p.title}</h2></header>
               {note && <p className="quiet note" dir="auto">{note}</p>}
               {p.fields && <><div className="fields c3">{p.fields.filter(n => e.fields[n]).map(n => (
-                <Input key={n} entity={entity} name={n} value={node.values[n] ?? null} label={node.labels[n]} values={top} error={wrong('', n)} onChange={(v, label) => change(changed(e, node, n, v, label))} />
+                <Input key={n} entity={entity} name={n} value={(e.fields[n]!.writable ? node.values[n] : top[n as keyof typeof top]) ?? null} label={node.labels[n]} values={top} error={wrong('', n)} onChange={(v, label) => choose(n, v, label)} />
               ))}</div>{p.fields.map(n => facts(p, n))}</>}
               {kind && <Lines kind={kind} above={{ name: kind.link, values: top }} lines={node.lines[kind.entity] ?? []} place={kind.entity} wrong={wrong} at={at} onChange={lines => change({ ...node, lines: { ...node.lines, [kind.entity]: lines } })} />}
             </section>
@@ -206,7 +250,7 @@ function Composer({ entity, page, kinds, start, record, begun }: { entity: strin
       <aside className="review">
         <section className="card stack">
           <header><h2>{text.say('review')}</h2>{trying && <span className="chip">{text.say('checking')}</span>}{!trying && trial && !trial.problems.length && <span className="chip good"><Icon name="check" />{text.say('no_problems')}</span>}</header>
-          <Summary entity={e} kinds={kinds} node={node} totals={{ ...totals(e, node), ...(trial?.record?.values ?? {}) }} />
+          <Summary entity={e} kinds={kinds} node={node} totals={{ ...counted, ...(trial?.record?.values ?? {}) }} />
           <div role="status" className="stack">
             {!whole && <div className="banner"><Icon name="info" /><div>{text.say('still_missing', { n: Object.values(holes).reduce((a, b) => a + b.length, 0) })}</div></div>}
             {said.length > 0 && <div className="banner bad"><Icon name="warn" /><div><p><b>{text.say('problems', { n: said.length })}</b></p><ul className="plain">{said.map((p, i) => <li key={i}><Said problem={p} place={placed(meta, text, p.place)} entity={p.place ? p.place.split('.').at(-2)! : entity} /></li>)}</ul></div></div>}
@@ -333,7 +377,7 @@ export function Facts({ entity, id, fields }: { entity: string; id: number; fiel
 function Summary({ entity: e, kinds, node, totals: sums }: { entity: Entity; kinds: LineKind[]; node: Node; totals: Values }) {
   const { meta, text } = useApp()
   const rows: [string, ReactNode][] = [...Object.entries(node.values).filter(([n, v]) => e.fields[n]?.writable && !empty(v)).map(([n, v]): [string, ReactNode] => [text.label(e.fields[n]!), text.show(e.fields[n]!, v, node.labels[n])]),
-    ...Object.entries(sums).filter(([n, v]) => e.fields[n] && !e.fields[n]!.writable && !empty(v) && (e.fields[n]!.rollup || e.fields[n]!.format === 'duration')).map(([n, v]): [string, ReactNode] => [text.label(e.fields[n]!), text.show(e.fields[n]!, v)])]
+    ...Object.entries(sums).filter(([n, v]) => e.fields[n] && !e.fields[n]!.writable && !empty(v) && (e.fields[n]!.rollup || e.fields[n]!.compute)).map(([n, v]): [string, ReactNode] => [text.label(e.fields[n]!), text.show(e.fields[n]!, v)])]
   return (
     <>
       <dl className="facts compact">{rows.map(([n, v]) => <div key={n}><dt>{n}</dt><dd dir="auto">{v}</dd></div>)}</dl>

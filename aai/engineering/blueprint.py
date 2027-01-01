@@ -242,7 +242,8 @@ def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict
     out += _twice(f"{at}.fields", asked)
     if sum(spec[f]["type"] == "datetime" for f in asked) != 2:
         out.append(f"{at}.fields: name the start and the end, two fields with date and time, in this order.")
-    out += [f"{at}.fields: {f} is neither a reference, a whole number nor a time." for f in asked if spec[f]["type"] not in ("reference", "integer", "datetime")]
+    out += [f"{at}.fields: {f} is neither a reference, a choice, a whole number nor a time." for f in asked if spec[f]["type"] not in ("reference", "integer", "datetime") and not spec[f].get("values")]
+    out += [f"{at}.fields.{f['field']}.choices: {v!r} is not one of the values." for f in p["fields"] for v in f.get("choices", {}) if v not in spec[f["field"]].get("values", [])]
     for f in p["fields"]:
         there = entities.get(spec[f["field"]].get("to", ""), {}).get("fields", {})
         if f.get("count_field") and there.get(f["count_field"], {}).get("type") != "integer":
@@ -392,8 +393,8 @@ def _filter_problems(where: str, entity: str, conditions: list[dict], entities: 
             out.append(f"{where}: {c['field']} is not a date or a time.")
         elif "setting" in c and (not source or spec["type"] not in ("integer", "decimal")):
             out.append(f"{where}: only a number in a check can be compared with a setting.")
-        elif "plus" in c and (spec["type"] not in ("date", "datetime") or not source or "path" not in c):
-            out.append(f"{where}: 'plus' moves a date or a time to which 'path' leads in a check.")
+        elif "plus" in c and (spec["type"] not in ("date", "datetime", "integer") or not source or "path" not in c):
+            out.append(f"{where}: 'plus' moves a date, a time or a whole number to which 'path' leads in a check.")
         elif (by := c.get("plus", {}).get("path")) and _kind(entities, source, by) != "integer":
             out.append(f"{where}: {by!r} does not lead to a whole number here.")
         elif "path" in c and not (source and _follow(entities, source, c["path"])[0]):
@@ -415,7 +416,11 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
             out.append(f"{at}.filter_by: both {f} and {parent} must be references.")
         elif (link := entities[spec["to"]]["fields"].get(target, {})).get("type") != "reference" or link.get("to") != own[parent]["to"]:
             out.append(f"{at}.filter_by: {spec['to']}.{target} must be a reference to {own[parent]['to']}.")
-    if c := x.get("compute"):
+    c = x.get("compute")
+    if c and c["op"] == "day":  # the day of a time, where the application is used
+        if spec["type"] != "date" or len(c["fields"]) != 1 or own.get(c["fields"][0], {}).get("type") != "datetime":
+            out.append(f"{at}.compute: day makes a date from one time of {n}.")
+    elif c:
         out += [f"{at}.compute: {g!r} is not a {'time' if c['op'] == 'minutes' else 'number'} of {n}." for g in c["fields"]
                 if own.get(g, {}).get("type") not in (("datetime",) if c["op"] == "minutes" else ("integer", "decimal"))]
         if c["op"] == "minutes" and len(c["fields"]) != 2:
@@ -601,12 +606,16 @@ def _limit_problems(n: str, kind: str, places: list[str], entities: dict, limits
     for place in places:
         *link, field = place.split(".")
         owner = n
-        if link:
-            above = entities[n]["fields"].get(link[0], {})
+        for step in link:
+            above = entities[owner]["fields"].get(step, {})
             if above.get("type") != "reference" or not above.get("required"):
-                out.append(f"{at}: {link[0]!r} must be a required reference of {n}.")
-                continue
+                out.append(f"{at}: {step!r} must be a required reference of {owner}.")
+                break
             owner = above["to"]
+        else:
+            step = ""
+        if step:
+            continue
         if field == "id" and owner == kind:
             continue
         x = entities[owner]["fields"].get(field, {})

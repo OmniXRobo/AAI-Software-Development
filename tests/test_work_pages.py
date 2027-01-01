@@ -28,14 +28,15 @@ def routes() -> dict:
         "data_model": {"entities": {
             "station": table(name={**text, "required": True}, latitude=place, longitude=place), "vehicle": table(code={**text, "required": True}, seats={"type": "integer"}),
             "driver": table(name={**text, "required": True}, grade=text),
-            "trip": table(call_sign={**text, "required": True}, grade={**text, "default": "heavy"}, vehicle=to("vehicle"), planned_start=time, planned_end=time, legs={"type": "integer"}, minutes={"type": "integer"}, reason=text, departed=time),
+            "trip": table(call_sign={**text, "required": True}, grade={**text, "default": "heavy"}, vehicle=to("vehicle"), planned_start=time, planned_end=time, planned_day={"type": "date"}, legs={"type": "integer"}, minutes={"type": "integer"}, reason=text, departed=time),
             "trip_leg": table(trip=to("trip", on_delete="cascade"), sequence=count, origin=to("station"), destination=to("station"), planned_departure={**time, "required": True}, planned_arrival={**time, "required": True},
                               departed=time, arrived=time, stops={"type": "integer"}) | {"unique": [["trip", "sequence"]]},
             "leg_stop": table(leg=to("trip_leg", on_delete="cascade"), sequence=count, station=to("station"), kind={**text, "values": ["meal", "fuel"]}),
             "crew": table(trip=to("trip", on_delete="cascade"), driver=to("driver"), duty={**text, "values": ["first", "second"], "required": True}),
             "decision": table(may=(), trip=to("trip", on_delete="cascade"), step={**text, "required": True}, state={**text, "required": True}, person={**text, "required": True}, at={**time, "required": True}, note=text, call_sign=text),
             "request": table(origin=to("station"), destination=to("station"), planned_start={**time, "required": True}, planned_end={**time, "required": True}, vehicle=to("vehicle", False)),
-            "departure": table(may=("tower",), leg=to("trip_leg"), at={**time, "required": True})}},
+            "departure": table(may=("tower",), leg=to("trip_leg"), at={**time, "required": True}),
+            "logbook": table(trip=to("trip"), note=text), "logbook_leg": table(logbook=to("logbook", on_delete="cascade"), leg=to("trip_leg"), left_at=time)}},
         "entities": {
             "station": {"title": ["name"]}, "vehicle": {"title": ["code"]}, "driver": {"title": ["name"]},
             "request": {"title": ["planned_start"], "bookings": [{"resource": "vehicle", "from": "planned_start", "to": "planned_end", "free_states": ["kept"]}]},
@@ -50,10 +51,10 @@ def routes() -> dict:
                 {"key": "same_route", "table": "trip_leg", "match": {"origin": "origin", "destination": "destination", "planned_departure": "planned_departure"}, "others": True, "at_most": 0, "override": "trip.reason", "message": "The same journey exists already."}],
                 "moves": [{"on": "depart", "link": "trip", "action": "set_out", "unless_states": ["moving"], "set": {"departed": "departed"}}]},
             "leg_stop": {"title": ["sequence"]}, "crew": {"title": ["duty"], "bookings": [{"resource": "driver", "period_of": "trip", **busy}]},
-            "departure": {"moves": [{"link": "leg", "action": "depart", "set": {"departed": "at"}}]}},
+            "departure": {"moves": [{"link": "leg", "action": "depart", "set": {"departed": "at"}}]}, "logbook": {"title": ["note"]}, "logbook_leg": {"title": ["left_at"]}},
         "fields": {
             "trip": {"planned_start": {"rollup": {"entity": "trip_leg", "link": "trip", "field": "planned_departure", "fn": "min"}}, "planned_end": {"rollup": {"entity": "trip_leg", "link": "trip", "field": "planned_arrival", "fn": "max"}},
-                     "legs": {"rollup": {"entity": "trip_leg", "link": "trip", "fn": "count"}}, "minutes": {"compute": {"op": "minutes", "fields": ["planned_start", "planned_end"]}}, "departed": {"read_only": True}, "call_sign": {"series": {"prefix": "DXB-", "digits": 3}}},
+                     "legs": {"rollup": {"entity": "trip_leg", "link": "trip", "fn": "count"}}, "minutes": {"compute": {"op": "minutes", "fields": ["planned_start", "planned_end"]}}, "planned_day": {"compute": {"op": "day", "fields": ["planned_start"]}}, "departed": {"read_only": True}, "call_sign": {"series": {"prefix": "DXB-", "digits": 3}}},
             "trip_leg": {"stops": {"rollup": {"entity": "leg_stop", "link": "leg", "fn": "count"}}, "departed": {"read_only": True}, "arrived": {"read_only": True}},
             "crew": {"driver": {"choices": {"where": [{"field": "grade", "op": "=", "path": "trip.grade"}]}}}},
         "screens": {n: {"hidden": True} for n in ("request", "trip_leg", "leg_stop", "crew", "decision", "departure")},
@@ -63,7 +64,8 @@ def routes() -> dict:
                 "refuse": {"from": ["submitted"], "to": "rejected", "roles": ["officer"], "comment": True}, "set_out": {"from": ["approved"], "to": "moving", "roles": ["tower"]}}},
             "request_flow": {"entity": "request", "initial": "kept", "states": {"kept": {"final": True}}, "transitions": {}},
             "leg_flow": {"entity": "trip_leg", "initial": "planned", "states": {"planned": {}, "departed": {"final": True}}, "transitions": {"depart": {"from": ["planned"], "to": "departed", "roles": ["tower"]}}}},
-        "compose": {"trip": {"title": "Create trip", "title_ar": "إنشاء رحلة", "step": "submit", "parts": [
+        "compose": {"logbook": {"title": "Logbook", "parts": [{"key": "facts", "title": "Trip", "fields": ["trip", "note"]}, {"key": "legs", "title": "Legs", "lines": {
+            "entity": "logbook_leg", "fields": ["leg", "left_at"], "each": {"of": "trip", "entity": "trip_leg", "values": {"leg": "id", "left_at": "departed"}}}}]}, "trip": {"title": "Create trip", "title_ar": "إنشاء رحلة", "step": "submit", "parts": [
             {"key": "facts", "title": "Trip", "fields": ["call_sign", "grade", "reason"]},
             {"key": "legs", "title": "Legs", "lines": {"entity": "trip_leg", "order": "sequence", "minimum": 1, "follow": {"origin": "destination"}, "fields": ["origin", "destination", "planned_departure", "planned_arrival"],
                                                        "lines": [{"entity": "leg_stop", "order": "sequence", "fields": ["station", "kind"]}]}},
@@ -75,7 +77,7 @@ def routes() -> dict:
             {"key": "departures", "label": "Departures", "roles": ["tower"], "entity": "trip_leg", "where": [{"field": "sys_state", "op": "=", "value": "planned"}, {"field": "trip.sys_state", "op": "in", "value": ["approved", "moving"]}],
              "columns": ["trip", "origin"], "record": {"entity": "departure", "link": "leg", "label": "Record departure"}, "compare": True}],
         "library": True, "report_filters": ["driver", "station", "vehicle", "trip.sys_state", "trip.call_sign"],
-        "dashboards": [{"key": "driver_file", "label": "Driver portfolio", "about": "driver", "facts": ["name", "grade"]}],
+        "dashboards": [{"key": "driver_file", "label": "Driver portfolio", "about": "driver", "facts": ["name", "grade"], "show": [{"entity": "crew", "link": "driver", "columns": ["trip", "duty"]}]}],
         "reports": [{"key": "driver_trips", "label": "Trips", "entity": "trip", "measure": "count", "chart": "figure", "dashboard": True, "on": "driver_file", "period": "planned_start"}],
         "assistant": {"name": "Falcon", "name_ar": "فالكون", "avatar": "falcon", "voice": True, "roles": ["planner", "officer"], "see": ["officer"], "examples": [{"text": "Trip from Dubai to Hatta tomorrow at 9 AM until 11 AM, return at 4 PM"}],
                       "prepare": {"entity": "request", "ready": "submit", "fields": [{"field": "origin", "after": ["from", "من"]}, {"field": "destination", "after": ["to", "إلى", "الى"]}, {"field": "planned_start"}, {"field": "planned_end"}, {"field": "vehicle", "offer": True}],
@@ -96,19 +98,23 @@ def test_pages_for_daily_work_name_known_things():
     bp["compose"]["trip"]["parts"][1]["lines"]["fields"].remove("planned_arrival")
     bp["desks"][0] |= {"actions": ["land"], "roles": ["pilot"], "columns": ["colour"]}
     bp["map"]["latitude"] = "name"
+    bp["compose"]["logbook"]["parts"][1]["lines"]["each"]["values"]["left_at"] = "gone"
+    bp["fields"]["trip"]["planned_day"]["compute"]["fields"] = ["vehicle"]
     bp["compare"][0]["columns"][0]["from"] = "sequence"
+    bp["dashboards"][0]["show"][0]["link"] = "trip"
     bp["entities"]["trip"]["steps"]["accept"]["records"][0]["values"] = {"step": "$now", "person": "$who"}
     bp["entities"]["trip_leg"]["checks"][2]["override"] = "trip.legs"
     bp["fields"]["trip"]["planned_start"]["rollup"]["field"] = "sequence"
     said = " ".join(blueprint.problems(bp))
     for part in ("'fly' is not a transition", "required field planned_arrival of trip_leg is missing", "'land' is not a transition", "'pilot' is not one of the roles", "'colour' is not a field", "station.name must be a decimal",
-                 "sequence is not a time", "'$who' is not known", "'$now' and step do not fit", "required field state of decision", "text with the reason", "first or last date"):
+                 "sequence is not a time", "'$who' is not known", "'$now' and step do not fit", "required field state of decision", "text with the reason", "first or last date", "gone not one of trip_leg", "day makes a date", "crew.trip must be a reference to driver"):
         assert part in said, f"{part}: {said}"
 
 
 def test_only_the_newest_back_end_takes_pages_for_daily_work():
     made = g.generate(routes(), "aspnet")["definition"]
     assert made["compose"]["trip"]["parts"][1]["lines"]["link"] == "trip" and made["map"]["stops"]["link"] == "leg" and made["desks"][0]["show"][0]["link"] == "trip"
+    assert made["compose"]["logbook"]["parts"][1]["lines"]["each"]["link"] == "trip"
     with pytest.raises(g.GeneratorError, match="does not know assistant, compare, compose, dashboards, desks"):
         bp = routes()
         for x in bp["entities"].values():
@@ -161,7 +167,7 @@ def test_the_running_application_saves_a_trip_with_its_legs_on_one_page(tmp_path
         first, second = ({"id": x["id"], "version": x["version"]} for x in whole["lines"]["trip_leg"])
         body = {"id": made["id"], "version": made["version"], "values": {}, "lines": {"trip_leg": [leg(abudhabi, dubai, "06:00", "07:30", **second), leg(dubai, abudhabi, "08:00", "10:00", **first)]}}
         status, now = send(body, step="submit")
-        assert status == 200 and now["state"] == "submitted" and now["values"]["planned_start"] == "2027-03-01T06:00:00" and now["values"]["minutes"] == 240, now
+        assert status == 200 and now["state"] == "submitted" and now["values"]["planned_start"] == "2027-03-01T06:00:00" and now["values"]["minutes"] == 240 and now["values"]["planned_day"] == "2027-03-01", now
         whole = c.ask("GET", f"compose/trip/{made['id']}")[1]
         assert [(x["id"], x["values"]["sequence"], x["lines"]["leg_stop"]) for x in whole["lines"]["trip_leg"]] == [(second["id"], 1, []), (first["id"], 2, [])] and len(whole["lines"]["crew"]) == 1
         # The same call sign, the same journey, the vehicle and the driver: each says which trip it is.

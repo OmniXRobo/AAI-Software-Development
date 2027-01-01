@@ -105,7 +105,9 @@ public record Conflict(List<string> Rights, string Message, string MessageAr);
 public record DefectAccess(List<string> See, List<string> Work);
 /// <summary>A value that the assistant asks for. <see cref="After"/>: words before a name that belongs to it, such as from; <see cref="Words"/>: words beside its number;
 /// <see cref="CountField"/>: the choices are also known by a number, such as 40 seats; <see cref="Offer"/>: the assistant suggests the first choice that is possible.</summary>
-public record Asking(string Field, List<string> After, List<string> Words, string CountField, List<string> CountWords, bool Offer, bool Optional);
+public record Asking(string Field, List<string> After, List<string> Words, string CountField, List<string> CountWords, bool Offer, bool Optional, Dictionary<string, AskedChoice>? Choices = null);
+/// <summary>Other words for a value of a list, and the hour of the start from which it is meant when nothing was said: night from 18.</summary>
+public record AskedChoice(List<string>? Words = null, int? FromHour = null);
 /// <summary>A line below the record that the assistant prepares, such as a stop with its time or a driver.</summary>
 public record AskingLine(string Entity, string Field, List<string> Words, string From, string To, string Number, string Place, bool Offer, Dictionary<string, JsonElement> Set);
 public record Preparing(string Entity, List<Asking> Fields, List<AskingLine> Lines, string Ready, MadeAs? As = null);
@@ -116,13 +118,15 @@ public record AskedLegs(string Entity, string Link, string From, string To, stri
 public record Assisting(List<string> Roles, List<string> See, Preparing Prepare, Dictionary<string, List<string>> Words, List<Example> Examples, string Name = "", string NameAr = "", string Avatar = "star", bool Voice = false);
 public record Example(string Text, string TextAr);
 /// <summary><see cref="About"/>: the page is about one record of this table, such as one driver.</summary>
-public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles, string? About = null, List<string>? Facts = null);
+public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles, string? About = null, List<string>? Facts = null, List<DeskLines>? Show = null);
 /// <summary>One page on which a record is written together with its lines and their lines, such as a trip with its legs and stops.</summary>
 public record Composing(string Title, string TitleAr, string Step, List<ComposePart> Parts);
 /// <summary>A part of that page: fields of the record, or lines. <see cref="Facts"/>: what is shown about a chosen record, for example the seats of the vehicle.</summary>
 public record ComposePart(string Key, string Title, string TitleAr, string Note, string NoteAr, List<string>? Fields = null, ComposeLines? Lines = null, Dictionary<string, List<string>>? Facts = null);
 /// <summary>Lines in their order. <see cref="Follow"/>: a field of a line that begins with the value of a field of the line before.</summary>
-public record ComposeLines(string Entity, string Link, string Order, int Minimum, Dictionary<string, string> Follow, List<string> Fields, List<ComposeLines> Lines, Dictionary<string, List<string>>? Facts = null);
+public record ComposeLines(string Entity, string Link, string Order, int Minimum, Dictionary<string, string> Follow, List<string> Fields, List<ComposeLines> Lines, Dictionary<string, List<string>>? Facts = null, ComposeEach? Each = null);
+/// <summary>A new record begins with one line for each line of the chosen record, such as each leg of the trip.</summary>
+public record ComposeEach(string Of, string Entity, string Link, Dictionary<string, string> Values);
 /// <summary>A page for one kind of work, such as the departures of a station: the records that wait, what to know about them, and what to do.</summary>
 public record Desk(string Key, string Label, string LabelAr, string Icon, string Note, string NoteAr, List<string> Roles, string Entity, List<Condition> Where, List<string> Columns, List<string> Actions, List<string> Facts,
     List<DeskLines> Show, DeskRecord? Record, bool Compare, bool Map, string Group, string GroupAr);
@@ -188,6 +192,9 @@ public record Definition(string Name, string NameAr, string Blueprint, List<stri
     public static string? Iso(object? v) => v?.ToString()?.Replace(' ', 'T');
 
     /// <summary>A stored time on the clock of the people who use the application, for a message.</summary>
+    /// <summary>The day of a stored time where the application is used.</summary>
+    public static string Day(object stored) => TimeZoneInfo.ConvertTimeFromUtc(Moment(stored), TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     public static string Clock(object? stored) => TimeZoneInfo.ConvertTimeFromUtc(Moment(stored), TimeZoneInfo.FindSystemTimeZoneById(All.Timezone)).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>The stored time for a time on that clock, or null when the text is no time.</summary>

@@ -164,12 +164,13 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
     if "rights" in bp:
         out["rights"] = {"conflicts": [{"rights": x["rights"], "message": x["message"], "message_ar": x.get("message_ar") or x["message"]} for x in bp["rights"].get("conflicts", [])]}
     if a := bp.get("assistant"):
-        asked = {"after": [], "words": [], "count_field": "", "count_words": [], "offer": False, "optional": False}
+        asked = {"after": [], "words": [], "count_field": "", "count_words": [], "offer": False, "optional": False, "choices": {}}
         line = {"words": [], "from": "", "to": "", "number": "", "place": "", "offer": False, "set": {}}
         out["assistant"] = {"roles": a["roles"], "see": a.get("see", []), "name": a.get("name", ""), "name_ar": a.get("name_ar") or a.get("name", ""), "avatar": a.get("avatar", "star"), "voice": a.get("voice", False), "words": a.get("words", {}), "examples": [{"text": x["text"], "text_ar": x.get("text_ar") or x["text"]} for x in a.get("examples", [])], "prepare": {"entity": a["prepare"]["entity"], "ready": a["prepare"].get("ready", ""), **({"as": _made_as(bp, a["prepare"]["as"])} if a["prepare"].get("as") else {}),
                             "fields": [asked | f for f in a["prepare"]["fields"]], "lines": [line | x for x in a["prepare"].get("lines", [])]}}
     if bp.get("dashboards"):
-        out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"]), **{k: d[k] for k in ("about", "facts") if d.get(k)}} for d in bp["dashboards"]]
+        out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"]), **{k: d[k] for k in ("about", "facts") if d.get(k)},
+                              **({"show": [{"columns": [], **s} for s in d["show"]]} if d.get("show") else {})} for d in bp["dashboards"]]
     if bp.get("report_filters"):
         out["report_filters"] = bp["report_filters"]
     if bp.get("alerts"):
@@ -214,7 +215,8 @@ def _pages(bp: dict[str, Any]) -> dict[str, Any]:
 
     def lines(x: dict, above: str) -> dict[str, Any]:
         return {"entity": x["entity"], "link": work_pages.link(entities, x["entity"], above), "order": x.get("order", ""), "minimum": x.get("minimum", 0), "follow": x.get("follow", {}),
-                "fields": x["fields"], "lines": [lines(y, x["entity"]) for y in x.get("lines", [])], **({"facts": x["facts"]} if x.get("facts") else {})}
+                "fields": x["fields"], "lines": [lines(y, x["entity"]) for y in x.get("lines", [])], **({"facts": x["facts"]} if x.get("facts") else {}),
+                **({"each": {**x["each"], "link": work_pages.link(entities, x["each"]["entity"], entities[above]["fields"][x["each"]["of"]]["to"])}} if x.get("each") else {})}
     if bp.get("compose"):
         out["compose"] = {n: {**both(c, "title"), "step": c.get("step", ""), "parts": [
             {"key": p["key"], **both(p, "title"), **both(p, "note"), **({"fields": p["fields"]} if p.get("fields") else {}), **({"lines": lines(p["lines"], n)} if p.get("lines") else {}),

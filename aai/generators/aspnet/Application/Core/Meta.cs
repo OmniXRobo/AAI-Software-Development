@@ -19,7 +19,7 @@ public static class Meta
             assistant = Assistant.May(person, "use") || Assistant.May(person, "see") ? new { entity = all.Assistant!.Prepare.As?.Entity ?? all.Assistant.Prepare.Entity, all.Assistant.Name, all.Assistant.NameAr, all.Assistant.Avatar, all.Assistant.Voice, hears = Voice.Hears, speaks = Voice.Speaks, use = Assistant.May(person, "use"), see = Assistant.May(person, "see"), all.Assistant.Examples } : null,
             exports = new[] { "xlsx" }.Concat(all.Exports ?? []).ToList(),
             alerts = all.Alerts is not null, report_filters = (all.ReportFilters ?? []).Where(f => entities.ContainsKey(f.Split('.')[0]) && (f.Split('.') is not [var of, var own] || own.StartsWith("sys_", StringComparison.Ordinal) || access.Readable(all.Entities[of].Fields[own]))).ToList(),
-            dashboards = (all.Dashboards ?? []).Where(d => person.Has(d.Roles)).Select(d => new { d.Key, d.Label, d.LabelAr, d.About, d.Facts }).ToList(),
+            dashboards = (all.Dashboards ?? []).Where(d => person.Has(d.Roles)).Select(d => new { d.Key, d.Label, d.LabelAr, d.About, d.Facts, show = (d.Show ?? []).Where(s => person.Has(Definition.Of(s.Entity).Access["read"])).ToList() }).ToList(),
             compose = (all.Compose ?? []).Where(x => entities.ContainsKey(x.Key)).ToDictionary(x => x.Key, x => x.Value), desks = (all.Desks ?? []).Where(d => entities.ContainsKey(d.Entity) && person.Has(d.Roles)).Select(d => Desk(person, d)).ToList(),
             compare = (all.Compare ?? []).Where(x => entities.ContainsKey(x.Entity) && entities.ContainsKey(x.Lines)).ToList(), map = all.Map is { } m && person.Has(m.Roles) && entities.ContainsKey(m.Entity) ? new { m.Label, m.LabelAr, m.Entity, m.Station, legs = m.Legs.Entity, m.Legs.Link, m.Legs.From, m.Legs.To, m.Legs.Distance, tiles = Environment.GetEnvironmentVariable("MAP_TILES") ?? "", credit = Environment.GetEnvironmentVariable("MAP_CREDIT") ?? "" } : null,
             library = Library.On,
@@ -42,7 +42,7 @@ public static class Meta
         var fields = e.Fields.Where(f => access.Readable(f.Value)).ToDictionary(f => f.Key, f => (object)new
         {
             f.Value.Type, f.Value.Label, f.Value.LabelAr, f.Value.Help, f.Value.HelpAr, f.Value.Required, f.Value.Length, f.Value.Min, f.Value.Max, f.Value.Precision, f.Value.Scale,
-            f.Value.Values, f.Value.Default, f.Value.To, f.Value.Cascade, f.Value.FilterBy, period = f.Value.Period ?? [], rollup = f.Value.Rollup is { } sum ? new { sum.Entity, sum.Field, sum.Fn } : null, f.Value.After, f.Value.Format, writable = access.Writable(f.Value),
+            f.Value.Values, f.Value.Default, f.Value.To, f.Value.Cascade, f.Value.FilterBy, period = f.Value.Period ?? [], rollup = f.Value.Rollup is { } sum ? new { sum.Entity, sum.Field, sum.Fn } : null, f.Value.Compute, f.Value.After, f.Value.Format, writable = access.Writable(f.Value),
         });
         List<string> Seen(List<string> names) => names.Where(fields.ContainsKey).ToList();
         return new

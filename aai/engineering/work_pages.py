@@ -52,6 +52,13 @@ def _lines(at: str, above: str, x: dict, entities: dict) -> list[str]:
     if x.get("order") and (fields.get(x["order"], {}).get("type") != "integer" or "max" in fields[x["order"]]):
         out.append(f"{at}.order: {x['order']!r} must be a whole number without a largest value.")
     out += _facts(at, n, x.get("facts", {}), entities)
+    if each := x.get("each"):
+        of, source = entities[above]["fields"].get(each["of"], {}), entities.get(each["entity"], {"fields": {}})["fields"]
+        if of.get("type") != "reference" or not link(entities, each["entity"], of["to"]):
+            out.append(f"{at}.each: {above}.{each['of']} must lead to a record with lines in {each['entity']}.")
+        for f, v in each["values"].items():
+            if f not in x["fields"] or v != "id" and v not in source:
+                out.append(f"{at}.each: {f} is not one of the fields of these lines, or {v} not one of {each['entity']}.")
     return out + [p for y in x.get("lines", []) for p in _lines(f"{at}.{y['entity']}", n, y, entities)]
 
 
@@ -167,7 +174,12 @@ def problems(bp: dict[str, Any], entities: dict, flows: dict, roles: set[str]) -
                 out.append(f"dashboards.{d['key']}.about: {about!r} must be one of the report_filters.")
             else:
                 known(f"dashboards.{d['key']}.facts", about, d.get("facts", []))
-        elif d.get("facts"):
+                for s in d.get("show", []):
+                    if entities.get(s["entity"], {"fields": {}})["fields"].get(s["link"], {}).get("to") != about:
+                        out.append(f"dashboards.{d['key']}.show: {s['entity']}.{s['link']} must be a reference to {about}.")
+                    else:
+                        known(f"dashboards.{d['key']}.show", s["entity"], s.get("columns", []))
+        elif d.get("facts") or d.get("show"):
             out.append(f"dashboards.{d['key']}.facts: say with 'about' which record they belong to.")
     for c in bp.get("compare", []):
         at = f"compare.{c['entity']}"

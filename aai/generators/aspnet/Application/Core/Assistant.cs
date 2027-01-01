@@ -124,6 +124,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
 
     private string T(string english, string arabic) => person.Arabic ? arabic : english;
 
+    /// <summary>A text that is chosen from a list, such as day or night.</summary>
+    private static bool Listed(Field f) => f.Type == "text" && f.Values.Count > 0;
+
     private string Label(Field f) => person.Arabic ? f.LabelAr : f.Label;
 
     private static Asking Ask(string field) => Plan.Fields.First(f => f.Field == field);
@@ -187,7 +190,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     /// <summary>Only what has the right form; whether a value exists and may be used is asked again each time.</summary>
     private static Draft Trusted(Draft d)
     {
-        d.Values = d.Values.Where(v => Target.Fields.TryGetValue(v.Key, out var f) && f.Type is "reference" or "integer" && long.TryParse(v.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _)).ToDictionary();
+        d.Values = d.Values.Where(v => Target.Fields.TryGetValue(v.Key, out var f) && (Listed(f) ? f.Values.Exists(x => x.Value.ToString() == v.Value) : f.Type is "reference" or "integer" && long.TryParse(v.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _))).ToDictionary();
         d.Among = d.Among.Where(a => Target.Fields.ContainsKey(a.Key)).ToDictionary();
         d.Lines = d.Lines.Where(l => l.Kind >= 0 && l.Kind < Plan.Lines.Count).Take(10).ToList();
         d.Legs = Plan.As is null ? [] : d.Legs.Take(8).ToList();
@@ -440,6 +443,16 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
             }
             Note(draft, fresh.Contains("end") ? "end" : "start", clock.Sure ? "" : "assumed");
         }
+        foreach (var f in Plan.Fields.Where(f => Listed(Target.Fields[f.Field])))
+        {
+            foreach (var v in Target.Fields[f.Field].Values)
+            {
+                if (!new[] { v.Label, v.LabelAr }.Concat(f.Choices?.GetValueOrDefault(v.Value.ToString())?.Words ?? []).Where(words.Take).Any()) continue;
+                draft.Values[f.Field] = v.Value.ToString();
+                draft.Notes.Remove(f.Field);
+                some = true;
+            }
+        }
         // Another start alone moves the end with it.
         if (length > 0 && fresh.Contains("start") && !fresh.Contains("end") && draft.Minutes is null) (draft.Minutes, draft.End, draft.EndDay) = (length, null, "");
         draft.Asked = "";
@@ -517,6 +530,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         {
             var spec = Target.Fields[f.Field];
             if (spec.Type == "datetime") fields[f.Field] = $"{spec.Label}, date and time as yyyy-MM-dd HH:mm";
+            else if (Listed(spec)) fields[f.Field] = $"{spec.Label}, one of: {string.Join("; ", spec.Values.Select(v => v.Label))}";
             else if (spec.Type != "reference") fields[f.Field] = $"{spec.Label}, a number";
             else fields[f.Field] = $"{spec.Label}, one of: {string.Join("; ", Known(spec.To, new Words(text)).Take(60).Select(k => Title(spec.To, k.Id)))}";
         }
@@ -538,7 +552,12 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
             }
             else if (!draft.Values.ContainsKey(field))
             {
-                if (Target.Fields[field].Type != "reference")
+                if (Listed(Target.Fields[field]))
+                {
+                    if (Target.Fields[field].Values.Find(v => v.Label.Equals(value, StringComparison.OrdinalIgnoreCase)) is not { } choice) continue;
+                    draft.Values[field] = choice.Value.ToString();
+                }
+                else if (Target.Fields[field].Type != "reference")
                 {
                     if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _)) continue;
                     draft.Values[field] = value;
@@ -601,6 +620,11 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         }
         else if (field.Split('.') is ["leg", var place, "to"] && int.TryParse(place, out var which) && which >= 0 && which < d.Legs.Count) (d.Legs[which].To, d.Legs[which].Among) = (id, []);
         else if (Target.Fields.TryGetValue(field, out var f) && f.Type == "reference" && id > 0) Put(d, field, [id], []);
+        else if (f is not null && Listed(f) && f.Values.Exists(v => v.Value.ToString() == value))
+        {
+            d.Values[field] = value;
+            d.Notes.Remove(field);
+        }
     }
 
     private static string Day(DateTime at) => at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -621,7 +645,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     /// <summary>The draft as the values of a new record.</summary>
     private static Dictionary<string, JsonElement> Input(Draft d)
     {
-        var made = d.Values.ToDictionary(v => v.Key, v => JsonSerializer.SerializeToElement(long.Parse(v.Value, CultureInfo.InvariantCulture)));
+        var made = d.Values.ToDictionary(v => v.Key, v => Listed(Target.Fields[v.Key]) ? JsonSerializer.SerializeToElement(v.Value) : JsonSerializer.SerializeToElement(long.Parse(v.Value, CultureInfo.InvariantCulture)));
         if (Period(d) is var (from, until)) (made[Times[0]], made[Times[1]]) = (JsonSerializer.SerializeToElement(Utc(from)), JsonSerializer.SerializeToElement(Utc(until)));
         else if (d.Day != "" && d.Start is { } start) made[Times[0]] = JsonSerializer.SerializeToElement(Utc(DateTime.ParseExact(d.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture).AddMinutes(start)));
         return made;
@@ -683,7 +707,9 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
                 var today = DateTime.ParseExact(Definition.Today(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 return Question(d, say, missing, question, missing == "day" ? [new(T("Today", "اليوم"), "day", Day(today)), new(T("Tomorrow", "غداً"), "day", Day(today.AddDays(1)))] : []);
             }
+            if (Listed(spec) && ByHour(d, f) is { } meant && (!d.Values.ContainsKey(f.Field) || d.Notes.GetValueOrDefault(f.Field) == "assumed")) (d.Values[f.Field], d.Notes[f.Field]) = (meant, "assumed");
             if (d.Values.ContainsKey(f.Field)) continue;
+            if (Listed(spec)) return Question(d, say, f.Field, $"{Label(spec)}?", spec.Values.Select(v => new Pick(person.Arabic ? v.LabelAr : v.Label, f.Field, v.Value.ToString())).ToList());
             if (spec.Type != "reference") return Question(d, say, f.Field, $"{Label(spec)}?", []);
             var choices = Choices(d, f.Field);
             if (choices.Count == 0) return NothingFits(d, say, f.Field);
@@ -719,6 +745,10 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
         }
         return Propose(d, say);
     }
+
+    /// <summary>The value that the hour of the start suggests. Before the first hour that is named the last one counts, as for a night.</summary>
+    private static string? ByHour(Draft d, Asking f) => d.Start is not { } start || f.Choices?.Where(c => c.Value.FromHour is not null).OrderBy(c => c.Value.FromHour).ToList() is not { Count: > 0 } hours ? null
+        : (hours.FindLast(c => c.Value.FromHour * 60 <= start) is { Key: not null } x ? x : hours[^1]).Key;
 
     private Reply Question(Draft d, List<string> say, string asked, string question, List<Pick> picks)
     {
@@ -1010,6 +1040,7 @@ public sealed partial class Assistant(Database db, Person asking, Speech speech)
     private bool Complete(Draft d)
     {
         d.Lines.RemoveAll(l => Plan.Lines[l.Kind].From != "");
+        foreach (var f in Plan.Fields.Where(f => !f.Optional && Listed(Target.Fields[f.Field]))) d.Values.TryAdd(f.Field, ByHour(d, f) ?? Target.Fields[f.Field].Values[0].Value.ToString());
         foreach (var f in Plan.Fields.Where(f => !f.Optional && !f.Offer && Target.Fields[f.Field].Type == "reference"))
         {
             if (d.Values.ContainsKey(f.Field)) continue;

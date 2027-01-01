@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, asked, query } from './api'
 import { Files as FileMenu, Grid, recordTitle, START, writeAsk } from './grid'
 import { Facts } from './compose'
+import { Table } from './desk'
 import { Choose } from './inputs'
 import { iconOf } from './look'
 import { Empty, Head, Icon, Labelled, Link, Loaded, useLoaded, useWork } from './parts'
@@ -153,6 +154,7 @@ export function HomePage({ at, on = '' }: { at: URL; on?: string }) {
           </>
         )
       }}</Loaded>
+      {open && about && (mine!.show ?? []).filter(s => meta.entities[s.entity]).map(s => <section key={s.entity} className="card"><header><h2>{text.plural(meta.entities[s.entity]!)}</h2></header><Table entity={s.entity} link={s.link} id={Number(scope[about])} columns={s.columns} /></section>)}
     </>
   )
 }

@@ -550,7 +550,7 @@ public sealed partial class Records(Database db, Person person)
             }
             Sql At(string place) => own == "" ? new Sql($"{place} = ?", long.Parse(value)) : new Sql($"{place} IN (SELECT id FROM {kind} WHERE ").Add(wanted!).Add(")");
             List<Sql> places = e.Reach?.GetValueOrDefault(kind) is { } ways ? ways.Select(w => Follow(e, w, 0, At)).ToList()
-                : e.Limits?.GetValueOrDefault(kind) is { } limits ? limits.Select(p => p.Split('.') is [var link, var field] ? new Sql($"{link} IN (SELECT id FROM {e.Fields[link].To} WHERE ").Add(At(field)).Add(")") : At(p)).ToList()
+                : e.Limits?.GetValueOrDefault(kind) is { } limits ? limits.Select(p => Access.Up(r.Entity, p, At)).ToList()
                 : e.Fields.Where(f => f.Value.To == kind && _access.Readable(f.Value)).Select(f => At(f.Key)).ToList();
             if (places.Count == 0)
             {
@@ -973,7 +973,12 @@ public sealed partial class Records(Database db, Person person)
         {
             foreach (var (n, f) in fields)
             {
-                if (f.Compute!.Op == "minutes")
+                if (f.Compute!.Op == "day")
+                {
+                    row[n] = row[f.Compute.Fields[0]] is { } time ? Value(f, Definition.Day(time)) : null;
+                    continue;
+                }
+                if (f.Compute.Op == "minutes")
                 {
                     row[n] = row[f.Compute.Fields[0]] is { } start && row[f.Compute.Fields[1]] is { } end ? Value(f, ((long)Math.Floor((Definition.Moment(end) - Definition.Moment(start)).TotalMinutes)).ToString()) : null;
                     continue;

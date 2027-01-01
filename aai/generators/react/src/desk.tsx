@@ -92,7 +92,8 @@ function Chosen({ desk: d, id, onDone }: { desk: Desk; id: number; onDone: (said
               <Link className="btn plain" to={`/e/${d.entity}/${id}`}>{text.say('open_record')}</Link>
             </footer>}
           </section>
-          {own && <section className="card"><header><h2>{text.language === 'ar' ? own.label_ar : own.label}</h2></header><Written desk={own} id={id} title={recordTitle(e, r, text)} onDone={onDone} /></section>}
+          {own && <section className="card"><header><h2>{text.language === 'ar' ? own.label_ar : own.label}</h2></header>{meta.compose?.[own.entity] ? <p><Link className="btn primary" to={`/e/${own.entity}/new${query({ of: own.link, id: String(id) })}`}><Icon name="edit" />{text.language === 'ar' ? own.label_ar : own.label}</Link></p>
+            : <Written desk={own} id={id} title={recordTitle(e, r, text)} onDone={onDone} />}</section>}
           {compare && d.compare && <section className="card"><header><h2>{text.say('comparison')}</h2></header><Comparison of={compare} id={compare.entity === d.entity ? id : Number(r.values[up![0]])} /></section>}
           {d.show.map(s => <section key={s.entity} className="card"><header><h2>{text.plural(meta.entities[s.entity]!)}</h2></header><Table entity={s.entity} link={s.link} id={id} columns={s.columns} /></section>)}
           {trip && d.map && <section className="card"><header><h2>{text.label(meta.map!)}</h2></header><Plan trip={trip} /></section>}

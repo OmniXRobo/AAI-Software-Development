@@ -8,7 +8,7 @@ export interface Choice extends Labels { value: Value }
 export interface Field extends Labels {
   type: 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'reference'
   help: string; help_ar: string; required: boolean; length: number; min: Value; max: Value; precision: number; scale: number
-  values: Choice[]; default: Value; to: string; cascade: boolean; filter_by: Record<string, string>; period?: string[]; rollup?: { entity: string; field: string | null; fn: string } | null; after?: string; format: string; writable: boolean
+  values: Choice[]; default: Value; to: string; cascade: boolean; filter_by: Record<string, string>; period?: string[]; rollup?: { entity: string; field: string | null; fn: string } | null; compute?: { op: string; fields: string[] } | null; after?: string; format: string; writable: boolean
 }
 export interface Section { title: string; title_ar: string; columns: number; fields: string[] }
 export interface Entity extends Labels {
@@ -28,13 +28,13 @@ export interface Meta {
   name: string; name_ar: string; languages: Language[]; currency: string; timezone: string; person: Person
   roles: Record<string, Labels & { closed?: boolean }>; modules: (Labels & { key: string; entities: string[] })[]
   entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean; codes?: boolean; has_code?: boolean; settings?: boolean; rights?: boolean; manual?: boolean; defects?: { see: boolean } | null; assistant?: { entity: string; name?: string; name_ar?: string; avatar?: string; voice?: boolean; hears?: boolean; speaks?: boolean; use: boolean; see: boolean; examples: { text: string; text_ar: string }[] } | null; exports?: string[]
-  alerts?: boolean; report_filters?: string[]; dashboards?: (Labels & { key: string; about?: string | null; facts?: string[] | null })[]
+  alerts?: boolean; report_filters?: string[]; dashboards?: (Labels & { key: string; about?: string | null; facts?: string[] | null; show?: { entity: string; link: string; columns: string[] }[] })[]
   compose?: Record<string, Composing>; desks?: Desk[]; compare?: Comparing[]; library?: boolean
   map?: (Labels & { entity: string; station: string; legs: string; link: string; from: string; to: string; distance: string; tiles: string; credit: string }) | null
 }
 /** One page for a record with all its lines. */
 export interface Composing { title: string; title_ar: string; step: string; parts: { key: string; title: string; title_ar: string; note: string; note_ar: string; fields?: string[]; lines?: LineKind; facts?: Record<string, string[]> }[] }
-export interface LineKind { entity: string; link: string; order: string; minimum: number; follow: Record<string, string>; fields: string[]; lines: LineKind[]; facts?: Record<string, string[]> }
+export interface LineKind { entity: string; link: string; order: string; minimum: number; follow: Record<string, string>; fields: string[]; lines: LineKind[]; facts?: Record<string, string[]>; each?: { of: string; entity: string; link: string; values: Record<string, string> } }
 /** A page for one kind of work. */
 export interface Desk extends Labels {
   key: string; icon: string; note: string; note_ar: string; group: string; group_ar: string; entity: string; columns: string[]; actions: string[]; facts: string[]; compare: boolean; map: boolean
