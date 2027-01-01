@@ -237,6 +237,7 @@ def test_f1_opens_the_manual_and_f2_the_videos(live, browser, monkeypatch, tmp_p
 
 def test_the_services_page_tests_and_saves(live, browser):  # noqa: F811
     x = live()
+    x.f.secrets.set("voice.online.api_key", "sk-earlier")  # as on a PC where a key is stored already: its state does not change then
     pg = enter(browser, x)
     pg.evaluate("location.hash = '#/commander-services'")
     pg.click(BY("cs-test-llm"))
@@ -247,7 +248,8 @@ def test_the_services_page_tests_and_saves(live, browser):  # noqa: F811
     pg.check(BY("cs-approve"))
     pg.click(BY("cs-save-online"))
     expect(pg.locator(BY("cs-key-state"))).to_contain_text("A key is stored")
-    assert pg.input_value(BY("cs-key")) == "" and "sk-test" not in pg.content()
+    expect(pg.locator(BY("cs-key"))).to_have_value("")
+    assert x.f.secrets.get("voice.online.api_key") == "sk-test-777" and "sk-test" not in pg.content()
     assert not pg.errors
 
 
