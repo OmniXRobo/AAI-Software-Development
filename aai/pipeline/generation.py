@@ -389,7 +389,7 @@ class Generation:
         wrong = got["problems"]
         if body is not None:
             wanted = choice_of(stack, details)
-            body["stack"] = {**wanted, **{x: v for x, v in (body.get("stack") or {}).items() if x == "deployment"}}
+            body["stack"] = {**wanted, **{x: v for x, v in (body.get("stack") or {}).items() if x == "deployment" or x == "orm" and wanted["database"] == "sqlserver"}}
             wrong = wrong or stacks.problems(body["stack"])
         if wrong:
             return "impossible", " ".join(wrong[:4]), None

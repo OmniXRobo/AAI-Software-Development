@@ -51,7 +51,10 @@ def rename(bp: dict[str, Any], entity: str, old: str, new: str) -> None:
 def forget(bp: dict[str, Any], entity: str, field: str | None = None) -> list[str]:
     """Take out conditions on a field that goes (without a name: on every field that is not there), and say where."""
     real, also = bp["data_model"]["entities"].get(entity, {}).get("fields", {}), []
-    gone = (lambda f: f == field) if field else (lambda f: f not in real and not f.startswith("sys_"))
+
+    def gone(name: str) -> bool:  # "status.can_work" looks at the record that "status" names
+        first = name.split(".")[0]
+        return first == field if field else first not in real and not first.startswith("sys_")
     for where, table, part, key in list(conditions(bp)):
         if table == entity and any(gone(c.get("field", "sys_")) for c in part[key]):
             part[key] = [c for c in part[key] if not gone(c.get("field", "sys_"))]

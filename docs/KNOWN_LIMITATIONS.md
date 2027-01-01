@@ -1,5 +1,15 @@
 # Known limitations
 
+## Version 2.9.0: pages for daily work
+
+* One page for a record with its lines, work lists, the map, the comparison, the library and the limit of requests exist only in applications with the ASP.NET Core back end.
+* The map shows the last station that was recorded. It is no live position. Roads, distances and durations need a routing service, and map pictures a map service, that you connect; without them there is a drawing with straight lines.
+* Without a speech service of your own the falcon uses the browser. Chrome and Edge send the sound to a service of their maker, and Firefox cannot listen.
+* The falcon understands usual sentences with fixed rules. A language model is optional and only sorts words; the server decides every right and rule.
+* The application reads and writes with ADO.NET. Entity Framework Core classes, configuration and migrations are a project of their own beside it, for reports, interfaces and further development.
+* AAI matches stories with the blueprint by their words. It can ask an agent for something that is there already: write the answer at the acceptance criterion and approve it.
+* A short answer of 429 means more requests in a minute than `REQUESTS_PER_MINUTE` allows. Raise it when a program with one account sends many records.
+
 ## Version 2.8.0: AAI Commander
 
 * A PDF or picture that you attach goes to the agents. Commander does not read its content.

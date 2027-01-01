@@ -109,6 +109,13 @@ def test_a_criterion_that_a_person_answered_is_no_open_point(done):
         assert blueprints.open_points(story, {**done, "acceptance_criteria": [{**answer, **not_decided}]}, []) != []
 
 
+def test_a_condition_on_a_record_behind_a_reference_stays():
+    bp = {"roles": [], "data_model": {"entities": {"state": {"fields": {"can_work": {"type": "boolean"}}}, "car": {"fields": {"state": {"type": "reference", "to": "state"}}}, "trip": {"fields": {"car": {"type": "reference", "to": "car"}}}}},
+          "fields": {"trip": {"car": {"choices": {"where": [{"field": "state.can_work", "op": "=", "value": True}, {"field": "sold.at", "op": "empty"}]}}}}}
+    got = blueprint.merged(bp | {"project": {"name": "Cars"}}, project={"name": "Cars"}, data_model=None, workflows={}, facts={})
+    assert got["fields"]["trip"]["car"]["choices"]["where"] == [{"field": "state.can_work", "op": "=", "value": True}]
+
+
 def test_a_map_and_a_library_of_videos_answer_their_words(done):
     for word, part in (("map", {"map": {}}), ("video", {"library": True})):
         story = {"id": "US-2", "title": f"See the rental on a {word}", "acceptance_criteria": [f"The rental is shown with a {word}"]}
