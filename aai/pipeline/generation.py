@@ -20,7 +20,7 @@ from ..engineering import blueprint
 from ..generators import output, stacks
 from ..harness import build_packages, driven_review, prereq_gate
 from ..storage.db import now_iso
-from . import blueprints
+from . import blueprints, safety_checks
 from .artifacts import APPROVED, ARTIFACTS
 
 log = logging.getLogger(__name__)
@@ -329,6 +329,33 @@ class Generation:
         self._restart(p["id"], "engineering_model", actor="AAI", reason=f"This version of AAI can make the application. An earlier one could not: {why[:200]}")
         return "back"
 
+    def _safer_again(self) -> None:
+        """This version of AAI knows safety checks that the application of a delivery does not have. In Full Auto the delivery goes back
+        to the design once, and the application is written, tested and put on the test server with them."""
+        for r in self.db.query("SELECT id, project_id FROM pipelines WHERE status IN ('running','waiting','needs_attention') AND context LIKE '%\"generated\"%' ORDER BY id"):
+            try:
+                rows = blueprints.versions(self.orch.knowledge, r["project_id"])
+                if not rows or rows[0]["status"] != "approved" or self._safe_seen.get(r["id"]) == (looked := (rows[0]["id"], now_iso()[:13])):
+                    continue
+                with self._lock:
+                    p = self.get(r["id"])
+                    if not self._autopilot(p) or blueprints.technology(p["context"]) != "aspnet" or next((s["status"] for s in p["stages"] if s["key"] == "development"), "") != "succeeded":
+                        continue
+                    if self.db.one("SELECT COUNT(*) AS n FROM tasks WHERE project_id=? AND agent_id='demo_data' AND status IN ('queued','running')", (r["project_id"],))["n"]:
+                        continue  # the application is being filled: it is changed afterwards
+                    made = safety_checks.complete(self.orch.knowledge.models.get(rows[0]["id"])["body"])[1]
+                    self._safe_seen[r["id"]] = looked  # it takes some seconds, so once an hour is enough
+                    had = set((p["context"].get("safer") or {}).get("keys") or [])
+                    if not {k for k, _, _ in made} - had:
+                        continue
+                    self._restart(p["id"], "engineering_model", actor="AAI", reason=f"This version of AAI knows {len(made)} safety checks that the application does not have. It is made again with them.")
+                    ctx = self.get(p["id"])["context"]
+                    ctx["safer"] = {"at": now_iso(), "keys": sorted(had | {k for k, _, _ in made}), "added": [note for _, _, note in made]}
+                    self._save_ctx(p["id"], ctx)
+                    self.audit.record(actor="pipeline", actor_type="system", action="pipeline.safer_again", project_id=p["project_id"], target=f"pipeline:{p['id']}", details=ctx["safer"])
+            except Exception:  # noqa: BLE001 - never stop the loop
+                log.exception("The safety checks of delivery %s could not be completed", r["id"])
+
     def _set_aside(self, ws: Path, tasks: list[int]) -> list[str]:
         """The folders and files that the development agent began by hand go to a folder of their own; nothing is deleted. Only what its
         tasks wrote or named in a command counts, never the documents."""
@@ -357,7 +384,7 @@ class Generation:
         """``ready`` with the version, ``waiting`` for a person, or ``impossible``; and why."""
         k, pid = self.orch.knowledge, p["project_id"]
         details = (p["context"].get("technology") or {}).get("details") or {}
-        got = blueprints.compose(k, self._workspace(p), self.orch.project(pid))
+        got = blueprints.compose(k, self._workspace(p), self.orch.project(pid), stack)
         body = got["body"]
         wrong = got["problems"]
         if body is not None:

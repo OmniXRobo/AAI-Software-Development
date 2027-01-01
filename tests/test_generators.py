@@ -1040,6 +1040,96 @@ def test_steps_checks_and_moves_name_known_things():
             g.generate(plain, other)
 
 
+def shifts() -> dict:
+    """Journeys with limits of the working time, rest between duties, and dates moved by a number of the record."""
+    bp = journeys()
+    tables, own = bp["data_model"]["entities"], bp["entities"]
+    planner = {op: ["planner"] for op in ("create", "update", "delete")} | {"read": ["planner", "officer"]}
+    who, time = {"type": "reference", "to": "driver", "required": True}, {"type": "datetime", "required": True}
+    tables["driver"]["fields"]["drives_since"] = {"type": "date"}
+    tables["trip"]["fields"]["experience"] = {"type": "integer"}
+    tables["duty"] = {"access": planner, "fields": {"driver": who, "starts": time, "ends": time, "really_ends": {"type": "datetime"}, "pause": {"type": "integer"}}}
+    bp["settings"] |= {"most_driving": {"label": "Most driving", "default": 540, "minimum": 1, "maximum": 1440}, "most_work": {"label": "Most work in two days", "default": 1200, "minimum": 1, "maximum": 2880},
+                       "least_rest": {"label": "Rest", "default": 660, "minimum": 0, "maximum": 2880}, "most_people": {"label": "People of a trip", "default": 50, "minimum": 1, "maximum": 500}}
+    own["crew"]["checks"] = [
+        {"key": "experience", "table": "driver", "match": {"id": "driver"}, "where": [{"field": "drives_since", "op": "<=", "path": "trip.departs", "plus": {"path": "trip.experience", "unit": "months", "before": True}}],
+         "when": [{"field": "trip.experience", "op": ">", "value": 0}], "message": "{driver} drives not long enough."}]
+    own["crew"]["hours"] = [{"key": "driving", "resource": "driver", "period_of": "trip", "from": "departs", "to": "arrives", "minutes": 1440, "setting": "most_driving", "free_states": ["under_way"], "steps": ["release"],
+                             "message": "{driver} would drive {worked} hours in 24 hours. The limit is {limit}.", "message_ar": "{driver}: {worked}"}]
+    own["trip"]["checks"] = [{"key": "small", "table": "trip", "match": {"id": "id"}, "where": [{"field": "passengers", "op": ">", "setting": "most_people"}], "at_most": 0, "message": "Too many people."}]
+    own["duty"] = {"hours": [{"key": "work", "resource": "driver", "from": "starts", "to": "ends", "real_to": "really_ends", "less": "pause", "days": 2, "setting": "most_work", "message": "{driver} would work {worked}."}],
+                   "checks": [{"key": "rest", "table": "duty", "match": {"driver": "driver"}, "others": True, "at_most": 0, "message": "{driver} needs the rest.", "where": [
+                       {"field": "starts", "op": "<", "path": "ends", "plus": {"setting": "least_rest"}}, {"field": "ends", "op": ">", "path": "starts", "plus": {"setting": "least_rest", "before": True}}]}]}
+    return bp
+
+
+def test_limits_of_hours_and_moved_times_are_checked():
+    assert not blueprint.problems(shifts()), blueprint.problems(shifts())
+    for change, said in (
+            (lambda b: b["crew"]["hours"][0].update(resource="trip", period_of="driver"), "must be a date with time"),
+            (lambda b: b["crew"]["hours"][0].update(days=1), "either minutes or days"),
+            (lambda b: b["crew"]["hours"][0].update(setting="nothing"), "not one of the settings"),
+            (lambda b: b["crew"]["hours"][0].update(steps=["fly"]), "is not a transition"),
+            (lambda b: b["crew"]["hours"][0].update(message="{nothing}"), "does not lead to a field"),
+            (lambda b: b["duty"]["hours"][0].update(less="starts"), "must be a whole number"),
+            (lambda b: b["duty"]["checks"][0]["where"][0]["plus"].update(setting="nothing"), "not one of the settings"),
+            (lambda b: b["duty"]["checks"][0]["where"][0]["plus"].update(path="starts"), "does not lead to a whole number"),
+            (lambda b: b["trip"]["checks"][0]["where"][0].update(field="kind"), "only a number")):
+        change((bp := shifts())["entities"])
+        assert any(said in p for p in blueprint.problems(bp)), (said, blueprint.problems(bp))
+    for stack in ("laravel", "spring"):
+        with pytest.raises(g.GeneratorError):
+            g.generate(shifts(), stack)
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_running_aspnet_application_limits_the_hours_of_people(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    refused, equal = conformance.refused, conformance.equal
+    with _aspnet(tmp_path, shifts(), "shifts-aspnet") as app:
+        w = conformance.World(app.base)
+        c = w.person("planner1", "A-SALES", "planner")
+        depot = c.new("depot", name="North", reference_format="N-{year}-{number}")["id"]
+        ali, omar, sara = (c.new("driver", name=n, drives_since=d)["id"] for n, d in (("Ali", "2030-02-01"), ("Omar", "2010-01-01"), ("Sara", None)))
+
+        def trip(start, end, **more):
+            return c.new("trip", depot=depot, kind="bus", departs=start, arrives=end, **more)["id"]
+
+        def crew(t, who):
+            return c.ask("POST", "records/crew", {"values": {"trip": t, "driver": who}})
+        # 9 hours in any 24 hours: 5 and 4 are fine, one minute more is not, and a day later it is fine again.
+        equal(crew(trip("2031-03-01T06:00:00", "2031-03-01T11:00:00"), ali)[0], 201)
+        equal(crew(trip("2031-03-01T14:00:00", "2031-03-01T18:00:00"), ali)[0], 201)
+        got = crew(trip("2031-03-02T05:00:00", "2031-03-02T06:01:00"), ali)
+        refused(got, 422, "check")
+        equal(got[1]["error"]["message"], "Ali would drive 10:00 hours in 24 hours. The limit is 9:00.")
+        equal(crew(trip("2031-03-02T11:00:00", "2031-03-02T14:00:00"), ali)[0], 201)
+        # The trip moves, and with it the hours of its people.
+        last = trip("2031-04-01T06:00:00", "2031-04-01T12:00:00")
+        equal(crew(last, omar)[0], 201)
+        refused(c.ask("PUT", f"records/trip/{last}", {"version": 1, "values": {"arrives": "2031-04-01T15:30:00"}}), 422, "check")
+        refused(c.ask("POST", "records/trip", {"values": {"depot": depot, "kind": "bus", "departs": "2031-04-01T06:00:00", "arrives": "2031-04-01T07:00:00", "passengers": 51}}), 422, "check")
+        # Two trips at the same moment for one person: only one fits.
+        pair = [trip(f"2031-05-01T{h}:00:00", f"2031-05-01T{h + 5}:00:00") for h in (10, 16)]
+        with ThreadPoolExecutor(2) as pool:
+            equal(sorted(x[0] for x in pool.map(lambda t: crew(t, omar), pair)), [201, 422])
+        # Experience in months until the day of the trip. Nothing known is not enough.
+        hard = trip("2031-07-31T10:00:00", "2031-07-31T11:00:00", experience=18)
+        refused(crew(hard, sara), 422, "check")
+        refused(crew(trip("2031-07-31T10:00:00", "2031-07-31T11:00:00", experience=19), ali), 422, "check")
+        equal(crew(trip("2031-08-01T10:00:00", "2031-08-01T11:00:00", experience=18), ali)[0], 201)
+
+        def duty(start, end, **more):
+            return c.ask("POST", "records/duty", {"values": {"driver": ali, "starts": start, "ends": end, **more}})
+        # 11 hours of rest, and 20 hours in two days without the pauses.
+        equal(duty("2031-03-01T06:00:00", "2031-03-01T16:00:00")[0], 201)
+        refused(duty("2031-03-02T02:59:00", "2031-03-02T06:00:00"), 422, "check")
+        refused(duty("2031-03-02T03:00:00", "2031-03-02T14:00:00"), 422, "check")
+        equal(duty("2031-03-02T03:00:00", "2031-03-02T14:00:00", pause=60)[0], 201)
+        refused(duty("2031-03-03T01:00:00", "2031-03-03T11:30:00"), 422, "check")
+        equal(duty("2031-03-04T01:00:00", "2031-03-04T11:30:00")[0], 201)
+
+
 @pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
 def test_the_running_application_proves_checks_and_exports(tmp_path):
     from concurrent.futures import ThreadPoolExecutor

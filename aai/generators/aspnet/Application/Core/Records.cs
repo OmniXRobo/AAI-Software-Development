@@ -281,7 +281,7 @@ public sealed partial class Records(Database db, Person person)
         var open = !Locked(entity, r);
         var flow = FlowOf(r);
         var item = Shown(entity, [r])[0];
-        bool Can(string op) => open && person.Has(e.Access[op]) && May(entity, id, op);
+        bool Can(string op) => open && person.Has(e.Access[op]) && May(entity, id, op) && !ClosedAbove(entity, r, op);
         item["can"] = new { update = Can("update"), delete = Can("delete"), actions = Actions(entity, r), reverse = Reversible(entity, r),
             copy = Definition.Of(entity).Copies is not null && person.Has(Definition.Of(entity).Access["create"]) && r["sys_reverses"] is null };
         item["pending"] = flow?.Pending;
@@ -785,8 +785,19 @@ public sealed partial class Records(Database db, Person person)
     {
         var r = Find(entity, id, operation, true);
         if ((long)r["sys_version"]! != version) throw Conflict(r);
-        foreach (var (n, f) in Definition.Of(entity).Fields) if (f.Cascade && r[n] is long above && Locked(f.To, Plainly(f.To, above, true)!)) throw Closed();
-        return Locked(entity, r) ? throw Closed() : r;
+        return ClosedAbove(entity, r, operation) || Locked(entity, r) ? throw Closed() : r;
+    }
+
+    /// <summary>Is the record above closed for changes? Some people may still replace a line, for example the driver of a trip that was approved.</summary>
+    private bool ClosedAbove(string entity, Row r, string operation)
+    {
+        var e = Definition.Of(entity);
+        foreach (var (n, f) in e.Fields)
+        {
+            if (!f.Cascade || r[n] is not long id || Plainly(f.To, id, true) is not { } above || !Locked(f.To, above)) continue;
+            if (operation != "update" || e.ReplacedIn is not { } w || !person.Has(w.Roles) || !w.States.Contains((string?)above["sys_state"] ?? "")) return true;
+        }
+        return false;
     }
 
     private static Row Values(string entity, Row r) => Definition.Of(entity).Fields.ToDictionary(f => f.Key, f => Value(f.Value, r[f.Key]));
@@ -1148,6 +1159,21 @@ public sealed partial class Records(Database db, Person person)
         if (before.All(x => Equals(x.Value, after[x.Key]))) return;
         Store(entity, (long)r["id"]!, after, (long)r["sys_version"]!);
         Done(entity, (long)r["id"]!, "total", before, after);
+    }
+
+    /// <summary>Records from the time before their table got a workflow begin it now, as if the person who made them had just handed them in.</summary>
+    public static void Adopt(Database db)
+    {
+        foreach (var (entity, e) in Definition.All.Entities)
+        {
+            if (e.Workflow is null || RuleBook.Workflow(entity) is not { } workflow) continue;
+            foreach (var r in db.Rows($"SELECT r.id, u.username FROM {entity} r LEFT JOIN sys_users u ON u.id = r.sys_owner WHERE r.sys_flow IS NULL AND r.sys_reverses IS NULL ORDER BY r.id"))
+            {
+                var set = new Row();
+                Place(set, workflow.Start((string?)r["username"] ?? "", Definition.Now()), workflow);
+                db.Run($"UPDATE {entity} SET sys_state = ?, sys_flow = ?, sys_waiting = ? WHERE id = ? AND sys_flow IS NULL", set["sys_state"], set["sys_flow"], set["sys_waiting"], r["id"]);
+            }
+        }
     }
 
     private bool Reversible(string entity, Row r) =>

@@ -265,6 +265,10 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
                           "message_ar": c.get("message_ar") or c["message"], **dict(zip(("link", "above"), blueprint._above(bp["data_model"]["entities"], name, c), strict=True))} for c in x["checks"]]
         for c in out["checks"]:
             c.setdefault("at_least", 0 if "at_most" in c else 1)
+    if x.get("replaced_in"):
+        out["replaced_in"] = x["replaced_in"]
+    if x.get("hours"):
+        out["hours"] = [{"period_of": "", "real_from": "", "real_to": "", "less": "", "minutes": 0, "days": 0, "free_states": [], "steps": [], **h, "message_ar": h.get("message_ar") or h["message"]} for h in x["hours"]]
     if x.get("attachment_roles"):
         out["attachment_roles"] = x["attachment_roles"]
     if x.get("title_ar"):

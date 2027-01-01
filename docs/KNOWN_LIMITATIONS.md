@@ -1,5 +1,15 @@
 # Known limitations
 
+## Version 2.6.12: safety checks
+
+* These checks exist only in applications with the ASP.NET Core back end, and only where the documents describe the tables: a check of the experience needs the number of months at the type of vehicle and the first day of driving at the driver.
+* When the documents name no number, AAI takes one: 9 hours of driving in 24 hours, 10 working hours in a day, 144 in 21 days, 11 hours of rest, a break of 60 minutes after 5 hours. An administrator changes them on the page **Settings**. They are no legal advice: compare them with the law that applies to you.
+* Shorter working hours in Ramadan, and the driving time of two drivers who share one trip, are not worked out.
+* A limit of a vehicle, such as "not at night", is not compared with the trip by itself. The application asks a person to compare it and to tick that it fits.
+* Equipment is checked by its state and its last day. Whether every required item is there cannot be seen when the equipment does not name the item.
+* A long break does not move the later times of a trip.
+* Licences, permits and vehicle papers from before wait for the check by a second person. Until then no trip with them can be submitted or started.
+
 ## Version 2.6.11: demo data
 
 * It fills only applications that AAI generated from a blueprint, and only on the test server of this PC. It never writes to production.

@@ -272,6 +272,49 @@ def test_a_delivery_that_an_old_limit_sent_to_an_agent_comes_back_to_the_generat
     assert stage(f, p, "requirements")["status"] == "succeeded" and ctx["history"][-1]["from"] == "engineering_model"
 
 
+def test_an_application_of_an_earlier_version_gets_the_safety_checks_that_it_lacks(factory, fake_server, env, without_builds, monkeypatch):  # noqa: F811
+    """Once, in Full Auto, and not while the application is filled with demo data."""
+    from test_safety_checks import ferry
+
+    from aai.pipeline import blueprints, safety_checks
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    fake_server.replies = Agents(STORIES)
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    complete = safety_checks.complete
+    monkeypatch.setattr(safety_checks, "complete", lambda bp, more="": (bp, []))  # an earlier version
+    p = P.start(project_id=pid, request="A ferry system, made with C#.", created_by="admin", options={"performance": {"requests": 20, "concurrency": 2}})
+    for _ in range(3):
+        drive(f)
+    ws, models = f.orchestrator.workspace(pid), f.knowledge.models
+    assert stage(f, p, "development")["status"] == "succeeded"
+    last, more = models.get(blueprints.versions(f.knowledge, pid)[0]["id"]), ferry()
+    body = last["body"]
+    body["data_model"]["entities"] |= {n: e for n, e in more["data_model"]["entities"].items() if n not in body["data_model"]["entities"]}
+    body["workflows"] |= more["workflows"]
+    body["roles"] += [r for r in more["roles"] if r["key"] not in {x["key"] for x in body["roles"]}]
+    models.decide(models.save(pid, "blueprint", blueprints.KEY, "Ferry", body, by="AAI", source=last["source"]), "approved", by="admin", comment="Good.")
+    checks = lambda: output.last_blueprint(ws).get("entities", {}).get("crossing_boat", {}).get("checks", [])  # noqa: E731
+    assert not checks()
+    monkeypatch.setattr(safety_checks, "complete", complete)
+    P._safe_seen.clear()
+    f.db.execute("INSERT INTO tasks(project_id,title,agent_id,status,created_at,created_by) VALUES(?,'Demo data','demo_data','running','2026','admin')", (pid,))
+    P._safer_again()
+    assert "safer" not in P.get(p)["context"]
+    f.db.execute("UPDATE tasks SET status='succeeded' WHERE agent_id='demo_data'")
+    P._safer_again()
+    ctx = P.get(p)["context"]
+    assert ctx["history"][-1]["from"] == "engineering_model" and len(ctx["safer"]["added"]) > 10
+    for _ in range(3):
+        drive(f)
+    dev = stage(f, p, "development")
+    assert dev["status"] == "succeeded" and checks(), dev["message"]
+    times = len(P.get(p)["context"]["history"])
+    P._safe_seen.clear()
+    P._safer_again()
+    assert len(P.get(p)["context"]["history"]) == times
+
+
 def test_more_open_stories_than_an_agent_can_build_do_not_hold_up_the_application(factory, fake_server, env, without_builds, monkeypatch):  # noqa: F811
     users, _, pid = env
     f, P = factory, factory.pipelines

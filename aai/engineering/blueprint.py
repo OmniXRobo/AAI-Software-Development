@@ -267,7 +267,9 @@ def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict
 def _named_settings(part: Any, at: str = "") -> list[tuple[str, str]]:
     """Every setting that a time of a condition uses."""
     if isinstance(part, dict):
-        own = [(at, part["now"]["setting"])] if isinstance(part.get("now"), dict) and part["now"].get("setting") else []
+        own = [(at, part[k]["setting"]) for k in ("now", "plus") if isinstance(part.get(k), dict) and part[k].get("setting")]
+        if "op" in part and part.get("setting"):
+            own.append((at, part["setting"]))
         return own + [x for k, v in part.items() for x in _named_settings(v, f"{at}.{k}" if at else str(k))]
     return [x for i, v in enumerate(part, 1) for x in _named_settings(v, f"{at}[{i}]")] if isinstance(part, list) else []
 
@@ -370,10 +372,16 @@ def _filter_problems(where: str, entity: str, conditions: list[dict], entities: 
             continue
         if c["op"] in ("is_empty", "is_not_empty"):
             continue
-        if sum(k in c for k in ("value", "user", "path", "now")) != 1:
+        if sum(k in c for k in ("value", "user", "path", "now", "setting")) != 1:
             out.append(f"{where}: {c['field']} needs either a value or a property of the user.")
         elif "now" in c and spec["type"] not in ("date", "datetime"):
             out.append(f"{where}: {c['field']} is not a date or a time.")
+        elif "setting" in c and (not source or spec["type"] not in ("integer", "decimal")):
+            out.append(f"{where}: only a number in a check can be compared with a setting.")
+        elif "plus" in c and (spec["type"] not in ("date", "datetime") or not source or "path" not in c):
+            out.append(f"{where}: 'plus' moves a date or a time to which 'path' leads in a check.")
+        elif (by := c.get("plus", {}).get("path")) and _kind(entities, source, by) != "integer":
+            out.append(f"{where}: {by!r} does not lead to a whole number here.")
         elif "path" in c and not (source and _follow(entities, source, c["path"])[0]):
             out.append(f"{where}: {c['path']!r} does not lead to a field here.")
         elif "value" in c:
@@ -432,6 +440,36 @@ def _follow(entities: dict, entity: str, path: str) -> tuple[str, str]:
     return (entity, last) if last in {*entities[entity]["fields"], "id", "sys_state"} else ("", "")
 
 
+def _kind(entities: dict, entity: str, path: str) -> str:
+    owner, last = _follow(entities, entity, path)
+    return entities[owner]["fields"].get(last, {}).get("type", "") if owner else ""
+
+
+def _hours_problems(n: str, h: dict, entities: dict, flows: dict, settings: dict) -> list[str]:
+    at, own = f"entities.{n}.hours.{h['key']}", entities[n]["fields"]
+    out = [] if own.get(h["resource"], {}).get("type") == "reference" else [f"{at}: the resource must be a reference of {n}."]
+    owner = n
+    if link := h.get("period_of"):
+        if own.get(link, {}).get("type") != "reference" or not own[link].get("required"):
+            return [*out, f"{at}.period_of: {link!r} must be a required reference of {n}."]
+        owner = own[link]["to"]
+    there = entities[owner]["fields"]
+    out += [f"{at}: {h[k]!r} must be a date with time of {owner}." for k in ("from", "to", "real_from", "real_to") if k in h and there.get(h[k], {}).get("type") != "datetime"]
+    if "less" in h and there.get(h["less"], {}).get("type") != "integer":
+        out.append(f"{at}: {h['less']!r} must be a whole number of {owner}.")
+    if "less" in h and "minutes" in h:
+        out.append(f"{at}: 'less' belongs to a limit by days.")
+    said = {k: re.sub(r"\{(worked|limit)\}", "", h.get(v, "")) for k, v in (("text", "message"), ("text_ar", "message_ar"))}
+    out += _text_problems(at, n, said, entities)
+    if ("minutes" in h) == ("days" in h):
+        out.append(f"{at}: say either minutes or days.")
+    if h["setting"] not in settings:
+        out.append(f"{at}: {h['setting']!r} is not one of the settings.")
+    flow = flows.get(owner, {})
+    return out + [f"{at}: {s!r} is not a {what} of the workflow of {owner}." for part, where, what in (("free_states", "states", "state"), ("steps", "transitions", "transition"))
+                  for s in h.get(part, []) if s not in flow.get(where, {})]
+
+
 def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict) -> list[str]:
     """Numbers by format, options of workflow steps, checks in other tables, and steps that move the record above."""
     own, out = entities[n]["fields"], []
@@ -472,6 +510,12 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
             if not owner or entities[owner]["fields"].get(last, {}).get("type") != "datetime":
                 out.append(f"{at}.opens: {o['before']!r} is not a time.")
     out += [f"entities.{n}.own_changes: {r!r} may not change {n}." for r in x.get("own_changes", []) if r not in {*(entities[n].get("access") or {}).get("update", []), *(r for m in moves.values() for r in m["roles"])}]
+    if place := x.get("replaced_in"):
+        up = next((s["to"] for s in entities[n]["fields"].values() if s.get("on_delete") == "cascade"), "")
+        out += [f"entities.{n}.replaced_in: {s!r} is not a state of the record above." for s in place["states"] if s not in flows.get(up, {}).get("states", {})]
+        out += [f"entities.{n}.replaced_in: {r!r} may not change {n}." for r in place["roles"] if r not in entities[n].get("access", {}).get("update", [])]
+    out += _twice(f"entities.{n}.hours", [h["key"] for h in x.get("hours", [])])
+    out += [p for h in x.get("hours", []) for p in _hours_problems(n, h, entities, flows, settings)]
     out += _twice(f"entities.{n}.checks", [c["key"] for c in x.get("checks", [])])
     for c in x.get("checks", []):
         at, there = f"entities.{n}.checks.{c['key']}", entities.get(c["table"], {}).get("fields")
@@ -480,7 +524,7 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
             continue
         out += [f"{at}: {f!r} is not a field of {c['table']}." for f in [*c["match"], *(c[p] for p in ("latest", "valid_from", "valid_to") if p in c)] if f not in there and f != "id"]
         out += [f"{at}: {p!r} does not lead to a field." for p in [*c["match"].values(), *(c[p] for p in ("from", "to") if p in c)] if not _follow(entities, n, p)[0]]
-        out += _filter_problems(at, c["table"], c.get("where", []), entities, n) + _filter_problems(at, n, c.get("when", []), entities)
+        out += _filter_problems(at, c["table"], c.get("where", []), entities, n) + _filter_problems(at, n, c.get("when", []), entities, n)
         fields(at, c.get("changed", []))
         out += [f"{at}.unless_none: {f!r} is not one of the fields of match." for f in c.get("unless_none", []) if f not in c["match"]]
         if any(p in c for p in ("valid_from", "valid_to")) and not ("from" in c and "to" in c):
