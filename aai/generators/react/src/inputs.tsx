@@ -107,7 +107,7 @@ export function Control({ field: f, tie, value, onChange, reference, hint, time 
 }
 
 /** Finds a record by typing. The list comes from the server and holds only what fits the fields it depends on. */
-function Choose({ tie, value, label, path, parents, closed, hint, onChange }: Reference & { tie: Tie; hint?: string; value: number | null; onChange: (value: Value, label?: string) => void }) {
+export function Choose({ tie, value, label, path, parents, closed, hint, load, onChange }: Reference & { tie: Tie; load?: (typed: string) => Promise<Option[]>; hint?: string; value: number | null; onChange: (value: Value, label?: string) => void }) {
   const { text } = useApp()
   const list = useId()
   const [typed, setTyped] = useState<string | null>(null) // null: the person is not searching
@@ -123,7 +123,7 @@ function Choose({ tie, value, label, path, parents, closed, hint, onChange }: Re
     if (!open) return
     let wanted = true // an answer that comes after the next question is not shown
     setAnswer('wait')
-    const wait = setTimeout(() => api<Option[]>('GET', address).then(got => {
+    const wait = setTimeout(() => (load ? load(typed) : api<Option[]>('GET', address)).then(got => {
       if (!wanted) return
       setFound(got)
       setAt(0)

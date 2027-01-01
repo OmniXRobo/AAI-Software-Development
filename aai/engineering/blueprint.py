@@ -201,7 +201,15 @@ def problems(bp: Any) -> list[str]:
     out += _twice("dashboards", [d["key"] for d in bp.get("dashboards", [])]) + _twice("alerts", [a["key"] for a in bp.get("alerts", [])])
     for d in bp.get("dashboards", []):
         known_roles(f"dashboards.{d['key']}", d.get("roles", []))
-    out += [f"report_filters: {n!r} is not an entity." for n in bp.get("report_filters", []) if n not in entities]
+    for name in bp.get("report_filters", []):
+        n, _, f = name.partition(".")
+        if n not in entities:
+            out.append(f"report_filters: {n!r} is not an entity.")
+        elif f and f not in ("sys_state", "sys_number") and (entities[n]["fields"].get(f, {}).get("type") != "text"):
+            out.append(f"report_filters: {name!r} must be a text, the state (sys_state) or the number (sys_number) of {n}.")
+    for n, x in bp.get("entities", {}).items():
+        if n in entities:
+            out += work_pages.reach_problems(n, x.get("reach", {}), {f.partition(".")[0] for f in bp.get("report_filters", [])}, entities)
     for a in bp.get("alerts", []):
         at = f"alerts.{a['key']}"
         if a["entity"] not in entities:
@@ -245,11 +253,17 @@ def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict
         known |= new
     chosen = {n for f in asked for n, d in spec.items() if n in entities.get(spec[f].get("to", ""), {}).get("fields", {}) and d.get("to") and d["to"] == entities[spec[f]["to"]]["fields"][n].get("to")}
     out += [f"{at}.fields: the required field {f} is missing, so nothing could be saved." for f, d in spec.items() if d.get("required") and d.get("default") is None and f not in known | chosen and not _given(bp, name, f)]
+    if made := p.get("as"):
+        out += work_pages.made_as_problems(f"{at}.as", name, made, bp, entities)
+        if made["entity"] not in entities:
+            return out
+        name = made["entity"]
     if p.get("ready") and p["ready"] not in flows.get(name, {}).get("transitions", {}):
         out.append(f"{at}.ready: {p['ready']!r} is not a transition of {name}.")
     for i, x in enumerate(p.get("lines", []), 1):
         fields = entities.get(x["entity"], {}).get("fields", {})
-        if not any(f.get("to") == name and f.get("on_delete") == "cascade" for f in fields.values()):
+        above = {name, *([p["as"]["legs"]["entity"]] if p.get("as") else [])}
+        if not any(f.get("to") in above and f.get("on_delete") == "cascade" for f in fields.values()):
             out.append(f"{at}.lines[{i}]: {x['entity']} has no line under {name}.")
             continue
         wanted = {"field": "reference", "from": "datetime", "to": "datetime", "number": "integer", "place": "text"}
@@ -422,6 +436,8 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
     if link := x.get("numbered"):
         if spec["type"] != "integer" or own.get(link, {}).get("type") != "reference" or own[link].get("on_delete") != "cascade":
             out.append(f"{at}.numbered: a whole number counts the lines of a record, and {link!r} must be the link to it.")
+    if (r := x.get("series")) and (spec["type"] != "text" or spec.get("values") or spec.get("length", 0) < len(r["prefix"]) + r.get("digits", 4)):
+        out.append(f"{at}.series: {f} must be a text with room for {r['prefix']} and its number.")
     if t := x.get("take"):
         owner, last = _follow(entities, n, t["from"])
         if "." not in t["from"] or entities.get(owner, {"fields": {}})["fields"].get(last, {}).get("type") != spec["type"]:

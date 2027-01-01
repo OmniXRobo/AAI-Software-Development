@@ -1,5 +1,6 @@
 // What the server tells about the application and its records (docs/openapi.json).
 export type Value = string | number | boolean | null
+/** A field of a record; while a new record is written with its lines, `trip` holds the values of the trip itself, because it has no number yet. */
 export type Values = Record<string, Value>
 export interface Labels { label: string; label_ar: string }
 export interface Choice extends Labels { value: Value }
@@ -7,7 +8,7 @@ export interface Choice extends Labels { value: Value }
 export interface Field extends Labels {
   type: 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'reference'
   help: string; help_ar: string; required: boolean; length: number; min: Value; max: Value; precision: number; scale: number
-  values: Choice[]; default: Value; to: string; cascade: boolean; filter_by: Record<string, string>; period?: string[]; after?: string; format: string; writable: boolean
+  values: Choice[]; default: Value; to: string; cascade: boolean; filter_by: Record<string, string>; period?: string[]; rollup?: { entity: string; field: string | null; fn: string } | null; after?: string; format: string; writable: boolean
 }
 export interface Section { title: string; title_ar: string; columns: number; fields: string[] }
 export interface Entity extends Labels {
@@ -26,9 +27,23 @@ export interface Person { id: number; username: string; name: string; admin: boo
 export interface Meta {
   name: string; name_ar: string; languages: Language[]; currency: string; timezone: string; person: Person
   roles: Record<string, Labels & { closed?: boolean }>; modules: (Labels & { key: string; entities: string[] })[]
-  entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean; codes?: boolean; has_code?: boolean; settings?: boolean; rights?: boolean; manual?: boolean; defects?: { see: boolean } | null; assistant?: { entity: string; use: boolean; see: boolean; examples: { text: string; text_ar: string }[] } | null; exports?: string[]
-  alerts?: boolean; report_filters?: string[]; dashboards?: (Labels & { key: string })[]
+  entities: Record<string, Entity>; reports: Record<string, Report>; limited?: boolean; codes?: boolean; has_code?: boolean; settings?: boolean; rights?: boolean; manual?: boolean; defects?: { see: boolean } | null; assistant?: { entity: string; name?: string; name_ar?: string; avatar?: string; voice?: boolean; hears?: boolean; speaks?: boolean; use: boolean; see: boolean; examples: { text: string; text_ar: string }[] } | null; exports?: string[]
+  alerts?: boolean; report_filters?: string[]; dashboards?: (Labels & { key: string; about?: string | null; facts?: string[] | null })[]
+  compose?: Record<string, Composing>; desks?: Desk[]; compare?: Comparing[]; library?: boolean
+  map?: (Labels & { entity: string; station: string; legs: string; link: string; from: string; to: string; distance: string; tiles: string; credit: string }) | null
 }
+/** One page for a record with all its lines. */
+export interface Composing { title: string; title_ar: string; step: string; parts: { key: string; title: string; title_ar: string; note: string; note_ar: string; fields?: string[]; lines?: LineKind; facts?: Record<string, string[]> }[] }
+export interface LineKind { entity: string; link: string; order: string; minimum: number; follow: Record<string, string>; fields: string[]; lines: LineKind[]; facts?: Record<string, string[]> }
+/** A page for one kind of work. */
+export interface Desk extends Labels {
+  key: string; icon: string; note: string; note_ar: string; group: string; group_ar: string; entity: string; columns: string[]; actions: string[]; facts: string[]; compare: boolean; map: boolean
+  show: { entity: string; link: string; columns: string[] }[]; record: (Labels & { entity: string; link: string }) | null
+}
+export interface Comparing { entity: string; lines: string; link: string; order: string; title: string[]; columns: (Labels & { key: string; from: string; to: string })[]; late: number }
+/** What is wrong with a record, the records it collides with, and where: trip_leg.0.leg_stop.1. */
+export interface Linked { entity: string; id: number; title: string }
+export interface Problem { code: string; message: string; message_ar: string; records: Linked[]; override: string; place: string; fields: Record<string, string> | null }
 export type Language = 'en' | 'ar'
 export type Theme = 'light' | 'dark' | 'premium'
 

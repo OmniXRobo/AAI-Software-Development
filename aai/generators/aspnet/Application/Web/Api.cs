@@ -383,18 +383,30 @@ public static class Api
         api.MapPost("assistant/messages", (HttpContext c, Database db, Speech speech, Body body) =>
         {
             Draft? draft = null;
+            Here? here = null;
             try
             {
                 if (body.TryGetValue("draft", out var d) && d.ValueKind == JsonValueKind.Object) draft = d.Deserialize<Draft>(Definition.Json);
+                if (body.TryGetValue("here", out var h) && h.ValueKind == JsonValueKind.Object) here = h.Deserialize<Here>(Definition.Json);
             }
             catch (JsonException)
             {
                 throw new ApiError(400, "request", "The request is not valid.");
             }
-            return Json(new Assistant(db, Of(c, db), speech).Say(Text(body, "text"), draft, Text(body, "field"), Text(body, "value")));
+            return Json(new Assistant(db, Of(c, db), speech).Say(Text(body, "text"), draft, Text(body, "field"), Text(body, "value"), here));
+        });
+        api.MapPost("assistant/hear", async (HttpContext c, Database db, Body body) =>
+        {
+            if (!Assistant.May(Of(c, db), "use")) throw ApiError.Forbidden();
+            return Json(new { text = await Voice.Hear(Text(body, "sound"), Text(body, "kind"), Text(body, "language"), c.RequestAborted) });
+        });
+        api.MapPost("assistant/speak", async (HttpContext c, Database db, Body body) =>
+        {
+            if (!Assistant.May(Of(c, db), "use")) throw ApiError.Forbidden();
+            return Results.Bytes(await Voice.Speak(Text(body, "text"), Text(body, "language"), c.RequestAborted), "audio/mpeg");
         });
         api.MapPost("assistant/confirm", (HttpContext c, Database db, Speech speech, Body body) =>
-            Json(new Assistant(db, Of(c, db), speech).Confirm(long.TryParse(Text(body, "proposal"), out var id) ? id : 0), 201));
+            Json(new Assistant(db, Of(c, db), speech).Confirm(long.TryParse(Text(body, "proposal"), out var id) ? id : 0, body.TryGetValue("send", out var send) && send.ValueKind == JsonValueKind.True), 201));
         api.MapPost("assistant/fills", (HttpContext c, Database db, Speech speech, Body body) => Json(new Assistant(db, Of(c, db), speech).Filled(Text(body, "entity"),
             body.TryGetValue("fields", out var f) && f.ValueKind == JsonValueKind.Array ? f.EnumerateArray().Select(x => x.ToString()).ToList() : [], body.TryGetValue("stopped", out var s) && s.ValueKind == JsonValueKind.True), 201));
         api.MapGet("assistant/actions", (HttpContext c, Database db) =>

@@ -55,6 +55,55 @@ def _lines(at: str, above: str, x: dict, entities: dict) -> list[str]:
     return out + [p for y in x.get("lines", []) for p in _lines(f"{at}.{y['entity']}", n, y, entities)]
 
 
+def _order(bp: dict, entity: str, lines: str) -> str:
+    """The field that numbers these lines on the page of the record."""
+    return next((p["lines"].get("order", "") for p in bp["compose"][entity]["parts"] if p.get("lines", {}).get("entity") == lines), "")
+
+
+def made_as_problems(at: str, asked: str, made: dict, bp: dict, entities: dict) -> list[str]:
+    """A request whose values become a record with legs."""
+    n, legs, out = made["entity"], made["legs"], []
+    if n not in bp.get("compose", {}):
+        return [f"{at}.entity: {n!r} needs a page with its lines (compose)."]
+    fields, ours = entities.get(n, {}).get("fields", {}), entities[asked]["fields"]
+    for f, of in made["values"].items():
+        if f not in fields or of not in ours or (fields[f]["type"], fields[f].get("to")) != (ours[of]["type"], ours[of].get("to")):
+            out.append(f"{at}.values: {f} of {n} and {of} of {asked} do not fit together.")
+    from . import blueprint
+    texts = bp.get("fields", {})
+    below = entities.get(legs["entity"], {}).get("fields", {})
+    for table, known in ((n, set(made["values"])), (legs["entity"], {legs[k] for k in ("from", "to", "start", "end")} | {link(entities, legs["entity"], n), _order(bp, n, legs["entity"])})):
+        out += [f"{at}: the required field {f} of {table} gets no value, so nothing could be saved." for f, s in entities.get(table, {}).get("fields", {}).items() if s.get("required") and s.get("default") is None
+                and f not in known and not texts.get(table, {}).get(f, {}).keys() & {"numbered", "series"} and not blueprint._given(bp, table, f)]
+    if not link(entities, legs["entity"], n):
+        return [*out, f"{at}.legs: {legs['entity']} has no line under {n}."]
+    out += [f"{at}.legs: {legs[a]} of {legs['entity']} and {legs[b]} of {asked} must be references to the same table." for a, b in (("from", "origin"), ("to", "destination"))
+            if not below.get(legs[a], {}).get("to") or below[legs[a]]["to"] != ours.get(legs[b], {}).get("to")]
+    return out + [f"{at}.legs: {legs[k]} is not a time of {legs['entity']}." for k in ("start", "end") if below.get(legs[k], {}).get("type") != "datetime"]
+
+
+def reach_problems(entity: str, reach: dict, kinds: set[str], entities: dict) -> list[str]:
+    """Ways from a record to the records of a report filter: up over a reference, down into its lines: crew.driver."""
+    out = []
+    for kind, paths in reach.items():
+        at = f"entities.{entity}.reach.{kind}"
+        if kind not in kinds:
+            out.append(f"{at}: {kind!r} is not one of the report_filters.")
+            continue
+        for path in paths:
+            here, parts = entity, path.split(".")
+            for i, part in enumerate(parts):
+                to = entities[here]["fields"].get(part, {}).get("to", "")
+                if i == len(parts) - 1:
+                    out += [] if to == kind else [f"{at}: {path!r} does not lead to {kind}."]
+                elif to in entities or (part in entities and link(entities, part, here)):
+                    here = to if to in entities else part
+                else:
+                    out.append(f"{at}: {part!r} is neither a reference nor a line of {here}.")
+                    break
+    return out
+
+
 def _facts(at: str, entity: str, facts: dict, entities: dict) -> list[str]:
     out = []
     for f, shown in facts.items():
@@ -84,7 +133,7 @@ def problems(bp: dict[str, Any], entities: dict, flows: dict, roles: set[str]) -
         out += blueprint._twice(at, fields)
         known(at, n, fields)
         out += [f"{at}: the required field {f} is missing, so nobody could save a record." for f, s in entities[n]["fields"].items()
-                if s.get("required") and s.get("default") is None and f not in fields and not blueprint._given(bp, n, f)]
+                if s.get("required") and s.get("default") is None and f not in fields and not blueprint._given(bp, n, f) and not bp.get("fields", {}).get(n, {}).get(f, {}).get("series")]
         for p in page["parts"]:
             out += [f"{at}.{p['key']}: either fields or lines."] if bool(p.get("fields")) == bool(p.get("lines")) else []
             out += _facts(f"{at}.{p['key']}", n, p.get("facts", {}), entities)
@@ -114,7 +163,7 @@ def problems(bp: dict[str, Any], entities: dict, flows: dict, roles: set[str]) -
             out.append(f"{at}.map: the map does not show {n}.")
     for d in bp.get("dashboards", []):
         if about := d.get("about"):
-            if about not in bp.get("report_filters", []):
+            if about not in entities or about not in bp.get("report_filters", []):
                 out.append(f"dashboards.{d['key']}.about: {about!r} must be one of the report_filters.")
             else:
                 known(f"dashboards.{d['key']}.facts", about, d.get("facts", []))
@@ -138,7 +187,7 @@ def problems(bp: dict[str, Any], entities: dict, flows: dict, roles: set[str]) -
         out += [] if link(entities, legs["entity"], m["entity"]) else [f"map.legs: {legs['entity']} has no line under {m['entity']}."]
         out += [f"map.legs: {legs[k]} must be a reference to {m['station']}." for k in ("from", "to") if fields.get(legs[k], {}).get("to") != m["station"]]
         out += [f"map.legs: {legs[k]} must be a time." for k in ("departed", "arrived", "planned") if fields.get(legs[k], {}).get("type") != "datetime"]
-        known("map.legs", legs["entity"], [legs["order"]])
+        known("map.legs", legs["entity"], [legs["order"], *([legs["distance"]] if legs.get("distance") else [])])
         if s := m.get("stops"):
             if not link(entities, s["entity"], legs["entity"]) or entities[s["entity"]]["fields"].get(s["station"], {}).get("to") != m["station"]:
                 out.append(f"map.stops: {s['entity']} must be a line under {legs['entity']} with a reference to {m['station']}.")

@@ -28,16 +28,18 @@ def routes() -> dict:
         "data_model": {"entities": {
             "station": table(name={**text, "required": True}, latitude=place, longitude=place), "vehicle": table(code={**text, "required": True}, seats={"type": "integer"}),
             "driver": table(name={**text, "required": True}, grade=text),
-            "trip": table(call_sign={**text, "required": True}, grade=text, vehicle=to("vehicle"), planned_start=time, planned_end=time, legs={"type": "integer"}, minutes={"type": "integer"}, reason=text, departed=time),
+            "trip": table(call_sign={**text, "required": True}, grade={**text, "default": "heavy"}, vehicle=to("vehicle"), planned_start=time, planned_end=time, legs={"type": "integer"}, minutes={"type": "integer"}, reason=text, departed=time),
             "trip_leg": table(trip=to("trip", on_delete="cascade"), sequence=count, origin=to("station"), destination=to("station"), planned_departure={**time, "required": True}, planned_arrival={**time, "required": True},
                               departed=time, arrived=time, stops={"type": "integer"}) | {"unique": [["trip", "sequence"]]},
             "leg_stop": table(leg=to("trip_leg", on_delete="cascade"), sequence=count, station=to("station"), kind={**text, "values": ["meal", "fuel"]}),
             "crew": table(trip=to("trip", on_delete="cascade"), driver=to("driver"), duty={**text, "values": ["first", "second"], "required": True}),
             "decision": table(may=(), trip=to("trip", on_delete="cascade"), step={**text, "required": True}, state={**text, "required": True}, person={**text, "required": True}, at={**time, "required": True}, note=text, call_sign=text),
+            "request": table(origin=to("station"), destination=to("station"), planned_start={**time, "required": True}, planned_end={**time, "required": True}, vehicle=to("vehicle", False)),
             "departure": table(may=("tower",), leg=to("trip_leg"), at={**time, "required": True})}},
         "entities": {
             "station": {"title": ["name"]}, "vehicle": {"title": ["code"]}, "driver": {"title": ["name"]},
-            "trip": {"number": "TRP", "title": ["call_sign"], "bookings": [{"resource": "vehicle", **busy}], "locked_states": ["submitted", "approved", "rejected", "moving"],
+            "request": {"title": ["planned_start"], "bookings": [{"resource": "vehicle", "from": "planned_start", "to": "planned_end", "free_states": ["kept"]}]},
+            "trip": {"number": "TRP", "reach": {"driver": ["crew.driver"], "station": ["trip_leg.origin", "trip_leg.destination"]}, "title": ["call_sign"], "bookings": [{"resource": "vehicle", **busy}], "locked_states": ["submitted", "approved", "rejected", "moving"],
                      "checks": [{"key": "call_sign", "table": "trip", "match": {"call_sign": "call_sign"}, "others": True, "at_most": 0, "message": "The call sign {call_sign} is taken.", "message_ar": "رمز النداء {call_sign} مستخدم."},
                                 {"key": "crewed", "table": "crew", "match": {"trip": "id"}, "where": [{"field": "duty", "op": "=", "value": "first"}], "steps": ["submit"], "only_steps": True, "message": "The trip needs a first driver."}],
                      "steps": {s: {"records": [{"entity": "decision", "link": "trip", "values": {"step": "$action", "state": "$to", "person": "$person", "at": "$now", "note": "$comment", "call_sign": "$field.call_sign"}}]} for s in ("accept", "refuse")}},
@@ -51,14 +53,15 @@ def routes() -> dict:
             "departure": {"moves": [{"link": "leg", "action": "depart", "set": {"departed": "at"}}]}},
         "fields": {
             "trip": {"planned_start": {"rollup": {"entity": "trip_leg", "link": "trip", "field": "planned_departure", "fn": "min"}}, "planned_end": {"rollup": {"entity": "trip_leg", "link": "trip", "field": "planned_arrival", "fn": "max"}},
-                     "legs": {"rollup": {"entity": "trip_leg", "link": "trip", "fn": "count"}}, "minutes": {"compute": {"op": "minutes", "fields": ["planned_start", "planned_end"]}}, "departed": {"read_only": True}},
+                     "legs": {"rollup": {"entity": "trip_leg", "link": "trip", "fn": "count"}}, "minutes": {"compute": {"op": "minutes", "fields": ["planned_start", "planned_end"]}}, "departed": {"read_only": True}, "call_sign": {"series": {"prefix": "DXB-", "digits": 3}}},
             "trip_leg": {"stops": {"rollup": {"entity": "leg_stop", "link": "leg", "fn": "count"}}, "departed": {"read_only": True}, "arrived": {"read_only": True}},
             "crew": {"driver": {"choices": {"where": [{"field": "grade", "op": "=", "path": "trip.grade"}]}}}},
-        "screens": {n: {"hidden": True} for n in ("trip_leg", "leg_stop", "crew", "decision", "departure")},
+        "screens": {n: {"hidden": True} for n in ("request", "trip_leg", "leg_stop", "crew", "decision", "departure")},
         "workflows": {
             "trip_flow": {"entity": "trip", "initial": "draft", "states": {"draft": {}, "submitted": {}, "approved": {}, "rejected": {"final": True}, "moving": {"final": True}}, "transitions": {
                 "submit": {"from": ["draft"], "to": "submitted", "roles": ["planner"]}, "accept": {"from": ["submitted"], "to": "approved", "roles": ["officer"]},
                 "refuse": {"from": ["submitted"], "to": "rejected", "roles": ["officer"], "comment": True}, "set_out": {"from": ["approved"], "to": "moving", "roles": ["tower"]}}},
+            "request_flow": {"entity": "request", "initial": "kept", "states": {"kept": {"final": True}}, "transitions": {}},
             "leg_flow": {"entity": "trip_leg", "initial": "planned", "states": {"planned": {}, "departed": {"final": True}}, "transitions": {"depart": {"from": ["planned"], "to": "departed", "roles": ["tower"]}}}},
         "compose": {"trip": {"title": "Create trip", "title_ar": "إنشاء رحلة", "step": "submit", "parts": [
             {"key": "facts", "title": "Trip", "fields": ["call_sign", "grade", "reason"]},
@@ -71,6 +74,14 @@ def routes() -> dict:
              "show": [{"entity": "trip_leg", "columns": ["origin", "destination"]}], "map": True},
             {"key": "departures", "label": "Departures", "roles": ["tower"], "entity": "trip_leg", "where": [{"field": "sys_state", "op": "=", "value": "planned"}, {"field": "trip.sys_state", "op": "in", "value": ["approved", "moving"]}],
              "columns": ["trip", "origin"], "record": {"entity": "departure", "link": "leg", "label": "Record departure"}, "compare": True}],
+        "library": True, "report_filters": ["driver", "station", "vehicle", "trip.sys_state", "trip.call_sign"],
+        "dashboards": [{"key": "driver_file", "label": "Driver portfolio", "about": "driver", "facts": ["name", "grade"]}],
+        "reports": [{"key": "driver_trips", "label": "Trips", "entity": "trip", "measure": "count", "chart": "figure", "dashboard": True, "on": "driver_file", "period": "planned_start"}],
+        "assistant": {"name": "Falcon", "name_ar": "فالكون", "avatar": "falcon", "voice": True, "roles": ["planner", "officer"], "see": ["officer"], "examples": [{"text": "Trip from Dubai to Hatta tomorrow at 9 AM until 11 AM, return at 4 PM"}],
+                      "prepare": {"entity": "request", "ready": "submit", "fields": [{"field": "origin", "after": ["from", "من"]}, {"field": "destination", "after": ["to", "إلى", "الى"]}, {"field": "planned_start"}, {"field": "planned_end"}, {"field": "vehicle", "offer": True}],
+                                  "as": {"entity": "trip", "values": {"vehicle": "vehicle"}, "legs": {"entity": "trip_leg", "from": "origin", "to": "destination", "start": "planned_departure", "end": "planned_arrival", "origin": "origin", "destination": "destination"},
+                                         "back": ["return", "back", "العودة"], "onward": ["then to", "ثم إلى", "ثم الى"]},
+                                  "lines": [{"entity": "crew", "field": "driver", "offer": True, "set": {"duty": "first"}}]}},
         "map": {"entity": "trip", "active": ["approved", "moving"], "station": "station", "latitude": "latitude", "longitude": "longitude",
                 "legs": {"entity": "trip_leg", "from": "origin", "to": "destination", "order": "sequence", "departed": "departed", "arrived": "arrived", "planned": "planned_departure"},
                 "stops": {"entity": "leg_stop", "station": "station", "order": "sequence", "kind": "kind"}},
@@ -98,7 +109,7 @@ def test_pages_for_daily_work_name_known_things():
 def test_only_the_newest_back_end_takes_pages_for_daily_work():
     made = g.generate(routes(), "aspnet")["definition"]
     assert made["compose"]["trip"]["parts"][1]["lines"]["link"] == "trip" and made["map"]["stops"]["link"] == "leg" and made["desks"][0]["show"][0]["link"] == "trip"
-    with pytest.raises(g.GeneratorError, match="does not know compare, compose, desks"):
+    with pytest.raises(g.GeneratorError, match="does not know assistant, compare, compose, dashboards, desks"):
         bp = routes()
         for x in bp["entities"].values():
             x.pop("bookings", None)
@@ -142,7 +153,7 @@ def test_the_running_application_saves_a_trip_with_its_legs_on_one_page(tmp_path
         assert places(got) == {("", "check")} and "first driver" in got[1]["problems"][0]["message"], got
         got = send(good, **{"try": True})
         assert not got[1]["problems"] and got[1]["record"]["values"]["minutes"] == 300 and got[1]["lines"]["trip_leg"][0]["lines"]["leg_stop"][0]["labels"]["station"] == "Al Ain"
-        assert send({**good, "values": {"grade": "heavy"}}, **{"try": True})[1]["problems"][0]["fields"] == {"call_sign": "required", "vehicle": "required"}
+        assert send({**good, "values": {"grade": "heavy"}}, **{"try": True})[1]["problems"][0]["fields"] == {"vehicle": "required"}
         # Save a draft, then change the order of its legs, remove a stop and submit it.
         status, made = send(good)
         assert status == 201 and made["state"] == "draft" and made["values"]["legs"] == 2 and made["values"]["planned_start"] == "2027-03-01T08:00:00", made
@@ -187,3 +198,59 @@ def test_the_running_application_saves_a_trip_with_its_legs_on_one_page(tmp_path
         assert way["source"] == "none" and 120 < way["straight"] < 135
         meta = tower.ask("GET", "meta")[1]
         assert [d["key"] for d in meta["desks"]] == ["departures"] and meta["desks"][0]["record"]["entity"] == "departure" and "trip" in meta["compose"] and meta["library"] is False
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_assistant_prepares_a_trip_with_several_legs_and_submits_it_only_when_told(tmp_path):
+    with _aspnet(tmp_path, routes(), "falcon-aspnet") as app:
+        w = conformance.World(app.base)
+        c, officer, tower = (w.person(f"{r}1", "A-SALES", r) for r in ("planner", "officer", "tower"))
+        dubai, hatta, alain = (c.new("station", name=n, latitude=a, longitude=o)["id"] for n, a, o in (("Dubai", "25.26", "55.30"), ("Hatta", "24.80", "56.12"), ("Al Ain", "24.21", "55.74")))
+        bus = c.new("vehicle", code="BUS-1", seats=50)["id"]
+        ali, omar = (c.new("driver", name=n, grade="heavy")["id"] for n in ("Ali", "Omar"))
+
+        def say(text, draft=None, who=c, **more):
+            status, got = who.ask("POST", "assistant/messages", {"text": text, "draft": draft, **more})
+            assert status == 200, got
+            return got
+
+        def legs(answer):
+            return [(x["item"]["labels"]["origin"], x["item"]["labels"]["destination"], x["item"]["values"]["planned_departure"][11:16], x["item"]["values"]["planned_arrival"][11:16]) for x in answer["summary"] if x["entity"] == "trip_leg"]
+        got = say("Create a trip from Dubai to Hatta on 2027-03-01 at 9 AM until 11 AM and return at 4 PM")
+        assert got["result"] == "PROPOSED" and legs(got) == [("Dubai", "Hatta", "05:00", "07:00"), ("Hatta", "Dubai", "12:00", "14:00")], got
+        assert got["step"] == "submit" and got["summary"][0]["item"]["labels"]["vehicle"] == "BUS-1" and got["summary"][-1]["item"]["labels"]["driver"] == "Ali"
+        assert got["page"]["lines"]["trip_leg"][1]["labels"] == {"origin": "Hatta", "destination": "Dubai"}
+        assert c.ask("GET", "records/trip")[1]["total"] == 0, "nothing is saved before the person says so"
+        # Change one leg, then confirm and submit.
+        got = say("return at 5 PM", got["draft"])
+        assert legs(got)[1] == ("Hatta", "Dubai", "13:00", "15:00"), got
+        status, done = c.ask("POST", "assistant/confirm", {"proposal": got["proposal"], "send": True})
+        assert status == 201 and done["sent"] is True
+        trip = c.get("trip", done["id"])
+        assert trip["state"] == "submitted" and trip["values"]["call_sign"] == "DXB-001" and trip["values"]["legs"] == 2, trip
+        assert c.ask("POST", "assistant/confirm", {"proposal": got["proposal"]})[1]["id"] == done["id"], "the same answer twice makes one trip"
+        # Onward legs are asked for what is missing. The vehicle is taken on that day, and the other trip is named.
+        got = say("trip from Dubai to Hatta on 2027-03-01 at 10 AM until 11 AM then to Al Ain at 1 PM")
+        assert got["result"] == "ASKED" and "Trip leg 2" in got["say"], got
+        got = say("3 PM", got["draft"])
+        assert got["result"] == "ANSWERED" and not got["proposal"] and "1 Mar" not in got["say"], got
+        got = say("trip from Dubai to Hatta on 2027-03-02 at 10 AM until 11 AM then to Al Ain at 1 PM arriving 3 PM")
+        assert legs(got) == [("Dubai", "Hatta", "06:00", "07:00"), ("Hatta", "Al Ain", "09:00", "11:00")], got
+        # Arabic.
+        got = say("رحلة من Dubai إلى Hatta يوم 2027-03-04 الساعة 9 صباحا حتى 11 صباحا ثم إلى Al Ain الساعة 1 ظهرا وصول 3 عصرا", who=c)
+        assert legs(got) == [("Dubai", "Hatta", "05:00", "07:00"), ("Hatta", "Al Ain", "09:00", "11:00")], got
+        # It answers about the record on the page, a call sign and the problems that the page shows, and decides nothing.
+        here = {"page": "desk:approvals", "entity": "trip", "id": done["id"]}
+        assert "Submitted" in say("what is the status of this trip?", here=here)["say"] and "Officer" in say("status of DXB-001")["say"]
+        got = say("why can I not submit?", here={"page": "compose:trip", "problems": [{"message": "Leg 2 departs too early.", "message_ar": ""}]})
+        assert got["reasons"][0]["error"]["error"]["message"] == "Leg 2 departs too early."
+        assert say("approve DXB-001", who=officer)["result"] == "REFUSED" and officer.get("trip", done["id"])["state"] == "submitted"
+        conformance.refused(tower.ask("POST", "assistant/messages", {"text": "status of DXB-001"}), 403, "forbidden")
+        assert {x["result"] for x in officer.ask("GET", "assistant/actions")[1]["items"]} >= {"SUBMITTED", "PROPOSED", "REFUSED"}
+        # The portfolio of a driver counts trips over the crew, and words filter by the trip itself.
+        def figure(**scope):
+            status, got = officer.ask("GET", "reports/driver_trips", params={"scope": json.dumps({k.replace("__", "."): str(v) for k, v in scope.items()})})
+            assert status == 200, got
+            return int(got["rows"][0]["value"])
+        assert [figure(driver=ali), figure(driver=omar), figure(station=alain), figure(station=hatta), figure(trip__sys_state="submitted"), figure(trip__call_sign="xb-00"), figure(trip__call_sign="nothing"), figure(**{"from": "2027-03-02"})] == [1, 0, 0, 1, 1, 1, 0, 0]
+        conformance.refused(officer.ask("GET", "reports/driver_trips", params={"scope": json.dumps({"trip.reason": "x"})}), 400, "filter")

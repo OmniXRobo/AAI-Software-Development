@@ -166,7 +166,7 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
     if a := bp.get("assistant"):
         asked = {"after": [], "words": [], "count_field": "", "count_words": [], "offer": False, "optional": False}
         line = {"words": [], "from": "", "to": "", "number": "", "place": "", "offer": False, "set": {}}
-        out["assistant"] = {"roles": a["roles"], "see": a.get("see", []), "words": a.get("words", {}), "examples": [{"text": x["text"], "text_ar": x.get("text_ar") or x["text"]} for x in a.get("examples", [])], "prepare": {"entity": a["prepare"]["entity"], "ready": a["prepare"].get("ready", ""),
+        out["assistant"] = {"roles": a["roles"], "see": a.get("see", []), "name": a.get("name", ""), "name_ar": a.get("name_ar") or a.get("name", ""), "avatar": a.get("avatar", "star"), "voice": a.get("voice", False), "words": a.get("words", {}), "examples": [{"text": x["text"], "text_ar": x.get("text_ar") or x["text"]} for x in a.get("examples", [])], "prepare": {"entity": a["prepare"]["entity"], "ready": a["prepare"].get("ready", ""), **({"as": _made_as(bp, a["prepare"]["as"])} if a["prepare"].get("as") else {}),
                             "fields": [asked | f for f in a["prepare"]["fields"]], "lines": [line | x for x in a["prepare"].get("lines", [])]}}
     if bp.get("dashboards"):
         out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"]), **{k: d[k] for k in ("about", "facts") if d.get(k)}} for d in bp["dashboards"]]
@@ -236,6 +236,21 @@ def _pages(bp: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _made_as(bp: dict[str, Any], x: dict[str, Any]) -> dict[str, Any]:
+    legs = {**x["legs"], "link": work_pages.link(bp["data_model"]["entities"], x["legs"]["entity"], x["entity"])}
+    return {"entity": x["entity"], "values": x["values"], "legs": legs, "back": x.get("back", []), "onward": x.get("onward", []), "step": bp.get("compose", {}).get(x["entity"], {}).get("step", "")}
+
+
+def _ways(entities: dict, here: str, path: str) -> list[tuple[str, str, dict]]:
+    """Each step of a way with the table in which it starts."""
+    out = []
+    for part in path.split("."):
+        fields = entities[here]["fields"]
+        out.append((part, here, fields))
+        here = fields[part].get("to", "") if part in fields else part
+    return out
+
+
 def _standard_reports(app: dict[str, Any]) -> dict[str, Any]:
     """A first page needs real figures. Where the blueprint names none, it counts the records and shows how many are in each state.
     The server still asks for the right to read the table and counts only the records that a person may see."""
@@ -269,6 +284,8 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             "choices": t.get("choices", {}).get("where", []), "sort": t.get("choices", {}).get("sort", ""), "descending": t.get("choices", {}).get("descending", False),
             "compute": t.get("compute"), "rollup": t.get("rollup"), "format": t.get("format", ""),
             "given": blueprint._given(bp, name, f)}
+        if t.get("series"):
+            fields[f] |= {"series": {"digits": 4, **t["series"]}, "required": False}
         if t.get("numbered"):
             fields[f] |= {"numbered": t["numbered"], "required": False}  # an empty number is the next one
     texted = [f for f, s in fields.items() if s["type"] == "text" and not s["values"]]
@@ -322,6 +339,9 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             fields[f]["period"] = sorted({*fields[f].get("period", []), *(p.split(".")[0] for p in paths)})
     if x.get("moves"):
         out["moves"] = [{"on": "create", "action": "", "when": [], "every": [], "unless_states": [], "set": {}, **m} for m in x["moves"]]
+    if x.get("reach"):
+        out["reach"] = {k: [[{"name": p, "link": work_pages.link(bp["data_model"]["entities"], p, here) if p not in fs else ""} for p, here, fs in _ways(bp["data_model"]["entities"], name, way)] for way in ways]
+                        for k, ways in x["reach"].items()}
     if x.get("limits"):
         out["limits"] = x["limits"]
     if x.get("bookings"):  # only then, because not every back end knows them

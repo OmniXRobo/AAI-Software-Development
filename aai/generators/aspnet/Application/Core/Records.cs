@@ -539,23 +539,49 @@ public sealed partial class Records(Database db, Person person)
                 all.Add(above is null ? $" AND {day}" : $" AND {above} IN (SELECT id FROM {e.Fields[above].To} WHERE {day})", value);
                 continue;
             }
-            if (Definition.All.ReportFilters?.Contains(name) != true || !Whole().IsMatch(value)) throw new ApiError(400, "filter", "This filter is not known.");
-            var places = e.Limits?.GetValueOrDefault(name) ?? e.Fields.Where(f => f.Value.To == name && _access.Readable(f.Value)).Select(f => f.Key).ToList();
-            if (r.Entity == name) places = ["id"];
+            var (kind, own) = name.Split('.') is [var table, var column] ? (table, column) : (name, "");
+            if (Definition.All.ReportFilters?.Contains(name) != true || value.Length > 200 || (own == "" && !Whole().IsMatch(value))) throw new ApiError(400, "filter", "This filter is not known.");
+            // Either one record of that table, or all of its records with this text: the trips with a call sign.
+            var wanted = own == "" ? null : Having(kind, own, value);
+            if (r.Entity == kind)
+            {
+                all.Add(" AND ").Add(own == "" ? new Sql("id = ?", long.Parse(value)) : wanted!);
+                continue;
+            }
+            Sql At(string place) => own == "" ? new Sql($"{place} = ?", long.Parse(value)) : new Sql($"{place} IN (SELECT id FROM {kind} WHERE ").Add(wanted!).Add(")");
+            List<Sql> places = e.Reach?.GetValueOrDefault(kind) is { } ways ? ways.Select(w => Follow(e, w, 0, At)).ToList()
+                : e.Limits?.GetValueOrDefault(kind) is { } limits ? limits.Select(p => p.Split('.') is [var link, var field] ? new Sql($"{link} IN (SELECT id FROM {e.Fields[link].To} WHERE ").Add(At(field)).Add(")") : At(p)).ToList()
+                : e.Fields.Where(f => f.Value.To == kind && _access.Readable(f.Value)).Select(f => At(f.Key)).ToList();
             if (places.Count == 0)
             {
                 left.Add(name);
                 continue;
             }
             all.Add(" AND (1 = 0");
-            foreach (var place in places)
-            {
-                if (place.Split('.') is [var link, var field]) all.Add($" OR {link} IN (SELECT id FROM {e.Fields[link].To} WHERE {field} = ?)", long.Parse(value));
-                else all.Add($" OR {place} = ?", long.Parse(value));
-            }
+            foreach (var place in places) all.Add(" OR ").Add(place);
             all.Add(")");
         }
         return all;
+    }
+
+    /// <summary>A text, a state or a number that the records of a table must have. Of a free text and of the number a part is enough.</summary>
+    private Sql Having(string table, string column, string value)
+    {
+        var e = Definition.Of(table);
+        if (!person.Has(e.Access["read"])) throw ApiError.Forbidden();
+        if (column == "sys_state") return new Sql("sys_state = ?", value);
+        if (column == "sys_number") return _access.Contains(column, value);
+        var f = e.Fields[column];
+        if (!_access.Readable(f)) throw ApiError.Forbidden();
+        return f.Values.Count > 0 ? new Sql($"{column} = ?", value) : _access.Contains(column, value);
+    }
+
+    private static Sql Follow(Entity e, List<Way> way, int at, Func<string, Sql> last)
+    {
+        var step = way[at];
+        if (at == way.Count - 1) return last(step.Name);
+        return step.Link == "" ? new Sql($"{step.Name} IN (SELECT id FROM {e.Fields[step.Name].To} WHERE ").Add(Follow(Definition.Of(e.Fields[step.Name].To), way, at + 1, last)).Add(")")
+            : new Sql($"id IN (SELECT {step.Link} FROM {step.Name} WHERE ").Add(Follow(Definition.Of(step.Name), way, at + 1, last)).Add(")");
     }
 
     public object Report(string key, Dictionary<string, JsonElement>? scope = null)
@@ -879,6 +905,11 @@ public sealed partial class Records(Database db, Person person)
         if (errors.Count > 0) throw ApiError.Invalid(errors);
         foreach (var (n, f) in e.Fields)
         {
+            if (f.Series is { } series && row[n] is null or "")
+            {
+                row[n] = before[n];
+                while (row[n] is null or "" || (before[n] is null or "" && db.Count(new Sql($"FROM {entity} WHERE {n} = ?", row[n])) > 0)) row[n] = series.Prefix + Next($"={series.Prefix}").ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(series.Digits, '0');
+            }
             if (f.Numbered is { } link && row[n] is null) row[n] = before[n] ?? (row[link] is long whole ? (long)db.Rows($"SELECT coalesce(max({n}), 0) + 1 AS v FROM {entity} WHERE {link} = ?", whole)[0]["v"]! : null);
         }
         row = new Row(Hooks.BeforeSave(entity, Worked(entity, Taken(entity, row, before, id is null)), person));

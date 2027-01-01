@@ -31,7 +31,9 @@ public record Taken(string From, bool Always);
 public record Field(string Type, string Label, string LabelAr, string Help, string HelpAr, bool Required, int Length, JsonElement? Min, JsonElement? Max, int Precision, int Scale,
     List<Choice> Values, JsonElement? Default, bool Unique, string To, bool Cascade, List<string> ReadRoles, List<string> WriteRoles, Dictionary<string, string> FilterBy,
     List<Condition> Choices, string Sort, bool Descending, Compute? Compute, Rollup? Rollup, string Format, bool Given, List<string>? Period = null, Taken? Take = null, bool OfferOnly = false,
-    string? Numbered = null, string? After = null);
+    string? Numbered = null, string? After = null, Series? Series = null);
+/// <summary>A name that nobody entered is the next free one of a series, such as the call sign FALCON-0042.</summary>
+public record Series(string Prefix, int Digits);
 public record Section(string Title, string TitleAr, int Columns, List<string> Fields);
 public record Screen(List<string> Columns, List<Section> Sections, string Sort, bool Descending, bool Hidden);
 public record State(string Label, string LabelAr, bool Final, int Hours);
@@ -73,7 +75,9 @@ public record Entity(string Label, string LabelAr, string Plural, string PluralA
     Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
     Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
     List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null,
-    Copying? Copies = null, List<Fit>? Available = null, List<Hours>? Hours = null, Replacing? ReplacedIn = null);
+    Copying? Copies = null, List<Fit>? Available = null, List<Hours>? Hours = null, Replacing? ReplacedIn = null, Dictionary<string, List<List<Way>>>? Reach = null);
+/// <summary>A step from a record to another one: up over a reference, or down into lines, whose field <paramref name="Link"/> leads back.</summary>
+public record Way(string Name, string Link);
 /// <summary>What must be true of a resource, such as a driver, at the first and at the last minute of a period. Otherwise the message says why it is not available.</summary>
 public record Fit(List<Condition> Where, string Message, string MessageAr);
 public record Report(string Label, string LabelAr, string Entity, string GroupBy, string Measure, string Field, List<Condition> Where, List<string> Roles, string Chart, bool Dashboard,
@@ -104,9 +108,12 @@ public record DefectAccess(List<string> See, List<string> Work);
 public record Asking(string Field, List<string> After, List<string> Words, string CountField, List<string> CountWords, bool Offer, bool Optional);
 /// <summary>A line below the record that the assistant prepares, such as a stop with its time or a driver.</summary>
 public record AskingLine(string Entity, string Field, List<string> Words, string From, string To, string Number, string Place, bool Offer, Dictionary<string, JsonElement> Set);
-public record Preparing(string Entity, List<Asking> Fields, List<AskingLine> Lines, string Ready);
+public record Preparing(string Entity, List<Asking> Fields, List<AskingLine> Lines, string Ready, MadeAs? As = null);
+/// <summary>The values are asked for with the fields of one table, and make a record of another one with its legs: a request becomes a trip. <paramref name="Values"/>: field of the record, field of the request.</summary>
+public record MadeAs(string Entity, Dictionary<string, string> Values, AskedLegs Legs, List<string> Back, List<string> Onward, string Step);
+public record AskedLegs(string Entity, string Link, string From, string To, string Start, string End, string Origin, string Destination);
 /// <summary>Who uses the assistant, who sees what it did, what it can prepare, and other words for tables and states.</summary>
-public record Assisting(List<string> Roles, List<string> See, Preparing Prepare, Dictionary<string, List<string>> Words, List<Example> Examples);
+public record Assisting(List<string> Roles, List<string> See, Preparing Prepare, Dictionary<string, List<string>> Words, List<Example> Examples, string Name = "", string NameAr = "", string Avatar = "star", bool Voice = false);
 public record Example(string Text, string TextAr);
 /// <summary><see cref="About"/>: the page is about one record of this table, such as one driver.</summary>
 public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles, string? About = null, List<string>? Facts = null);
@@ -124,7 +131,7 @@ public record DeskLines(string Entity, string Link, List<string> Columns);
 public record DeskRecord(string Entity, string Link, string Label, string LabelAr);
 /// <summary>Where the stations, legs and stops for the map are.</summary>
 public record Mapping(string Entity, List<string> Active, string Station, string Latitude, string Longitude, MapLegs Legs, MapStops? Stops, List<string> Roles, string Label, string LabelAr);
-public record MapLegs(string Entity, string Link, string From, string To, string Order, string Departed, string Arrived, string Planned);
+public record MapLegs(string Entity, string Link, string From, string To, string Order, string Departed, string Arrived, string Planned, string Distance = "");
 public record MapStops(string Entity, string Link, string Station, string Order, string Kind);
 /// <summary>Planned, station and recorded values of the same thing beside each other. Each column names a field of the lines.</summary>
 public record Comparing(string Entity, string Lines, string Link, string Order, List<string> Title, List<Compared> Columns, int Late);
