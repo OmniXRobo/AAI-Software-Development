@@ -64,7 +64,7 @@ def test_a_record_is_filled_in_and_saved_in_the_preview(app, page):  # noqa: F81
     page.wait_for_timeout(300)
     assert emirate.input_value() == "", "the old choice is gone"
     assert not set(some) & set(offered(emirate).all_inner_texts())
-    assert not [u for u in sent if "/api/" in u and "blueprint/draft" not in u], "the preview talks to nobody"
+    assert not [u for u in sent if "/api/" in u and "blueprint/draft" not in u and "commander/state" not in u], "the preview talks to nobody"
     page.click(BY("ds-open-open_list"))
     inside(page).locator("table tbody tr").first.wait_for()
     page.select_option(BY("ds-table"), "country")

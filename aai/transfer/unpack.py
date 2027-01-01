@@ -92,6 +92,10 @@ def rename(src: Path, dst: Path) -> None:
             time.sleep(wait)
 
 
+COMMANDER = {"conversation_id": "commander_conversations", "message_id": "commander_messages", "order_id": "commander_orders", "task_id": "tasks",
+             "checkpoint_id": "ws_checkpoints", "approval_id": "approvals"}
+
+
 class Unpack:
     def __init__(self, factory: Any, source: Path, manifest: dict[str, Any], work: Path, tell: Tell) -> None:
         self.f, self.db, self.source, self.m, self.work, self.tell = factory, factory.db, source, manifest, work, tell
@@ -301,6 +305,16 @@ class Unpack:
             r["path"] = self._report(r)
         return r
 
+    def _here(self, kind: str, r: dict[str, Any]) -> dict[str, Any] | None:
+        """A conversation with AAI Commander can go on with another project, which stays at home: what points there points to nothing here."""
+        for column, table in COMMANDER.items() if kind.startswith("commander_") else ():
+            if r.get(column) is not None and r[column] not in self.shift.ids.get(table, ()):
+                if kind == "commander_orders" and column == "conversation_id":
+                    self.shift.ids[kind].discard(r["id"])
+                    return None
+                r = {**r, column: None}
+        return r
+
     @staticmethod
     def _own(db: Any, table: str, name: str, more: str = "", args: tuple[Any, ...] = ()) -> str:
         """The name, or one like it when another project of this computer has it."""
@@ -350,7 +364,7 @@ class Unpack:
             for t in TABLES:
                 self.tell("records", 0, 0)
                 for row in self._rows(t.name):
-                    if settled := self._settle(t, shift.row(t, row), db, pid, title):
+                    if (mine := self._here(t.name, row)) and (settled := self._settle(t, shift.row(t, mine), db, pid, title)):
                         self._insert(db, t.name, settled)
             for row in self._rows("audit"):
                 row = shift.row(AUDIT, row)

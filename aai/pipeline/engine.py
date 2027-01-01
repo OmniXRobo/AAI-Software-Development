@@ -1743,7 +1743,7 @@ class PipelineEngine(FullAuto, Generation):
         if len(named) == 2 and "node" in named and not re.search(r"node\.?js|\bexpress\b", str(p["request"]), re.I):
             named.remove("node")  # React and TypeScript are the screens; the other name is the back end
         by_id = {o["id"]: o for o in TECH_OPTIONS}
-        chosen = (p["context"].get("options") or {}).get("technology")
+        chosen = ((p.get("context") or {}).get("options") or {}).get("technology")
         if chosen in by_id:
             return dict(by_id[chosen]), "chosen by a person for this delivery"
         if len(named) == 1:

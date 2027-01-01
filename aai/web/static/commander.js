@@ -114,7 +114,7 @@
     async function ensure() {
       if (cid) return;
       const c = await api("POST", "/api/commander/conversations", { project_id: Number(projSel.value) || null, mode: modeSel.value || "assisted" });
-      cid = c.id; localSet("aai.commander", cid); talk = c;
+      cid = c.id; localSet("aai.commander", cid); talk = c; live = true;  // its first answer is new, however fast it comes
     }
     async function send(words) {
       const value = words || text.value;
