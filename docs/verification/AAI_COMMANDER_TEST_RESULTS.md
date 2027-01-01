@@ -5,6 +5,7 @@
 | Run | Result |
 |---|---|
 | Whole test suite (Linux, Python 3.13, 1,357 tests) | First run: 1,290 passed, 57 skipped (tools that this machine does not have), 10 failed. Seven of the ten were real and are corrected; those tests pass now. Three come from this machine: PHP without the `bcmath` extension (2), and another line number in a JSON message of Python 3.13 (1) |
+| Packages: new installation of 2.8.0; upgrade from 1.0.26 and 2.6.12, rollback, upgrade again; sign-in, data, manuals and videos after each step | all checks passed (Linux) |
 | Commander tests with PostgreSQL 16 | 46 passed |
 | Browser tests of Commander, Help Centre and services page | 8 passed |
 | New pages, help and dashboard in English and Arabic, light and dark, 1440 and 390 pixels wide: script errors, sideways scrolling, untranslated labels, WCAG 2 A and AA | 40 page views, 0 problems |
@@ -18,10 +19,10 @@ Spoken by Piper voices into the microphone of Chromium, recognised by Whisper sm
 
 | | English (26 s of speech) | Arabic (22 s) |
 |---|---|---|
-| Text in the field after the end of speech | about 13 s, one mistake: the phone number 04 123 4567 became 04123567 | about 13 s, two words with a wrong letter; the spoken price arrived as words |
+| Text in the field after the end of speech | 13 and 17 s in two runs; in the first the phone number 04 123 4567 became 04123567, in the second it was right | about 13 s, two words with a wrong letter; the spoken price arrived as words |
 | Instructions beside the conversation | all sentences in their sections, prices kept | all sentences in their sections |
 | Start Project | project created, requirements agent at work | the same |
-| "Do not deploy yet. First run all security tests." while the agent worked | | answered in 0.9 s, deployments held |
+| "Do not deploy yet. First run all security tests." while the agent worked | answered in 1.9 s, deployments held | answered in 0.9 s, deployments held |
 
 What this run showed and what was changed: an answer that a slow model gives too late is not waited for (45 to 90 seconds, then fixed rules); Start uses the version that the person sees; Arabic sentences joined by speech recognition are separated again; four kinds of mistakes of a small model are corrected by rules.
 
