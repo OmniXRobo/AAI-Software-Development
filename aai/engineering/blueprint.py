@@ -17,7 +17,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import datamodel, rules, schema_check, screen_layout, workflow
+from . import datamodel, rules, schema_check, screen_layout, work_pages, workflow
 
 SCHEMA = json.loads(Path(__file__).with_name("blueprint_schema.json").read_text(encoding="utf-8"))
 KEY = "application"  # a project has one blueprint
@@ -219,7 +219,7 @@ def problems(bp: Any) -> list[str]:
         else:
             out += _people_problems(f"notifications[{i}]", entity, x.get("people", []), entities) + _text_problems(f"notifications[{i}]", entity, x, entities)
             out += [f"notifications[{i}]: name the roles or the people who get it."] if not x.get("roles") and not x.get("people") else []
-    return out
+    return out + work_pages.problems(bp, entities, flows, roles)
 
 
 def _assistant_problems(a: dict, bp: dict[str, Any], entities: dict, flows: dict) -> list[str]:
@@ -414,7 +414,10 @@ def _field_problems(n: str, f: str, x: dict, entities: dict) -> list[str]:
             out.append(f"{at}.rollup: {r['entity']}.{r['link']} must be a reference to {n}.")
         if r["fn"] == "sum" and child.get(r.get("field", ""), {}).get("type") not in ("integer", "decimal"):
             out.append(f"{at}.rollup: needs a number field of {r['entity']}.")
-        if spec["type"] not in ("integer", "decimal"):
+        if r["fn"] in ("min", "max"):
+            if child.get(r.get("field", ""), {}).get("type") not in ("date", "datetime") or child[r["field"]]["type"] != spec["type"]:
+                out.append(f"{at}.rollup: {r['fn']} takes the first or last date or time of {r['entity']}, and {f} must be of the same kind.")
+        elif spec["type"] not in ("integer", "decimal"):
             out.append(f"{at}.rollup: {f} must be a number.")
     if link := x.get("numbered"):
         if spec["type"] != "integer" or own.get(link, {}).get("type") != "reference" or own[link].get("on_delete") != "cascade":
@@ -501,6 +504,7 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
         for child, action in s.get("below", {}).items():
             if action not in flows.get(child, {}).get("transitions", {}) or not any(f.get("to") == n and f.get("on_delete") == "cascade" for f in entities[child]["fields"].values()):
                 out.append(f"{at}.below: {action!r} is not a transition of lines {child!r} below {n}.")
+        out += work_pages.written(at, n, s.get("records", []), entities, _follow)
         for part, kind in (("at", "datetime"), ("by", "text"), ("note", "text")):
             if (f := s.get("stamp", {}).get(part)) and own.get(f, {}).get("type") != kind:
                 out.append(f"{at}.stamp: {f} must be a {kind}.")
@@ -526,6 +530,8 @@ def _work_problems(n: str, x: dict, entities: dict, flows: dict, settings: dict)
         out += [f"{at}: {p!r} does not lead to a field." for p in [*c["match"].values(), *(c[p] for p in ("from", "to") if p in c)] if not _follow(entities, n, p)[0]]
         out += _filter_problems(at, c["table"], c.get("where", []), entities, n) + _filter_problems(at, n, c.get("when", []), entities, n)
         fields(at, c.get("changed", []))
+        if c.get("override") and _kind(entities, n, c["override"]) != "text":
+            out.append(f"{at}.override: {c['override']!r} must lead to the text with the reason.")
         out += [f"{at}.unless_none: {f!r} is not one of the fields of match." for f in c.get("unless_none", []) if f not in c["match"]]
         if any(p in c for p in ("valid_from", "valid_to")) and not ("from" in c and "to" in c):
             out.append(f"{at}: say from when to when the {c['table']} must be valid.")

@@ -48,11 +48,13 @@ public record NumberBy(string Link, string Format);
 public record Stamp(string? At, string? By, string? Note = null);
 public record Opening(string Before, int Minutes, string Setting);
 /// <summary>What a step of the workflow asks for and writes besides the new state.</summary>
-public record StepOptions(bool Code, List<string> Fields, List<string> Required, List<string> Clear, Stamp Stamp, Opening? Opens, Dictionary<string, string>? Below = null);
+public record StepOptions(bool Code, List<string> Fields, List<string> Required, List<string> Clear, Stamp Stamp, Opening? Opens, Dictionary<string, string>? Below = null, List<Written>? Records = null);
+/// <summary>A row that a step writes into another table, such as the decision of an officer. A value is fixed, or one of $now, $person, $comment, $action, $from, $to, $field.name.</summary>
+public record Written(string Entity, string Link, Dictionary<string, JsonElement> Values);
 /// <summary>A record of another table must exist, for example a licence that is valid from the first to the last day.</summary>
 public record Check(string Key, string Table, Dictionary<string, string> Match, List<Condition> Where, string Latest, string ValidFrom, string ValidTo, string From, string To,
     List<string> Steps, List<string> AboveSteps, string Message, string MessageAr, string Link, string Above, int AtLeast, int? AtMost = null, List<Condition>? When = null,
-    List<string>? Changed = null, bool Others = false, bool OnlySteps = false, List<string>? UnlessNone = null);
+    List<string>? Changed = null, bool Others = false, bool OnlySteps = false, List<string>? UnlessNone = null, string Override = "");
 /// <summary>These people change a line, such as the driver, also while the record above is closed for changes, in these states.</summary>
 public record Replacing(List<string> States, List<string> Roles);
 /// <summary>How long a resource, such as a driver, may work in any period of so many minutes, or in any row of so many days.</summary>
@@ -106,13 +108,34 @@ public record Preparing(string Entity, List<Asking> Fields, List<AskingLine> Lin
 /// <summary>Who uses the assistant, who sees what it did, what it can prepare, and other words for tables and states.</summary>
 public record Assisting(List<string> Roles, List<string> See, Preparing Prepare, Dictionary<string, List<string>> Words, List<Example> Examples);
 public record Example(string Text, string TextAr);
-public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles);
+/// <summary><see cref="About"/>: the page is about one record of this table, such as one driver.</summary>
+public record Dashboard(string Key, string Label, string LabelAr, List<string> Roles, string? About = null, List<string>? Facts = null);
+/// <summary>One page on which a record is written together with its lines and their lines, such as a trip with its legs and stops.</summary>
+public record Composing(string Title, string TitleAr, string Step, List<ComposePart> Parts);
+/// <summary>A part of that page: fields of the record, or lines. <see cref="Facts"/>: what is shown about a chosen record, for example the seats of the vehicle.</summary>
+public record ComposePart(string Key, string Title, string TitleAr, string Note, string NoteAr, List<string>? Fields = null, ComposeLines? Lines = null, Dictionary<string, List<string>>? Facts = null);
+/// <summary>Lines in their order. <see cref="Follow"/>: a field of a line that begins with the value of a field of the line before.</summary>
+public record ComposeLines(string Entity, string Link, string Order, int Minimum, Dictionary<string, string> Follow, List<string> Fields, List<ComposeLines> Lines, Dictionary<string, List<string>>? Facts = null);
+/// <summary>A page for one kind of work, such as the departures of a station: the records that wait, what to know about them, and what to do.</summary>
+public record Desk(string Key, string Label, string LabelAr, string Icon, string Note, string NoteAr, List<string> Roles, string Entity, List<Condition> Where, List<string> Columns, List<string> Actions, List<string> Facts,
+    List<DeskLines> Show, DeskRecord? Record, bool Compare, bool Map, string Group, string GroupAr);
+public record DeskLines(string Entity, string Link, List<string> Columns);
+/// <summary>A record that is written on this page about the chosen one, such as a departure of a leg.</summary>
+public record DeskRecord(string Entity, string Link, string Label, string LabelAr);
+/// <summary>Where the stations, legs and stops for the map are.</summary>
+public record Mapping(string Entity, List<string> Active, string Station, string Latitude, string Longitude, MapLegs Legs, MapStops? Stops, List<string> Roles, string Label, string LabelAr);
+public record MapLegs(string Entity, string Link, string From, string To, string Order, string Departed, string Arrived, string Planned);
+public record MapStops(string Entity, string Link, string Station, string Order, string Kind);
+/// <summary>Planned, station and recorded values of the same thing beside each other. Each column names a field of the lines.</summary>
+public record Comparing(string Entity, string Lines, string Link, string Order, List<string> Title, List<Compared> Columns, int Late);
+public record Compared(string Key, string Label, string LabelAr, string From, string To);
 
 /// <summary>The definition of this application, made from its approved blueprint (definition.json).</summary>
 public record Definition(string Name, string NameAr, string Blueprint, List<string> Languages, string Currency, string Timezone, Dictionary<string, Role> Roles,
     Dictionary<string, Entity> Entities, List<Module> Modules, Dictionary<string, Report> Reports, List<Note> Notifications, List<DataLimit>? DataLimits = null,
     bool? Codes = null, List<string>? Exports = null, Dictionary<string, Setting>? Settings = null, List<Alert>? Alerts = null, List<Dashboard>? Dashboards = null,
-    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null, RightsPage? Rights = null, List<Part>? Manual = null)
+    List<string>? ReportFilters = null, SettingsAccess? SettingsAccess = null, DefectAccess? Defects = null, Assisting? Assistant = null, RightsPage? Rights = null, List<Part>? Manual = null,
+    Dictionary<string, Composing>? Compose = null, List<Desk>? Desks = null, Mapping? Map = null, List<Comparing>? Compare = null, bool? Library = null)
 {
     public static readonly JsonSerializerOptions Json = new()
     {

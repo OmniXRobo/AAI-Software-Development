@@ -19,7 +19,10 @@ public static class Meta
             assistant = Assistant.May(person, "use") || Assistant.May(person, "see") ? new { all.Assistant!.Prepare.Entity, use = Assistant.May(person, "use"), see = Assistant.May(person, "see"), all.Assistant.Examples } : null,
             exports = new[] { "xlsx" }.Concat(all.Exports ?? []).ToList(),
             alerts = all.Alerts is not null, report_filters = (all.ReportFilters ?? []).Where(entities.ContainsKey).ToList(),
-            dashboards = (all.Dashboards ?? []).Where(d => person.Has(d.Roles)).Select(d => new { d.Key, d.Label, d.LabelAr }).ToList(),
+            dashboards = (all.Dashboards ?? []).Where(d => person.Has(d.Roles)).Select(d => new { d.Key, d.Label, d.LabelAr, d.About, d.Facts }).ToList(),
+            compose = (all.Compose ?? []).Where(x => entities.ContainsKey(x.Key)).ToDictionary(x => x.Key, x => x.Value), desks = (all.Desks ?? []).Where(d => entities.ContainsKey(d.Entity) && person.Has(d.Roles)).Select(d => Desk(person, d)).ToList(),
+            compare = (all.Compare ?? []).Where(x => entities.ContainsKey(x.Entity) && entities.ContainsKey(x.Lines)).ToList(), map = all.Map is { } m && person.Has(m.Roles) && entities.ContainsKey(m.Entity) ? new { m.Label, m.LabelAr, m.Entity, m.Station, legs = m.Legs.Entity, m.Legs.Link, tiles = Environment.GetEnvironmentVariable("MAP_TILES") ?? "", credit = Environment.GetEnvironmentVariable("MAP_CREDIT") ?? "" } : null,
+            library = Library.On,
             reports = all.Reports.Where(r => person.Has(r.Value.Roles) && entities.ContainsKey(r.Value.Entity)).ToDictionary(r => r.Key, r => (object)new
             {
                 r.Value.Label, r.Value.LabelAr, r.Value.Entity, r.Value.GroupBy, r.Value.Measure, r.Value.Field, r.Value.Chart, r.Value.Dashboard, columns = r.Value.Columns ?? [], r.Value.Sort, r.Value.Descending,
@@ -27,6 +30,12 @@ public static class Meta
             }),
         };
     }
+
+    private static object Desk(Person person, Desk d) => new
+    {
+        d.Key, d.Label, d.LabelAr, d.Icon, d.Note, d.NoteAr, d.Group, d.GroupAr, d.Entity, d.Columns, d.Actions, d.Facts, d.Compare, d.Map, show = d.Show.Where(s => person.Has(Definition.Of(s.Entity).Access["read"])).ToList(),
+        record = d.Record is { } r && person.Has(Definition.Of(r.Entity).Access["create"]) ? r : null,
+    };
 
     private static object Entity(Access access, Person person, Entity e)
     {

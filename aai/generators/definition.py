@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from ..engineering import blueprint, datamodel, rules, workflow
+from ..engineering import blueprint, datamodel, rules, work_pages, workflow
 
 SYSTEM_TABLES: dict[str, Any] = {
     "sys_org": {"description": "Companies, their branches and departments", "fields": {
@@ -169,12 +169,13 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
         out["assistant"] = {"roles": a["roles"], "see": a.get("see", []), "words": a.get("words", {}), "examples": [{"text": x["text"], "text_ar": x.get("text_ar") or x["text"]} for x in a.get("examples", [])], "prepare": {"entity": a["prepare"]["entity"], "ready": a["prepare"].get("ready", ""),
                             "fields": [asked | f for f in a["prepare"]["fields"]], "lines": [line | x for x in a["prepare"].get("lines", [])]}}
     if bp.get("dashboards"):
-        out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"])} for d in bp["dashboards"]]
+        out["dashboards"] = [{"key": d["key"], **_labels(d, d["key"]), "roles": d.get("roles", ["*"]), **{k: d[k] for k in ("about", "facts") if d.get(k)}} for d in bp["dashboards"]]
     if bp.get("report_filters"):
         out["report_filters"] = bp["report_filters"]
     if bp.get("alerts"):
         out["alerts"] = [{"key": a["key"], **_labels(a, a["key"]), "entity": a["entity"], "where": a["where"], "roles": a.get("roles", []), "people": a.get("people", []),
                           "text": a["text"], "text_ar": a.get("text_ar") or a["text"]} for a in bp["alerts"]]
+    out |= _pages(bp)
     placed = {n for m in bp.get("modules", []) for n in m["entities"]}
     out["modules"] = [{"key": m["key"], **_labels(m, m["key"]), "entities": m["entities"]} for m in bp.get("modules", [])]
     if rest := [n for n in entities if n not in placed]:
@@ -201,6 +202,37 @@ def define(bp: dict[str, Any]) -> dict[str, Any]:
         out["notifications"] += [{"event": f"{name}.{t}", "roles": s["notify"], "text": f"{out['entities'][name]['label']}: {blueprint.words(t)}",
                                   "text_ar": f"{out['entities'][name]['label_ar']}: {_word(bp, t)['label_ar']}"}
                                  for t, s in w["transitions"].items() if s.get("notify")]
+    return out
+
+
+def _pages(bp: dict[str, Any]) -> dict[str, Any]:
+    """The pages for daily work. Only when the blueprint has them, because not every back end knows them."""
+    entities, out = bp["data_model"]["entities"], {}
+
+    def both(x: dict, name: str) -> dict[str, str]:
+        return {name: x.get(name, ""), f"{name}_ar": x.get(f"{name}_ar") or x.get(name, "")}
+
+    def lines(x: dict, above: str) -> dict[str, Any]:
+        return {"entity": x["entity"], "link": work_pages.link(entities, x["entity"], above), "order": x.get("order", ""), "minimum": x.get("minimum", 0), "follow": x.get("follow", {}),
+                "fields": x["fields"], "lines": [lines(y, x["entity"]) for y in x.get("lines", [])], **({"facts": x["facts"]} if x.get("facts") else {})}
+    if bp.get("compose"):
+        out["compose"] = {n: {**both(c, "title"), "step": c.get("step", ""), "parts": [
+            {"key": p["key"], **both(p, "title"), **both(p, "note"), **({"fields": p["fields"]} if p.get("fields") else {}), **({"lines": lines(p["lines"], n)} if p.get("lines") else {}),
+             **({"facts": p["facts"]} if p.get("facts") else {})} for p in c["parts"]]} for n, c in bp["compose"].items()}
+    if bp.get("desks"):
+        out["desks"] = [{"key": d["key"], **_labels(d, d["key"]), "icon": d.get("icon", ""), **both(d, "note"), **both(d, "group"), "roles": d["roles"], "entity": d["entity"], "where": d.get("where", []),
+                         "columns": d.get("columns", []), "actions": d.get("actions", []), "facts": d.get("facts", []), "compare": d.get("compare", False), "map": d.get("map", False),
+                         "show": [{"entity": s["entity"], "link": work_pages.link(entities, s["entity"], d["entity"]), "columns": s.get("columns", [])} for s in d.get("show", [])],
+                         "record": {**d["record"], "label_ar": d["record"].get("label_ar") or d["record"]["label"]} if d.get("record") else None} for d in bp["desks"]]
+    if m := bp.get("map"):
+        out["map"] = {"label": m.get("label", "Map"), "label_ar": m.get("label_ar", "الخريطة"), "roles": m.get("roles", ["*"]), "active": m.get("active", []), **{k: m[k] for k in ("entity", "station", "latitude", "longitude")},
+                      "legs": {**m["legs"], "link": work_pages.link(entities, m["legs"]["entity"], m["entity"])},
+                      "stops": {"kind": "", **m["stops"], "link": work_pages.link(entities, m["stops"]["entity"], m["legs"]["entity"])} if m.get("stops") else None}
+    if bp.get("compare"):
+        out["compare"] = [{"entity": c["entity"], "lines": c["lines"], "link": work_pages.link(entities, c["lines"], c["entity"]), "order": c.get("order", ""), "title": c["title"], "late": c.get("late", 0),
+                           "columns": [{"label_ar": x["label"], **x} for x in c["columns"]]} for c in bp["compare"]]
+    if bp.get("library"):
+        out["library"] = True
     return out
 
 
@@ -258,7 +290,7 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
     if x.get("number_by"):
         out["number_by"] = x["number_by"]
     if x.get("steps"):
-        out["steps"] = {k: {"code": s.get("code", False), "fields": s.get("fields", []), "required": s.get("required", []), "clear": s.get("clear", []), "stamp": s.get("stamp", {}), **({"below": s["below"]} if s.get("below") else {}),
+        out["steps"] = {k: {"code": s.get("code", False), "fields": s.get("fields", []), "required": s.get("required", []), "clear": s.get("clear", []), "stamp": s.get("stamp", {}), **({"below": s["below"]} if s.get("below") else {}), **({"records": s["records"]} if s.get("records") else {}),
                             "opens": {"minutes": 0, "setting": "", **s["opens"]} if s.get("opens") else None} for k, s in x["steps"].items()}
     if x.get("checks"):
         out["checks"] = [{"where": [], "latest": "", "valid_from": "", "valid_to": "", "from": "", "to": "", "steps": [], "above_steps": [], **c,

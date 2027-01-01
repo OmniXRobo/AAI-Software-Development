@@ -28,7 +28,7 @@ public static class Api
         // Whoever works for the assistant says so with this header, and then can only read and make new records.
         var assisted = c.Request.Headers.ContainsKey("X-Assistant");
         if (assisted && !HttpMethods.IsGet(c.Request.Method) && !HttpMethods.IsHead(c.Request.Method) && !(c.Request.Path.StartsWithSegments("/api/assistant")
-            || (HttpMethods.IsPost(c.Request.Method) && c.Request.RouteValues.ContainsKey("entity") && c.Request.Path.Value!.Count(x => x == '/') == 3 && c.Request.Path.StartsWithSegments("/api/records"))))
+            || (HttpMethods.IsPost(c.Request.Method) && c.Request.RouteValues.ContainsKey("entity") && c.Request.Path.Value!.Count(x => x == '/') == 3 && (c.Request.Path.StartsWithSegments("/api/records") || c.Request.Path.StartsWithSegments("/api/compose")))))
         {
             Assistant.Tried(db, person, $"{c.Request.Method} {c.Request.Path}");
             throw ApiError.ForPeople();
@@ -79,7 +79,7 @@ public static class Api
             behind = new Behind(Text(given, "report"), given.TryGetValue("group", out var g) ? Definition.Plain(g)?.ToString() ?? "" : null,
                 given.TryGetValue("scope", out var s) && s.ValueKind == JsonValueKind.Object ? s.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : []);
         }
-        return new Ask(filter, q["q"].ToString(), q["sort"].ToString(), q["dir"].ToString(), Number(q["page"], 1), Number(q["size"], 25), behind);
+        return new Ask(filter, q["q"].ToString(), q["sort"].ToString(), q["dir"].ToString(), Number(q["page"], 1), Number(q["size"], 25), behind, q["desk"].ToString());
     }
 
     /// <summary>The filters above a report, for example {"vehicle_group": 3, "from": "2027-01-01"}.</summary>
@@ -126,13 +126,16 @@ public static class Api
 
     public static void Map(WebApplication app)
     {
+        // Map pictures come from another computer only when its address is set (MAP_TILES, for example https://tiles.example.com/{z}/{x}/{y}.png).
+        var tiles = app.Configuration["MAP_TILES"] is { Length: > 0 } address && Uri.TryCreate(address.Replace("{s}", "a"), UriKind.Absolute, out var host) && Definition.All.Map is not null ? $" {host.GetLeftPart(UriPartial.Authority)}" : "";
         app.Use(async (c, next) =>
         {
             var h = c.Response.Headers;
+            var shown = c.Request.Path.StartsWithSegments("/api/library");  // a manual opens inside a page of this application
             h.XContentTypeOptions = "nosniff";
-            h.XFrameOptions = "DENY";
+            h.XFrameOptions = shown ? "SAMEORIGIN" : "DENY";
             h["Referrer-Policy"] = "same-origin";
-            h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+            h.ContentSecurityPolicy = $"default-src 'self'; img-src 'self' data:{tiles}; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors '{(shown ? "self" : "none")}'; base-uri 'none'; form-action 'self'";
             if (c.Request.Path.StartsWithSegments("/api")) h.CacheControl = "no-store";
             if (Definition.All.Rights is not null) h["X-Rights"] = Definition.Changes.ToString();
             try
@@ -258,6 +261,44 @@ public static class Api
             Json(Records(c, db).Options(entity, field, Parsed<Body>(c.Request.Query["parents"], "{}"), c.Request.Query["q"].ToString())));
         api.MapGet("options/{entity}/{field}/others", (HttpContext c, Database db, string entity, string field) =>
             Json(Records(c, db).Others(entity, field, Parsed<Body>(c.Request.Query["parents"], "{}"), c.Request.Query["q"].ToString())));
+
+        api.MapGet("compose/{entity}/{id:long}", (HttpContext c, Database db, string entity, long id) => Json(Records(c, db).Composed(entity, id)));
+        api.MapPost("compose/{entity}", (HttpContext c, Database db, string entity, Body body) =>
+        {
+            var person = Of(c, db);
+            Whole given;
+            try
+            {
+                given = JsonSerializer.SerializeToElement(body).Deserialize<Whole>(Definition.Json)!;
+            }
+            catch (JsonException)
+            {
+                throw new ApiError(400, "request", "The request is not valid.");
+            }
+            var records = new Records(db, person) { Confirmed = Sure(body) };
+            if (body.TryGetValue("try", out var t) && t.ValueKind == JsonValueKind.True) return Json(records.Compose(entity, given, Text(body, "step"), Comment(body), true));
+            return Once(c, db, body, person, given.Id is null ? 201 : 200, () => records.Compose(entity, given, Text(body, "step"), Comment(body), false));
+        });
+        api.MapGet("map", (HttpContext c, Database db) => Json(Records(c, db).Places(null)));
+        api.MapGet("map/{id:long}", (HttpContext c, Database db, long id) => Json(Records(c, db).Places(id)));
+        api.MapGet("map/route", async (HttpContext c, Database db, Routing routing) =>
+        {
+            var records = Records(c, db);
+            (double, double)? At(string name) => long.TryParse(c.Request.Query[name], out var station) ? records.Place(station) : throw new ApiError(400, "request", "The request is not valid.");
+            return Json(At("from") is { } a && At("to") is { } b ? await routing.Between(a, b) : new { source = "none" });
+        });
+        api.MapGet("library", (HttpContext c, Database db) =>
+        {
+            Of(c, db);
+            return Json(Library.Contents());
+        });
+        api.MapGet("library/{name}", (HttpContext c, Database db, string name) =>
+        {
+            Of(c, db);
+            var (path, kind) = Library.Of(name);
+            c.Response.Headers.CacheControl = "private, max-age=3600";
+            return Results.File(path, kind, enableRangeProcessing: true);
+        });
 
         api.MapGet("reports/{key}", (HttpContext c, Database db, string key) => Json(Records(c, db).Report(key, Scope(c))));
         api.MapGet("dashboard", (HttpContext c, Database db) =>

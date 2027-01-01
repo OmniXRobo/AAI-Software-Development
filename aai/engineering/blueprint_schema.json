@@ -42,6 +42,8 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "below": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}, "code": {"type": "boolean"}, "fields": {"$ref": "#/$defs/names"}, "required": {"$ref": "#/$defs/names"}, "clear": {"$ref": "#/$defs/names"},
+        "records": {"type": "array", "maxItems": 5, "items": {"type": "object", "required": ["entity", "link", "values"], "additionalProperties": false,
+                    "properties": {"entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "values": {"type": "object"}}}},
         "stamp": {"type": "object", "additionalProperties": false, "properties": {"at": {"$ref": "#/$defs/name"}, "by": {"$ref": "#/$defs/name"}, "note": {"$ref": "#/$defs/name"}}},
         "opens": {"type": "object", "required": ["before"], "additionalProperties": false,
                   "properties": {"before": {"$ref": "#/$defs/path"}, "minutes": {"type": "integer", "minimum": 0, "maximum": 525600}, "setting": {"$ref": "#/$defs/name"}}}
@@ -55,7 +57,15 @@
         "from": {"$ref": "#/$defs/path"}, "to": {"$ref": "#/$defs/path"}, "steps": {"$ref": "#/$defs/names"}, "above": {"$ref": "#/$defs/name"}, "above_steps": {"$ref": "#/$defs/names"},
         "message": {"$ref": "#/$defs/text"}, "message_ar": {"$ref": "#/$defs/text"},
         "when": {"$ref": "#/$defs/conditions"}, "changed": {"$ref": "#/$defs/names"}, "others": {"type": "boolean"}, "only_steps": {"type": "boolean"},
-        "at_least": {"type": "integer", "minimum": 0, "maximum": 1000}, "at_most": {"type": "integer", "minimum": 0, "maximum": 1000}, "unless_none": {"$ref": "#/$defs/names"}
+        "at_least": {"type": "integer", "minimum": 0, "maximum": 1000}, "at_most": {"type": "integer", "minimum": 0, "maximum": 1000}, "unless_none": {"$ref": "#/$defs/names"}, "override": {"$ref": "#/$defs/path"}
+      }
+    },
+    "lines": {
+      "type": "object", "required": ["entity", "fields"], "additionalProperties": false,
+      "properties": {
+        "entity": {"$ref": "#/$defs/name"}, "order": {"$ref": "#/$defs/name"}, "minimum": {"type": "integer", "minimum": 0, "maximum": 50}, "fields": {"$ref": "#/$defs/names"},
+        "follow": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name"}}, "facts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/names"}},
+        "lines": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/lines"}}
       }
     },
     "people": {
@@ -198,7 +208,7 @@
                         "properties": {"op": {"enum": ["multiply", "add", "subtract", "minutes"]}, "fields": {"$ref": "#/$defs/names"}}},
             "rollup": {"type": "object", "required": ["entity", "link", "fn"], "additionalProperties": false,
                        "properties": {"entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "field": {"$ref": "#/$defs/name"},
-                                      "fn": {"enum": ["sum", "count"]}}},
+                                      "fn": {"enum": ["sum", "count", "min", "max"]}}},
             "take": {"type": "object", "required": ["from"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/path"}, "always": {"type": "boolean"}}},
             "numbered": {"$ref": "#/$defs/name"},
             "format": {"enum": ["currency", "percent", "email", "phone", "url", "multiline", "birthday", "expiry", "duration"]}
@@ -248,8 +258,40 @@
     },
     "dashboards": {
       "type": "array", "maxItems": 20,
-      "items": {"type": "object", "required": ["key", "label"], "additionalProperties": false, "properties": {"key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}}}
+      "items": {"type": "object", "required": ["key", "label"], "additionalProperties": false, "properties": {"key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}, "about": {"$ref": "#/$defs/name"}, "facts": {"$ref": "#/$defs/names"}}}
     },
+    "compose": {
+      "type": "object", "additionalProperties": {"type": "object", "required": ["title", "parts"], "additionalProperties": false, "properties": {
+        "title": {"type": "string"}, "title_ar": {"type": "string"}, "step": {"$ref": "#/$defs/name"},
+        "parts": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object", "required": ["key", "title"], "additionalProperties": false, "properties": {
+          "key": {"$ref": "#/$defs/name"}, "title": {"type": "string"}, "title_ar": {"type": "string"}, "note": {"$ref": "#/$defs/text"}, "note_ar": {"$ref": "#/$defs/text"},
+          "fields": {"$ref": "#/$defs/names"}, "facts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/names"}}, "lines": {"$ref": "#/$defs/lines"}}}}}}
+    },
+    "desks": {
+      "type": "array", "maxItems": 30, "items": {"type": "object", "required": ["key", "label", "entity", "roles"], "additionalProperties": false, "properties": {
+        "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "icon": {"$ref": "#/$defs/name"}, "note": {"$ref": "#/$defs/text"}, "note_ar": {"$ref": "#/$defs/text"},
+        "group": {"type": "string"}, "group_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}, "entity": {"$ref": "#/$defs/name"}, "where": {"$ref": "#/$defs/conditions"}, "columns": {"$ref": "#/$defs/names"},
+        "actions": {"$ref": "#/$defs/names"}, "facts": {"$ref": "#/$defs/names"}, "compare": {"type": "boolean"}, "map": {"type": "boolean"},
+        "show": {"type": "array", "maxItems": 8, "items": {"type": "object", "required": ["entity"], "additionalProperties": false, "properties": {"entity": {"$ref": "#/$defs/name"}, "columns": {"$ref": "#/$defs/names"}}}},
+        "record": {"type": "object", "required": ["entity", "link", "label"], "additionalProperties": false, "properties": {
+          "entity": {"$ref": "#/$defs/name"}, "link": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}}}}}
+    },
+    "map": {
+      "type": "object", "required": ["entity", "station", "latitude", "longitude", "legs"], "additionalProperties": false, "properties": {
+        "label": {"type": "string"}, "label_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}, "entity": {"$ref": "#/$defs/name"}, "active": {"$ref": "#/$defs/names"},
+        "station": {"$ref": "#/$defs/name"}, "latitude": {"$ref": "#/$defs/name"}, "longitude": {"$ref": "#/$defs/name"},
+        "legs": {"type": "object", "required": ["entity", "from", "to", "order", "departed", "arrived", "planned"], "additionalProperties": false, "properties": {
+          "entity": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "order": {"$ref": "#/$defs/name"}, "departed": {"$ref": "#/$defs/name"}, "arrived": {"$ref": "#/$defs/name"}, "planned": {"$ref": "#/$defs/name"}}},
+        "stops": {"type": "object", "required": ["entity", "station", "order"], "additionalProperties": false, "properties": {
+          "entity": {"$ref": "#/$defs/name"}, "station": {"$ref": "#/$defs/name"}, "order": {"$ref": "#/$defs/name"}, "kind": {"$ref": "#/$defs/name"}}}}
+    },
+    "compare": {
+      "type": "array", "maxItems": 5, "items": {"type": "object", "required": ["entity", "lines", "title", "columns"], "additionalProperties": false, "properties": {
+        "entity": {"$ref": "#/$defs/name"}, "lines": {"$ref": "#/$defs/name"}, "order": {"$ref": "#/$defs/name"}, "title": {"$ref": "#/$defs/names"}, "late": {"type": "integer", "minimum": 0, "maximum": 1440},
+        "columns": {"type": "array", "minItems": 2, "maxItems": 4, "items": {"type": "object", "required": ["key", "label", "from", "to"], "additionalProperties": false, "properties": {
+          "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}}}}}}
+    },
+    "library": {"type": "boolean"},
     "report_filters": {"$ref": "#/$defs/names"},
     "alerts": {
       "type": "array", "maxItems": 50,

@@ -8,7 +8,7 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 namespace Application.Core;
 
 /// <summary>What a person asks for: filter, search text and order.</summary>
-public sealed record Ask(List<JsonElement> Filter, string Text, string Sort, string Direction, int Page, int Size, Behind? Behind = null);
+public sealed record Ask(List<JsonElement> Filter, string Text, string Sort, string Direction, int Page, int Size, Behind? Behind = null, string Desk = "");
 
 /// <summary>The records behind a report: which report, which of its groups, and the filters above it (a record of another table by its name, and from, to).</summary>
 public sealed record Behind(string Report, string? Group, Dictionary<string, JsonElement> Scope);
@@ -160,6 +160,11 @@ public sealed partial class Records(Database db, Person person)
         var direct = Definition.Of(entity).Number != "" && text.Length >= 5
             && db.Rows(new Sql("SELECT id").Add(Visible(entity, "read")).Add(numbered).Add(" ORDER BY sys_number" + db.Page(1))).Count > 0;
         var q = Visible(entity, "read", wide && !direct).Add(Filter(entity, ask.Filter));
+        if (ask.Desk != "")
+        {
+            var desk = (Definition.All.Desks ?? []).Find(d => d.Key == ask.Desk && d.Entity == entity && person.Has(d.Roles)) ?? throw ApiError.NotFound();
+            q.Add(" AND ").Add(_access.Where(entity, desk.Where));
+        }
         if (ask.Behind is { } behind)
         {
             var r = Known(behind.Report);
@@ -211,7 +216,7 @@ public sealed partial class Records(Database db, Person person)
         var before = (long)(page - 1) * size;
         // First the places in the list, then only the records of this page. The total needs a second look only when there are more pages.
         // Without a question the index of the order gives them at once; with one the whole table counts.
-        var plain = ask.Text.Trim() == "" && ask.Filter.Count == 0 && ask.Behind is null;
+        var plain = ask.Text.Trim() == "" && ask.Filter.Count == 0 && ask.Behind is null && ask.Desk == "";
         var places = new Sql("SELECT id").Add(plain ? Asked(entity, ask, false) : from).Add(Order(entity, ask)).Add(plain ? new Sql(db.Page(size, before)) : db.Part(size, before));
         var found = (plain ? db.Rows(places) : db.Wide(places)).Select(r => r["id"]).ToList();
         var total = found.Count > 0 && found.Count < size ? before + found.Count : found.Count == 0 && page == 1 ? 0 : Convert.ToInt64(db.Wide(new Sql("SELECT count(*) AS n").Add(from))[0]["n"]);
@@ -387,11 +392,12 @@ public sealed partial class Records(Database db, Person person)
             else if (Under(e, parent, parents) is { } under) q.Add($" AND {target} IN (").Add(under).Add(")");
         }
         string? Typed(string name) => Given(e, parents, name);
+        var unsaved = Unsaved(e, parents);
         // A path of a choice starts at a value of the form: trip.category is the category of the trip that is chosen there.
         var form = e.Fields.Keys.ToDictionary(n => n, n => Typed(n) is { } v ? e.Fields[n].Type is "integer" or "reference" ? long.Parse(v) : (object?)v : null);
         var conditions = open ? f.Choices.Where(c => c.Path is null || form.GetValueOrDefault(c.Path.Split('.')[0]) is not null).ToList() : f.Choices;
-        if (!all) q.Add(" AND ").Add(_access.Where(f.To, conditions, path => new Checks(db, _access, Name).Reach(entity, form, path)));
-        if (!all) q.Add(new Bookings(db).Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
+        if (!all) q.Add(" AND ").Add(_access.Where(f.To, conditions, path => new Checks(db, _access, Name) { Unsaved = unsaved }.Reach(entity, form, path)));
+        if (!all) q.Add(new Bookings(db) { Unsaved = unsaved }.Free(entity, field, Typed, parents.TryGetValue("id", out var self) && self.TryGetInt64(out var id_) ? id_ : null));
         // Each word stands somewhere in what the choice shows: its number, its names, or the names of the records that it names.
         foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(8))
         {
@@ -417,6 +423,7 @@ public sealed partial class Records(Database db, Person person)
     {
         try
         {
+            if (form.TryGetValue(name, out var whole) && whole.ValueKind == JsonValueKind.Object) return "-1";
             return form.TryGetValue(name, out var v) && e.Fields.TryGetValue(name, out var known) ? Stored(known, Given(known, v))?.ToString() : null;
         }
         catch (FormatException)
@@ -425,15 +432,31 @@ public sealed partial class Records(Database db, Person person)
         }
     }
 
+    /// <summary>A line of a form can name the values of the record above it that is not saved yet, instead of its id.</summary>
+    private static Dictionary<string, Row> Unsaved(Entity e, Dictionary<string, JsonElement> form)
+    {
+        var made = new Dictionary<string, Row>();
+        foreach (var (name, v) in form)
+        {
+            if (v.ValueKind != JsonValueKind.Object || !e.Fields.TryGetValue(name, out var f) || f.Type != "reference") continue;
+            var to = Definition.Of(f.To);
+            var values = v.EnumerateObject().ToDictionary(x => x.Name, x => x.Value);
+            var row = new Row { ["id"] = -1L, ["sys_state"] = null, ["sys_number"] = null };
+            foreach (var n in to.Fields.Keys) row[n] = Given(to, values, n) is { } text ? to.Fields[n].Type is "integer" or "reference" ? long.Parse(text, System.Globalization.CultureInfo.InvariantCulture) : to.Fields[n].Type == "boolean" ? text == "True" : text : null;
+            made[f.To] = row;
+        }
+        return made;
+    }
+
     /// <summary>What cannot be chosen now, at most 20, and every reason: for example the vehicles that are in the workshop or on another trip at the time of the form.</summary>
     public List<object> Others(string entity, string field, Dictionary<string, JsonElement> parents, string text)
     {
         var offered = Options(entity, field, parents, text).Select(o => o.Id).ToHashSet();
         var e = Definition.Of(entity);
         var (to, booking) = (e.Fields[field].To, (e.Bookings ?? []).FirstOrDefault(b => b.Resource == field));
-        if (booking is null || new Bookings(db).Period(entity, booking, n => Given(e, parents, n)) is not var (from, until)) return [];
+        if (booking is null || new Bookings(db) { Unsaved = Unsaved(e, parents) }.Period(entity, booking, n => Given(e, parents, n)) is not var (from, until)) return [];
         var (start, end) = (Definition.Stored(Definition.Iso(from))!, Definition.Stored(Definition.Iso(until))!);
-        var own = booking.PeriodOf == "" ? (entity, Id: Given(e, parents, "id") ?? (parents.TryGetValue("id", out var self) ? self.ToString() : "")) : (e.Fields[booking.PeriodOf].To, Id: Given(e, parents, booking.PeriodOf) ?? "");
+        var own = booking.PeriodOf == "" ? (entity, Id: Given(e, parents, "id") ?? (parents.TryGetValue("id", out var self) ? self.ToString() : "")) : (e.Fields[booking.PeriodOf].To, Id: parents.TryGetValue(booking.PeriodOf, out var up) && up.ValueKind == JsonValueKind.Object && up.TryGetProperty("id", out var known) ? known.ToString() : Given(e, parents, booking.PeriodOf) ?? "");
         return Options(entity, field, parents, text, all: true).Where(o => !offered.Contains(o.Id)).Take(20).Select(o =>
         {
             var (taken, missing) = Against(to, Plainly(to, o.Id)!, start, end);
@@ -755,6 +778,12 @@ public sealed partial class Records(Database db, Person person)
 
     public void Delete(string entity, long id, long version) => ByPerson(() =>
     {
+        Deleted(entity, id, version);
+        return 0;
+    });
+
+    private void Deleted(string entity, long id, long version)
+    {
         var before = Values(entity, Open(entity, id, version, "delete"));
         Judge(entity, before, "delete");
         foreach (var c in Definition.Of(entity).Children)
@@ -773,8 +802,7 @@ public sealed partial class Records(Database db, Person person)
                 Audited(entity, (long)line["id"]!, "update", new() { [n] = new object?[] { line[n], i } });
             }
         }
-        return 0;
-    });
+    }
 
     private static ApiError Conflict(Row? now = null) => now is null ? new(409, "conflict", "Somebody else has changed this record. Open it again.")
         : new(409, "conflict", $"{now["sys_updated_by"]} changed this record at {Definition.Clock(now["sys_updated_at"])}. Open it again.") { Arabic = $"غيّر {now["sys_updated_by"]} هذا السجل في {Definition.Clock(now["sys_updated_at"])}. افتحه من جديد." };
@@ -1120,8 +1148,34 @@ public sealed partial class Records(Database db, Person person)
                 if (from.Contains((string?)line["sys_state"] ?? "")) Step(child, line, down, new StepInput(given.Comment, Automatic: true));
             }
         }
+        foreach (var w in option?.Records ?? []) if (next.State != flow.State) Wrote(w, entity, id, r, action, flow.State, next.State, after, given.Comment, now);
         Done(entity, id, action, before, after, given.Comment);
         return Warnings(said);
+    }
+
+    /// <summary>The row that a step writes into a table of its own, such as the decision of an officer. Nobody changes it afterwards unless the blueprint permits it.</summary>
+    private void Wrote(Written w, string entity, long id, Row r, string action, string from, string to, Row after, string comment, string now)
+    {
+        var e = Definition.Of(w.Entity);
+        var row = e.Fields.ToDictionary(f => f.Key, f => Value(f.Value, Definition.Plain(f.Value.Default)));
+        row[w.Link] = id;
+        foreach (var (n, v) in w.Values)
+        {
+            var text = Definition.Plain(v)?.ToString();
+            object? said = text switch
+            {
+                "$now" => now, "$person" => person.Username, "$name" => person.Name, "$comment" => comment == "" ? null : comment, "$action" => action, "$from" => from, "$to" => to,
+                _ when text?.StartsWith("$field.", StringComparison.Ordinal) == true => new Checks(db, _access, Name).Reach(entity, new Row(ForDatabase(entity, after)) { ["id"] = id }, text[7..]).Value,
+                _ => Definition.Plain(v),
+            };
+            row[n] = said is string s && e.Fields[n].Type == "text" ? Short(s, e.Fields[n].Length) : Value(e.Fields[n], said);
+        }
+        row = Worked(w.Entity, row);
+        if (e.Fields.FirstOrDefault(f => Wrong(f.Value, row[f.Key]) != "") is { Key: { } wrong }) throw new InvalidOperationException($"{w.Entity}.{wrong}: the step {entity}.{action} gives no valid value.");
+        Stamp(row, (long?)r["sys_org"], now);
+        if (e.Number != "") row["sys_number"] = Number(w.Entity, e, row);
+        if (RuleBook.Workflow(w.Entity) is { } workflow) Place(row, workflow.Start(person.Username, now), workflow);
+        Audited(w.Entity, db.Insert(w.Entity, ForDatabase(w.Entity, row)), "create", new(row.Where(x => e.Fields.ContainsKey(x.Key) && x.Value is not null).ToDictionary(x => x.Key, x => (object?)new[] { null, x.Value })));
     }
 
     private static string Short(string text, int most) => most > 0 && text.Length > most ? text[..most] : text;
@@ -1253,15 +1307,24 @@ public sealed partial class Records(Database db, Person person)
             if (!Equals(old, now)) changes[n] = new[] { old, now };
         }
         if (action is not ("delete" or "total")) Inside(entity, id);
-        if (action is not ("delete" or "total")) new Checks(db, _access, Name).Run(entity, id, action, before, after);
-        var below = new List<(Over Over, string Entity, long Id)>();
-        if (action is not ("delete" or "total"))
+        // A total can move the period of a record, such as the times of its legs; then it counts as a change of the record.
+        var shifted = action == "total" && Periods(entity).Any(n => !Equals(before.GetValueOrDefault(n), after.GetValueOrDefault(n)));
+        var (checking, below) = (shifted ? "update" : action, new List<(Over Over, string Entity, long Id)>());
+        if (_later is not null)
         {
-            var moved = action == "create" || (e.Bookings ?? []).Any(b => new[] { b.Resource, b.From, b.To }.Any(n => !Equals(before.GetValueOrDefault(n), after.GetValueOrDefault(n))));
-            below = new Bookings(db).Check(entity, id, action, moved, Confirmed, (n, i) => Plainly(n, i) is { } r ? Named(n, r) : $"#{i}", (n, i) => May(n, i, "read"));
+            if (action is "create" or "update") _later.Saved(entity, id, action, before);
+            foreach (var t in e.Totals) foreach (var above in new[] { before.GetValueOrDefault(t.Link), after.GetValueOrDefault(t.Link) }.OfType<long>()) _later.Sums.Add((t.Entity, above));
+        }
+        else if (checking is not ("delete" or "total"))
+        {
+            var checks = new Checks(db, _access, Name);
+            checks.Run(entity, id, checking, before, after);
+            Overridden(checks);
+            var moved = action == "create" || shifted || (e.Bookings ?? []).Any(b => new[] { b.Resource, b.From, b.To }.Any(n => !Equals(before.GetValueOrDefault(n), after.GetValueOrDefault(n))));
+            below = new Bookings(db).Check(entity, id, checking, moved, Confirmed, (n, i) => Plainly(n, i) is { } r ? Named(n, r) : $"#{i}", (n, i) => May(n, i, "read"));
         }
         Audited(entity, id, action, changes);
-        foreach (var t in e.Totals)
+        foreach (var t in _later is null ? e.Totals : [])
         {
             foreach (var above in new[] { before.GetValueOrDefault(t.Link), after.GetValueOrDefault(t.Link) }.OfType<long>().Distinct()) Sum(t.Entity, above);
         }
@@ -1269,6 +1332,15 @@ public sealed partial class Records(Database db, Person person)
         foreach (var (over, table, one) in below) Notify(new Note("", over.Roles, over.Text, over.TextAr, over.People), table, one);
         Moves(entity, id, action);
         Hooks.AfterSave(entity, id, action, person);
+    }
+
+    /// <summary>The fields that hold the period of a booking of this record or of a line below it.</summary>
+    private static List<string> Periods(string entity) => Definition.All.Entities.SelectMany(e => (e.Value.Bookings ?? [])
+        .Where(b => b.PeriodOf == "" ? e.Key == entity : e.Value.Fields[b.PeriodOf].To == entity).SelectMany(b => new[] { b.From, b.To })).Distinct().ToList();
+
+    private void Overridden(Checks checks)
+    {
+        foreach (var (table, line, key) in checks.Overridden.Distinct()) Audited(table, line, "overridden", new() { ["check"] = new object?[] { null, key } });
     }
 
     private void Sum(string entity, long id)
@@ -1281,7 +1353,13 @@ public sealed partial class Records(Database db, Person person)
         foreach (var (n, f) in e.Fields)
         {
             if (f.Rollup is not { } x) continue;
-            var lines = db.Rows($"SELECT {(x.Fn == "sum" ? x.Field : "id")} AS v FROM {x.Entity} WHERE {x.Link} = ?", id);
+            var lines = db.Rows($"SELECT {(x.Fn == "count" ? "id" : x.Field)} AS v FROM {x.Entity} WHERE {x.Link} = ?", id);
+            if (x.Fn is "min" or "max")  // the first or the last day or time
+            {
+                var times = lines.Select(l => (string?)Value(Definition.Of(x.Entity).Fields[x.Field!], l["v"])).OfType<string>().Order(StringComparer.Ordinal).ToList();
+                after[n] = times.Count == 0 ? null : x.Fn == "min" ? times[0] : times[^1];
+                continue;
+            }
             var sum = x.Fn == "count" ? lines.Count.ToString()
                 : lines.Select(l => RuleRuntime.Canonical("number", l["v"]) ?? "0").Aggregate("0", (a, b) => Amounts.Calculate("add", a, b));
             after[n] = Value(f, Amounts.Rounded(sum, f.Scale));
