@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { api, asked, query } from './api'
 import { Files as FileMenu, Grid, recordTitle, START, writeAsk } from './grid'
 import { Facts } from './compose'
@@ -200,7 +200,13 @@ export function Chart({ data, scope = {}, table = false }: { data: ReportRows; s
       {asTable
         ? <table><thead><tr><th scope="col">{f ? text.label(f) : r.group_by ? text.say('state') : ''}</th><th scope="col" className="end">{text.label(r)}</th>{total > 0 && <th scope="col" className="end">{text.say('share')}</th>}</tr></thead>
             <tbody>{rows.map((x, i) => <tr key={i}><td dir="auto"><Link to={x.to}>{x.name}</Link></td><td className="end"><Amount report={data.key} value={x.value} /></td>{total > 0 && <td className="end">{text.amount(String(Math.round((x.size / total) * 1000) / 10))} %</td>}</tr>)}</tbody></table>
-        : <ul className="bars">{rows.map((x, i) => (
+        : r.by && rows.length > 7 && rows.every(x => x.size >= 0)
+          // a run of days or months reads from left to right as columns; the axis names the first, the last and a few between
+          ? <ol className="columns" style={{ '--n': rows.length } as CSSProperties}>{rows.map((x, i) => {
+              const step = Math.ceil(rows.length / 5), near = rows.length - 1 - i
+              return <li key={i}><Link to={x.to} aria-label={`${x.name}: ${x.value}`}><b>{rows.length < 32 && x.size > 0 ? <Amount report={data.key} value={x.value} /> : ''}</b><i style={{ blockSize: `${most ? (x.size / most) * 100 : 0}%` }} /></Link><small dir="ltr">{i % step === 0 && (near >= step / 2 || near === 0) ? x.name.replace(/^\d{4}-/, '') : ''}</small></li>
+            })}</ol>
+          : <ul className="bars">{rows.map((x, i) => (
             <li key={i}><Link to={x.to}><span dir="auto">{x.name}</span></Link><span className="track"><i style={{ inlineSize: `${most ? (Math.abs(x.size) / most) * 100 : 0}%` }} className={x.size < 0 ? 'below' : ''} /></span><b><Amount report={data.key} value={x.value} /></b></li>
           ))}</ul>}
       {r.chart === 'bar' && <label className="check quiet as-table"><input type="checkbox" checked={asTable} onChange={() => setAsTable(!asTable)} />{text.say('table')}</label>}
