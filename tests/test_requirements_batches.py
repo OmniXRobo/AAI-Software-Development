@@ -265,7 +265,7 @@ def test_a_long_request_without_epics_is_divided_first(factory, fake_server, env
         text = "\n".join(m["content"] for m in body["messages"] if m["role"] == "user")
         if text.startswith(rb.PLAN):
             asked.append(text)
-            return json.dumps({"epics": [*areas[:3], {"title": "Reports", "operations": ["print a list"]}] if len(asked) == 1 else areas})
+            return json.dumps({"epics": [*areas[:3], {"title": "Reports", "operations": ["print a list"]}] if len(asked) == 1 else [*areas, {"title": "Database and Backend", "operations": ["make tables"]}]})
         return writer(body)
     fake_server.replies = reply
     p = factory.pipelines.start(project_id=pid, request=request, created_by="admin")

@@ -47,6 +47,7 @@ MIN_MODULES = 2
 # ended at its limit in the third chapter, and the agent went on without the others.
 LONG = 6000
 _NO_AREA = re.compile(r"\b(?:technolog|architect|design|appearance|language|locali[sz]ation|securit|data(?:base)?\b|scope|overview|introduction|objective|purpose|test|quality|deliver)", re.I)
+_LAYER = re.compile(r"^(?:database|back[- ]?end|front[- ]?end|user interface|technolog|(?:system |software |technical )?architecture|infrastructure|deployment)", re.I)
 
 
 def _clean(text: str) -> str:
@@ -215,7 +216,7 @@ def _parse_plan(text: str, request: str) -> tuple[list[dict[str, Any]], list[str
         if isinstance(i, dict) and len(title := _clean(" ".join(str(i.get("title") or "").split()))) > 2:
             one = out.setdefault(title.lower(), {"title": title[:80], "cover": []})
             one["cover"] = list(dict.fromkeys([*one["cover"], *(x[:200] for x in _texts(i.get("operations")))]))
-    plan = [e for e in out.values() if e["cover"]]
+    plan = [e for e in out.values() if e["cover"] and not _LAYER.search(e["title"])]  # a layer of the program repeats what the areas need
     if len(plan) < MIN_EPICS:
         raise ValueError(f"'epics' needs at least {MIN_EPICS} business areas, each with its operations")
     return plan, _open([h for _, h, _ in _sections(request) if h and not _NO_AREA.search(h)], json.dumps(plan, ensure_ascii=False))
