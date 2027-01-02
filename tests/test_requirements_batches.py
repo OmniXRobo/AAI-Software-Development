@@ -284,3 +284,10 @@ def test_an_answer_that_was_cut_off_keeps_its_complete_parts():
     assert got["functions"] == ["Sign in", "Sign out"] and not got["rules"]
     stories = json.dumps({"stories": [{"title": "One", "acceptance_criteria": ["a", "b"]}, {"title": "Two", "acceptance_criteria": ["c", "d"]}]})
     assert json.loads(rb._whole_parts(stories[:-25]))["stories"] == [{"title": "One", "acceptance_criteria": ["a", "b"]}]
+
+
+def test_operations_of_one_family_become_one_story():
+    search = [f"Search trips by {x}." for x in ("reference", "call sign", "city", "driver")]
+    got = rb._families(["Create a trip", *search, "Detect duplicate trips", "Detect driver conflicts", "Detect vehicle conflicts", "View the map", "View the list"])
+    assert got == ["Create a trip", "Search trips by reference; call sign; city; driver", "Detect duplicate trips", "Detect driver conflicts", "Detect vehicle conflicts", "View the map", "View the list"]
+    assert len(rb._families([f"Enter value number{i} of the leg" for i in range(12)])) == 2

@@ -211,6 +211,36 @@ def _own(functions: list[str], epic: dict[str, Any], plan: list[dict[str, Any]])
     return own, foreign
 
 
+_FAMILY = re.compile(r"(?:search|filter|view|show|display|enter|offer|retrieve|label|record|process|answer|open)\b", re.I)
+
+
+def _families(cover: list[str]) -> list[str]:
+    """"Search trips by driver", "Search trips by city" ... is one search with several filters, and one story. Three or
+    more operations that follow each other and begin with the same verb of looking or entering become one line of at most
+    six items. Long ones (a dashboard with all its figures) and rules ("Detect ...", "Validate ...") stay apart."""
+    def words(c: str) -> list[str]:
+        return [w for w in c.rstrip(". ").split() if w.lower() not in ("the", "a", "an")]
+    out: list[str] = []
+    at = 0
+    while at < len(cover):
+        first, group = words(cover[at]), [cover[at]]
+        if _FAMILY.match(cover[at]) and len(first) > 2 and len(cover[at]) <= 110:
+            for c in cover[at + 1:at + 6]:
+                if words(c)[:1] != first[:1] or len(c) > 110 or len("; ".join([*group, c])) > 420:
+                    break
+                group.append(c)
+        if len(group) < 3:
+            out.append(cover[at])
+            at += 1
+            continue
+        same = 0
+        while all(len(words(c)) > same + 1 for c in group) and len({words(c)[same].lower() for c in group}) == 1:
+            same += 1
+        out.append("; ".join([group[0].rstrip(". "), *(" ".join(words(c)[same:]) for c in group[1:])]))
+        at += len(group)
+    return out
+
+
 def _without_values(functions: list[str], cover: list[str]) -> list[str]:
     """Small models make one function of each value in a list: "Provide access to the role Driver", "Provide access to the
     role ...". Four or more that begin alike, and that the request names together, become the line of the request."""
@@ -481,7 +511,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                     prompt = (STORIES + ". Return exactly one JSON object {\"stories\": [{\"feature\": \"...\", \"title\": \"...\","
                               " \"as_a\": \"role\", \"i_want\": \"...\", \"so_that\": \"...\", \"priority\": 1-4, \"acceptance_criteria\":"
                               " [\"short testable statement\"]}]}. At least one story for each operation; do not put independent"
-                              " operations into one story. 2 to 6 criteria each, also for what must be refused." + rules
+                              " operations into one story, but an operation that names several items with \";\" is ONE story for all of them."
+                              " 2 to 6 criteria each, also for what must be refused." + rules
                               + f"\nEPIC\n{untrusted(_json(about))}\nSTORIES THAT EXIST (do not repeat)\n{untrusted('; '.join(mine)[-1500:])}")
                     full, best = prompt + source(text, about, len(prompt)), None
                     state["step"] += 1
@@ -561,5 +592,5 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
 
 
 def _chunks(epic: dict[str, Any]) -> list[list[str]]:
-    cover = epic["cover"]
+    cover = _families(epic["cover"])
     return [cover[i:i + PER_CALL] for i in range(0, len(cover), PER_CALL)] or [[]]
