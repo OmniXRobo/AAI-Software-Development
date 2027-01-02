@@ -2501,12 +2501,14 @@ class PipelineEngine(FullAuto, Generation):
             "stages": [{"key": s["key"], "status": s["status"], "task_id": s["task_id"], "message": s["message"]}
                        for s in affected if s["status"] != "pending"]})
         for s in affected:
-            if s["task_id"]:
-                # Stop the old stage's agent: otherwise it keeps running beside the new task (found in the
-                # Bus Trip acceptance test: a retry of test design left the UI/UX task running twice).
+            # Stop the old stage's agents, those that write its rules and data model included: otherwise they keep running beside
+            # the new task (found in the Bus Trip acceptance test: a retry of test design left the UI/UX task running twice).
+            for task_id in [s["task_id"], *((s.get("evidence") or {}).get("proposals") or {}).values()]:
+                if not task_id:
+                    continue
                 try:
-                    if self.orch.task(s["task_id"])["status"] in ("queued", "running", "paused", "pause_requested"):
-                        self.orch.control(s["task_id"], "cancel", f"pipeline:{pid}")
+                    if self.orch.task(task_id)["status"] in ("queued", "running", "paused"):
+                        self.orch.control(task_id, "cancel", f"pipeline:{pid}")
                 except (OrchestratorError, KeyError):
                     pass
             gone = {"blocked_on", "proposals"} & set(s.get("evidence") or {})

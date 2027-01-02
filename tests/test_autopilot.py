@@ -176,6 +176,17 @@ def test_retry_of_half_written_requirements_brings_the_delivery_back(factory, fa
     assert not now["context"]["set_aside"] and now["status"] == "running" and stage(f, p, "requirements")["status"] == "running"
 
 
+def test_a_new_start_stops_the_agents_that_write_the_model(factory, env):  # noqa: F811
+    users, _, pid = env
+    f, P = factory, factory.pipelines
+    f.approvals.autopilot.set(pid, "autopilot", user=users["product_owner"])
+    p = P.start(project_id=pid, request="A small system for trips", created_by="admin")
+    old = [f.orchestrator.create_task(project_id=pid, title=t, agent_id="data_matrix", instructions=t, created_by=f"pipeline:{p}", requires_approval=False) for t in "ab"]
+    P._set_stage(stage(f, p, "engineering_model")["id"], "running", evidence={"proposals": dict(zip(("data_model", "workflow"), old, strict=True))})
+    P._restart(p, "technology", actor="po", reason="another technology")
+    assert [f.orchestrator.task(t)["status"] for t in old] == ["cancelled"] * 2
+
+
 def test_full_auto_writes_the_model_and_ends_with_a_report_that_can_be_checked(factory, fake_server, env,  # noqa: F811
                                                                               python_stack):
     users, _, pid = env

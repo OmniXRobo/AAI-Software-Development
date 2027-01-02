@@ -117,10 +117,9 @@ QA_BATCH_PROMPT = "Design concise executable test cases for EVERY numbered accep
 
 def qa_batch_reply(prompt):
     """One positive and one negative case for every acceptance criterion the batch prompt names."""
-    story_id = re.search(r'"id": "([^"]+)"', prompt).group(1)
-    criteria = re.search(r'"criteria": \{(.*?)\n  \}', prompt, re.S).group(1)
-    cases = []
-    for number, text in re.findall(r'"(\d+)": "([^"]*)"', criteria):
+    scope = json.loads(prompt.split("STORY\n<untrusted>\n")[1].split("\n</untrusted>")[0])
+    story_id, cases = scope["id"], []
+    for number, text in scope["criteria"].items():
         for scenario in ("positive", "negative"):
             cases.append({"criterion": int(number), "scenario": scenario, "title": f"{story_id} {text} ({scenario})",
                           "type": "functional", "preconditions": "Synthetic fleet data loaded",
