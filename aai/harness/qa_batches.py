@@ -82,6 +82,15 @@ def _steps(item):
     return {"type": "functional", "test_data": {}, **{k: v for k, v in item.items() if k != "expected"}, "steps": steps}
 
 
+def _listed(data):
+    """{"cases": {"1": [case], "2": [case, case]}} is the list of the cases. A small model closes a list after its first
+    entry; the numbers of the criteria as names tell it what is still to come."""
+    if not isinstance(data, dict) or not isinstance(data.get("cases"), dict):
+        return data
+    return {"cases": [{**c, "criterion": int(n)} if isinstance(c, dict) else c for n, own in data["cases"].items() if str(n).isdigit()
+                      for c in (own if isinstance(own, list) else [own])]}
+
+
 def _validate_batch(data, story, indices):
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list):
         raise ValueError("Expected {cases: [...]}")
@@ -153,10 +162,12 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
             prompt = ("Design concise executable test cases for EVERY numbered acceptance criterion in this batch. "
                       "Include positive, negative and boundary cases when applicable; do not invent business rules. "
                       "Use synthetic data only; mark unknown values ASSUMPTION; expected results are not executed results. "
-                      "Return exactly one JSON object of this form: {\"cases\": [{\"criterion\": 1, \"scenario\": \"positive|negative|boundary\", \"title\": \"...\", "
-                      + ("\"preconditions\": \"...\", \"steps\": [\"first action\", \"next action\"], \"expected\": \"what the system then shows, saves or refuses\", "
-                         "\"test_data\": {\"field\": \"value\"}}, {\"criterion\": 2, ...}, {\"criterion\": 3, ...}]}. One or two cases per criterion: what works, and only where it matters the refusal or the limit. "
+                      "Return exactly one JSON object of this form: "
+                      + ("{\"cases\": {\"1\": [CASE, CASE], \"2\": [CASE], \"3\": [CASE]}} with the number of every criterion, and CASE = {\"scenario\": \"positive|negative|boundary\", \"title\": \"...\", "
+                         "\"preconditions\": \"...\", \"steps\": [\"first action\", \"next action\"], \"expected\": \"what the system then shows, saves or refuses\", "
+                         "\"test_data\": {\"field\": \"value\"}}. One or two cases per criterion: what works, and only where it matters the refusal or the limit. "
                          "Short texts: at most three steps, and test_data only for the values that decide the result, else {}." if large else
+                         "{\"cases\": [{\"criterion\": 1, \"scenario\": \"positive|negative|boundary\", \"title\": \"...\", "
                          "\"type\": \"functional|ui|api|integration|performance|security|regression\", \"preconditions\": \"...\", "
                          "\"steps\": [{\"action\": \"...\", \"expected\": \"...\"}], \"test_data\": {\"field\": \"value\"}}]}. "
                          "At least one case per criterion and at most two: one that works, and the most important one that must be refused or lies on a limit. "
@@ -165,7 +176,9 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                       + untrusted(excerpt) + "\nSTORY\n" + untrusted(json.dumps(scope, ensure_ascii=False)))
             hooks.emit("qa_batch", {"batch": idx+1, "total": len(units), "story": story["id"], "criteria": indices})
             correction, kept = "", []
-            for attempt in range(ATTEMPTS):
+            attempt = -1
+            while attempt < ATTEMPTS - 1:
+                attempt, before = attempt + 1, len(kept)
                 # What is right stays; only the criteria without a case are asked again. A small model often leaves one out.
                 open_ = [i for i in indices if i not in {c["criterion"] for c in kept}]
                 only = (f"\nWrite cases ONLY for criterion {' and '.join(map(str, open_))} of this story, {len(open_)} to {len(open_) * 2} cases in all."
@@ -177,7 +190,7 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                         ChatMessage("user", prompt + only + correction)], json_mode=True,
                         max_tokens=min(3500, max(1200, model_window // 3))), required=agent.required_capabilities)
                     state["model_used"] = resp.model_id
-                    data = parse_lenient(resp.content, close=False)
+                    data = _listed(parse_lenient(resp.content, close=False))
                     for item in data["cases"] if isinstance(data, dict) and isinstance(data.get("cases"), list) else []:
                         try:
                             item = _steps(item)
@@ -190,7 +203,9 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                 except ValueError as e:
                     hooks.emit("qa_batch_refused", {"batch": idx+1, "attempt": attempt+1, "reason": str(e)[:600], "kept": len(kept), "reply": resp.content[:300] if resp else ""})
                     correction = correction if kept else "\nValidation error: " + str(e)[:600] + ". Return a complete corrected batch."
-                    if attempt == ATTEMPTS - 1:
+                    if len(kept) > before:
+                        attempt = -1  # it goes forward: each answer leaves fewer criteria open
+                    elif attempt == ATTEMPTS - 1:
                         raise
             state["completed"].append(batch)
             state["step"] = idx + 1
