@@ -54,7 +54,7 @@ def _validate_batch(data, story, indices):
     result = []
     for i, item in enumerate(data["cases"]):
         if not isinstance(item, dict):
-            raise ValueError("Case must be an object")
+            raise ValueError("Each entry of cases must be a complete case: an object with criterion, scenario, title, type, preconditions, steps and test_data")
         item = dict(item)
         if type(item.get("criterion")) is not int or item["criterion"] not in indices:
             raise ValueError("criterion must be one of " + str(indices))
@@ -117,9 +117,9 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
             prompt = ("Design concise executable test cases for EVERY numbered acceptance criterion in this batch. "
                       "Include positive, negative and boundary cases when applicable; do not invent business rules. "
                       "Use synthetic data only; mark unknown values ASSUMPTION; expected results are not executed results. "
-                      "Return exactly a JSON object with cases array. Each case: criterion (integer), scenario "
-                      "(positive|negative|boundary), title, type (functional|ui|api|integration|performance|security|regression), "
-                      "preconditions, steps [{action,expected}], test_data (object or array). "
+                      "Return exactly one JSON object of this form: {\"cases\": [{\"criterion\": 1, \"scenario\": \"positive|negative|boundary\", \"title\": \"...\", "
+                      "\"type\": \"functional|ui|api|integration|performance|security|regression\", \"preconditions\": \"...\", "
+                      "\"steps\": [{\"action\": \"...\", \"expected\": \"...\"}], \"test_data\": {\"field\": \"value\"}}]}. "
                       "At least one case per criterion and at most two: one that works, and the most important one that must be refused or lies on a limit. "
                       "At most four steps and four data fields in a case.\nREQUIREMENTS\n"  # the same text for every batch comes first: a model server does not read it again
                       + untrusted(excerpt) + "\nSTORY\n" + untrusted(json.dumps(scope, ensure_ascii=False))
@@ -136,7 +136,7 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                     batch = _validate_batch(parse_lenient(resp.content, close=False), story, indices)
                     break
                 except ValueError as e:
-                    hooks.emit("qa_batch_refused", {"batch": idx+1, "attempt": attempt+1, "reason": str(e)[:600]})
+                    hooks.emit("qa_batch_refused", {"batch": idx+1, "attempt": attempt+1, "reason": str(e)[:600], "reply": resp.content[:300]})
                     correction = "\nValidation error: " + str(e)[:600] + ". Return a complete corrected batch."
                     if attempt == 1:
                         raise
