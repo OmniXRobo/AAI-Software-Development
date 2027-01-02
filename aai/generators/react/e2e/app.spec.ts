@@ -42,11 +42,19 @@ test('the administrator adds a unit and a person who has every role', async ({ p
   await page.getByLabel('Name', { exact: true }).fill('Head office')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('button', { name: `C-${mark}` })).toBeVisible()
+  // The person works in a department: whoever sees only the own department would see nothing in a company.
+  await page.getByRole('button', { name: 'New: Unit' }).click()
+  await page.getByLabel('Kind').selectOption('department')
+  await page.getByLabel('Code').fill(`D-${mark}`)
+  await page.getByLabel('Name', { exact: true }).fill('Operations')
+  await page.getByLabel('Belongs to').selectOption({ label: `C-${mark} Head office` })
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: `D-${mark}` })).toBeVisible()
   await page.getByRole('button', { name: 'New: Person' }).click()
   const box = page.getByRole('dialog')
   await box.getByLabel('User name').fill(KEEPER.name)
   await box.getByLabel('Name', { exact: true }).fill('Keeper')
-  await box.getByLabel('Unit').selectOption({ label: `C-${mark} Head office` })
+  await box.getByLabel('Unit').selectOption({ label: `D-${mark} Operations` })
   await box.getByLabel('Password').fill('First-password-9876')
   for (const role of await box.getByRole('group', { name: 'Roles' }).getByRole('checkbox').all()) await role.check()
   for (const kind of await box.locator('fieldset.limit').all()) { // the first choice is "all"
@@ -106,15 +114,21 @@ test('every page of the menu opens for a person who has every role', async ({ pa
   }
 })
 
-const simple = (e: Entity) => e.can.create && !e.screen.hidden && Object.values(e.fields).every(f => !(f.required && f.writable && f.type === 'reference')) && e.fields[e.title[0]!]?.type === 'text'
+/** A field for free words: the title, otherwise the first one. The title of a leave request is its kind, which is chosen and not typed. */
+const typed = (e: Entity) => [e.title[0]!, ...Object.keys(e.fields)].find(n => e.fields[n]?.type === 'text' && e.fields[n]!.writable && !e.fields[n]!.values.length)
+const simple = (e: Entity) => e.can.create && !e.screen.hidden && Object.values(e.fields).every(f => !(f.required && f.writable && f.type === 'reference')) && typed(e)
+/** A table with an own title first. */
+const plain = (meta: Meta) => { const all = Object.entries(meta.entities).filter(([, x]) => simple(x)); return all.find(([, x]) => typed(x) === x.title[0]) ?? all[0] }
 
 test('language and appearance change nothing that is typed, and both stay after a reload', async ({ page }) => {
   await signIn(page, KEEPER.name, KEEPER.password)
   const meta = await (await page.request.get('/api/meta')).json() as Meta
   test.skip(!meta.languages.includes('ar'), 'The blueprint names no Arabic.')
-  const [name, e] = Object.entries(meta.entities).find(([, x]) => simple(x))!
+  const found = plain(meta)
+  test.skip(!found, 'No form has a field for free words without a choice of other records.')
+  const [name, e] = found!
   await page.goto(`/e/${name}/new`)
-  const field = e.fields[e.title[0]!]!
+  const field = e.fields[typed(e)!]!
   await page.getByLabel(field.label, { exact: true }).first().fill(`k${mark}`)
   await appearance(page, 'Premium')
   await page.getByRole('button', { name: 'العربية' }).click()
@@ -144,14 +158,16 @@ test('records with states are also there as a board, and the search opens a page
 test('a record is created, found, changed and stays after a reload', async ({ page }) => {
   await signIn(page, KEEPER.name, KEEPER.password)
   const meta = await (await page.request.get('/api/meta')).json() as Meta
-  const [name, e] = Object.entries(meta.entities).find(([, x]) => simple(x))!
+  const found = plain(meta)
+  test.skip(!found, 'No form has a field for free words without a choice of other records.')
+  const [name, e] = found!
   await page.goto(`/e/${name}`)
   await page.getByRole('link', { name: 'New', exact: true }).click()
   const save = page.getByRole('button', { name: 'Save' }), next = page.getByRole('button', { name: 'Next', exact: true })
   await save.or(next).click() // empty: every needed field says so
   await expect(page.locator('.wrong').first()).toContainText('A value is needed.')
   await clean(page, `${name}: empty form`)
-  const title = e.title[0]!
+  const title = typed(e)!
   const fill = async (word: string) => { // a form can have several steps or tabs
     for (const [n, f] of Object.entries(e.fields)) {
       if (!f.writable || (!f.required && n !== title)) continue
@@ -162,7 +178,7 @@ test('a record is created, found, changed and stays after a reload', async ({ pa
       else if (await input.getAttribute('type') === 'checkbox') await input.check()
       else if (f.values.length) await input.selectOption(String(f.values[0]!.value))
       else if (f.type === 'boolean') await input.selectOption('true')
-      else if (f.type === 'date') await input.fill('2030-06-15')
+      else if (f.type === 'date') await input.fill(`${2030 + test.info().retry}-06-15`) // a second try must not ask for days that the first one has taken
       else if (f.type === 'datetime') await input.fill('2030-06-15T09:30')
       else if (f.type === 'text') await input.fill(`${word}${n}`.slice(0, f.length || 40))
       else await input.fill(String(Math.max(1, Number(f.min ?? 1))))
@@ -182,9 +198,10 @@ test('a record is created, found, changed and stays after a reload', async ({ pa
   const changed = `b${mark}`
   await page.getByLabel(e.fields[title]!.label, { exact: true }).first().fill(changed)
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(changed)
+  const shown = title === e.title[0] ? page.getByRole('heading', { level: 1 }) : page.locator('#content').getByText(changed).first()
+  await expect(shown).toContainText(changed)
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(changed)
+  await expect(shown).toContainText(changed)
 })
 
 test('on a telephone the menu opens and nothing is wider than the window', async ({ page }) => {

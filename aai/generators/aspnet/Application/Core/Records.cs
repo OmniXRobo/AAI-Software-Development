@@ -650,7 +650,8 @@ public sealed partial class Records(Database db, Person person)
         var everybody = e.Access["read"].Any(x => person.Roles.Contains(x) && e.Scopes.GetValueOrDefault(x, "all") == "all" && e.Filters.GetValueOrDefault(x, []).Count == 0);
         var may = e.Access["create"];
         var can = may.Contains("*") || may.Count == 0 ? [] : db.Rows(new Sql("SELECT DISTINCT member FROM sys_user_roles WHERE (valid_until IS NULL OR valid_until > ?) AND ", Definition.Stored(Definition.Now())).Add(Access.In("role", [.. may]))).Select(x => (long)x["member"]!).ToHashSet();
-        var people = db.Rows("SELECT id, name, active FROM sys_users ORDER BY name, id").Where(u => (long)u["id"]! is var id && (seen.Contains(id) || (everybody || id == person.Id) && can.Contains(id) && Person.Yes(u["active"])));
+        // On the home page everybody sees the own days, also who may see those of others.
+        var people = db.Rows("SELECT id, name, active FROM sys_users ORDER BY name, id").Where(u => r.Dashboard ? (long)u["id"]! == person.Id : (long)u["id"]! is var id && (seen.Contains(id) || (everybody || id == person.Id) && can.Contains(id) && Person.Yes(u["active"])));
         return DaysOf.Table(db, e, d, people, records, year);
     }
 

@@ -193,8 +193,8 @@ export function Chart({ data, scope = {}, table = false }: { data: ReportRows; s
   if (!rows.length) return <p className="quiet">{text.say('nothing')}</p>
   const several = new Set(data.rows.map(x => x.group)).size > 1
   if (r.measure === 'person_days') return (
-    <table><thead><tr>{several && <th scope="col">{text.say('whose_days')}</th>}<th scope="col">{text.say('kind')}</th><th scope="col" className="end">{text.say('days')} {data.year}</th><th scope="col" className="end">{text.say('days_allowed')}</th><th scope="col" className="end">{text.say('days_open')}</th></tr></thead>
-      <tbody>{data.rows.map(x => <tr key={`${x.group} ${x.kind}`}>{several && <td dir="auto">{x.label}</td>}<td>{text.language === 'ar' ? x.kind_ar : x.kind}</td><td className="end">{text.amount(String(x.value))}</td><td className="end">{x.allowed == null ? '' : text.amount(String(x.allowed))}</td><td className="end"><strong>{x.left == null ? '' : text.amount(String(x.left))}</strong></td></tr>)}</tbody></table>
+    <table><thead><tr>{several && <th scope="col">{text.say('whose_days')}</th>}<th scope="col">{text.say('kind')}</th><th scope="col" className="end">{text.say('days')} {data.year}</th>{several && <th scope="col" className="end">{text.say('days_allowed')}</th>}<th scope="col" className="end">{text.say('days_open')}</th></tr></thead>
+      <tbody>{data.rows.map(x => <tr key={`${x.group} ${x.kind}`}>{several && <td dir="auto">{x.label}</td>}<td>{text.language === 'ar' ? x.kind_ar : x.kind}</td><td className="end">{text.amount(String(x.value))}{!several && x.allowed != null && ` / ${text.amount(String(x.allowed))}`}</td>{several && <td className="end">{x.allowed == null ? '' : text.amount(String(x.allowed))}</td>}<td className="end"><strong>{x.left == null ? '' : text.amount(String(x.left))}</strong></td></tr>)}</tbody></table>
   )
   if (r.measure === 'days') return (
     <table><thead><tr><th scope="col">{text.label(e)}</th><th scope="col">{text.say('state')}</th><th scope="col" className="end">{text.say('days')}</th></tr></thead>
