@@ -590,6 +590,7 @@ class _Jdb:
     STOP = re.compile(r"(?P<why>Breakpoint hit|Step completed|Exception occurred)[^\n]*?"
                       r"\"thread=(?P<thread>[^\"]*)\", (?P<method>\S+?)\(\)?, line=(?P<line>[\d,.]+)")
     FRAME = re.compile(r"^\s*\[(\d+)\] (\S+) \(([^:()]*)(?::([\d,.]+))?\)", re.M)
+    DEFERRED = re.compile(r"^(?:> )*((?:Set|Unable to set) deferred breakpoint[^\n]*)\n", re.M)
     VERBS = {"continue": "cont", "step": "step", "next": "next", "out": "step up"}
 
     def __init__(self, job: Job, p: subprocess.Popen[bytes]) -> None:
@@ -683,10 +684,10 @@ class _Jdb:
         with self.new:
             m = self.STOP.search(self.text)
             if not m:
-                if re.search(r"(?:Set deferred|Unable to set deferred) breakpoint", self.text):
-                    if "Unable" in self.text:
-                        self.job.say("[" + self.text.strip().splitlines()[0] + "]\n")
-                    self.text = ""
+                for answer in self.DEFERRED.findall(self.text):
+                    if answer.startswith("Unable"):
+                        self.job.say(f"[{answer}]\n")
+                self.text = self.DEFERRED.sub("", self.text)  # only these lines: the first part of a stop can follow them
                 self.new.wait(0.3)
         if not m:
             try:

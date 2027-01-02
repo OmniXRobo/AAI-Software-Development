@@ -154,3 +154,36 @@ def test_stub_write_handlers_are_found_and_make_a_claim_fail(tmp_path):
     assert [(s["function"], s["method"]) for s in stubs] == [("create_trip", "POST")]
     findings, rows = check_claims(tmp_path, [{"id": "5", "status": "done", "files": ["app/trips.py"]}])
     assert not rows[0]["ok"] and any("stub" in f["message"] for f in findings)
+
+
+def test_sign_in_waits_for_a_slow_computer_like_every_other_request():
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    import httpx
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            time.sleep(0.6)
+            body = b'{"access_token": "t"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        for form in (False, True):
+            with httpx.Client(timeout=0.2, trust_env=False) as c:  # the client's own limit must not decide (httpx: 5 s)
+                ok, _, headers = evidence._login(c, f"http://127.0.0.1:{srv.server_port}", {"login": {"form": form}},
+                                                 {"username": "a", "password": "b"})
+            assert ok and headers == {"Authorization": "Bearer t"}
+    finally:
+        srv.shutdown()
+        srv.server_close()

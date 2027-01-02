@@ -532,9 +532,9 @@ def _login(client: Any, base: str, cfg: dict[str, Any], user: dict[str, Any], pa
     data = {uf: user.get("username"), pf: user.get("password") if password is None else password}
     before = set(client.cookies.keys())
     if lg.get("form"):
-        r = client.post(base + path, data=data, follow_redirects=False)
+        r = client.post(base + path, data=data, follow_redirects=False, timeout=20)
     else:
-        r = client.post(base + path, json=data, follow_redirects=False)
+        r = client.post(base + path, json=data, follow_redirects=False, timeout=20)
     token = None
     try:
         body = r.json()

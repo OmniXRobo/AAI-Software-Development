@@ -80,6 +80,25 @@ gave the same process id to another program. The rebuilt installer works like th
 `aai stop` / `STOP_AAI.cmd` now makes the same check before ending anything, and it removes the file afterwards.
 The patch and installer above were rebuilt with this fix. They have new checksums.
 
+## Rebuilt 12 December 2026, after the second Windows install
+
+The installer then stopped at step 7 with "Expected exactly one AAI application wheel". The cause: the installer
+copies its `wheels` folder over the existing install folder and never removed files, so the
+`aai_software_factory` wheel from an earlier install stayed next to the new one, and step 7 counted two.
+
+* Step 6 now mirrors `wheels\` from the package, which removes wheels left by earlier versions. `wheels\` only
+  holds installer files; projects, approvals, TFS settings and databases live in `home\` and are not touched.
+* Step 7 picks the wheel whose version matches `MANIFEST.json`, removes any older application wheel, and if none
+  fits, names the wheels it found.
+
+Checked here: the step 7 logic ran in PowerShell 7.4.6 against four folders (old + new wheel, one wheel, none,
+only old wheels) with the expected result each time; `install.ps1` parses with no errors; the full suite gave
+325 passed, 7 skipped; the rebuilt package has 1489 files that all match `MANIFEST.json`, holds one application
+wheel (1.0.26), and resolves 66 packages offline. The upgrade patch is unchanged.
+Not tested: running the installer on Windows (robocopy `/MIR` is a Windows command and could not run here).
+
+The fix was part of this rebuilt V1.0.26 installer, but it reached the main code only after release 2.10.0.
+
 ## Patch 002 (21 December 2026): missing build tools no longer send the recovery agent in circles
 
 **What happened on the intranet PC.** The PC had Java 1.8 on PATH, no `javac` and no Maven. The coding agent's
