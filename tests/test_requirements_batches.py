@@ -210,3 +210,95 @@ def test_values_of_a_list_do_not_become_functions():
 
 def test_an_operation_of_the_request_is_asked_for():
     assert rb._open(["Return for correction", "Approve"], "Approve the trip") == ["Return for correction"]
+
+
+QWEN_MODULES = """# Requirements
+
+## 3. Modules and Screens
+
+### Module 1: Leave Request Management
+- **Screen ID: leave-request-create**
+  - Description: Form for a driver to submit a new leave request.
+  - Fields: Leave Type, Start Date, End Date, Reason.
+  - Actions: Submit, Cancel.
+
+- **Screen ID: leave-request-list**
+  - Actions: View Details.
+
+### Module 2: HR Reporting
+#### Screen ID: hr-report-leave
+- Fields: Driver Name, Used Days.
+
+## 4. Business Rules
+- **BR-01**: A driver can request Annual, Sick, or Emergency leave.
+"""
+
+
+def test_modules_with_their_own_heading_are_the_epics_not_the_labels_below_a_screen():
+    got = rb.epics(QWEN_MODULES)
+    assert [e["title"] for e in got] == ["Leave Request Management", "HR Reporting"]
+    assert got[0]["cover"] == ["leave-request-create; Description: Form for a driver to submit a new leave request; Actions: Submit, Cancel", "leave-request-list; Actions: View Details"]
+    assert got[1]["cover"] == ["hr-report-leave"]
+    flat = "## Modules\n" + "\n".join(f"- {x}" for x in ("Trips", "Description: all of it", "Drivers", "Vehicles", "Actions: Save", "Reports"))
+    assert [e["title"] for e in rb.epics(flat)] == ["Trips", "Drivers", "Vehicles", "Reports"]
+
+
+def test_the_design_gets_rules_and_tables_from_chapters_for_the_whole_application(tmp_path):
+    from aai.harness import blueprint_batches
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/REQUIREMENTS.md").write_text(QWEN_MODULES + "- UNKNOWN: Is there e-mail?\n\n## 5. Data Model (Draft)\n- **Entity: Driver**\n  - Fields: ID, Name.\n\n## 6. Integrations\n- None at all.\n")
+    got = blueprint_batches.sources(tmp_path, "An application for leave.")
+    assert [a["rules"] for a in got] == [["BR-01: A driver can request Annual, Sick, or Emergency leave"]] * 2
+    assert [a["data"] for a in got] == [["Entity: Driver; Fields: ID, Name"]] * 2
+
+
+def test_a_long_request_without_epics_is_divided_first(factory, fake_server, env):  # noqa: F811
+    """The Dubai request with Qwen3.6-35B: chapters and no list of epics. One answer could not hold the document, and it ended in the third chapter."""
+    _, _, pid = env
+    request = "Create a trip system.\n\n# Technology\nA web application.\n\n" + "\n\n".join(
+        f"# {name}\n" + f"People work with {name.lower()} every day and need all of it. " * 30 for name in ("Trip planning", "Station tower", "Trip recording", "Fuel purchases"))
+    assert len(request) >= rb.LONG and not rb.epics(request)
+    writer, asked = Writer(), []
+    areas = [{"title": t, "operations": [f"create a {t}", f"close a {t}"]} for t in ("Trip planning", "Station tower", "Trip recording", "Fuel purchases")]
+
+    def reply(body):
+        text = "\n".join(m["content"] for m in body["messages"] if m["role"] == "user")
+        if text.startswith(rb.PLAN):
+            asked.append(text)
+            return json.dumps({"epics": [*areas[:3], {"title": "Reports", "operations": ["print a list"]}] if len(asked) == 1 else [*areas, {"title": "Database and Backend", "operations": ["make tables"]}]})
+        return writer(body)
+    fake_server.replies = reply
+    p = factory.pipelines.start(project_id=pid, request=request, created_by="admin")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "succeeded", st
+    assert len(asked) == 2 and "Fuel purchases" in asked[1].split("Validation error")[1] and "Technology" not in asked[1].split("Validation error")[1]
+    document = (factory.orchestrator.workspace(pid) / "docs/aai/REQUIREMENTS.md").read_text(encoding="utf-8")
+    assert [e["title"] for e in rb.epics(document)] == [a["title"] for a in areas]
+
+
+def test_an_answer_that_was_cut_off_keeps_its_complete_parts():
+    """With Qwen3.6-35B seven minutes of writing were thrown away each time, because the last list did not end."""
+    whole = json.dumps({"purpose": "Drivers sign in before each trip, and the officer sees it.", "functions": ["Sign in", "Sign out"], "rules": ["Only the own trip", "One duty at a time"]})
+    got = rb._parse_section(rb._whole_parts(whole[:-12]))
+    assert got["functions"] == ["Sign in", "Sign out"] and not got["rules"]
+    stories = json.dumps({"stories": [{"title": "One", "acceptance_criteria": ["a", "b"]}, {"title": "Two", "acceptance_criteria": ["c", "d"]}]})
+    assert json.loads(rb._whole_parts(stories[:-25]))["stories"] == [{"title": "One", "acceptance_criteria": ["a", "b"]}]
+
+
+def test_operations_of_one_family_become_one_story():
+    search = [f"Search trips by {x}." for x in ("reference", "call sign", "city", "driver")]
+    got = rb._families(["Create a trip", *search, "Detect duplicate trips", "Detect driver conflicts", "Detect vehicle conflicts", "View the map", "View the list"])
+    assert got == ["Create a trip", "Search trips by reference; call sign; city; driver", "Detect duplicate trips", "Detect driver conflicts", "Detect vehicle conflicts", "View the map", "View the list"]
+    assert len(rb._families([f"Enter value number{i} of the leg" for i in range(12)])) == 2
+
+
+def test_stories_of_one_family_are_joined_and_the_same_one_is_kept_once():
+    def story(n, title, role="Planner", criteria=("It works", "It is refused", "It is saved")):
+        return {"id": f"US-{n:03d}", "epic": "Trips", "feature": "F", "title": title, "as_a": role, "i_want": title, "so_that": "x", "priority": 2, "acceptance_criteria": list(criteria)}
+    got = rb._joined([story(1, "Search trips by driver"), story(2, "Search trips by city", "Officer"), story(3, "Search trips by date"),
+                      story(4, "View vehicle dashboard"), story(5, "Display vehicle dashboard details"), story(6, "Update driver profiles"), story(7, "Delete driver profiles"),
+                      story(8, "Return the recording for correction"), story(9, "Return the recording for correction without rejection"),
+                      story(10, "Define the refresh interval", criteria=("OPEN QUESTION: how often?", "System does not invent rules"))])
+    assert [s["id"] for s in got] == ["US-001", "US-004", "US-006", "US-007", "US-008", "US-009"]
+    assert got[0]["title"] == "Search trips by driver; city; date" and got[0]["as_a"] == "Planner, Officer"

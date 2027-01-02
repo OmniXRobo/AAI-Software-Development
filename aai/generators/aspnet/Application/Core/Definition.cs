@@ -63,6 +63,10 @@ public record Replacing(List<string> States, List<string> Roles);
 /// <summary>How long a resource, such as a driver, may work in any period of so many minutes, or in any row of so many days.</summary>
 public record Hours(string Key, string Resource, string PeriodOf, string From, string To, string RealFrom, string RealTo, string Less, int Minutes, int Days, string Setting,
     List<string> FreeStates, List<string> Steps, string Message, string MessageAr);
+/// <summary>Whole days that a person asks for, such as leave: never the same day twice, and not more days in a year than a setting says.</summary>
+public record PersonDays(string From, string To, List<string> FreeStates, bool Apart, string Kind, List<DayLimit> Limits);
+/// <summary>The setting holds the days of a year. <paramref name="Value"/>: only days of this kind count; empty: all.</summary>
+public record DayLimit(string Setting, string Value);
 /// <summary>A change here makes a step of the record above.</summary>
 public record Move(string On, string Link, string Action, List<Condition> When, List<Condition> Every, List<string> UnlessStates, Dictionary<string, string> Set, bool SetFilled = false, List<Condition>? Among = null);
 public record Setting(string Label, string LabelAr, string Help, string HelpAr, int Default, int Minimum, int Maximum, bool SecondPerson);
@@ -76,7 +80,7 @@ public record Entity(string Label, string LabelAr, string Plural, string PluralA
     Reversal? Reversal, Dictionary<string, string> Sources, bool Rules, Screen Screen, List<Total> Totals, List<Child> Children, Flow? Workflow, List<Booking>? Bookings = null,
     Dictionary<string, List<string>>? Limits = null, NumberBy? NumberBy = null, Dictionary<string, StepOptions>? Steps = null, List<Check>? Checks = null, List<Move>? Moves = null,
     List<string>? OwnChanges = null, Dictionary<string, List<Condition>>? Creates = null, List<string>? TitleAr = null, List<string>? AttachmentRoles = null,
-    Copying? Copies = null, List<Fit>? Available = null, List<Hours>? Hours = null, Replacing? ReplacedIn = null, Dictionary<string, List<List<Way>>>? Reach = null);
+    Copying? Copies = null, List<Fit>? Available = null, List<Hours>? Hours = null, Replacing? ReplacedIn = null, Dictionary<string, List<List<Way>>>? Reach = null, PersonDays? PersonDays = null);
 /// <summary>A step from a record to another one: up over a reference, or down into lines, whose field <paramref name="Link"/> leads back.</summary>
 public record Way(string Name, string Link);
 /// <summary>What must be true of a resource, such as a driver, at the first and at the last minute of a period. Otherwise the message says why it is not available.</summary>

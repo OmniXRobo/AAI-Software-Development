@@ -109,6 +109,8 @@ def problems(bp: Any) -> list[str]:
         for kind, places in x.get("limits", {}).items():
             out += _limit_problems(n, kind, places, entities, bp.get("data_limits", {}))
         out += _work_problems(n, x, entities, flows, bp.get("settings", {}))
+        if "person_days" in x:
+            out += _person_days_problems(n, x["person_days"], entities, flows, bp.get("settings", {}))
     for n, fields in bp.get("fields", {}).items():
         if n in entities:
             known_fields(f"fields.{n}", n, fields)
@@ -152,6 +154,10 @@ def problems(bp: Any) -> list[str]:
         known_fields(where, r["entity"], [*r.get("columns", []), *([r["sort"]] if r.get("sort") else [])])
         if r.get("chart") == "list" and (not r.get("columns") or r.get("dashboard")):
             out.append(f"{where}: a list needs columns and is not on the dashboard.")
+        if r["measure"] == "person_days":
+            if not bp["entities"].get(r["entity"], {}).get("person_days") or r.get("group_by") or r.get("field") or r.get("period") or r.get("chart") != "table":
+                out.append(f"{where}: the days of each person need a table with person_days, chart table, and neither group_by, field nor period.")
+            continue
         if r["measure"] == "days":
             if r["entity"] not in {w.get("entity") for w in bp.get("workflows", {}).values()} or r.get("group_by") or r.get("field") or r.get("period") or r.get("dashboard") or r.get("chart") != "table":
                 out.append(f"{where}: days in each state need a table with a workflow, chart table, and neither group_by, field, period nor dashboard.")
@@ -585,6 +591,24 @@ def _above(entities: dict, n: str, check: dict) -> tuple[str, str]:
     """The record above, whose change can break a check: the reference to it and its table. It is named, or it is the first part of a path."""
     link = check.get("above") or next((p.split(".")[0] for p in (check.get("from", ""), *check["match"].values()) if "." in p), "")
     return link, entities[n]["fields"].get(link, {}).get("to", "") if link else ""
+
+
+def _person_days_problems(n: str, d: dict, entities: dict, flows: dict, settings: dict) -> list[str]:
+    """Whole days that one person asks for, such as leave: never twice the same day, and not more days in a year than a setting says."""
+    at, own = f"entities.{n}.person_days", entities[n]["fields"]
+    out = [f"{at}: {d[k]!r} must be a required date of {n}." for k in ("from", "to") if own.get(d[k], {}).get("type") != "date" or not own[d[k]].get("required")]
+    out += [f"{at}: {s!r} is not a state of the workflow of {n}." for s in d.get("free_states", []) if s not in flows.get(n, {}).get("states", {})]
+    kinds = own.get(d.get("kind", ""), {}).get("values", [])
+    if "kind" in d and not kinds:
+        out.append(f"{at}: {d['kind']!r} must be a field of {n} with fixed values.")
+    for limit in d.get("limits", []):
+        if limit["setting"] not in settings:
+            out.append(f"{at}: {limit['setting']!r} is not one of the settings.")
+        if "value" in limit and limit["value"] not in kinds:
+            out.append(f"{at}: {limit['value']!r} is not a value of {d.get('kind') or 'a kind'}.")
+    if not d.get("apart") and not d.get("limits"):
+        out.append(f"{at}: say that the days lie apart, or give a limit.")
+    return out
 
 
 def _booking_problems(n: str, b: dict, entities: dict, flows: dict) -> list[str]:

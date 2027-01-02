@@ -26,7 +26,7 @@ BOOKED = re.compile(r"overlap|availab|double|at the same time|same time|twice|\b
 INSIDE = re.compile(r"\b(inside|within|lie in)\b", re.I)
 APART = re.compile(r"follow (each other|one another)|one after (the other|another)|\boverlap", re.I)
 BLOCK = re.compile(r"\bblock|refus|eligib|only .*valid|cannot|must not|not permitted|\bcheck\b", re.I)
-REPORTERS = re.compile(r"manager|report|admin|supervisor|director", re.I)
+REPORTERS = re.compile(r"manager|report|admin|supervisor|director|(?<![a-z])hr(?![a-z])|human.?resources", re.I)
 ADMIN = re.compile(r"admin", re.I)
 KEEPER = re.compile(r"manager|human.?resources|\bhr\b", re.I)  # who keeps the papers of people and things when no other role is named
 MAX_REPORTS, MAX_ALERTS = 80, 45
@@ -257,6 +257,8 @@ def times_in_order(d: Design) -> None:
     for n in d.tables:
         for a, b in periods(d.spec(n)):
             kind = d.spec(n)[a]["type"]
+            if any({a, b} == {w.get("field"), w.get("other")} for r in d.bp["business_rules"].values() if r["entity"] == n and isinstance(w := r["logic"].get("when"), dict)):
+                continue  # the documents say it themselves
             rule = {"name": f"{d.label(n, b)} after {d.label(n, a)}", "entity": n, "logic": {
                 "inputs": {a: {"type": kind, "required": False}, b: {"type": kind, "required": False}}, "when": {"field": b, "op": "<" if kind == "date" else "<=", "other": a},
                 "then": {"decision": "deny", "message": f"{d.label(n, b)} must be after {d.label(n, a)}."}}}
@@ -295,6 +297,83 @@ def bookings(d: Design) -> None:
         d.option(f"{d.label(r)}: never used twice at the same time ({d.label(h['table'])})", h["table"], "bookings", [{
             "resource": h["field"], "from": h["from"], "to": h["to"], "gap_setting": gap, **({"period_of": h["link"]} if h["link"] else {}),
             **({"free_states": free} if (free := [s for s in flow["states"] if FREE.search(s)]) else {}), **({"draft_states": [flow["initial"]]} if flow["initial"] else {})}])
+
+
+TWICE = re.compile(r"overlap|same (days?|dates?|period|time)|already (has|have|booked)", re.I)
+A_YEAR = re.compile(r"\b(\d{1,3})\s+(?:[\w-]+\s+){0,3}?days?\b(?!\s+(?:before|after|ago|in advance))[^.;\n]{0,40}?\b(?:a|per|each|every|in a|in one)\s+(?:calendar\s+)?year\b", re.I)
+TEAM = re.compile(r"under (my|his|her|their|the) (supervision|responsibility)|\b(my|his|her|their|own) (team|department|drivers|people|staff|employees)\b|\b(assigned|supervised) (drivers?|employees?|people|staff|supervisor|requests)\b|\bsees assigned\b", re.I)
+COUNTED_BY_HAND = re.compile(r"(^|_)(balances?|entitlements?|quotas?|allowances?)$")
+
+
+def _without(d: Design, n: str, note: str) -> bool:
+    def gone(bp: dict[str, Any]) -> None:
+        del bp["data_model"]["entities"][n]
+        for part in ("entities", "fields", "screens"):
+            bp[part].pop(n, None)
+        for m in bp.get("modules", []):
+            m["entities"] = [x for x in m["entities"] if x != n]
+        bp["modules"] = [m for m in bp.get("modules", []) if m["entities"]]
+        bp["business_rules"] = {k: r for k, r in bp["business_rules"].items() if r["entity"] != n}
+    done = d.add(note, gone)
+    if done:
+        d.about = [(line, [x for x in names if x != n]) for line, names in d.about]
+    return done
+
+
+def days_of_people(d: Design) -> None:
+    """Whole days that people ask for themselves, such as leave. Found with a request for driver leave: a local model wrote "no two requests for the same days" and "30 days a year"
+    in its documents, and the design had neither; it even had a table in which somebody would keep the days that are left by hand."""
+    for n in list(d.tables):
+        if n not in d.tables:
+            continue  # it went with a table before
+        pair = next((p for p in periods(d.spec(n)) if all(d.spec(n)[f]["type"] == "date" and d.spec(n)[f].get("required") for f in p)), None)
+        makers = [r for r in d.tables[n].get("access", {}).get("create", []) if r != "*"]
+        if not pair or not makers or d.is_list(n) or d.above(n):
+            continue
+        flow, fields = d.flow(n), d.spec(n)
+        kind = next((f for f, s in fields.items() if s.get("values") and re.search(r"(^|_)(type|kind|category)$", f)), "")
+        about = [line for line, names in d.about if n in names]
+        apart = any(TWICE.search(line) for line in about)
+        limits: dict[str, int] = {}
+        for line in d.lines:
+            values = [v for v in fields.get(kind, {}).get("values", []) if re.search(rf"\b{re.escape(blueprint.words(v.lower()))}\b", line, re.I)]
+            if (m := A_YEAR.search(line)) and (len(values) == 1 or line in about and not values):
+                limits.setdefault(values[0] if values else "", int(m[1]))
+        if not apart and not limits:
+            continue
+        for f, s in list(fields.items()):  # the driver who asks is the person who is signed in, and no record to choose
+            if s.get("to") in makers and len(makers) == 1:
+                def signed_in(bp: dict[str, Any], f: str = f, n: str = n) -> None:
+                    del bp["data_model"]["entities"][n]["fields"][f]
+                    bp["fields"].get(n, {}).pop(f, None)
+                    x = bp["entities"].get(n, {})
+                    if f in x.get("title", []):
+                        x["title"] = [t for t in x["title"] if t != f] or [kind or pair[0]]  # noqa: B023
+                d.add(f"{d.label(n)}: belongs to the person who enters it; {d.label(n, f)} is not chosen", signed_in)
+        made = []
+        for value, most in limits.items():
+            word = d.bp["fields"].get(n, {}).get(kind, {}).get("values", {}).get(value, {}) if value else {}
+            english, arabic = word.get("label") or blueprint.words(value or n), word.get("label_ar") or d.label(n, ar=True)
+            made.append({"setting": d.setting(f"{(value or n).lower()}_days_a_year"[:30], f"{d.label(n)}, {english}: days a year", f"{d.label(n, ar=True)}، {arabic}: أيام في السنة", most, 0, 366), **({"value": value} if value else {})})
+        free = [s for s in flow["states"] if FREE.search(s)]
+        if not d.option(f"{d.label(n)}: " + " and ".join([*(["nobody has two for the same day"] if apart else []), *([f"not more days in a year than the settings say ({', '.join(f'{k or chr(97) + chr(108) * 2}: {v}' for k, v in limits.items())})"] if limits else [])])
+                        + "; days that wait for a decision count, and so do weekends", n, "person_days", {"from": pair[0], "to": pair[1], **({"apart": True} if apart else {}), **({"free_states": free} if free else {}),
+                                                                                                             **({"kind": kind} if kind else {}), **({"limits": made} if made else {})}):
+            continue
+        for t in [t for t in d.tables if made and COUNTED_BY_HAND.search(t) and not d.flow(t)["states"] and not any(d.refs(x, t) for x in d.tables)]:
+            chosen = [s["to"] for s in d.spec(t).values() if s.get("to") in makers]
+            if _without(d, t, f"{d.label(t)}: no table to keep by hand, because the application counts the days itself"):
+                for c in chosen:
+                    if c in d.tables and not any(d.refs(x, c) for x in d.tables) and len([f for f in d.spec(c) if not re.match(r"name|is_active|code", f)]) == 0:
+                        _without(d, c, f"{d.label(c)}: these are the people who sign in, and no second list of them")
+        deciders = {r for t in flow["transitions"].values() for r in t.get("roles", [])}
+        others = [r for r in d.tables[n]["access"].get("read", []) if r not in makers]
+        if others and (own := [r for r in makers if r not in deciders]):
+            d.option(f"{d.label(n)}: {', '.join(own)} sees only the own ones", n, "scopes", dict.fromkeys(own, "own"))
+        names = {r["key"]: r["label"] for r in d.bp["roles"]}
+        team = [r for r in others if r in deciders and any(re.search(rf"\b{re.escape(names[r])}s?\b", line, re.I) and TEAM.search(line) for line in d.lines)]
+        if team:  # who belongs to whom is the department of the accounts
+            d.option(f"{d.label(n)}: {', '.join(names[r] for r in team)} sees and decides only requests of people in the same department. An administrator puts the accounts into departments", n, "scopes", dict.fromkeys(team, "department"))
 
 
 def _good(d: Design, r: str) -> tuple[str, list[Any]] | None:
@@ -633,6 +712,11 @@ def reports(d: Design) -> None:
         if not columns:
             continue
         add(f"list_{n}", f"{d.label(n)} register", f"سجل {d.plural(n, True)}", n, chart="list", columns=columns, sort=columns[0], **({"period": timed[n][0]} if n in timed else {}))
+    for n, x in d.bp["entities"].items():
+        if x.get("person_days"):
+            add(f"days_{n}", f"{d.label(n)}: days of each person", f"{d.label(n, ar=True)}: أيام كل شخص", n, measure="person_days", chart="table", roles=d.tables[n].get("access", {}).get("read", []))
+            if own := [r for r, s in x.get("scopes", {}).items() if s == "own"]:
+                add(f"my_days_{n}", f"{d.label(n)}: my days", f"{d.label(n, ar=True)}: أيامي", n, measure="person_days", chart="table", dashboard=True, roles=own)
     for h in holders(d):
         add(f"use_{h['resource']}", f"Use of {d.plural(h['resource'])}", f"استخدام {d.plural(h['resource'], True)}", h["table"], group_by=h["field"], chart="table", every=[],
             period=f"{h['link']}.{h['from']}" if h["link"] else h["from"])
@@ -784,7 +868,7 @@ def stated_use(d: Design) -> None:
 
 
 STATED = (names_and_forms, times_in_order, stated_use, steps, messages, alerts, reports, files_and_copies, assistant, manual, administration)
-PATTERNS = (papers, names_and_forms, times_in_order, lines_in_time, decisions, bookings, fitness, keepers, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
+PATTERNS = (papers, names_and_forms, times_in_order, lines_in_time, decisions, bookings, days_of_people, fitness, keepers, data_limits, steps, own_numbers, messages, alerts, reports, files_and_copies, assistant, manual, administration)
 
 
 def complete(bp: dict[str, Any], text: str, lists: set[str] | None = None, stated: bool = False) -> tuple[dict[str, Any], list[str], list[str]]:

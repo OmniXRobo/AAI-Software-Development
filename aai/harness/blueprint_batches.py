@@ -27,6 +27,7 @@ INCOMPLETE = "Design incomplete"
 ATTEMPTS = 3
 TABLES, FIELDS, ROLES, ACCESS = "Name the tables of ONE epic", "Write the fields of ONE table", "Write the roles of the application", "Say who may work with these tables"
 STATES, STEPS, RULES, MERGE = "Find the records that go through states", "Write the steps of ONE workflow", "Write the checks of ONE table", "Find tables that stand twice in this list"
+NAMES = "Translate these names into Arabic"
 # What every generated application has already.
 BUILT_IN = re.compile(r"^(app_|sys_)?(users?|user_accounts?|accounts?|roles?|permissions?|user_roles?|role_permissions?|user_\w+|role_\w+|sessions?|passwords?|logins?|login_\w+|sign_in_\w+|audits?|audit_\w+|\w+_audit|"
                       r"\w*notifications?|alerts?|alert_\w+|\w+_alerts?|dashboards?|\w+_dashboards?|reports?|report_\w+|\w+_reports?|settings?|system_\w+|configurations?|\w+_settings?|defects?|defect_\w+|secrets?|secret_\w+|(password|security|system)_polic(y|ies)|(\w+_)?polic(y|ies)_values?|\w*(parameters?|reference_formats?|alert_days?)|error_logs?|\w+_logs?|"
@@ -43,8 +44,12 @@ AWAY = re.compile(r"(\w+_)?(leaves?|absences?|holidays?|vacations?|unavailab\w+|
 PAPER = re.compile(r"licen[cs]e|permit|certificate|passport|visa|insurance|contract")  # its dates are its own, not those of its holder
 CHOICES = re.compile(r"(\w+_)?(type|reason|purpose|kind|class|nationality|unit|currency|priority|severity|colou?r)$")  # a table with such a name is a list to choose from
 PLAIN = re.compile(r"(name|title|label|code|description|notes?|remarks?|is_active|active|sort_order|sequence)(_\w+)?$")  # the fields of a list to choose from
+# What one record cannot say of itself. A small model writes it as "refuse when the type is Annual", which would refuse every annual leave.
+BEYOND = re.compile(r"\bbalance|remaining|days (that are )?left|entitle|quota|overlap|same (day|date|time|period)|already (has|have|exist|been|book|taken)|\b(another|other) (\w+ )?(request|booking|record)|(their|his|her|your|my) own", re.I)
 ENTERS = re.compile(r"(maintain|create|register|record|add|enter|define|manage|assign)", re.I)
 Source = dict[str, Any]
+# One chapter for the whole application, as a model writes it in a small document: "## 4. Business Rules", "## 5. Data Model (Draft)".
+CHAPTERS = {"rules": re.compile(r"^(business |validation )?(rules|assumptions)\b|^open questions|قواعد", re.I), "data": re.compile(r"^(data|domain|entity)[ -]?(model|structure|dictionary|entities)|^entities\b|نموذج البيانات", re.I)}
 
 
 def fits(ws: Any, request: str) -> bool:
@@ -71,16 +76,18 @@ def sources(ws: Any, request: str) -> list[Source]:
     if not plan:
         titles = list(dict.fromkeys(rb._clean(str(s.get("epic") or "")) for s in stories))
         plan = [{"title": t, "cover": []} for t in titles if t] if len(titles) >= rb.MIN_EPICS else []
-    parts, out = rb._sections(document), []
+    parts, out, used = rb._sections(document), [], set()
     for e in plan:
         name = e["title"].lower()
         about: Source = {"title": e["title"], "functions": list(e["cover"]), "data": [], "rules": [], "statuses": []}
         inside = 0
-        for level, head, items in parts:
+        for at, (level, head, items) in enumerate(parts):
             if inside and level <= inside:
                 inside = 0
-            if not inside and rb._clean(head).lower() == name:
+            if not inside and rb._clean(rb._MODULE_HEAD.sub("", head)).lower() == name:
                 inside = level
+            if inside:
+                used.add(at)
             for key in ("functions", "data", "rules", "statuses"):
                 if inside and head == rb.PARTS[key]:
                     about[key] += [i for i in items if i not in about[key]]
@@ -90,7 +97,34 @@ def sources(ws: Any, request: str) -> list[Source]:
                 about["data"] += [x for x in s.get("data_requirements") or [] if isinstance(x, str) and x not in about["data"]]
                 about["rules"] += [x for x in s.get("business_rules") or [] if isinstance(x, str) and x not in about["rules"]]
         out.append(about)
+    _chapters([x for n, x in enumerate(parts) if n not in used], out)
     return out
+
+
+def _chapters(parts: list[tuple[int, str, list[str]]], plan: list[Source]) -> None:
+    """Rules and tables that the document describes once for the whole application go to the epics that they speak about; in a small application to all of them.
+    Found with Qwen3.6-35B: it wrote ten rules and four tables in chapters of their own, and the design was made from the stories only."""
+    words = [_stems(" ".join([a["title"], *a["functions"]])) for a in plan]
+    for key, chapter in CHAPTERS.items():
+        inside, said = 0, []
+        for level, head, items in parts:
+            if inside and level <= inside:
+                inside = 0
+            inside = inside or (level if chapter.search(head) else 0)
+            if inside:
+                title = "" if chapter.search(head) else head
+                for i in items:
+                    if re.match(r"(unknown|open question)\b", i, re.I):
+                        continue
+                    if said and re.match(r"(fields?|attributes?|columns?|logic|description|source)\s*:", i, re.I):
+                        said[-1] = f"{said[-1]}; {i}"  # "Entity: Driver" and "Fields: ..." belong together
+                    else:
+                        said.append(f"{title}: {i}" if title else i)
+        for i in said:
+            fit = [len(_stems(i) & w) for w in words]
+            for a, n in zip(plan, fit):
+                if i not in a[key] and (len(plan) <= 3 or n and n >= max(fit) - 1):
+                    a[key].append(i)
 
 
 def _brief(about: Source, limit: int) -> str:
@@ -458,6 +492,15 @@ def parse_rules(text: str, table: str, fields: dict[str, Any], moves: list[str])
         if f not in fields or op not in ops or (other and other not in fields):
             wrong.append(f"{f} {op} {other}: use only the fields {', '.join(fields)} and the operators {' '.join(sorted(ops))}")
             continue
+        if not other and BEYOND.search(str(i["message"])):
+            out[f"{table}-{len(out) + 1}"[:60]] = {"name": str(i["message"])[:300], "entity": table, "beyond": True}
+            continue
+        if (values := fields[f]["spec"].get("values")) and op in ("=", "!=") and not other:
+            meant = next((v for v in values if _name(v) == _name(i.get("value")) or _name(fields[f]["shown"].get("values", {}).get(v, {}).get("label")) == _name(i.get("value"))), None)
+            if meant is None:
+                wrong.append(f"{f} {op} {i.get('value')}: the values of {f} are {', '.join(values)}")
+                continue
+            i = {**i, "value": meant}
         kind = datamodel.KIND.get(fields[f]["spec"]["type"], "number")
         if kind == "text" and op in ("<", "<=", ">", ">=") or other and datamodel.KIND.get(fields[other]["spec"]["type"], "number") != kind:
             continue
@@ -544,6 +587,8 @@ def polish(design: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
             if x["spec"]["type"] in ("text", "longtext") and re.search(r"(^|_)(descriptions?|notes?|remarks?|comments?|instructions?|details)$", f):
                 x["spec"].pop("required", None)  # words that explain are never needed to save
         dates = expert_design.periods({f: x["spec"] for f, x in new.items()})
+        if dates:  # "dates" as a text beside the first and the last day says them again
+            new = {f: x for f, x in new.items() if x["spec"]["type"] not in ("text", "longtext") or not re.match(r"(\w+_)?(dates?|period|duration)$", f)}
         for f in {f for pair in dates for f in pair} if len(dates) > 1 and n not in design["flows"] else ():  # a leave or a duty, not both at once
             new[f]["spec"].pop("required", None)
         if tables[n]["kind"] == "record" and not any(x["spec"].get("unique") for x in new.values()):
@@ -651,7 +696,7 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
     design = {**design, "tables": tables, "fields": fields_of}
     roles, notes = design["roles"], []
     every = [r["key"] for r in roles]
-    bp: dict[str, Any] = {"format": 1, "project": {"name": project["name"]}, "roles": [dict(r) for r in roles], "data_model": {"entities": {}}, "entities": {}, "fields": {}, "workflows": {}, "business_rules": {}, "terminology": [],
+    bp: dict[str, Any] = {"format": 1, "project": {"name": project["name"], **({"name_ar": ar} if (ar := design.get("arabic", {}).get(project["name"])) else {})}, "roles": [dict(r) for r in roles], "data_model": {"entities": {}}, "entities": {}, "fields": {}, "workflows": {}, "business_rules": {}, "terminology": [],
                           "localization": {"languages": ["en", "ar"], "currency": "AED", "timezone": "Asia/Dubai"}}
     for n, fields in design["fields"].items():
         links = [x["spec"] for x in fields.values() if x["spec"]["type"] == "reference" and x["spec"]["to"] in design["fields"]]
@@ -686,9 +731,11 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
     modules: dict[str, Any] = {}
     for n in bp["data_model"]["entities"]:
         title = tables[n]["epic"]
-        modules.setdefault(title, {"key": _name(title), "label": title, "entities": []})["entities"].append(n)
+        modules.setdefault(title, {"key": _name(title), "label": title, **({"label_ar": ar} if (ar := design.get("arabic", {}).get(title)) else {}), "entities": []})["entities"].append(n)
     bp["modules"] = list(modules.values())
     for key, rule in ((k, r) for rules in design["rules"].values() for k, r in rules.items()):
+        if rule.get("beyond"):
+            continue
         bp["business_rules"][key] = rule
         if wrong := blueprint.problems(bp):
             del bp["business_rules"][key]
@@ -701,6 +748,8 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
         missing = [{"id": f"AS-MISSING-{i}", "text": f"The local model could not design {tables[n]['label']} ({tables[n]['stores']}): " + ("its fields are missing, so the application has no such table."
                     if n not in design["fields"] else "its steps are missing, so its records have no states.") + " Add it on the Blueprint page.", "origin": "ai", "status": "proposed", "impact": "high"}
                    for i, n in enumerate(design.get("left_out", []), 1)]
+        beyond = [r for rules in design["rules"].values() for r in rules.values() if r.get("beyond") and not {"person_days", "bookings", "checks"} & set(done["entities"].get(r["entity"], {}))]
+        missing += [{"id": f"AS-RULE-{i}", "text": f"Not in the design yet: {r['name']} It needs a look at other records of {r['entity']}.", "origin": "ai", "status": "proposed", "impact": "high"} for i, r in enumerate(beyond, 1)]
         missing += [{"id": f"AS-GUESS-{i}", "text": x, "origin": "ai", "status": "proposed", "impact": "high"} for i, x in enumerate(design.get("guesses", []), 1)]
         assumed = missing + [{"id": f"AS-DESIGN-{i}", "text": x[:4000], "origin": "ai", "status": "proposed", "impact": "medium"} for i, x in enumerate(shown, 1)]
         return {**done, "assumptions": [*done.get("assumptions", []), *assumed]}, notes
@@ -714,6 +763,9 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
     work = state["blueprint_work"]
     if resume:
         hooks.emit("resumed", {"step": state["step"]})
+        for n, order in work.get("order", {}).items():  # a saved state has its names in the order of the alphabet, and a form must not ask for the end before the start
+            if n in work["fields"]:
+                work["fields"][n] = dict(sorted(work["fields"][n].items(), key=lambda x: order.index(x[0]) if x[0] in order else len(order)))
     ws, knowledge = ctx.policy.workspace, ctx.services.get("knowledge")
     request = rb._request(str(task.get("instructions", "")))
     window = int((runner.gateway.model_for(agent.model_purpose) or {}).get("context_window", 8192))
@@ -957,6 +1009,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                     passed.discard(n)
                     continue
             fields[n] = got | {_name(x): in_its_words(x) for x in without_field(listed_there, got, tables, fields)}
+            work.setdefault("order", {})[n] = list(fields[n])
             saved(table=n, fields=len(fields[n]))
 
         # 5. Who may do what, a few tables at a time.
@@ -987,7 +1040,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             moves = list(work["flows"].get(n, {}).get("flow", {}).get("transitions", {}))
             got = ask(RULES, n, RULES + ". Return {\"checks\": [{\"field\": \"copies\", \"op\": \">\", \"other_field\": \"\", \"value\": 5, \"at_step\": \"\", \"message\": \"At most 5 copies.\"}]}. A check REFUSES the record when \"field op other_field\" or"
                       " \"field op value\" is true. op: = != < <= > >= is_empty. at_step: only when the check belongs to one step. Only checks that the text states and that compare fields of this one table; numbers only when the text"
-                      " gives them. Not: needed fields, the order of start and end, double bookings, validity of papers, permissions; AAI makes these itself. Often there is none: then return {\"checks\": []}."
+                      " gives them. Not: needed fields, the order of start and end, double bookings, anything that needs other records such as the days that are left, validity of papers, permissions; AAI makes these itself. Often there is none: then return {\"checks\": []}."
                       + f"\nTABLE\n{n}\nFIELDS\n{', '.join(f + ' ' + x['spec']['type'] for f, x in own.items())}\nSTEPS\n{', '.join(moves) or 'none'}\nTEXT\n{untrusted(told(n, room * 2 // 3))}",
                       lambda reply, n=n, own=own, moves=moves: parse_rules(reply, n, own, moves))
             work["rules"][n] = got or {}
@@ -1004,6 +1057,17 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             work["left_out"] = list(dict.fromkeys(lacking))  # a second time: the rest is not lost for it, and a person reads what is missing
         project = ctx.services.get("project") or {"name": knowledge.db.one("SELECT name FROM projects WHERE id=?", (ctx.project_id,))["name"]}
         work["said"] = [x for a in plan for x in a["functions"]]
+        names = [x for x in dict.fromkeys([project["name"], *(t["epic"] for t in tables.values())]) if x and not _arabic(x) and x not in work.get("arabic", {})]
+        if names and not set(tables) <= set(work.get("written", [])):  # a design that the documents give completely needs no model
+            def translated(reply: str) -> dict[str, str]:
+                by_word = {x.lower(): x for x in names}
+                out = {by_word[k]: a for i in _items(reply, "names") if (k := str(i.get("name") or "").strip().lower()) in by_word and (a := _arabic(i.get("name_ar")))}
+                if not out:
+                    raise ValueError("Give name_ar in Arabic for each name.")
+                return out
+            work["arabic"] = {**work.get("arabic", {}), **(ask(NAMES, "all", NAMES + ". They are the titles of an application and of its menus. Return {\"names\": [{\"name\": \"Book loans\", \"name_ar\": \"إعارة الكتب\"}]}."
+                                                                 " Each name once, written exactly as in the list.\nNAMES\n" + untrusted("\n".join(names)), translated) or {})}
+            saved(names=len(work["arabic"]))
         body, left = assemble(work, project, whole)
         if wrong := blueprint.problems(body):
             raise ValueError("The design does not fit together: " + "; ".join(wrong[:5]))

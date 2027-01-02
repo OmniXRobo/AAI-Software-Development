@@ -66,6 +66,8 @@ def answer(prompt: str) -> dict:
         return {"tables": [*TABLES[re.search(r"EPIC: (\w+)", prompt)[1]]]}  # a copy: a test may add to it
     if prompt.startswith(bb.MERGE):
         return {"same": []}
+    if prompt.startswith(bb.NAMES):
+        return {"names": [{"name": n, "name_ar": f"اسم {i}"} for i, n in enumerate(re.findall(r"^\s*(?!<)(\S.*)$", prompt.split("NAMES\n")[1], re.M), 1)]}
     if prompt.startswith(bb.ROLES):
         return {"roles": [{"key": "librarian", "label": "Librarian"}] + ([{"key": "library_clerk", "label": "Library Clerk"}] if last else [])}
     if prompt.startswith(bb.STATES):
@@ -241,6 +243,7 @@ def test_a_large_idea_becomes_an_application_with_a_design_in_pieces(factory, fa
     assert asked and "Propose the data model" not in plain.seen
     body = factory.models.in_effect(pid, "blueprint")[0]["body"]
     assert set(body["data_model"]["entities"]) == {"book", "member", "loan", "loan_fine"} and body["entities"]["loan"]["bookings"]
+    assert body["project"]["name_ar"].startswith("اسم") and all(m["label_ar"].startswith("اسم") for m in body["modules"])
     assert body["stack"]["database"] == "sqlserver" and {r["id"] for r in body["requirements"]}
     assert (factory.orchestrator.workspace(pid) / "docs/openapi.json").is_file()
 
@@ -418,3 +421,16 @@ def test_a_page_of_statistics_is_no_table():
     assert list(bb._uncounted("worker_group", {"code": number("text"), **page}, tables)) == ["code"]
     own = {f: number() for f in ("total_seats", "available_from", "free_text", "odometer")} | {"expired_vehicles": {"spec": {"type": "reference", "to": "vehicle"}, "shown": {}}}
     assert bb._uncounted("vehicle", own, tables) == own
+
+
+def test_a_check_that_needs_other_records_is_no_check_of_one_record():
+    """Found with a real Qwen model: "refuse when the type is Annual: days cannot exceed the balance" would refuse every annual leave."""
+    fields = {"kind": {"spec": {"type": "text", "values": ["ANNUAL", "SICK"]}, "shown": {"label": "Kind", "values": {"ANNUAL": {"label": "Annual"}, "SICK": {"label": "Sick"}}}},
+              "note": {"spec": {"type": "text", "length": 50}, "shown": {"label": "Note"}}}
+
+    def read(**check):
+        return list(bb.parse_rules(json.dumps({"checks": [{"field": "kind", "op": "=", "value": "Annual", **check}]}), "leave", fields, []).values())
+    assert read(message="Annual days cannot exceed the remaining balance.")[0]["beyond"]
+    assert read(message="Annual leave is closed.")[0]["logic"]["when"]["value"] == "ANNUAL"  # the value as it is stored
+    with pytest.raises(ValueError, match="ANNUAL, SICK"):
+        read(value="Paid", message="Paid leave is closed.")

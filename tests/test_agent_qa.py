@@ -31,7 +31,7 @@ class FakeGateway:
         self.calls += 1
         if self.fail and self.calls == 2:
             raise LLMError("Simulated local server timeout", retryable=False)
-        raw = req.messages[-1].content.split("<untrusted>\n")[1].split("\n</untrusted>")[0]
+        raw = req.messages[-1].content.split("STORY\n<untrusted>\n")[1].split("\n</untrusted>")[0]
         story = json.loads(raw)
         cases = [{"criterion": int(i), "scenario": "positive", "title": text, "type": "functional",
                   "preconditions": "Synthetic dataset", "steps": [{"action": "Perform " + text, "expected": text}],
@@ -187,3 +187,65 @@ class PatchTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
+
+
+def test_llama_cpp_gets_a_grammar_without_indentation():
+    from aai.llm.adapters import OpenAICompatibleAdapter
+    for owner, field in (("llamacpp", "grammar"), ("vllm", "response_format")):
+        seen = []
+
+        def handler(request, owner=owner, seen=seen):
+            if request.method == "GET":
+                return httpx.Response(200, json={"data": [{"id": "m", "owned_by": owner}]})
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+        adapter = OpenAICompatibleAdapter({"base_url": "http://127.0.0.1:8081"}, transport=httpx.MockTransport(handler))
+        adapter.chat({"model": "m"}, ChatRequest([ChatMessage("user", "test")], json_mode=True))
+        assert field in seen[0] and len({"grammar", "response_format"} & set(seen[0])) == 1
+
+
+def test_only_the_criteria_without_a_case_are_asked_again(tmp_path):
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/user_stories.json").write_text(json.dumps([dict(id="US-001", title="Create trip", epic="Trips", feature="Create", as_a="User", i_want="Trip",
+                                                                         so_that="Travel", acceptance_criteria=["Enter route", "Enter date"])]))
+    (tmp_path / "docs/aai/REQUIREMENTS.md").write_text("# Trips\nCreate a transport trip using valid inputs.")
+    asked = []
+
+    class Model(FakeGateway):
+        def chat(self, purpose, req, **kw):
+            asked.append(req.messages[-1].content)
+            n = len(asked)
+            case = {"criterion": n, "scenario": "positive", "title": f"Case {n}", "type": "functional", "preconditions": "Synthetic dataset",
+                    "steps": [{"action": "Save", "expected": "Saved"}], "test_data": {"sample": "1"}}
+            return ChatResponse(content=json.dumps({"cases": [case, 7] if n == 1 else [case]}), model_id="mock")
+    registry = ToolRegistry()
+    register(registry)
+    agent = AgentSpec("test_case_generation", "QA", "Test", {"save_artifact"})
+    done = AgentRunner(Model(), registry).run(agent, {"id": 7, "created_by": "pipeline:1", "title": "Test design", "instructions": "Read docs/aai/user_stories.json and docs/aai/REQUIREMENTS.md"},
+                                              ToolContext(Policy(tmp_path, agent.tools)), Hooks())
+    assert done.status == "succeeded", done.error
+    assert len(asked) == 2 and "ONLY for criterion 1 and 2 " in asked[0] and "ONLY for criterion 2 " in asked[1]
+
+
+def test_a_large_project_has_short_steps_and_the_chapter_of_the_epic(tmp_path):
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/user_stories.json").write_text(json.dumps([
+        dict(id=f"US-{n:03d}", title=f"Story {n}", epic="Trips" if n % 2 else "Cars", feature="Create", as_a="User", i_want="Trip", so_that="Travel", acceptance_criteria=["Enter route", "Enter date", "Save"])
+        for n in range(1, 32)]))
+    (tmp_path / "docs/aai/REQUIREMENTS.md").write_text("# Trips\n\n### Functions\n" + "- Create a trip with a route\n" * 400 + "# Cars\n\n### Functions\n" + "- Keep a car in the list\n" * 400)
+    asked = []
+
+    class Model(FakeGateway):
+        def chat(self, purpose, req, **kw):
+            asked.append(req.messages[-1].content)
+            return ChatResponse(content=json.dumps({"cases": [{"criterion": n, "scenario": "positive", "title": f"Case {n}", "preconditions": "Signed in",
+                                                               "steps": ["Open the form", "Press Save -> The trip is saved as a draft"]} for n in (1, 2, 3)]}), model_id="mock")
+    registry = ToolRegistry()
+    register(registry)
+    agent = AgentSpec("test_case_generation", "QA", "Test", {"save_artifact"})
+    done = AgentRunner(Model(), registry).run(agent, {"id": 7, "created_by": "pipeline:1", "title": "Test design", "instructions": "Read docs/aai/user_stories.json and docs/aai/REQUIREMENTS.md"},
+                                              ToolContext(Policy(tmp_path, agent.tools)), Hooks())
+    assert done.status == "succeeded", done.error
+    assert len(asked) == 31 and "Keep a car" not in asked[0] and "Create a trip with" not in asked[1]
+    cases = json.loads((tmp_path / "docs/aai/test_cases.json").read_text())
+    assert len(cases) == 93 and cases[0]["steps"][1] == {"action": "Press Save", "expected": "The trip is saved as a draft"}

@@ -68,5 +68,5 @@ export type Scope = Record<string, string>
 /** The records behind a report, or behind one of its groups. */
 export interface Behind { report: string; group?: string; scope: Scope }
 export interface Ask { behind?: Behind; filter: Condition[]; q: string; sort: string; dir: '' | 'asc' | 'desc'; page: number; size: number; columns: string[] }
-export interface ReportRows { key: string; left?: string[]; rows: { group: Value; label: string; state?: string; value: string }[] }
+export interface ReportRows { key: string; left?: string[]; year?: number; rows: { group: Value; label: string; state?: string; value: string; kind?: string; kind_ar?: string; allowed?: number | null; left?: number | null }[] }
 export interface Option { id: number; label: string }

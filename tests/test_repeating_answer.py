@@ -38,7 +38,8 @@ def sse(pieces, end="data: [DONE]\n\n"):
 
 def openai(stream=None, handler=None):
     return OpenAICompatibleAdapter({"base_url": "http://127.0.0.1:1"}, transport=httpx.MockTransport(
-        handler or (lambda r: httpx.Response(200, stream=stream, headers={"content-type": "text/event-stream"}))))
+        handler or (lambda r: httpx.Response(200, json={"data": []}) if r.url.path.endswith("/models")  # AAI asks once which server it is
+                    else httpx.Response(200, stream=stream, headers={"content-type": "text/event-stream"}))))
 
 
 def test_openai_stops_a_repeating_answer():

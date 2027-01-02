@@ -33,8 +33,8 @@ CORE = re.compile(r"\b(sign[ -]?(in|out)|log[ -]?(in|out)|password|lock(ed|out)?
 FOREIGN = re.compile(
     r"\b(e-?mails?|sms|whats ?app|push notifications?|payment gateway|credit card|online payment|barcode|qr ?codes?|ocr|scan(s|ned|ning)?|biometric|gps|maps?|geo\w*|chat ?bot|chat|"
     r"video|pdf|print\w*|excel|xlsx|word document|e-?signature|digital signature|active directory|ldap|sso|single sign|oauth|two[- ]factor|2fa|mfa|api integration|integrat\w*|"
-    r"synchroni\w*|external|third[- ]party|web ?hook|mobile app|android|ios|offline mode|artificial intelligence|predict\w*|recommend\w*|calendar|gantt|kanban|drag|chart|graph|"
-    r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|browser(?! (?:sends|repeats|checks|tab|is closed))|forgot\w*|reset link)\b", re.I)
+    r"synchroni\w*|external|third[- ]party|web ?hook|mobile app|android|ios|offline mode|artificial intelligence|predict\w*|recommend\w*|calendar(?! (?:years?|months?|weeks?|days?)\b)|gantt|kanban|drag|chart|graph|"
+    r"bulk|schedul\w*|recurring|reminder|template|merge|version history|captcha|browser(?! (?:sends|repeats|checks|tab|is closed|downloads?|settings|window|page))|forgot\w*|reset link)\b", re.I)
 
 # The same words, when the blueprint has the part that answers them.
 HELD = ((re.compile(r"pdf|print\w*", re.I), lambda bp: "pdf" in bp.get("exports", [])), (re.compile(r"excel|xlsx", re.I), lambda bp: True),
@@ -43,6 +43,11 @@ HELD = ((re.compile(r"pdf|print\w*", re.I), lambda bp: "pdf" in bp.get("exports"
         (re.compile(r"chat|artificial intelligence|recommend\w*", re.I), lambda bp: "assistant" in bp), (re.compile(r"maps?", re.I), lambda bp: "map" in bp),
         (re.compile(r"video", re.I), lambda bp: bool(bp.get("library"))))
 
+
+# What belongs to no single table: the criteria do not name one, and the application answers them all the same.
+WITHOUT_TABLE = ((re.compile(r"\b(balances?|leave|days)\b.*\b(balances?|days|leave|left|used|remaining|total|year|driver|employee|person)\b|\b(used|remaining|total)\b.*\b(days|leave)\b", re.I | re.S),
+                  lambda bp: any(x.get("person_days", {}).get("limits") for x in bp.get("entities", {}).values())),
+                 (re.compile(r"\breports?\b|\b(pdf|excel|xlsx)\b", re.I), lambda bp: bool(bp.get("reports"))))
 
 # Last words of table names that say too little without the words before them.
 GENERAL = {"application", "system", "item", "line", "type", "record", "data", "detail", "status", "state", "group", "list", "entry", "log", "history", "step", "user", "role", "report", "file"}
@@ -54,7 +59,7 @@ def _text(story: dict[str, Any]) -> str:
 
 def _words(text: str) -> list[str]:
     """The words of a text in lower case and in the singular."""
-    return [w[:-3] + "y" if w.endswith("ies") else w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in re.findall(r"[^\W_]+", text.lower())]
+    return [w[:-3] + "y" if w.endswith("ies") else w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in re.findall(r"[^\W_]+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text).lower())]  # "LeaveRequest" are two words
 
 
 def _stems(text: str) -> set[str]:
@@ -105,7 +110,7 @@ def open_points(story: dict[str, Any], bp: dict[str, Any], covers: list[str]) ->
         if c.get("id") and _criterion(str(story["id"]), c) in answered:
             continue
         text = " ".join(str(c.get(k) or "") for k in ("title", "description"))
-        named = bool(mentioned(text, bp)) or bool(_stems(text) & known)
+        named = bool(mentioned(text, bp)) or bool(_stems(text) & known) or any(rx.search(text) and has(bp) for rx, has in WITHOUT_TABLE)
         if _foreign(text, bp) or not (CORE.search(text) or named and ABLE.search(text)):
             out.append(str(c.get("title") or text)[:300])
     return out
