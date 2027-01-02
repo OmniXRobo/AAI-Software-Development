@@ -214,6 +214,20 @@ def test_people_ask_for_days_once_and_within_the_days_of_a_year(driver):
     assert body["modules"][0]["entities"] == ["leave_request"] and any("counts the days itself" in n for n in notes)
 
 
+def test_the_application_answers_what_its_own_reports_show():
+    """Found with a real Qwen model: seven stories went to the coding agent although the application had them: the days left, "calendar year", "LeaveRequest" and the export."""
+    said = "A driver cannot have two leave requests for the same days. A driver has 30 annual leave days a year. As a Supervisor, I want to see the requests of drivers under my supervision. Lists as PDF."
+    body, _, _ = expert_design.complete(leave(), said)
+    assert body["entities"]["leave_request"]["scopes"] == {"driver": "own", "supervisor": "department"}
+
+    def left(title, description):
+        return blueprints.open_points({"id": "US-1", "title": "Balance", "acceptance_criteria": [{"id": "AC 01", "title": title, "description": description}]}, body, [])
+    assert not left("Show used days", "The system displays the used days of the current calendar year and the remaining days.")
+    assert not left("Record the approver", "The system saves the supervisor of the LeaveRequest entity.")
+    assert not left("Export the report", "The report opens as a PDF or Excel file through the browser download.")
+    assert left("Calendar", "The leave request is shown in a calendar.") and left("Remind by SMS", "The system sends an SMS with the remaining leave days.")
+
+
 def test_days_without_such_words_stay_as_they_are():
     body, _, _ = expert_design.complete(leave(), "Drivers ask for leave. The supervisor approves it within 3 days.")
     assert "person_days" not in body["entities"]["leave_request"] and len(body["data_model"]["entities"]) == 3

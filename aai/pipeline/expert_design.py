@@ -301,6 +301,7 @@ def bookings(d: Design) -> None:
 
 TWICE = re.compile(r"overlap|same (days?|dates?|period|time)|already (has|have|booked)", re.I)
 A_YEAR = re.compile(r"\b(\d{1,3})\s+(?:[\w-]+\s+){0,3}?days?\b(?!\s+(?:before|after|ago|in advance))[^.;\n]{0,40}?\b(?:a|per|each|every|in a|in one)\s+(?:calendar\s+)?year\b", re.I)
+TEAM = re.compile(r"under (my|his|her|their|the) (supervision|responsibility)|\b(my|his|her|their|own) (team|department|drivers|people|staff|employees)\b|\b(assigned|supervised) (drivers?|employees?|people|staff|supervisor|requests)\b|\bsees assigned\b", re.I)
 COUNTED_BY_HAND = re.compile(r"(^|_)(balances?|entitlements?|quotas?|allowances?)$")
 
 
@@ -369,6 +370,10 @@ def days_of_people(d: Design) -> None:
         others = [r for r in d.tables[n]["access"].get("read", []) if r not in makers]
         if others and (own := [r for r in makers if r not in deciders]):
             d.option(f"{d.label(n)}: {', '.join(own)} sees only the own ones", n, "scopes", dict.fromkeys(own, "own"))
+        names = {r["key"]: r["label"] for r in d.bp["roles"]}
+        team = [r for r in others if r in deciders and any(re.search(rf"\b{re.escape(names[r])}s?\b", line, re.I) and TEAM.search(line) for line in d.lines)]
+        if team:  # who belongs to whom is the department of the accounts
+            d.option(f"{d.label(n)}: {', '.join(names[r] for r in team)} sees and decides only requests of people in the same department. An administrator puts the accounts into departments", n, "scopes", dict.fromkeys(team, "department"))
 
 
 def _good(d: Design, r: str) -> tuple[str, list[Any]] | None:
