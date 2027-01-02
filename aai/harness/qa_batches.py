@@ -14,7 +14,7 @@ from ..pipeline.artifacts import validate, cross_check, ARTIFACTS
 from .loop import RunResult, model_down, untrusted
 
 ATTEMPTS = 3
-LARGE, PER_CALL = 30, 5  # from this many stories on: the criteria of one call, with each step in one short line
+LARGE, PER_CALL = 30, 6  # from this many stories on: the criteria of one call, with each step in one short line
 
 
 def _json(data):
@@ -60,18 +60,26 @@ def _requirements_excerpt(requirements, story, limit):
 
 
 def _steps(item):
-    """"Open the form -> The form is shown" is the step {"action", "expected"}: the same content in half of the words."""
+    """A case in the short form: "steps" are actions, and "expected" is what the system shows or saves after the last one.
+    The same content as {"action", "expected"} for each step in half of the words."""
     if not isinstance(item, dict) or not isinstance(item.get("steps"), list) or not any(isinstance(x, str) for x in item["steps"]):
         return item
     steps = []
-    for n, x in enumerate(item["steps"], 1):
+    for x in item["steps"]:
         if isinstance(x, str):
             action, _, expected = (part.strip() for part in re.sub(r"\s*(?:→|=>|->)\s*", "\0", x, count=1).partition("\0"))
-            if not expected and n == len(item["steps"]):
-                raise ValueError("The last step needs its result: \"action -> what the system shows or saves\"")
-            x = {"action": action, "expected": expected or "The system accepts it."}
+            x = {"action": action, "expected": expected}
         steps.append(x)
-    return {"type": "functional", "test_data": {}, **item, "steps": steps}
+    result = item.get("expected")
+    if isinstance(result, list):
+        result = " ".join(map(str, result))
+    if str(result or "").strip():
+        steps[-1]["expected"] = str(result).strip()
+    if not steps[-1].get("expected"):
+        raise ValueError("Each case needs \"expected\": what the system shows or saves after the last step")
+    for x in steps:
+        x["expected"] = x.get("expected") or "The system accepts it."
+    return {"type": "functional", "test_data": {}, **{k: v for k, v in item.items() if k != "expected"}, "steps": steps}
 
 
 def _validate_batch(data, story, indices):
@@ -112,7 +120,7 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
             raise ValueError("; ".join(problems))
         stories = json.loads(stories_raw)
         fingerprint = hashlib.sha256((stories_raw + "\0" + requirements + "\0" +
-                                     task["instructions"]).encode()).hexdigest()
+                                     task["instructions"] + (f"\0{PER_CALL}" if len(stories) > LARGE else "")).encode()).hexdigest()
         state["fingerprint"] = fingerprint
         if resume and resume.get("qa_version") == 1 and resume.get("fingerprint") == fingerprint:
             state = resume
@@ -146,10 +154,14 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                       "Include positive, negative and boundary cases when applicable; do not invent business rules. "
                       "Use synthetic data only; mark unknown values ASSUMPTION; expected results are not executed results. "
                       "Return exactly one JSON object of this form: {\"cases\": [{\"criterion\": 1, \"scenario\": \"positive|negative|boundary\", \"title\": \"...\", "
-                      "\"type\": \"functional|ui|api|integration|performance|security|regression\", \"preconditions\": \"...\", "
-                      "\"steps\": " + ("[\"action -> what the system then shows or saves\"]" if large else "[{\"action\": \"...\", \"expected\": \"...\"}]") + ", \"test_data\": {\"field\": \"value\"}}]}. "
-                      "At least one case per criterion and at most two: one that works, and the most important one that must be refused or lies on a limit. "
-                      + ("Short texts. " if large else "") + "At most four steps and four data fields in a case.\nREQUIREMENTS\n"  # the same text for every batch comes first: a model server does not read it again
+                      + ("\"preconditions\": \"...\", \"steps\": [\"first action\", \"next action\"], \"expected\": \"what the system then shows, saves or refuses\", "
+                         "\"test_data\": {\"field\": \"value\"}}, {\"criterion\": 2, ...}, {\"criterion\": 3, ...}]}. One or two cases per criterion: what works, and only where it matters the refusal or the limit. "
+                         "Short texts: at most three steps, and test_data only for the values that decide the result, else {}." if large else
+                         "\"type\": \"functional|ui|api|integration|performance|security|regression\", \"preconditions\": \"...\", "
+                         "\"steps\": [{\"action\": \"...\", \"expected\": \"...\"}], \"test_data\": {\"field\": \"value\"}}]}. "
+                         "At least one case per criterion and at most two: one that works, and the most important one that must be refused or lies on a limit. "
+                         "At most four steps and four data fields in a case.")
+                      + "\nREQUIREMENTS\n"  # the same text for every batch comes first: a model server does not read it again
                       + untrusted(excerpt) + "\nSTORY\n" + untrusted(json.dumps(scope, ensure_ascii=False)))
             hooks.emit("qa_batch", {"batch": idx+1, "total": len(units), "story": story["id"], "criteria": indices})
             correction, kept = "", []

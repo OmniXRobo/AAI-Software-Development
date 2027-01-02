@@ -239,7 +239,7 @@ def test_a_large_project_has_short_steps_and_the_chapter_of_the_epic(tmp_path):
         def chat(self, purpose, req, **kw):
             asked.append(req.messages[-1].content)
             return ChatResponse(content=json.dumps({"cases": [{"criterion": n, "scenario": "positive", "title": f"Case {n}", "preconditions": "Signed in",
-                                                               "steps": ["Open the form", "Press Save -> The trip is saved as a draft"]} for n in (1, 2, 3)]}), model_id="mock")
+                                                               "steps": ["Open the form", "Press Save"], "expected": "The trip is saved as a draft"} for n in (1, 2, 3)]}), model_id="mock")
     registry = ToolRegistry()
     register(registry)
     agent = AgentSpec("test_case_generation", "QA", "Test", {"save_artifact"})
