@@ -502,6 +502,10 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                     key = f"{e['title']}#{i}"
                     if key in work["stories"]:
                         continue
+                    told = [_stems(f"{s['title']} {s.get('i_want')}") for s in stories if s.get("epic") == e["title"]]
+                    if part and not (part := [c for c in part if (w := _stems(c)) and not any(len(w & t) >= 0.7 * len(w) for t in told)]):
+                        work["stories"].append(key)  # a model often writes the next ones too
+                        continue
                     if halt := stop():
                         return halt
                     hooks.emit("requirements_batch", {"batch": n, "total": total, "story": e["title"]})
