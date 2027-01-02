@@ -241,3 +241,12 @@ def test_modules_with_their_own_heading_are_the_epics_not_the_labels_below_a_scr
     assert got[1]["cover"] == ["hr-report-leave"]
     flat = "## Modules\n" + "\n".join(f"- {x}" for x in ("Trips", "Description: all of it", "Drivers", "Vehicles", "Actions: Save", "Reports"))
     assert [e["title"] for e in rb.epics(flat)] == ["Trips", "Drivers", "Vehicles", "Reports"]
+
+
+def test_the_design_gets_rules_and_tables_from_chapters_for_the_whole_application(tmp_path):
+    from aai.harness import blueprint_batches
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/REQUIREMENTS.md").write_text(QWEN_MODULES + "- UNKNOWN: Is there e-mail?\n\n## 5. Data Model (Draft)\n- **Entity: Driver**\n  - Fields: ID, Name.\n\n## 6. Integrations\n- None at all.\n")
+    got = blueprint_batches.sources(tmp_path, "An application for leave.")
+    assert [a["rules"] for a in got] == [["BR-01: A driver can request Annual, Sick, or Emergency leave"]] * 2
+    assert [a["data"] for a in got] == [["Entity: Driver; Fields: ID, Name"]] * 2

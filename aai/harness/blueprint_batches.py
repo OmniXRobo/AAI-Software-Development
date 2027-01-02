@@ -45,6 +45,8 @@ CHOICES = re.compile(r"(\w+_)?(type|reason|purpose|kind|class|nationality|unit|c
 PLAIN = re.compile(r"(name|title|label|code|description|notes?|remarks?|is_active|active|sort_order|sequence)(_\w+)?$")  # the fields of a list to choose from
 ENTERS = re.compile(r"(maintain|create|register|record|add|enter|define|manage|assign)", re.I)
 Source = dict[str, Any]
+# One chapter for the whole application, as a model writes it in a small document: "## 4. Business Rules", "## 5. Data Model (Draft)".
+CHAPTERS = {"rules": re.compile(r"^(business |validation )?(rules|assumptions)\b|^open questions|قواعد", re.I), "data": re.compile(r"^(data|domain|entity)[ -]?(model|structure|dictionary|entities)|^entities\b|نموذج البيانات", re.I)}
 
 
 def fits(ws: Any, request: str) -> bool:
@@ -71,16 +73,18 @@ def sources(ws: Any, request: str) -> list[Source]:
     if not plan:
         titles = list(dict.fromkeys(rb._clean(str(s.get("epic") or "")) for s in stories))
         plan = [{"title": t, "cover": []} for t in titles if t] if len(titles) >= rb.MIN_EPICS else []
-    parts, out = rb._sections(document), []
+    parts, out, used = rb._sections(document), [], set()
     for e in plan:
         name = e["title"].lower()
         about: Source = {"title": e["title"], "functions": list(e["cover"]), "data": [], "rules": [], "statuses": []}
         inside = 0
-        for level, head, items in parts:
+        for at, (level, head, items) in enumerate(parts):
             if inside and level <= inside:
                 inside = 0
-            if not inside and rb._clean(head).lower() == name:
+            if not inside and rb._clean(rb._MODULE_HEAD.sub("", head)).lower() == name:
                 inside = level
+            if inside:
+                used.add(at)
             for key in ("functions", "data", "rules", "statuses"):
                 if inside and head == rb.PARTS[key]:
                     about[key] += [i for i in items if i not in about[key]]
@@ -90,7 +94,34 @@ def sources(ws: Any, request: str) -> list[Source]:
                 about["data"] += [x for x in s.get("data_requirements") or [] if isinstance(x, str) and x not in about["data"]]
                 about["rules"] += [x for x in s.get("business_rules") or [] if isinstance(x, str) and x not in about["rules"]]
         out.append(about)
+    _chapters([x for n, x in enumerate(parts) if n not in used], out)
     return out
+
+
+def _chapters(parts: list[tuple[int, str, list[str]]], plan: list[Source]) -> None:
+    """Rules and tables that the document describes once for the whole application go to the epics that they speak about; in a small application to all of them.
+    Found with Qwen3.6-35B: it wrote ten rules and four tables in chapters of their own, and the design was made from the stories only."""
+    words = [_stems(" ".join([a["title"], *a["functions"]])) for a in plan]
+    for key, chapter in CHAPTERS.items():
+        inside, said = 0, []
+        for level, head, items in parts:
+            if inside and level <= inside:
+                inside = 0
+            inside = inside or (level if chapter.search(head) else 0)
+            if inside:
+                title = "" if chapter.search(head) else head
+                for i in items:
+                    if re.match(r"(unknown|open question)\b", i, re.I):
+                        continue
+                    if said and re.match(r"(fields?|attributes?|columns?|logic|description|source)\s*:", i, re.I):
+                        said[-1] = f"{said[-1]}; {i}"  # "Entity: Driver" and "Fields: ..." belong together
+                    else:
+                        said.append(f"{title}: {i}" if title else i)
+        for i in said:
+            fit = [len(_stems(i) & w) for w in words]
+            for a, n in zip(plan, fit):
+                if i not in a[key] and (len(plan) <= 3 or n and n >= max(fit) - 1):
+                    a[key].append(i)
 
 
 def _brief(about: Source, limit: int) -> str:
