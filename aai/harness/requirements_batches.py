@@ -199,6 +199,18 @@ def _open(cover: list[str], told: str) -> list[str]:
     return [c for c in cover if (w := _stems(c)) and len(w & have) * 2 < len(w)]
 
 
+def _own(functions: list[str], epic: dict[str, Any], plan: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """(the functions of this epic, those that the plan gives to another one)."""
+    def near(words: set[str], e: dict[str, Any]) -> float:
+        return max((len(words & w) / len(words | w) for x in [e["title"], *e["cover"]] if (w := _stems(x))), default=0.0)
+    own, foreign = [], []
+    for f in functions:
+        words = _stems(f)
+        other = max((near(words, e) for e in plan if e["title"] != epic["title"]), default=0.0)
+        (foreign if other > near(words, epic) and other >= 0.3 else own).append(f)
+    return own, foreign
+
+
 def _without_values(functions: list[str], cover: list[str]) -> list[str]:
     """Small models make one function of each value in a list: "Provide access to the role Driver", "Provide access to the
     role ...". Four or more that begin alike, and that the request names together, become the line of the request."""
@@ -349,6 +361,11 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
     def source(text: str, about: Any, used: int) -> str:
         return "\nREQUEST\n" + untrusted(_requirements_excerpt(text, about, max(500, min(8000, window * 2 - used - 3500))))
 
+    def only(e: dict[str, Any]) -> str:
+        """Said again after the long text. Found with Qwen3.6-35B: it read eight thousand characters about the whole system and then described all of it."""
+        return (f"\nNOW WRITE ONLY THE EPIC {untrusted(e['title'])}: " + untrusted("; ".join(e["cover"])[:900] or "its own operations")
+                + " Leave out every operation, field, rule and status of the other epics, also when the request above tells them.")
+
     rules = (" Use only the request; do not invent business rules, limits, laws or names. Write what the request leaves open"
              " as 'OPEN QUESTION: ...' or 'ASSUMPTION: ...'. Never write template text such as [Description of ...]."
              " Write in the language of the request.")
@@ -411,6 +428,9 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
 
             def section_of(reply: str) -> dict[str, Any]:
                 got = _parse_section(reply, e["cover"])  # noqa: B023
+                got["functions"], foreign = _own(got["functions"], e, plan)  # noqa: B023
+                if len(foreign) > len(got["functions"]):
+                    raise ValueError("These operations belong to other epics, leave them and their data, rules and statuses out: " + "; ".join(foreign))
                 open_ = _open(e["cover"], _json(got))  # noqa: B023
                 if not written or len(open_) < len(written["open"]):  # noqa: B023
                     written.update(section=got, open=open_)  # noqa: B023
@@ -418,7 +438,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                     raise ValueError("The request also names these operations, add them: " + "; ".join(open_))
                 return got
             try:
-                section = ask(prompt + source(asked, e, len(prompt)), section_of)
+                section = ask(prompt + source(asked, e, len(prompt)) + only(e), section_of)
             except ValueError as why:
                 if not written:
                     failed[e["title"]] = str(why)[:300]
