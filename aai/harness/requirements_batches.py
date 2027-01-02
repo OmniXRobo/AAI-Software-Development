@@ -420,7 +420,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             prompt = (SECTION + ". Return exactly one JSON object: {\"purpose\": \"2 to 4 sentences\", \"roles\": [], \"functions\":"
                       " [every operation, one sentence each], \"data\": [\"field: type, length, mandatory, validation\"], \"rules\":"
                       " [], \"statuses\": [\"from, action, role, to\"], \"exceptions\": [], \"integrations\": [], \"open_questions\":"
-                      " []}. Every list holds plain texts: at most 15, each at most 25 words, and nothing twice. 'functions' names every operation of the epic. Roles, types, groups and"
+                      " []}. Every list holds plain texts: usually 3 to 8, up to 15 only when the request names so many, each at most 25 words, and nothing twice. 'integrations' are systems outside this application, often none; 'open_questions' at most 4. 'functions' names every operation of the epic. Roles, types, groups and"
                       " states that the request lists are values: write them as data or statuses, never one function for each." + rules + f"\nEPIC\n{untrusted(_json(e))}\nOTHER EPICS (do not describe"
                       f" them)\n{untrusted(', '.join(x['title'] for x in plan if x is not e)[:1500])}")
             state["step"] += 1
