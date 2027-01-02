@@ -84,7 +84,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, sta
                       " the user does, exactly what the system then shows, saves or changes (name the fields, values and"
                       " statuses), and what happens when the input is missing or wrong. Use the requirements; do not"
                       " invent business rules or limits, and mark a value that is not stated as ASSUMPTION. Write in the"
-                      " language of the story.\nSTORY\n" + untrusted(_json(scope)) + "\nREQUIREMENTS\n" + untrusted(excerpt))
+                      " language of the story.\nREQUIREMENTS\n" + untrusted(excerpt) + "\nSTORY\n" + untrusted(_json(scope)))
             hooks.emit("criteria_batch", {"batch": idx, "total": len(todo), "story": story["id"]})
             correction = ""
             for attempt in range(ATTEMPTS):

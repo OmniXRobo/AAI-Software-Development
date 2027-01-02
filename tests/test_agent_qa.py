@@ -225,3 +225,27 @@ def test_only_the_criteria_without_a_case_are_asked_again(tmp_path):
                                               ToolContext(Policy(tmp_path, agent.tools)), Hooks())
     assert done.status == "succeeded", done.error
     assert len(asked) == 2 and "ONLY for criterion 1 and 2 " in asked[0] and "ONLY for criterion 2 " in asked[1]
+
+
+def test_a_large_project_has_short_steps_and_the_chapter_of_the_epic(tmp_path):
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/user_stories.json").write_text(json.dumps([
+        dict(id=f"US-{n:03d}", title=f"Story {n}", epic="Trips" if n % 2 else "Cars", feature="Create", as_a="User", i_want="Trip", so_that="Travel", acceptance_criteria=["Enter route", "Enter date", "Save"])
+        for n in range(1, 32)]))
+    (tmp_path / "docs/aai/REQUIREMENTS.md").write_text("# Trips\n\n### Functions\n" + "- Create a trip with a route\n" * 400 + "# Cars\n\n### Functions\n" + "- Keep a car in the list\n" * 400)
+    asked = []
+
+    class Model(FakeGateway):
+        def chat(self, purpose, req, **kw):
+            asked.append(req.messages[-1].content)
+            return ChatResponse(content=json.dumps({"cases": [{"criterion": n, "scenario": "positive", "title": f"Case {n}", "preconditions": "Signed in",
+                                                               "steps": ["Open the form", "Press Save -> The trip is saved as a draft"]} for n in (1, 2, 3)]}), model_id="mock")
+    registry = ToolRegistry()
+    register(registry)
+    agent = AgentSpec("test_case_generation", "QA", "Test", {"save_artifact"})
+    done = AgentRunner(Model(), registry).run(agent, {"id": 7, "created_by": "pipeline:1", "title": "Test design", "instructions": "Read docs/aai/user_stories.json and docs/aai/REQUIREMENTS.md"},
+                                              ToolContext(Policy(tmp_path, agent.tools)), Hooks())
+    assert done.status == "succeeded", done.error
+    assert len(asked) == 31 and "Keep a car" not in asked[0] and "Create a trip with" not in asked[1]
+    cases = json.loads((tmp_path / "docs/aai/test_cases.json").read_text())
+    assert len(cases) == 93 and cases[0]["steps"][1] == {"action": "Press Save", "expected": "The trip is saved as a draft"}
