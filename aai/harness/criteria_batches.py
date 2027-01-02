@@ -15,7 +15,7 @@ from ..llm.json_repair import parse_lenient
 from ..llm.types import ChatMessage, ChatRequest, LLMError
 from ..pipeline import criteria
 from ..pipeline.artifacts import ARTIFACTS, validate
-from .qa_batches import _json, _requirements_excerpt
+from .qa_batches import LARGE, _json, _requirements_excerpt
 
 PROMPT = "Write the detailed acceptance criteria of ONE user story"
 MAX_CRITERIA = 12
@@ -80,7 +80,7 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, sta
                       " JSON object {\"criteria\": [{\"covers\": [numbers], \"title\": \"...\", \"description\": \"...\"}]}."
                       " One criterion per behaviour: split a statement that holds several, and add criteria for the"
                       " important refusals. Every short statement must be covered. title: the behaviour in 3 to 10 words"
-                      " (not 'The system should ...'). description: 2 to 5 sentences with the starting situation, what"
+                      " (not 'The system should ...'). description: " + ("2 or 3 short sentences" if len(stories) > LARGE else "2 to 5 sentences") + " with the starting situation, what"
                       " the user does, exactly what the system then shows, saves or changes (name the fields, values and"
                       " statuses), and what happens when the input is missing or wrong. Use the requirements; do not"
                       " invent business rules or limits, and mark a value that is not stated as ASSUMPTION. Write in the"
