@@ -202,3 +202,26 @@ def test_llama_cpp_gets_a_grammar_without_indentation():
         adapter = OpenAICompatibleAdapter({"base_url": "http://127.0.0.1:8081"}, transport=httpx.MockTransport(handler))
         adapter.chat({"model": "m"}, ChatRequest([ChatMessage("user", "test")], json_mode=True))
         assert field in seen[0] and len({"grammar", "response_format"} & set(seen[0])) == 1
+
+
+def test_only_the_criteria_without_a_case_are_asked_again(tmp_path):
+    (tmp_path / "docs/aai").mkdir(parents=True)
+    (tmp_path / "docs/aai/user_stories.json").write_text(json.dumps([dict(id="US-001", title="Create trip", epic="Trips", feature="Create", as_a="User", i_want="Trip",
+                                                                         so_that="Travel", acceptance_criteria=["Enter route", "Enter date"])]))
+    (tmp_path / "docs/aai/REQUIREMENTS.md").write_text("# Trips\nCreate a transport trip using valid inputs.")
+    asked = []
+
+    class Model(FakeGateway):
+        def chat(self, purpose, req, **kw):
+            asked.append(req.messages[-1].content)
+            n = len(asked)
+            case = {"criterion": n, "scenario": "positive", "title": f"Case {n}", "type": "functional", "preconditions": "Synthetic dataset",
+                    "steps": [{"action": "Save", "expected": "Saved"}], "test_data": {"sample": "1"}}
+            return ChatResponse(content=json.dumps({"cases": [case, 7] if n == 1 else [case]}), model_id="mock")
+    registry = ToolRegistry()
+    register(registry)
+    agent = AgentSpec("test_case_generation", "QA", "Test", {"save_artifact"})
+    done = AgentRunner(Model(), registry).run(agent, {"id": 7, "created_by": "pipeline:1", "title": "Test design", "instructions": "Read docs/aai/user_stories.json and docs/aai/REQUIREMENTS.md"},
+                                              ToolContext(Policy(tmp_path, agent.tools)), Hooks())
+    assert done.status == "succeeded", done.error
+    assert len(asked) == 2 and "ONLY for criterion 1 and 2 " in asked[0] and "ONLY for criterion 2 " in asked[1]
