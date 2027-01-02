@@ -343,6 +343,10 @@ LANGUAGE = {"python": "python", "php": "php", "java": "java", "dotnet": "dotnet"
 SOURCE_SKIP = {".git", ".aai", ".aai_human", ".aai_deploy", ".aai_green", ".pytest_cache", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv", "vendor"}
 
 
+NEEDS_RECORDS = re.compile(r"overlap|double[- ]book|already booked|same (?:days?|dates?|times?|period)|(?:more|longer) than|at most|maximum|\blimit|balance|quota|remaining|days? (?:that are )?left"
+                           r"|\bper (?:day|week|month|year)|\ba (?:day|week|month|year)\b|expir|نفس (?:الأيام|اليوم|الوقت)|تداخل|الحد الأقصى|رصيد|المتبقي", re.I)
+
+
 def source_hash(root: Path) -> str:
     """SHA-256 over the workspace source (paths + contents), used to bind deployment approvals to code."""
     h = hashlib.sha256()
@@ -1755,6 +1759,12 @@ class PipelineEngine(FullAuto, Generation):
         found = next((o for o in TECH_OPTIONS if o["language"] == {"typescript": "javascript"}.get(language, language)), None)
         if found:
             return dict(found), "the project's programming language"
+        if NEEDS_RECORDS.search(str(p["request"])):
+            # "No two leave requests for the same days", "30 days a year": only one generator looks into the other records. Found with a request for driver leave: the
+            # standard was taken, and its generator has no such checks.
+            k, stack = next((k, s) for k, s in generation.STACK_OF.items() if s in generators.WORK)
+            if not self._tools(p, stacks.commands(stack))["missing"]:
+                return dict(by_id[k]), "the request has limits or bookings that are checked against other records, and AAI's generator for this technology can do that"
         for k, stack in generation.STACK_OF.items():  # PHP with Laravel is the standard; the next one when its tools are missing here
             if not self._tools(p, stacks.commands(stack))["missing"]:
                 return dict(by_id[k]), "AAI's standard, as neither the request nor the project names a supported language" if k == "php" else (

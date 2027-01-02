@@ -353,6 +353,10 @@ def test_technology_follows_the_request_then_the_project(factory, env):  # noqa:
     missing = lambda p, commands: {"missing": sorted({c[0] for c in commands} - here)}  # noqa: E731
     factory.pipelines._tools = missing
     assert ask("Trips") == "php"  # nothing named: AAI's standard
+    here.add("dotnet")
+    assert ask("A driver has 30 annual leave days a year and cannot have two requests for the same days.") == "dotnet"  # its generator looks into other records
+    here.remove("dotnet")
+    assert ask("A driver has 30 annual leave days a year.") == "php"
     here.clear()
     here.update({"dotnet", "npm"})
     assert ask("Trips") == "dotnet"  # its tools are here
