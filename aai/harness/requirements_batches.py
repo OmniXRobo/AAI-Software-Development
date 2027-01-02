@@ -68,7 +68,7 @@ def _modules(text: str) -> list[dict[str, Any]]:
     """The modules that a document describes under a heading of their own, each with its screens or functions. Found with Qwen3.6-35B: "### Module 1: Leave requests"
     with "- Screen ID: request" and "  - Actions: Submit, Cancel" below it. "Actions: Submit, Cancel" became an epic, and the modules did not."""
     out: list[dict[str, Any]] = []
-    here, parent, level, code = None, 0, 0, False
+    here, level, code = None, 0, False
     for line in text.splitlines():
         code = not code if line.strip().startswith("```") else code
         head = None if code else _HEAD.match(line)

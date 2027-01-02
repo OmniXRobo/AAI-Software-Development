@@ -1145,7 +1145,8 @@ def leave():
             "workflows": {"request_status": {"entity": "request", "initial": "pending", "states": {"pending": {}, "approved": {"final": True}, "rejected": {}}, "transitions": {
                 "grant": {"from": ["pending"], "to": "approved", "roles": ["supervisor"], "not_by": ["start"]}, "refuse": {"from": ["pending"], "to": "rejected", "roles": ["supervisor"], "comment": True},
                 "reopen": {"from": ["rejected"], "to": "pending", "roles": ["supervisor"]}}}},
-            "reports": [{"key": "days", "label": "Leave days of each person", "label_ar": "أيام الإجازة", "entity": "request", "measure": "person_days", "chart": "table", "dashboard": True, "roles": everybody}]}
+            "reports": [{"key": "days", "label": "Leave days of each person", "label_ar": "أيام الإجازة", "entity": "request", "measure": "person_days", "chart": "table", "roles": everybody},
+                        {"key": "my_days", "label": "My leave days", "label_ar": "أيام إجازتي", "entity": "request", "measure": "person_days", "chart": "table", "dashboard": True, "roles": everybody}]}
 
 
 def test_days_of_people_name_dates_kinds_and_settings():
@@ -1165,9 +1166,9 @@ def test_days_of_people_name_dates_kinds_and_settings():
 
 def test_the_manual_explains_the_days_of_people(tmp_path):
     from aai.pipeline import generated_manual
-    generators.into(tmp_path, leave(), "aspnet")
+    g.into(tmp_path, leave(), "aspnet")
     made = generated_manual.build(tmp_path)
-    for part in ("One person cannot have two records for the same days.", "30. This is counted for each person.", "These records take no days: Refused."):
+    for part in ("One person cannot have two records for the same days.", "30. This is counted for each person.", "These records take no days: Rejected."):
         assert part in made["en"]
     assert "لا يمكن أن يكون للشخص الواحد سجلان للأيام نفسها." in made["ar"]
 
@@ -1218,10 +1219,12 @@ def test_the_running_application_counts_the_days_of_people(tmp_path):
         w.person("zaid", "A-SALES", "driver")
         scope = {"scope": json.dumps({"to": "2031-12-31"})}
 
-        def days(who):
-            return {(r["label"], r["kind"]): (r["value"], r["allowed"], r["left"]) for r in who.ask("GET", "reports/days", params=scope)[1]["rows"]}
+        def days(who, report="days"):
+            return {(r["label"], r["kind"]): (r["value"], r["allowed"], r["left"]) for r in who.ask("GET", f"reports/{report}", params=scope)[1]["rows"]}
         equal(days(ali), {("Ali", "Annual"): (15, 30, 15), ("Ali", "Sick"): (62, None, None)})
         equal(days(hr), {**days(ali), ("Omar", "Annual"): (20, 30, 10), ("Omar", "Sick"): (0, None, None), ("Zaid", "Annual"): (0, 30, 30), ("Zaid", "Sick"): (0, None, None)})
+        equal(days(ali, "my_days"), days(ali))
+        equal({label for label, _ in days(hr, "my_days")}, {"Hanna"})  # the first page shows only the own days
         equal(hr.ask("GET", "reports/days/export", params={**scope, "format": "xlsx"})[0], 200)
         equal(omar.ask("GET", f"records/request/{i}")[0], 404)
         refused(ali.act("request", one["id"], "grant"), 403)

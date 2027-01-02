@@ -65,6 +65,8 @@ COMPONENTS = [
     {"type": "security", "description": "Access check of database connections, request size limit, sign-in limit for one address"},
     {"type": "bugfix", "description": "Whole process trees end on stop and timeout; restore is all or nothing; automatic backups; tasks start on PostgreSQL"},
     {"type": "migration", "description": "Database version 19: two tables and indexes are added, nothing is removed"},
+    {"type": "feature", "description": "Generated ASP.NET Core applications: days of people, such as leave, with no day twice, a limit in a year, days left and a report"},
+    {"type": "bugfix", "description": "A local model takes a project from one prompt to the installed application: shorter steps, nothing lost between the agents, a back end that can check the limits"},
 ]
 
 

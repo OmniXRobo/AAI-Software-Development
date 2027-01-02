@@ -1,5 +1,12 @@
 # Known limitations
 
+## Version 2.10.0: from one prompt with a local model
+
+* Days of people (`person_days`) exist only in applications with the ASP.NET Core back end. Every calendar day counts, also weekends and public holidays, and a year is the calendar year.
+* It was tried with Qwen3.6-35B-A3B (2 bit) on a computer with four processor cores and no graphics card, with one application of medium size. Requirements, stories, screens, test cases and design took about an hour there. Larger requests were not tried with a local model yet.
+* The system test judges a test case by the automated checks of its story. It does not execute the steps of each test case.
+* A supervisor whose records are limited to the own department sees nothing when the account belongs to a company or a branch. Give the person a department.
+
 ## Version 2.9.0: pages for daily work
 
 * One page for a record with its lines, work lists, the map, the comparison, the library and the limit of requests exist only in applications with the ASP.NET Core back end.
