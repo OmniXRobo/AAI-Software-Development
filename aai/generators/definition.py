@@ -324,6 +324,9 @@ def _entity(bp: dict, name: str, e: dict, flow: tuple[str, dict] | None) -> dict
             c.setdefault("at_least", 0 if "at_most" in c else 1)
     if x.get("replaced_in"):
         out["replaced_in"] = x["replaced_in"]
+    if d := x.get("person_days"):
+        out["person_days"] = {"free_states": [], "apart": False, "kind": "", **d, "limits": [{"value": "", **limit} for limit in d.get("limits", [])]}
+        fields[d["to"]]["after"] = d["from"]
     if x.get("hours"):
         out["hours"] = [{"period_of": "", "real_from": "", "real_to": "", "less": "", "minutes": 0, "days": 0, "free_states": [], "steps": [], **h, "message_ar": h.get("message_ar") or h["message"]} for h in x["hours"]]
     if x.get("attachment_roles"):

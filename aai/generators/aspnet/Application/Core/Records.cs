@@ -545,7 +545,7 @@ public sealed partial class Records(Database db, Person person)
             }
             if (name is "from" or "to")
             {
-                if (r.Period is null && r.Measure != "days")
+                if (r.Period is null && r.Measure is not ("days" or "person_days"))
                 {
                     left.Add(name);
                     continue;
@@ -610,6 +610,7 @@ public sealed partial class Records(Database db, Person person)
         if (new[] { r.GroupBy, r.Field }.Any(n => n is not ("" or "sys_state") && !_access.Readable(e.Fields[n]))) throw ApiError.Forbidden("You may not see a field of this report.");
         var from = Visible(r.Entity, "read", true).Add(Counted(r, scope ?? [], out var left));
         if (r.Measure == "days") return new { key, left, rows = Days(r, from, scope ?? []) };
+        if (r.Measure == "person_days") return new { key, left, year = YearOf(scope ?? []), rows = PeopleDays(r, from, YearOf(scope ?? [])) };
         var what = r.Measure switch { "average" => "avg", "minimum" => "min", "maximum" => "max", var m => m };
         what = (what == "avg" ? db.Average(r.Field) : $"{what}({(r.Field == "" ? "*" : r.Field)})") + " AS amount";
         if (r.GroupBy == "") return new { key, left, rows = new[] { new { group = (object?)null, label = "", value = Amount(db.Wide(new Sql($"SELECT {what}").Add(from))[0]["amount"]) } } };
@@ -634,6 +635,23 @@ public sealed partial class Records(Database db, Person person)
                 return new { group = part, label = part is null ? "" : f?.Type == "reference" ? _titles[f.To].GetValueOrDefault((long)part, "") : part.ToString(), value = Amount(x["amount"]) };
             }).ToList(),
         };
+    }
+
+    /// <summary>The year of the last day that was asked for, otherwise this year.</summary>
+    private static int YearOf(Dictionary<string, JsonElement> scope) =>
+        int.Parse((Definition.Plain(scope.TryGetValue("to", out var v) ? v : null)?.ToString() is { Length: 10 } to ? to : Definition.Today())[..4]);
+
+    /// <summary>The days of the people whose records this person may see. Whoever sees all records also sees the people without one.</summary>
+    private List<DayRow> PeopleDays(Report r, Sql from, int year)
+    {
+        var (e, d) = (Definition.Of(r.Entity), Definition.Of(r.Entity).PersonDays!);
+        var records = db.Rows(new Sql("SELECT *").Add(from).Add(DaysOf.Counting(d)).Add($" AND {d.From} <= ? AND {d.To} >= ?", $"{year:0000}-12-31", $"{year:0000}-01-01"));
+        var seen = records.Select(x => (long)x["sys_owner"]!).ToHashSet();
+        var everybody = e.Access["read"].Any(x => person.Roles.Contains(x) && e.Scopes.GetValueOrDefault(x, "all") == "all" && e.Filters.GetValueOrDefault(x, []).Count == 0);
+        var may = e.Access["create"];
+        var can = may.Contains("*") || may.Count == 0 ? [] : db.Rows(new Sql("SELECT DISTINCT member FROM sys_user_roles WHERE (valid_until IS NULL OR valid_until > ?) AND ", Definition.Stored(Definition.Now())).Add(Access.In("role", [.. may]))).Select(x => (long)x["member"]!).ToHashSet();
+        var people = db.Rows("SELECT id, name, active FROM sys_users ORDER BY name, id").Where(u => (long)u["id"]! is var id && (seen.Contains(id) || (everybody || id == person.Id) && can.Contains(id) && Person.Yes(u["active"])));
+        return DaysOf.Table(db, e, d, people, records, year);
     }
 
     /// <summary>How many days each record was in each state, from the log. A day counts for the state that the record had for most of it. Without dates: this month until today.</summary>
@@ -1604,13 +1622,21 @@ public sealed partial class Records(Database db, Person person)
         var e = Definition.Of(r.Entity);
         string Label(string english, string other) => arabic && other != "" ? other : english;
         var f = r.By is null ? e.Fields.GetValueOrDefault(r.GroupBy) : null;
-        var scale = r.Measure is "count" or "days" ? 0 : r.Measure == "average" ? 2 : e.Fields[r.Field].Scale;
+        var scale = r.Measure is "count" or "days" or "person_days" ? 0 : r.Measure == "average" ? 2 : e.Fields[r.Field].Scale;
         if (r.Measure == "days")
         {
             var states = e.Workflow!.States;
             var days = got.Select(x => new object?[] { x.GetProperty("label").GetString(), states.TryGetValue(x.GetProperty("state").GetString()!, out var s) ? Label(s.Label, s.LabelAr) : x.GetProperty("state").GetString(), x.GetProperty("value").GetString() }).ToList();
             Audited(r.Entity, null, "export", new() { ["report"] = new object?[] { null, key }, ["rows"] = new object?[] { null, days.Count } });
             return Made(Label(r.Label, r.LabelAr), [], days.Count, arabic, [new Column(Label(e.Label, e.LabelAr), "text"), new Column(Label("State", "الحالة"), "text"), new Column(Label("Days", "الأيام"), "number")], days);
+        }
+        if (r.Measure == "person_days")
+        {
+            string? Number(JsonElement x, string n) => x.GetProperty(n) is { ValueKind: JsonValueKind.Number } v ? v.GetRawText() : null;
+            var people = got.Select(x => new object?[] { x.GetProperty("label").GetString(), x.GetProperty(arabic ? "kind_ar" : "kind").GetString(), Number(x, "value"), Number(x, "allowed"), Number(x, "left") }).ToList();
+            Audited(r.Entity, null, "export", new() { ["report"] = new object?[] { null, key }, ["rows"] = new object?[] { null, people.Count } });
+            return Made($"{Label(r.Label, r.LabelAr)} {YearOf(scope)}", [], people.Count, arabic, [new Column(Label("Person", "الشخص"), "text"), new Column(Label("Kind", "النوع"), "text"), new Column(Label("Days", "الأيام"), "number"),
+                new Column(Label("Allowed in the year", "المسموح في السنة"), "number"), new Column(Label("Left", "المتبقي"), "number")], people);
         }
         object? Group(JsonElement x)
         {

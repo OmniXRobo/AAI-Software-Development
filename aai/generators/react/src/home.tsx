@@ -191,6 +191,11 @@ export function Chart({ data, scope = {}, table = false }: { data: ReportRows; s
   const most = Math.max(0, ...rows.map(x => Math.abs(x.size)))
   const total = ['count', 'sum'].includes(r.measure) && rows.every(x => x.size >= 0) ? rows.reduce((sum, x) => sum + x.size, 0) : 0
   if (!rows.length) return <p className="quiet">{text.say('nothing')}</p>
+  const several = new Set(data.rows.map(x => x.group)).size > 1
+  if (r.measure === 'person_days') return (
+    <table><thead><tr>{several && <th scope="col">{text.say('whose_days')}</th>}<th scope="col">{text.say('kind')}</th><th scope="col" className="end">{text.say('days')} {data.year}</th><th scope="col" className="end">{text.say('days_allowed')}</th><th scope="col" className="end">{text.say('days_open')}</th></tr></thead>
+      <tbody>{data.rows.map(x => <tr key={`${x.group} ${x.kind}`}>{several && <td dir="auto">{x.label}</td>}<td>{text.language === 'ar' ? x.kind_ar : x.kind}</td><td className="end">{text.amount(String(x.value))}</td><td className="end">{x.allowed == null ? '' : text.amount(String(x.allowed))}</td><td className="end"><strong>{x.left == null ? '' : text.amount(String(x.left))}</strong></td></tr>)}</tbody></table>
+  )
   if (r.measure === 'days') return (
     <table><thead><tr><th scope="col">{text.label(e)}</th><th scope="col">{text.say('state')}</th><th scope="col" className="end">{text.say('days')}</th></tr></thead>
       <tbody>{data.rows.map(x => <tr key={`${x.group} ${x.state}`}><td dir="auto"><Link to={`/e/${r.entity}/${x.group}`}>{x.label}</Link></td><td>{e.workflow?.states[x.state ?? ''] ? text.label(e.workflow.states[x.state!]!) : x.state}</td><td className="end">{text.amount(x.value)}</td></tr>)}</tbody></table>

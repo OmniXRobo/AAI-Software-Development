@@ -183,3 +183,37 @@ def test_the_licence_must_fit_to_the_kind_of_the_work():
     papers = body["data_model"]["entities"]["licence"]["access"]
     assert papers["create"] == papers["update"] == ["admin"], "the clerk who plans the rental does not write the licence that it needs"
     assert body["data_model"]["entities"]["operator"]["access"]["create"] == ["clerk"]
+
+
+def leave(**driver):
+    """The design of a local model for driver leave, with the list of drivers and the balances that it made as well."""
+    day, number = {"type": "date", "required": True}, {"type": "integer", "required": True}
+    readers = ["driver", "supervisor", "hr"]
+    hr = {"create": ["hr"], "read": readers, "update": ["hr"], "delete": []}
+    return {"format": 1, "project": {"name": "Leave"}, "roles": [{"key": r, "label": r.title()} for r in readers], "data_model": {"entities": {
+        "leave_request": {"access": {"create": ["driver"], "read": readers, "update": ["supervisor"], "delete": []},
+                          "fields": {"leave_type": text(required=True, values=["ANNUAL", "SICK"]), "start_date": day, "end_date": day, "reason": text(required=True), **driver}},
+        "leave_balance": {"access": hr, "fields": {"driver": {"type": "reference", "to": "driver", "required": True}, "used": number}},
+        "driver": {"access": hr, "fields": {"name": text(required=True), "is_active": {"type": "boolean", "required": True}}}}},
+        "entities": {"leave_request": {"label": "Leave request", "plural": "Leave requests"}, "leave_balance": {"label": "Leave balance", "plural": "Leave balances"}, "driver": {"label": "Driver", "plural": "Drivers"}},
+        "fields": {"leave_request": {"leave_type": {"label": "Leave type", "values": {"ANNUAL": {"label": "Annual"}, "SICK": {"label": "Sick"}}}}},
+        "modules": [{"key": "leave", "label": "Leave", "entities": ["leave_request", "leave_balance", "driver"]}],
+        "workflows": {"leave_request_status": {"entity": "leave_request", "initial": "pending", "states": {"pending": {}, "approved": {"final": True}, "rejected": {"final": True}}, "transitions": {
+            "approve_leave": {"from": ["pending"], "to": "approved", "roles": ["supervisor"], "not_by": ["start"]}, "reject_leave": {"from": ["pending"], "to": "rejected", "roles": ["supervisor"], "comment": True}}}}}
+
+
+@pytest.mark.parametrize("driver", [{}, {"driver": {"type": "reference", "to": "driver", "required": True}}])
+def test_people_ask_for_days_once_and_within_the_days_of_a_year(driver):
+    body, notes, left = expert_design.complete(leave(**driver), "A driver cannot have two leave requests for the same days. A driver has 30 annual leave days a year.\n- Send a reminder 3 days before the start.")
+    assert blueprint.problems(body) == [] and not left
+    assert list(body["data_model"]["entities"]) == ["leave_request"] and "driver" not in body["data_model"]["entities"]["leave_request"]["fields"]  # counted, and the person who is signed in
+    x = body["entities"]["leave_request"]
+    assert x["person_days"] == {"from": "start_date", "to": "end_date", "apart": True, "free_states": ["rejected"], "kind": "leave_type", "limits": [{"setting": "annual_days_a_year", "value": "ANNUAL"}]}
+    assert body["settings"]["annual_days_a_year"]["default"] == 30 and x["scopes"] == {"driver": "own"}
+    assert {r["key"]: r["roles"] for r in body["reports"] if r["measure"] == "person_days"} == {"days_leave_request": ["driver", "supervisor", "hr"], "my_days_leave_request": ["driver"]}
+    assert body["modules"][0]["entities"] == ["leave_request"] and any("counts the days itself" in n for n in notes)
+
+
+def test_days_without_such_words_stay_as_they_are():
+    body, _, _ = expert_design.complete(leave(), "Drivers ask for leave. The supervisor approves it within 3 days.")
+    assert "person_days" not in body["entities"]["leave_request"] and len(body["data_model"]["entities"]) == 3

@@ -418,3 +418,16 @@ def test_a_page_of_statistics_is_no_table():
     assert list(bb._uncounted("worker_group", {"code": number("text"), **page}, tables)) == ["code"]
     own = {f: number() for f in ("total_seats", "available_from", "free_text", "odometer")} | {"expired_vehicles": {"spec": {"type": "reference", "to": "vehicle"}, "shown": {}}}
     assert bb._uncounted("vehicle", own, tables) == own
+
+
+def test_a_check_that_needs_other_records_is_no_check_of_one_record():
+    """Found with a real Qwen model: "refuse when the type is Annual: days cannot exceed the balance" would refuse every annual leave."""
+    fields = {"kind": {"spec": {"type": "text", "values": ["ANNUAL", "SICK"]}, "shown": {"label": "Kind", "values": {"ANNUAL": {"label": "Annual"}, "SICK": {"label": "Sick"}}}},
+              "note": {"spec": {"type": "text", "length": 50}, "shown": {"label": "Note"}}}
+
+    def read(**check):
+        return list(bb.parse_rules(json.dumps({"checks": [{"field": "kind", "op": "=", "value": "Annual", **check}]}), "leave", fields, []).values())
+    assert read(message="Annual days cannot exceed the remaining balance.")[0]["beyond"]
+    assert read(message="Annual leave is closed.")[0]["logic"]["when"]["value"] == "ANNUAL"  # the value as it is stored
+    with pytest.raises(ValueError, match="ANNUAL, SICK"):
+        read(value="Paid", message="Paid leave is closed.")
