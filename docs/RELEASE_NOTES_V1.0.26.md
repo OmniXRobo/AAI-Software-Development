@@ -97,7 +97,7 @@ only old wheels) with the expected result each time; `install.ps1` parses with n
 wheel (1.0.26), and resolves 66 packages offline. The upgrade patch is unchanged.
 Not tested: running the installer on Windows (robocopy `/MIR` is a Windows command and could not run here).
 
-The fix was part of this rebuilt V1.0.26 installer, but it reached the main code only after release 2.9.0.
+The fix was part of this rebuilt V1.0.26 installer, but it reached the main code only after release 2.10.0.
 
 ## Patch 002 (21 December 2026): missing build tools no longer send the recovery agent in circles
 

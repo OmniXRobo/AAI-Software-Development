@@ -220,3 +220,23 @@ def test_java_debugger(jobs):
     job.act("continue")
     v = until(job, ended)
     assert v["status"] == "succeeded" and "bye" in v["output"], v
+
+
+def test_java_stop_is_kept_when_it_arrives_with_the_answers_about_breakpoints(tmp_path):
+    """jdb writes "Breakpoint hit: " and the place one after the other; the first part must not be thrown away."""
+    import queue
+    import threading
+    from types import SimpleNamespace
+
+    from aai.workspace.jobs import _Jdb
+    said, shown = [], []
+    d = _Jdb.__new__(_Jdb)
+    d.job, d.commands, d.new, d.ended = SimpleNamespace(say=said.append), queue.Queue(), threading.Condition(), threading.Event()
+    d._show = lambda frame, why: shown.append(why)
+    d.text = ("> Set deferred breakpoint demo.App:8\nUnable to set deferred breakpoint demo.App:5 : No code at line 5 in demo.App\n"
+              "\nStopping due to deferred breakpoint errors.\n\nBreakpoint hit: ")
+    d._running()
+    assert said == ["[Unable to set deferred breakpoint demo.App:5 : No code at line 5 in demo.App]\n"] and not shown
+    d.text += '"thread=main", demo.App.add(), line=8 bci=7\n\nmain[1] '
+    d._running()
+    assert shown == ["line"] and len(said) == 1
