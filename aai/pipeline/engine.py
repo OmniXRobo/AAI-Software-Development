@@ -926,6 +926,9 @@ class PipelineEngine(FullAuto, Generation):
         before = ev.get("artifact_before")
         if before and hashlib.sha256(f.read_bytes()).hexdigest() == before and d["artifact"] != "dev_plan":
             return f"{rel} is unchanged since this stage started: you have not saved it (kind '{d['artifact']}')."
+        for extra in d.get("extra_artifacts", []):  # the stage failed for it after the task had ended
+            if not (self._workspace(p) / ARTIFACTS[extra]).exists():
+                return f"{ARTIFACTS[extra]} has not been saved (save_artifact kind '{extra}')."
         thin = self._thin_breakdown(p) if d["artifact"] == "user_stories" else None
         if thin:
             return (f"the breakdown is too thin. {thin['message']} Add epics, features and stories for everything the"

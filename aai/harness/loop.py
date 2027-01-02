@@ -48,6 +48,7 @@ NO_PROGRESS_STEPS = {"technical_recovery": 15, "autonomous_coding": 25}
 # many steps ends (with the build check, so the passing build is kept); refused edits to AAI's files end it sooner.
 IDLE_GREEN_STEPS = 10
 OWNED_REFUSALS = 3
+WHOLE_DOCUMENTS = 2  # times an agent may write the same complete Markdown document before AAI takes it as finished
 BUILD_AGENTS = {"autonomous_coding", "technical_recovery"}
 
 
@@ -797,6 +798,22 @@ class AgentRunner:
                 output += "\nEmpty output folder is normal before generation. Create a screen now using save_artifact; do not list this folder again until a save succeeds."
             if coding and result.ok and call.name in ("write_file", "edit_file", "save_artifact"):
                 state["consecutive_errors"] = 0
+            saved_enough = ""
+            if call.name == "save_artifact" and not result.ok and not call.arguments.get("content") and hasattr(hooks, "finish_check") and hooks.finish_check() is None:
+                # Large content is left out of the conversation, and a small model copies that shape: a save without content.
+                output = "Nothing was sent to save, and nothing is needed: the document of this task is already saved. Call finish now. Only if a part is missing, send that part in 'content' with mode 'append'."
+            if call.name == "save_artifact" and result.ok and hasattr(hooks, "finish_check") and hooks.finish_check() is None:
+                # Found with Qwen3.6-35B on the first prompt-only delivery: the requirements were complete after the first
+                # save, and the agent wrote the whole document again, four minutes each time, because nobody told it
+                # that AAI had accepted it.
+                output += "\nAAI checked it: the document of this task is saved. If a part is missing, add only that part with mode 'append'. Otherwise call finish now. Do not write the same document again."
+                where = str((result.data or {}).get("path") or "")
+                if where.endswith(".md") and call.arguments.get("mode", "replace") != "append":
+                    long, whole = len(str(call.arguments.get("content") or "")), state.setdefault("whole_documents", {})
+                    before, times = whole.get(where, [0, 0])
+                    whole[where] = [long, times + 1 if long >= 0.7 * before else 1]  # a much shorter text is another part, not the document again
+                    if whole[where][1] >= WHOLE_DOCUMENTS and not verify_cmds and not coding:
+                        saved_enough = where
             hooks.emit("observation", {"step": state["step"], "tool": call.name, "ok": result.ok,
                                        "output": output[:4000], "data": {k: v for k, v in result.data.items()
                                                                           if k in ("exit_code", "diff", "blocked",
@@ -846,6 +863,11 @@ class AgentRunner:
                 return self._end(hooks, state, ctx, agent, verify_cmds, source_mode, f"No progress: {limit} steps"
                                  " without a source, test or build file written or changed (plan and notes updates"
                                  " do not count).", model_used)
+            if saved_enough:
+                hooks.emit("finished_by_aai", {"step": state["step"], "path": saved_enough, "times": WHOLE_DOCUMENTS})
+                hooks.checkpoint(state["step"], state)
+                return RunResult("succeeded", f"{saved_enough} is complete. The agent wrote it {WHOLE_DOCUMENTS} times, so AAI took the last version.",
+                                 state["step"], model_used=model_used, state=state)
             if stop:  # recorded above, then the task ends blocked on prerequisites (see _toolchain_guard)
                 return self._fail(hooks, state, stop, model_used)
             if state["consecutive_errors"] >= agent.max_consecutive_errors:

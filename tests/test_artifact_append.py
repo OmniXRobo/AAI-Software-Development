@@ -232,3 +232,60 @@ def test_dashboard_reads_a_plan_with_blocked_items(tmp_path):
         {"id": "trip-details", "title": "Trip Details", "status": "doing"}]))
     items, status = read_plan(tmp_path)
     assert status == "available" and [i["status"] for i in items] == ["blocked", "doing"]
+
+
+DOC = "# Requirements\n\n## Purpose\n\n" + "Drivers ask for leave and a supervisor decides. " * 20
+
+
+def _analyst(tmp_path, answers, unmet=lambda: None):
+    """An analyst that gives these answers one after the other; the last one again and again."""
+    from aai.harness.loop import AgentRunner, AgentSpec, NullHooks
+    from aai.harness.tools import builtin_registry
+    from aai.llm.gateway import Gateway
+    from aai.pipeline.artifacts import register
+    from conftest import FakeModelServer, llm_config
+
+    class Hooks(NullHooks):
+        def finish_check(self):
+            return unmet()
+    given = iter(answers)
+    server = FakeModelServer(lambda body: next(given, answers[-1]))
+    tools = builtin_registry()
+    register(tools)
+    hooks, names = Hooks(), {"save_artifact", "read_file", "finish"}
+    spec = AgentSpec(id="business_requirements", name="Analyst", instructions="Write it.", tools=names)
+    ctx = ToolContext(Policy(tmp_path, names, set(), 60, 10000), task_id=1, project_id=1, services={})
+    done = AgentRunner(Gateway(llm_config(), transports={"ep1": server.transport()}), tools).run(spec, {"id": 1, "title": "Requirements"}, ctx, hooks)
+    return done, hooks
+
+
+def _doc(text, **more):
+    from conftest import act
+    return act("save_artifact", kind="requirements", content=text, **more)
+
+
+def test_a_document_that_is_written_again_is_finished(tmp_path):
+    done, hooks = _analyst(tmp_path, [_doc(DOC), _doc(DOC + "One more line.")])
+    assert done.status == "succeeded" and done.steps == 2
+    said = [d["output"] for k, d in hooks.events if k == "observation"]
+    assert "call finish now" in said[0]
+    assert "One more line." in (tmp_path / "docs/aai/REQUIREMENTS.md").read_text()
+
+
+def test_a_document_that_is_not_accepted_yet_goes_on(tmp_path):
+    from conftest import act
+    done, hooks = _analyst(tmp_path, [_doc(DOC), _doc(DOC + "2"), _doc(DOC + "3"), act("finish", summary="ok")], unmet=lambda: "the Arabic manual has not been saved.")
+    assert done.steps > 3 and not [1 for k, _ in hooks.events if k == "finished_by_aai"]
+
+
+def test_a_shorter_part_is_not_the_document_again(tmp_path):
+    from conftest import act
+    done, hooks = _analyst(tmp_path, [_doc(DOC), _doc("# Roles\n\nDriver, Supervisor and HR work with the application."), act("finish", summary="ok")])
+    assert done.status == "succeeded" and not [1 for k, _ in hooks.events if k == "finished_by_aai"]
+
+
+def test_a_save_without_content_after_the_document_says_finish(tmp_path):
+    from conftest import act
+    done, hooks = _analyst(tmp_path, [_doc(DOC), act("save_artifact", kind="requirements", mode="replace"), act("finish", summary="ok")])
+    assert done.status == "succeeded"
+    assert "already saved. Call finish now" in [d["output"] for k, d in hooks.events if k == "observation"][1]

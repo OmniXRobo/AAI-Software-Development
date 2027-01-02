@@ -37,6 +37,11 @@ _ITEM = re.compile(r"^\s{0,6}(?:[-*+•]|\d{1,3}[.)])\s+(.+?)\s*$")
 _DETAILED = re.compile(r"precondition|main flow|exception (?:flow|handling)|rollback|data matri|field[- ]level", re.I)
 _EXTRA = re.compile(r"must not be missed|additional (?:user )?stor", re.I)
 _OTHER_EPIC = "Additional situations"
+# "Module 2: Leave balance" as a heading, and what documents write under a screen: never a business area of its own.
+_MODULE_HEAD = re.compile(r"^(?:modules?|epics?|(?:functional|business) areas?|features?|الوحدة|وحدة)\s*[-_ ]?\d+(?:\.\d+)*\s*[:.)–—-]*\s*(?=\S)", re.I)
+_LABEL = re.compile(r"^(?:description|purpose|fields?|actions?|buttons?|validations?|notes?|roles?|users?|access|permissions?|logic|source|filters?|columns?|layout|navigation|inputs?|outputs?|rules?|displays?|content|الوصف|الحقول|الإجراءات|التحقق|ملاحظة)\s*:", re.I)
+_SCREEN_ID = re.compile(r"^(?:screen|page|شاشة)(?:\s+(?:id|name))?\s*[:#-]\s*(?=\S)", re.I)
+MIN_MODULES = 2
 
 
 def _clean(text: str) -> str:
@@ -59,10 +64,43 @@ def _sections(text: str) -> list[tuple[int, str, list[str]]]:
     return out
 
 
-def epics(text: str) -> list[dict[str, Any]]:
-    """[{"title", "cover": [operations the request names for it]}]; empty when the text names fewer than MIN_EPICS."""
-    parts = _sections(text)
-    lists = [[i for i in items if len(i) <= 80] for _, head, items in parts if _EPIC_HEAD.search(head)]
+def _modules(text: str) -> list[dict[str, Any]]:
+    """The modules that a document describes under a heading of their own, each with its screens or functions. Found with Qwen3.6-35B: "### Module 1: Leave requests"
+    with "- Screen ID: request" and "  - Actions: Submit, Cancel" below it. "Actions: Submit, Cancel" became an epic, and the modules did not."""
+    out: list[dict[str, Any]] = []
+    here, parent, level, code = None, 0, 0, False
+    for line in text.splitlines():
+        code = not code if line.strip().startswith("```") else code
+        head = None if code else _HEAD.match(line)
+        if head:
+            name = re.sub(r"^[\d.)\s]+", "", head[2]).strip(" *:")
+            if here and len(head[1]) > level:  # a screen of this module with its own heading
+                here["cover"].append(_SCREEN_ID.sub("", _clean(name)))
+                continue
+            here = None
+            if _MODULE_HEAD.match(name):
+                here, level = {"title": _clean(_MODULE_HEAD.sub("", name)), "cover": []}, len(head[1])
+                out.append(here)
+            continue
+        item = None if code or not here else _ITEM.match(line)
+        if not item or len(_clean(item[1])) < 3:
+            continue
+        said = _clean(item[1])
+        if not _LABEL.match(said):
+            if line[:1].isspace() and here["cover"]:
+                continue
+            here["cover"].append(_SCREEN_ID.sub("", said)[:200])
+        elif here["cover"] and re.match(r"(?:description|purpose|actions?|الوصف|الإجراءات)\s*:", said, re.I):
+            here["cover"][-1] = f"{here['cover'][-1]}; {said}"[:300]
+    return [e for e in out if e["title"]]
+
+
+def epics(text: str, modules: int = MIN_MODULES) -> list[dict[str, Any]]:
+    """[{"title", "cover": [operations the request names for it]}]; empty when the text names fewer than MIN_EPICS in a list, and fewer than ``modules`` with a heading."""
+    parts, described = _sections(text), _modules(text)
+    if len(described) >= modules and sum(bool(e["cover"]) for e in described) * 2 > len(described):
+        return described
+    lists = [[i for i in items if len(i) <= 80 and not _LABEL.match(i)] for _, head, items in parts if _EPIC_HEAD.search(head)]
     titles = max(lists, key=len, default=[])
     if len(titles) < MIN_EPICS:
         titles = [_clean(h) for _, h, _ in parts if re.match(r"EPIC[-_ ]?[A-Z0-9-]*\d", h, re.I) and _clean(h)]
@@ -108,8 +146,8 @@ def mode(agent: Any, task: dict[str, Any], workspace: Any) -> str:
         if "save_artifact kind 'user_stories'" in text:
             f = workspace / ARTIFACTS["requirements"]
             return "user_stories" if f.is_file() and epics(f.read_text(encoding="utf-8")) else ""
-        return "requirements" if "save_artifact kind 'requirements'" in text and epics(_request(text)) else ""
-    return "all" if re.search(r"user stor(?:y|ies)|\bepics?\b", f"{task.get('title', '')} {text}", re.I) and epics(text) else ""
+        return "requirements" if "save_artifact kind 'requirements'" in text and epics(_request(text), MIN_EPICS) else ""
+    return "all" if re.search(r"user stor(?:y|ies)|\bepics?\b", f"{task.get('title', '')} {text}", re.I) and epics(text, MIN_EPICS) else ""
 
 
 def _request(text: str) -> str:

@@ -210,3 +210,34 @@ def test_values_of_a_list_do_not_become_functions():
 
 def test_an_operation_of_the_request_is_asked_for():
     assert rb._open(["Return for correction", "Approve"], "Approve the trip") == ["Return for correction"]
+
+
+QWEN_MODULES = """# Requirements
+
+## 3. Modules and Screens
+
+### Module 1: Leave Request Management
+- **Screen ID: leave-request-create**
+  - Description: Form for a driver to submit a new leave request.
+  - Fields: Leave Type, Start Date, End Date, Reason.
+  - Actions: Submit, Cancel.
+
+- **Screen ID: leave-request-list**
+  - Actions: View Details.
+
+### Module 2: HR Reporting
+#### Screen ID: hr-report-leave
+- Fields: Driver Name, Used Days.
+
+## 4. Business Rules
+- **BR-01**: A driver can request Annual, Sick, or Emergency leave.
+"""
+
+
+def test_modules_with_their_own_heading_are_the_epics_not_the_labels_below_a_screen():
+    got = rb.epics(QWEN_MODULES)
+    assert [e["title"] for e in got] == ["Leave Request Management", "HR Reporting"]
+    assert got[0]["cover"] == ["leave-request-create; Description: Form for a driver to submit a new leave request; Actions: Submit, Cancel", "leave-request-list; Actions: View Details"]
+    assert got[1]["cover"] == ["hr-report-leave"]
+    flat = "## Modules\n" + "\n".join(f"- {x}" for x in ("Trips", "Description: all of it", "Drivers", "Vehicles", "Actions: Save", "Reports"))
+    assert [e["title"] for e in rb.epics(flat)] == ["Trips", "Drivers", "Vehicles", "Reports"]
