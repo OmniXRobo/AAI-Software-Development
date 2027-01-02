@@ -108,4 +108,53 @@ public sealed class ApiTest(Server server) : IClassFixture<Server>
     [Fact]
     public void ACookieAloneChangesNothing() =>
         Assert.Equal(403, Send(HttpMethod.Post, "units", new { kind = "company", code = "A", name = "A" }, null, $"app_session={SignIn("admin")}"));
+
+    private JsonElement Make(string path, object body, string? token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var answer = server.Http.Send(request);
+        Assert.True(answer.IsSuccessStatusCode, $"{path}: {(int)answer.StatusCode}");
+        return answer.Content.ReadFromJsonAsync<JsonElement>().Result;
+    }
+
+    /// <summary>A value for a needed field, or null when it has to come from another record.</summary>
+    private static object? Any(Field f) => f switch
+    {
+        { Values.Count: > 0 } => Definition.Plain(f.Values[0].Value),
+        { Type: "text" or "longtext" } => "Test",
+        { Type: "integer" or "decimal" } => f.Min is { } least ? Definition.Plain(least) : 1,
+        { Type: "boolean" } => true,
+        { Type: "date" } => "2031-03-01",
+        _ => null,
+    };
+
+    /// <summary>Records that count as days of a person: no day twice, and never more in a year than the limit.</summary>
+    [Fact]
+    public void NobodyTakesADayTwiceOrMoreDaysThanAYearHas()
+    {
+        foreach (var (name, e) in Definition.All.Entities)
+        {
+            if (e.PersonDays is not { } d || e.Access["create"].FirstOrDefault(r => r != "*") is not { } role) continue;
+            var values = e.Fields.Where(f => f.Value.Required && !f.Value.Given).ToDictionary(f => f.Key, f => Any(f.Value));
+            if (values.ContainsValue(null) || e.Creates is not null || e.Checks is not null) continue; // depends on other records
+            var unit = Make("units", new { kind = "company", code = $"D-{name}"[..Math.Min(30, name.Length + 2)], name = "Days" }, SignIn("admin")).EnumerateArray().Last().GetProperty("id").GetInt64();
+            var person = $"days-{name}"[..Math.Min(60, name.Length + 5)];
+            Make("users", new { username = person, name = person, password = Server.Password, must_change = false, org = unit, roles = new[] { new { role } } }, SignIn("admin"));
+            var token = SignIn(person);
+            int Ask(DateOnly from, int days, string kind)
+            {
+                (values[d.From], values[d.To]) = ($"{from:yyyy-MM-dd}", $"{from.AddDays(days - 1):yyyy-MM-dd}");
+                if (kind != "") values[d.Kind] = kind;
+                return Send(HttpMethod.Post, $"records/{name}", new { values }, token);
+            }
+            foreach (var limit in d.Limits)
+            {
+                var most = Definition.All.Settings![limit.Setting].Default;
+                if (most < 365) Assert.Equal(422, Ask(new(2031, 1, 1), most + 1, limit.Value));
+                if (most is > 0 and < 365 && Ask(new(2031, 1, 1), most, limit.Value) == 201) Assert.Equal(422, Ask(new(2031, 12, 31), 1, limit.Value));
+            }
+            if (d.Apart && Ask(new(2033, 3, 1), 2, "") == 201) Assert.Equal(422, Ask(new(2033, 3, 2), 2, ""));
+        }
+    }
 }

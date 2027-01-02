@@ -1163,6 +1163,15 @@ def test_days_of_people_name_dates_kinds_and_settings():
             g.generate(leave(), stack)
 
 
+def test_the_manual_explains_the_days_of_people(tmp_path):
+    from aai.pipeline import generated_manual
+    generators.into(tmp_path, leave(), "aspnet")
+    made = generated_manual.build(tmp_path)
+    for part in ("One person cannot have two records for the same days.", "30. This is counted for each person.", "These records take no days: Refused."):
+        assert part in made["en"]
+    assert "لا يمكن أن يكون للشخص الواحد سجلان للأيام نفسها." in made["ar"]
+
+
 @pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
 def test_the_running_application_counts_the_days_of_people(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
