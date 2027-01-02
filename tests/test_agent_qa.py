@@ -238,7 +238,7 @@ def test_a_large_project_has_short_steps_and_the_chapter_of_the_epic(tmp_path):
     class Model(FakeGateway):
         def chat(self, purpose, req, **kw):
             asked.append("".join(m.content for m in req.messages))
-            return ChatResponse(content=json.dumps({"cases": {str(n): [{"scenario": "positive", "title": f"Case {n}", "preconditions": "Signed in",
+            return ChatResponse(content=json.dumps({"cases" if len(asked) % 2 else "/cases": {str(n): [{"scenario": "positive", "title": f"Case {n}", "preconditions": "Signed in",
                                                                "steps": ["Open the form", "Press Save"], "expected": "The trip is saved as a draft"}] for n in (1, 2, 3)}}), model_id="mock")
     registry = ToolRegistry()
     register(registry)

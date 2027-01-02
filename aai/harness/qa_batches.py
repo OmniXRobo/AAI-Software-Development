@@ -78,14 +78,18 @@ def _steps(item):
     if not steps[-1].get("expected"):
         raise ValueError("Each case needs \"expected\": what the system shows or saves after the last step")
     for x in steps:
-        x["expected"] = x.get("expected") or "The system accepts it."
+        x["expected"] = x.get("expected") or "Done. The result is checked with the last step."
     return {"type": "functional", "test_data": {}, **{k: v for k, v in item.items() if k != "expected"}, "steps": steps}
 
 
 def _listed(data):
     """{"cases": {"1": [case], "2": [case, case]}} is the list of the cases. A small model closes a list after its first
     entry; the numbers of the criteria as names tell it what is still to come."""
-    if not isinstance(data, dict) or not isinstance(data.get("cases"), dict):
+    if not isinstance(data, dict):
+        return data
+    if "cases" not in data and len(data) == 1:
+        data = {"cases": next(iter(data.values()))}  # "/cases": a slip of a strongly compressed model
+    if not isinstance(data.get("cases"), dict):
         return data
     return {"cases": [{**c, "criterion": int(n)} if isinstance(c, dict) else c for n, own in data["cases"].items() if str(n).isdigit()
                       for c in (own if isinstance(own, list) else [own])]}
@@ -166,7 +170,7 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                       + ("{\"cases\": {\"1\": [CASE, CASE], \"2\": [CASE], \"3\": [CASE]}} with the number of every criterion, and CASE = {\"scenario\": \"positive|negative|boundary\", \"title\": \"...\", "
                          "\"preconditions\": \"...\", \"steps\": [\"first action\", \"next action\"], \"expected\": \"what the system then shows, saves or refuses\", "
                          "\"test_data\": {\"field\": \"value\"}}. One or two cases per criterion: what works, and only where it matters the refusal or the limit. "
-                         "Short texts: at most three steps, and test_data only for the values that decide the result, else {}." if large else
+                         "Steps are what a person does on the screens, no calls of an API. Short texts: at most three steps, and test_data only for the values that decide the result, else {}." if large else
                          "{\"cases\": [{\"criterion\": 1, \"scenario\": \"positive|negative|boundary\", \"title\": \"...\", "
                          "\"type\": \"functional|ui|api|integration|performance|security|regression\", \"preconditions\": \"...\", "
                          "\"steps\": [{\"action\": \"...\", \"expected\": \"...\"}], \"test_data\": {\"field\": \"value\"}}]}. "
