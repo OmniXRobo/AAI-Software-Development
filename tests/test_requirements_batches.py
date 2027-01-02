@@ -291,3 +291,14 @@ def test_operations_of_one_family_become_one_story():
     got = rb._families(["Create a trip", *search, "Detect duplicate trips", "Detect driver conflicts", "Detect vehicle conflicts", "View the map", "View the list"])
     assert got == ["Create a trip", "Search trips by reference; call sign; city; driver", "Detect duplicate trips", "Detect driver conflicts", "Detect vehicle conflicts", "View the map", "View the list"]
     assert len(rb._families([f"Enter value number{i} of the leg" for i in range(12)])) == 2
+
+
+def test_stories_of_one_family_are_joined_and_the_same_one_is_kept_once():
+    def story(n, title, role="Planner", criteria=("It works", "It is refused", "It is saved")):
+        return {"id": f"US-{n:03d}", "epic": "Trips", "feature": "F", "title": title, "as_a": role, "i_want": title, "so_that": "x", "priority": 2, "acceptance_criteria": list(criteria)}
+    got = rb._joined([story(1, "Search trips by driver"), story(2, "Search trips by city", "Officer"), story(3, "Search trips by date"),
+                      story(4, "View vehicle dashboard"), story(5, "Display vehicle dashboard details"), story(6, "Update driver profiles"), story(7, "Delete driver profiles"),
+                      story(8, "Return the recording for correction"), story(9, "Return the recording for correction without rejection"),
+                      story(10, "Define the refresh interval", criteria=("OPEN QUESTION: how often?", "System does not invent rules"))])
+    assert [s["id"] for s in got] == ["US-001", "US-004", "US-006", "US-007", "US-008", "US-009"]
+    assert got[0]["title"] == "Search trips by driver; city; date" and got[0]["as_a"] == "Planner, Officer"

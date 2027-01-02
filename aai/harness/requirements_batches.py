@@ -214,30 +214,76 @@ def _own(functions: list[str], epic: dict[str, Any], plan: list[dict[str, Any]])
 _FAMILY = re.compile(r"(?:search|filter|view|show|display|enter|offer|retrieve|label|record|process|answer|open)\b", re.I)
 
 
-def _families(cover: list[str]) -> list[str]:
-    """"Search trips by driver", "Search trips by city" ... is one search with several filters, and one story. Three or
-    more operations that follow each other and begin with the same verb of looking or entering become one line of at most
-    six items. Long ones (a dashboard with all its figures) and rules ("Detect ...", "Validate ...") stay apart."""
+_BUT = re.compile(r"\b(?:without|not|no|except|un\w+ed)\b", re.I)
+_PAGE = re.compile(r"(?:view|show|display)\b.*\b(?:dashboard|portfolio|report)", re.I)  # a page of its own
+_ECHO = re.compile(r"(?:not|never) invent\b|OPEN QUESTION", re.I)  # our own instructions, repeated as a criterion
+
+
+def _groups(lines: list[str]) -> list[tuple[str, list[int]]]:
+    """(one line, the operations in it). "Search trips by driver", "Search trips by city" ... is one search with several
+    filters, and one story. Three or more operations that follow each other and begin with the same verb of looking or
+    entering become one line of at most six items. Long ones (a dashboard with all its figures) and rules ("Detect ...",
+    "Validate ...") stay apart."""
     def words(c: str) -> list[str]:
         return [w for w in c.rstrip(". ").split() if w.lower() not in ("the", "a", "an")]
-    out: list[str] = []
+    out: list[tuple[str, list[int]]] = []
     at = 0
-    while at < len(cover):
-        first, group = words(cover[at]), [cover[at]]
-        if _FAMILY.match(cover[at]) and len(first) > 2 and len(cover[at]) <= 110:
-            for c in cover[at + 1:at + 6]:
-                if words(c)[:1] != first[:1] or len(c) > 110 or len("; ".join([*group, c])) > 420:
+    while at < len(lines):
+        first, group = words(lines[at]), [lines[at]]
+        if _FAMILY.match(lines[at]) and len(first) > 2 and len(lines[at]) <= 110 and not _PAGE.match(lines[at]):
+            for c in lines[at + 1:at + 6]:
+                if words(c)[:1] != first[:1] or len(c) > 110 or _PAGE.match(c) or len("; ".join([*group, c])) > 420:
                     break
                 group.append(c)
         if len(group) < 3:
-            out.append(cover[at])
+            out.append((lines[at], [at]))
             at += 1
             continue
         same = 0
         while all(len(words(c)) > same + 1 for c in group) and len({words(c)[same].lower() for c in group}) == 1:
             same += 1
-        out.append("; ".join([group[0].rstrip(". "), *(" ".join(words(c)[same:]) for c in group[1:])]))
+        out.append(("; ".join([group[0].rstrip(". "), *(" ".join(words(c)[same:]) for c in group[1:])]), list(range(at, at + len(group)))))
         at += len(group)
+    return out
+
+
+def _families(cover: list[str]) -> list[str]:
+    return [line for line, _ in _groups(cover)]
+
+
+def _question(story: dict[str, Any]) -> bool:
+    """A question to the customer, written as a story: it is no function of the system."""
+    return "OPEN QUESTION" in json.dumps(story, ensure_ascii=False).upper() and sum(not _ECHO.search(c) for c in _texts(story.get("acceptance_criteria"))) < 3
+
+
+def _again(title: str, told: list[str]) -> bool:
+    """The same story in other words: "Display vehicle dashboard" after "View vehicle dashboard details"."""
+    def split(t: str) -> tuple[str, set[str]]:
+        verb = t.split()[0].lower() if t.split() else ""
+        return "view" if re.match(r"(?:view|show|display|present|retrieve|see)$", verb) else verb, _stems(re.sub(r"(?i)\b(?:details?|information|data|metrics)\b", " ", " ".join(t.split()[1:])))
+    verb, words = split(title)
+    told = [t for t in told if bool(_BUT.search(t)) == bool(_BUT.search(title))]
+    return len(words) > 1 and any(v == verb and w and (words <= w or w <= words) and len(words & w) >= 0.75 * len(words | w) for v, w in map(split, told))
+
+
+def _joined(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The stories of each epic without the same one twice, and one story for operations of one family. A small model
+    writes one for each filter of a search, with the next role of the list each time."""
+    out: list[dict[str, Any]] = []
+    for epic in dict.fromkeys(s.get("epic") for s in stories):
+        mine: list[dict[str, Any]] = []
+        for s in (s for s in stories if s.get("epic") == epic):
+            if not _question(s) and not _again(s["title"], [x["title"] for x in mine]):
+                mine.append({**s, "acceptance_criteria": [c for c in s["acceptance_criteria"] if not _ECHO.search(c)] or s["acceptance_criteria"]})
+        for line, at in _groups([s["title"] for s in mine]):
+            one = dict(mine[at[0]])
+            if len(at) > 1:
+                group = [mine[i] for i in at]
+                each = 2 if len(group) < 5 else 1  # at most eight; the detail is written next
+                one.update(title=line, i_want="; ".join(dict.fromkeys(s["i_want"] for s in group)), as_a=", ".join(dict.fromkeys(s["as_a"] for s in group)),
+                           priority=min(s["priority"] for s in group),
+                           acceptance_criteria=list(dict.fromkeys(c for s in group for c in s["acceptance_criteria"][:each])))
+            out.append(one)
     return out
 
 
@@ -294,14 +340,17 @@ def _parse_stories(text: str, epic: str, cover: list[str], titles: set[str]) -> 
         title = " ".join(str(i.get("title") or "").split())
         if title.lower() in titles | seen:
             continue  # the same story again
+        told = [c for c in _texts(i.get("acceptance_criteria")) if not _ECHO.search(c)]
+        if _question(i):
+            continue
         seen.add(title.lower())
         s = {"id": str(n), "epic": epic, "feature": str(i.get("feature") or epic).strip(), "title": title,
              **{k: str(i.get(k) or "").strip() for k in ("as_a", "i_want", "so_that")},
              "priority": i["priority"] if i.get("priority") in (1, 2, 3, 4) else 2,
-             "acceptance_criteria": _texts(i.get("acceptance_criteria"))}
+             "acceptance_criteria": told}
         out.append(s)
     if not out:
-        raise ValueError("All of these stories exist already. Write the stories for the operations named in the task")
+        raise ValueError("All of these stories exist already, or are open questions. Write the stories for the operations named in the task")
     problems = validate("user_stories", json.dumps(out)) or [
         f"story {s['title']}: {x}" for s in out for x in template_text.item_problems("user_stories", s)]
     if problems:
@@ -548,6 +597,12 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
                     work["stories"].append(key)
                     hooks.checkpoint(state["step"], state)
                     hooks.emit("requirements_saved", {"batch": n, "total": total, "epic": e["title"], "stories": len(got)})
+
+            if what == "user_stories" and not failed and not work.get("joined"):
+                stories = _joined(stories)
+                save("user_stories", stories, remove_ids=[x for x in old_ids if x not in {str(s["id"]) for s in stories}])
+                work["joined"] = True
+                hooks.checkpoint(state["step"], state)
 
         # 3. The full specification of each story, when the request asks for that much detail.
         if what != "requirements" and _DETAILED.search(text):
