@@ -1,6 +1,6 @@
 """AAI Software Development - offline, multi-agent enterprise software factory."""
 
-__version__ = "2.8.0"
+__version__ = "2.9.0"
 PRODUCT_NAME = "AAI Software Development"
 
 from .winproc import hide_consoles as _hide_consoles

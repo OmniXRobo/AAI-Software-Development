@@ -5,7 +5,7 @@ import { useApp } from './text'
 import type { Language } from './types'
 
 interface Chapter { at: number; title: string; title_ar: string }
-interface Video { key: string; title: string; title_ar: string; about?: string; about_ar?: string; topics: string[]; files: Partial<Record<Language, { file: string; subtitles?: string; seconds: number }>>; chapters: Partial<Record<Language, Chapter[]>>; poster?: string }
+interface Video { key: string; title: string; title_ar: string; about?: string; about_ar?: string; topics: string[]; files: Partial<Record<Language, { file: string; other?: string; subtitles?: string; seconds: number }>>; chapters: Partial<Record<Language, Chapter[]>>; poster?: string }
 export interface Library { manuals: Partial<Record<Language, { file: string; pages: Record<string, number> }>>; videos: Video[] }
 
 const at = (file: string) => `/api/library/${file}`
@@ -50,7 +50,7 @@ export function VideosView({ topic = '' }: { topic?: string }) {
       <div className="videos">
         <div className="stack">
           <h2 dir="auto">{named(now)}</h2>
-          {own && <video key={own.file} ref={player} controls preload="metadata" playsInline src={at(own.file)} poster={now.poster && at(now.poster)}>{own.subtitles && <track default kind="subtitles" srcLang={spoken} label={spoken === 'ar' ? 'العربية' : 'English'} src={at(own.subtitles)} />}</video>}
+          {own && <video key={own.file} ref={player} controls preload="metadata" playsInline poster={now.poster && at(now.poster)}>{[own.file, own.other].map(f => f && <source key={f} src={at(f)} type={f.endsWith('.webm') ? 'video/webm' : 'video/mp4'} />)}{own.subtitles && <track default kind="subtitles" srcLang={spoken} label={spoken === 'ar' ? 'العربية' : 'English'} src={at(own.subtitles)} />}</video>}
           <div className="group one-of" role="group" aria-label={text.say('spoken')}>{(['en', 'ar'] as const).filter(x => now.files[x]).map(x => <button key={x} type="button" className="btn small" aria-pressed={x === spoken} lang={x} onClick={() => setSpoken(x)}>{x === 'ar' ? 'العربية' : 'English'}</button>)}</div>
           {(now.chapters[spoken] ?? []).length > 0 && <ol className="chapters">{now.chapters[spoken]!.map(c => <li key={c.at}><button type="button" className="link" onClick={() => {
             if (!player.current) return

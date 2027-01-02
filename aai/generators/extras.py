@@ -323,7 +323,7 @@ def _test_server(bp: dict[str, Any], slug: str) -> str:
     return text.replace("COLLATION", COLLATION).replace("SLUG", slug).replace("TITLE", title).replace("'NAME'", f"'{short}'").replace("C:\\NAME", f"C:\\{short}")
 
 
-def deployment(stack: str, slug: str, sqlserver: bool = False, assistant: bool = False) -> str:
+def deployment(stack: str, slug: str, sqlserver: bool = False, assistant: bool = False, has_map: bool = False) -> str:
     s = STACKS[stack]
     return f"""# Putting it into use
 
@@ -344,7 +344,12 @@ The application makes its tables itself at the start and brings them to the pres
                                   ['APP_STORAGE', 'Folder of the attached files, outside the program'],
                                   *([['ASSISTANT_MODEL_URL, ASSISTANT_MODEL', 'Optional: address and name of a language model for the assistant, for example http://127.0.0.1:11434. It receives the sentences of people and the names in the lists, so it should run on your own server'],
                                      ['ASSISTANT_MODEL_KEY, ASSISTANT_MODEL_SECONDS', 'Optional: its key, and how long the assistant waits for it (8 seconds)'],
-                                     ['ASSISTANT_MODEL_EFFORT', 'Optional: how much a model thinks before it answers, such as none or low. The assistant only sorts words, so a thinking model answers sooner with none']] if assistant else []),
+                                     ['ASSISTANT_MODEL_EFFORT', 'Optional: how much a model thinks before it answers, such as none or low. The assistant only sorts words, so a thinking model answers sooner with none'],
+                                     *([['SPEECH_URL, SPEECH_KEY', 'Optional: address and key of a speech service with the usual interface (/v1/audio/transcriptions and /v1/audio/speech). Without it people use the speech functions of their browser, and the page says so'],
+                                        ['SPEECH_TO_TEXT_MODEL, TEXT_TO_SPEECH_MODEL', 'Names of its models for listening and speaking'], ['SPEECH_VOICE_EN, SPEECH_VOICE_AR', 'Names of its voices']] if stack == 'aspnet' else [])] if assistant else []),
+                                  *([['MAP_TILES, MAP_CREDIT', 'Optional: address of map pictures, such as https://tiles.example.com/{z}/{x}/{y}.png, and the line that their owner asks for. Without it the map is a drawing'],
+                                     ['ROUTING_URL', 'Optional: a routing service with the interface of OSRM for distances and durations by road. Without it the page shows the straight line between the stations and says so']] if has_map else []),
+                                  *([['REQUESTS_PER_MINUTE, REFUSALS_PER_MINUTE', 'How many requests a session may send (6000), and how many refused sign-ins one address may cause (300), in a minute']] if stack == 'aspnet' else []),
                                   *([['HOST, PORT', 'Where it listens: 127.0.0.1 and 8000 when not given']] if stack != 'laravel' else [['APP_URL', 'The address people use']])])}
 ## 4. HTTPS
 
@@ -513,7 +518,7 @@ def files(bp: dict[str, Any], app: dict[str, Any], stack: str, slug: str) -> dic
            "users": [{"role": "administrator", "username": "admin", "password": password}]}
     rules = [{"id": f"{a['method']} {a['entity']}.{a['operation']}", "method": a["method"], "path": a["path"], "roles": a["roles"]} for a in blueprint.derived(bp)["api"]]
     return {
-        ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug, sqlserver, "assistant" in bp),
+        ".gitignore": "/storage/\nnode_modules/\n*.sqlite\n*.sqlite-*\n*.jtl\n*.aai-new\n", "README.md": readme(bp, stack, slug), "docs/openapi.json": json.dumps(openapi(app, "1.0.0"), ensure_ascii=False, indent=1) + "\n", "docs/DEPLOYMENT.md": deployment(stack, slug, sqlserver, "assistant" in bp, "map" in bp),
         "docs/ACCESS.md": access(app, bp), "docs/DATA.md": data(bp), "docs/WORKFLOWS.md": flows(app, bp), "docs/REQUIREMENTS.md": traces(app, bp, stack), "docs/USER_GUIDE.md": guide(app, bp),
         "docs/aai/run.json": json.dumps(run, indent=1) + "\n", "docs/aai/access_matrix.json": json.dumps(rules, indent=1) + "\n",
         "scripts/backup.sh": (_for_sql_server(BACKUP_SH) if sqlserver else BACKUP_SH).replace("SLUG", slug).replace("STORAGE}", storage + "}"), "scripts/backup.ps1": (_for_sql_server(BACKUP_PS1) if sqlserver else BACKUP_PS1).replace("SLUG", slug).replace("'STORAGE'", f"'{storage}'"),

@@ -128,6 +128,7 @@ public static class Api
     {
         // Map pictures come from another computer only when its address is set (MAP_TILES, for example https://tiles.example.com/{z}/{x}/{y}.png).
         var tiles = app.Configuration["MAP_TILES"] is { Length: > 0 } address && Uri.TryCreate(address.Replace("{s}", "a"), UriKind.Absolute, out var host) && Definition.All.Map is not null ? $" {host.GetLeftPart(UriPartial.Authority)}" : "";
+        var pace = app.Services.GetRequiredService<Pace>();
         app.Use(async (c, next) =>
         {
             var h = c.Response.Headers;
@@ -140,10 +141,12 @@ public static class Api
             if (Definition.All.Rights is not null) h["X-Rights"] = Definition.Changes.ToString();
             try
             {
+                pace.Before(c, Token(c));
                 await next(c);
             }
             catch (ApiError e)
             {
+                if (e.Status == 401) pace.Refused(c, Token(c));
                 if (e.Status is 403 or 404) Noted(c, e);
                 await Refused(c, e);
             }

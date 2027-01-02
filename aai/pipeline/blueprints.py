@@ -40,7 +40,8 @@ FOREIGN = re.compile(
 HELD = ((re.compile(r"pdf|print\w*", re.I), lambda bp: "pdf" in bp.get("exports", [])), (re.compile(r"excel|xlsx", re.I), lambda bp: True),
         (re.compile(r"chart|graph", re.I), lambda bp: bool(bp.get("dashboards"))), (re.compile(r"reminder", re.I), lambda bp: bool(bp.get("alerts"))),
         (re.compile(r"calendar|schedul\w*", re.I), lambda bp: any(x.get("bookings") for x in bp.get("entities", {}).values())),
-        (re.compile(r"chat|artificial intelligence|recommend\w*", re.I), lambda bp: "assistant" in bp))
+        (re.compile(r"chat|artificial intelligence|recommend\w*", re.I), lambda bp: "assistant" in bp), (re.compile(r"maps?", re.I), lambda bp: "map" in bp),
+        (re.compile(r"video", re.I), lambda bp: bool(bp.get("library"))))
 
 
 # Last words of table names that say too little without the words before them.
@@ -89,12 +90,20 @@ def _foreign(text: str, bp: dict[str, Any]) -> bool:
     return any(not any(rx.fullmatch(m[0]) and has(bp) for rx, has in HELD) for m in FOREIGN.finditer(text))
 
 
+def _criterion(sid: str, c: dict[str, Any]) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", f"{sid}-{c['id']}")[:60]
+
+
 def open_points(story: dict[str, Any], bp: dict[str, Any], covers: list[str]) -> list[str]:
     """The acceptance criteria that the generated application does not surely answer. Without criteria the story itself is one."""
     entities = [n for n in dict.fromkeys(c.split(".")[0] for c in covers) if n in bp["data_model"]["entities"]]
     known = set().union(*(_names(bp, n) for n in entities)) if entities else set()
+    # A person wrote how the application answers this criterion, and approved it. The tests of the delivery check it.
+    answered = {x["id"] for x in bp.get("acceptance_criteria", []) if x.get("status") == "approved" and x.get("origin") != "ai" and x.get("answer")}
     out = []
     for c in criteria.of(story) or [{"title": _text(story)}]:
+        if c.get("id") and _criterion(str(story["id"]), c) in answered:
+            continue
         text = " ".join(str(c.get(k) or "") for k in ("title", "description"))
         named = bool(mentioned(text, bp)) or bool(_stems(text) & known)
         if _foreign(text, bp) or not (CORE.search(text) or named and ABLE.search(text)):
@@ -244,7 +253,7 @@ def _statements(bp: dict[str, Any], stories: list[dict[str, Any]]) -> None:
         priority = {"1": "must", "2": "should", "3": "could", "4": "could"}.get(str(story.get("priority") or ""), "should")
         _put(asked, known, {"id": sid, "text": text[:4000], "origin": "document", "status": "proposed", "priority": priority, "source": "user story", "covers": covers})
         for c in criteria.of(story):
-            _put(checks, known_checks, {"id": re.sub(r"[^A-Za-z0-9_.-]", "-", f"{sid}-{c['id']}")[:60], "text": str(c.get("title") or "")[:4000], "origin": "document", "status": "proposed",
+            _put(checks, known_checks, {"id": _criterion(sid, c), "text": str(c.get("title") or "")[:4000], "origin": "document", "status": "proposed",
                                              "source": sid, "covers": mentioned(str(c.get("title") or ""), bp) or covers})
 
 

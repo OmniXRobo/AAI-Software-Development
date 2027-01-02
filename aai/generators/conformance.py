@@ -640,8 +640,10 @@ def every(w: World, app: dict[str, Any]) -> list[Check]:
             if status == 404 and "*" not in e["access"]["read"] and not e["access"]["read"]:
                 continue
             equal(status, 200, f"{n} after creating")
+            # The sample of another table may have written into this record since then.
+            moved = {k for x in app["entities"].values() for m in x.get("moves") or [] if x["fields"][m["link"]]["to"] == n for k in m["set"]}
             for k, v in one["values"].items():
-                if not e["fields"][k]["rollup"]:
+                if not e["fields"][k]["rollup"] and k not in moved:
                     equal(seen["values"].get(k), v, f"{n}.{k} after reading again")
             if e["access"]["update"] and seen["state"] not in e["locked_states"]:
                 got = c.ask("PUT", f"records/{n}/{one['id']}", {"version": seen["version"], "values": {}})

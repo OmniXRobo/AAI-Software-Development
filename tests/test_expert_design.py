@@ -100,6 +100,29 @@ def test_a_part_that_the_blueprint_has_is_no_open_point(done):
     assert blueprints.open_points(story, RENTAL, ["rental"]) != []
 
 
+def test_a_criterion_that_a_person_answered_is_no_open_point(done):
+    story = {"id": "US-9", "title": "Work fast", "acceptance_criteria": [{"id": "AC 01", "title": "Fifty people at once", "description": "95 of 100 answers within a second"}]}
+    answer = {"id": "US-9-AC-01", "text": "Fifty people at once", "origin": "document", "status": "approved", "answer": "Indexes of every list; the load test checks it."}
+    assert blueprints.open_points(story, done, []) == ["Fifty people at once"]
+    assert blueprints.open_points(story, {**done, "acceptance_criteria": [answer]}, []) == []
+    for not_decided in ({"status": "proposed"}, {"origin": "ai"}, {"answer": ""}):
+        assert blueprints.open_points(story, {**done, "acceptance_criteria": [{**answer, **not_decided}]}, []) != []
+
+
+def test_a_condition_on_a_record_behind_a_reference_stays():
+    bp = {"roles": [], "data_model": {"entities": {"state": {"fields": {"can_work": {"type": "boolean"}}}, "car": {"fields": {"state": {"type": "reference", "to": "state"}}}, "trip": {"fields": {"car": {"type": "reference", "to": "car"}}}}},
+          "fields": {"trip": {"car": {"choices": {"where": [{"field": "state.can_work", "op": "=", "value": True}, {"field": "sold.at", "op": "empty"}]}}}}}
+    got = blueprint.merged(bp | {"project": {"name": "Cars"}}, project={"name": "Cars"}, data_model=None, workflows={}, facts={})
+    assert got["fields"]["trip"]["car"]["choices"]["where"] == [{"field": "state.can_work", "op": "=", "value": True}]
+
+
+def test_a_map_and_a_library_of_videos_answer_their_words(done):
+    for word, part in (("map", {"map": {}}), ("video", {"library": True})):
+        story = {"id": "US-2", "title": f"See the rental on a {word}", "acceptance_criteria": [f"The rental is shown with a {word}"]}
+        assert blueprints.open_points(story, done, ["rental"]) != []
+        assert blueprints.open_points(story, {**done, **part}, ["rental"]) == []
+
+
 def test_decisions_belong_to_other_people_and_ask_for_a_code():
     told = TEXT + "- Refuse approval by the creator of the rental\n- Ask the supervisor for the authentication code before approving\n- A cancelled rental keeps its number\n"
     plain = copy.deepcopy(RENTAL)

@@ -1,11 +1,11 @@
-"""Double-click installer for the upgrade to AAI 2.8.0.
+"""Double-click installer for the upgrade to AAI 2.9.0.
 
 Run by APPLY_PATCH.cmd / ROLLBACK_PATCH.cmd (Windows) or apply.sh / rollback.sh (Linux) with AAI's own Python:
     python -I patch_tool.py apply|rollback AAI_FOLDER
 
 apply:    stop AAI, check the bundled files against their checksums, check the database, pick the patch number that
           follows this PC's history (the files are the same), let AAI take a data backup and install, start AAI, check
-          that it answers with version 2.8.0 and that the database is sound.
+          that it answers with version 2.9.0 and that the database is sound.
 rollback: stop AAI, put back the files as they were before the upgrade, start AAI and check that it answers. Work done
           since the upgrade is kept: 1.4 only adds tables, which the earlier version ignores.
 
@@ -28,10 +28,10 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-TARGET = "2.8.0"
+TARGET = "2.9.0"
 # The number of a patch only has to follow this PC's own patch history; the files are always the same. So the package holds
 # them once, and numbered() makes the patch with the number this PC needs. LAST is the number of this release.
-LAST = 68
+LAST = 69
 FILES = HERE / "patches" / "AAI_Upgrade_Files.zip"
 MANIFEST = "patch.json"
 PACKAGES = "AAI_App_Packages_DotNet_Windows_x64"  # npm and NuGet packages of generated applications, when this package holds them

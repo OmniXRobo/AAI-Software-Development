@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { api, asked, query } from './api'
 import { Files as FileMenu, Grid, recordTitle, START, writeAsk } from './grid'
 import { Facts } from './compose'
@@ -32,7 +32,9 @@ function ScopeBar({ scope, onScope, of, without = '' }: { of: Report[]; scope: S
   const lists = useLoaded(() => Promise.all(names.map(n => api<Page>('GET', `records/${n}${asked({ size: 200 })}`))), names.join())
   if (!all.length && !without) return null
   // Six filters fit into two lines. The others open with a button, and always when one of them is in use.
-  const few = all.length > 7 ? all.slice(0, 4) : all
+  // On a phone they all open with the button, so that the figures come first.
+  const small = typeof matchMedia === 'function' && matchMedia('(max-width: 40rem)').matches && all.length > 1
+  const few = small ? [] : all.length > 7 ? all.slice(0, 4) : all
   const hidden = all.filter(n => !few.includes(n))
   const used = hidden.filter(n => scope[n]).length
   const shown = more || used > 0 ? all : few
@@ -55,7 +57,7 @@ function ScopeBar({ scope, onScope, of, without = '' }: { of: Report[]; scope: S
             : <input {...tie} key={scope[n] ?? ''} defaultValue={scope[n] ?? ''} maxLength={200} dir="auto" autoComplete="off" onBlur={x => x.target.value.trim() !== (scope[n] ?? '') && set(n, x.target.value.trim())} onKeyDown={x => x.key === 'Enter' && x.currentTarget.blur()} />)}</Labelled>
         })}
         {momentary && <Labelled label={text.say('at_moment')}>{tie => <input {...tie} type="datetime-local" value={scope.at ?? ''} onChange={e => set('at', e.target.value)} />}</Labelled>}
-        {(['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'to_day' : 'from')}>{tie => <input {...tie} type="date" value={scope[n] ?? ''} onChange={e => set(n, e.target.value)} />}</Labelled>)}
+        {(!small || more || used > 0 || scope.from || scope.to) && (['from', 'to'] as const).map(n => <Labelled key={n} label={text.say(n === 'to' ? 'to_day' : 'from')}>{tie => <input {...tie} type="date" value={scope[n] ?? ''} onChange={e => set(n, e.target.value)} />}</Labelled>)}
         {hidden.length > 0 && used === 0 && <button type="button" className="btn plain" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="filter" />{text.say(more ? 'fewer_filters' : 'more_filters', { n: hidden.length })}</button>}
         {Object.keys(scope).some(n => n !== without) && <button className="btn plain" onClick={() => onScope(without && scope[without] ? { [without]: scope[without]! } : {})}><Icon name="close" />{text.say('clear')}</button>}
       </div>
@@ -198,7 +200,13 @@ export function Chart({ data, scope = {}, table = false }: { data: ReportRows; s
       {asTable
         ? <table><thead><tr><th scope="col">{f ? text.label(f) : r.group_by ? text.say('state') : ''}</th><th scope="col" className="end">{text.label(r)}</th>{total > 0 && <th scope="col" className="end">{text.say('share')}</th>}</tr></thead>
             <tbody>{rows.map((x, i) => <tr key={i}><td dir="auto"><Link to={x.to}>{x.name}</Link></td><td className="end"><Amount report={data.key} value={x.value} /></td>{total > 0 && <td className="end">{text.amount(String(Math.round((x.size / total) * 1000) / 10))} %</td>}</tr>)}</tbody></table>
-        : <ul className="bars">{rows.map((x, i) => (
+        : r.by && rows.length > 7 && rows.every(x => x.size >= 0)
+          // a run of days or months reads from left to right as columns; the axis names the first, the last and a few between
+          ? <ol className="columns" style={{ '--n': rows.length } as CSSProperties}>{rows.map((x, i) => {
+              const step = Math.ceil(rows.length / 5), near = rows.length - 1 - i
+              return <li key={i}><Link to={x.to} aria-label={`${x.name}: ${x.value}`}><b>{rows.length < 32 && x.size > 0 ? <Amount report={data.key} value={x.value} /> : ''}</b><i style={{ blockSize: `${most ? (x.size / most) * 100 : 0}%` }} /></Link><small dir="ltr">{i % step === 0 && (near >= step / 2 || near === 0) ? x.name.replace(/^\d{4}-/, '') : ''}</small></li>
+            })}</ol>
+          : <ul className="bars">{rows.map((x, i) => (
             <li key={i}><Link to={x.to}><span dir="auto">{x.name}</span></Link><span className="track"><i style={{ inlineSize: `${most ? (Math.abs(x.size) / most) * 100 : 0}%` }} className={x.size < 0 ? 'below' : ''} /></span><b><Amount report={data.key} value={x.value} /></b></li>
           ))}</ul>}
       {r.chart === 'bar' && <label className="check quiet as-table"><input type="checkbox" checked={asTable} onChange={() => setAsTable(!asTable)} />{text.say('table')}</label>}
