@@ -275,3 +275,12 @@ def test_a_long_request_without_epics_is_divided_first(factory, fake_server, env
     assert len(asked) == 2 and "Fuel purchases" in asked[1].split("Validation error")[1] and "Technology" not in asked[1].split("Validation error")[1]
     document = (factory.orchestrator.workspace(pid) / "docs/aai/REQUIREMENTS.md").read_text(encoding="utf-8")
     assert [e["title"] for e in rb.epics(document)] == [a["title"] for a in areas]
+
+
+def test_an_answer_that_was_cut_off_keeps_its_complete_parts():
+    """With Qwen3.6-35B seven minutes of writing were thrown away each time, because the last list did not end."""
+    whole = json.dumps({"purpose": "Drivers sign in before each trip, and the officer sees it.", "functions": ["Sign in", "Sign out"], "rules": ["Only the own trip", "One duty at a time"]})
+    got = rb._parse_section(rb._whole_parts(whole[:-12]))
+    assert got["functions"] == ["Sign in", "Sign out"] and not got["rules"]
+    stories = json.dumps({"stories": [{"title": "One", "acceptance_criteria": ["a", "b"]}, {"title": "Two", "acceptance_criteria": ["c", "d"]}]})
+    assert json.loads(rb._whole_parts(stories[:-25]))["stories"] == [{"title": "One", "acceptance_criteria": ["a", "b"]}]
