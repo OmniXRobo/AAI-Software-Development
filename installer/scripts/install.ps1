@@ -155,6 +155,13 @@ if ((Resolve-Path $Package).Path -ne (Resolve-Path $InstallDir).Path) {
     # Full paths: the bare name "venv" also left out Python's own Lib\venv, and step 7 failed.
     robocopy $Package $InstallDir /E /NFL /NDL /NJH /NJS /XJ /XD (Join-Path $Package "home") (Join-Path $Package "runtime\venv") | Out-Null
     if ($LASTEXITCODE -ge 8) { Fail "Copy failed (robocopy code $LASTEXITCODE)." }
+    # The wheels folder belongs to the installer, never to the user: mirror it so wheels left by an earlier
+    # version (for example an older aai_software_factory wheel) are removed. Projects and data live in home\.
+    $pkgWheels = Join-Path $Package "wheels"
+    if (Test-Path -LiteralPath $pkgWheels) {
+        robocopy $pkgWheels (Join-Path $InstallDir "wheels") /MIR /NFL /NDL /NJH /NJS /XJ | Out-Null
+        if ($LASTEXITCODE -ge 8) { Fail "Copy of the wheels folder failed (robocopy code $LASTEXITCODE)." }
+    }
 }
 if (Test-Path (Join-Path $InstallDir "runtime\python\python.exe")) { $py = Join-Path $InstallDir "runtime\python\python.exe" }
 Ok "Files copied"
@@ -168,8 +175,20 @@ $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
 $env:PIP_CONFIG_FILE = "NUL"
 $env:PYTHONUTF8 = "1"
 $wheelDir = Join-Path $InstallDir "wheels"
-$appWheel = @(Get-ChildItem -LiteralPath $wheelDir -Filter "aai_software_factory-*.whl")
-if ($appWheel.Count -ne 1) { Fail "Expected exactly one AAI application wheel." }
+# Pick the application wheel of this package's version (MANIFEST.json). Older versions' wheels never block.
+$allAppWheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter "aai_software_factory-*.whl")
+$appWheel = @($allAppWheels | Where-Object { $_.Name -like ("aai_software_factory-" + $Version + "-*.whl") })
+if ($appWheel.Count -ne 1 -and $allAppWheels.Count -eq 1) { $appWheel = $allAppWheels }
+if ($appWheel.Count -ne 1) {
+    $found = if ($allAppWheels.Count) { ($allAppWheels | ForEach-Object { $_.Name }) -join ", " } else { "none" }
+    Fail "Expected one AAI application wheel for version $Version in $wheelDir (found: $found)."
+}
+foreach ($stale in $allAppWheels) {
+    if ($stale.FullName -ne $appWheel[0].FullName) {
+        Warn "Ignoring and removing an older application wheel: $($stale.Name)"
+        Remove-Item -LiteralPath $stale.FullName -Force -ErrorAction SilentlyContinue
+    }
+}
 # Validate existing environments before reuse. Never delete an old environment or project data.
 function PrepareVenv {
     if (Test-Path -LiteralPath $vpy) {
