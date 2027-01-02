@@ -1057,7 +1057,8 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             work["left_out"] = list(dict.fromkeys(lacking))  # a second time: the rest is not lost for it, and a person reads what is missing
         project = ctx.services.get("project") or {"name": knowledge.db.one("SELECT name FROM projects WHERE id=?", (ctx.project_id,))["name"]}
         work["said"] = [x for a in plan for x in a["functions"]]
-        if names := [x for x in dict.fromkeys([project["name"], *(t["epic"] for t in tables.values())]) if x and not _arabic(x) and x not in work.get("arabic", {})]:
+        names = [x for x in dict.fromkeys([project["name"], *(t["epic"] for t in tables.values())]) if x and not _arabic(x) and x not in work.get("arabic", {})]
+        if names and not set(tables) <= set(work.get("written", [])):  # a design that the documents give completely needs no model
             def translated(reply: str) -> dict[str, str]:
                 by_word = {x.lower(): x for x in names}
                 out = {by_word[k]: a for i in _items(reply, "names") if (k := str(i.get("name") or "").strip().lower()) in by_word and (a := _arabic(i.get("name_ar")))}
