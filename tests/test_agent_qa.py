@@ -31,7 +31,7 @@ class FakeGateway:
         self.calls += 1
         if self.fail and self.calls == 2:
             raise LLMError("Simulated local server timeout", retryable=False)
-        raw = req.messages[-1].content.split("<untrusted>\n")[1].split("\n</untrusted>")[0]
+        raw = req.messages[-1].content.split("STORY\n<untrusted>\n")[1].split("\n</untrusted>")[0]
         story = json.loads(raw)
         cases = [{"criterion": int(i), "scenario": "positive", "title": text, "type": "functional",
                   "preconditions": "Synthetic dataset", "steps": [{"action": "Perform " + text, "expected": text}],
@@ -187,3 +187,18 @@ class PatchTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
+
+
+def test_llama_cpp_gets_a_grammar_without_indentation():
+    from aai.llm.adapters import OpenAICompatibleAdapter
+    for owner, field in (("llamacpp", "grammar"), ("vllm", "response_format")):
+        seen = []
+
+        def handler(request, owner=owner, seen=seen):
+            if request.method == "GET":
+                return httpx.Response(200, json={"data": [{"id": "m", "owned_by": owner}]})
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+        adapter = OpenAICompatibleAdapter({"base_url": "http://127.0.0.1:8081"}, transport=httpx.MockTransport(handler))
+        adapter.chat({"model": "m"}, ChatRequest([ChatMessage("user", "test")], json_mode=True))
+        assert field in seen[0] and len({"grammar", "response_format"} & set(seen[0])) == 1

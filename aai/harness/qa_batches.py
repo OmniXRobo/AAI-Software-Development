@@ -120,8 +120,10 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                       "Return exactly a JSON object with cases array. Each case: criterion (integer), scenario "
                       "(positive|negative|boundary), title, type (functional|ui|api|integration|performance|security|regression), "
                       "preconditions, steps [{action,expected}], test_data (object or array). "
-                      "At least one case per criterion. Keep each case concise and specific.\nSTORY\n"
-                      + untrusted(_json(scope)) + "\nREQUIREMENTS\n" + untrusted(excerpt))
+                      "At least one case per criterion and at most two: one that works, and the most important one that must be refused or lies on a limit. "
+                      "At most four steps and four data fields in a case.\nREQUIREMENTS\n"  # the same text for every batch comes first: a model server does not read it again
+                      + untrusted(excerpt) + "\nSTORY\n" + untrusted(json.dumps(scope, ensure_ascii=False))
+                      + f"\nWrite cases ONLY for criterion {' and '.join(map(str, indices))} of this story, {len(indices)} to {len(indices) * 2} cases in all. Other batches write the other criteria.")
             hooks.emit("qa_batch", {"batch": idx+1, "total": len(units), "story": story["id"], "criteria": indices})
             correction = ""
             for attempt in range(2):
@@ -134,6 +136,7 @@ def run_qa_batches(runner, agent, task, ctx, hooks, resume):
                     batch = _validate_batch(parse_lenient(resp.content, close=False), story, indices)
                     break
                 except ValueError as e:
+                    hooks.emit("qa_batch_refused", {"batch": idx+1, "attempt": attempt+1, "reason": str(e)[:600]})
                     correction = "\nValidation error: " + str(e)[:600] + ". Return a complete corrected batch."
                     if attempt == 1:
                         raise
