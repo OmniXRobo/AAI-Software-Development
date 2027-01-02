@@ -250,3 +250,28 @@ def test_the_design_gets_rules_and_tables_from_chapters_for_the_whole_applicatio
     got = blueprint_batches.sources(tmp_path, "An application for leave.")
     assert [a["rules"] for a in got] == [["BR-01: A driver can request Annual, Sick, or Emergency leave"]] * 2
     assert [a["data"] for a in got] == [["Entity: Driver; Fields: ID, Name"]] * 2
+
+
+def test_a_long_request_without_epics_is_divided_first(factory, fake_server, env):  # noqa: F811
+    """The Dubai request with Qwen3.6-35B: chapters and no list of epics. One answer could not hold the document, and it ended in the third chapter."""
+    _, _, pid = env
+    request = "Create a trip system.\n\n# Technology\nA web application.\n\n" + "\n\n".join(
+        f"# {name}\n" + f"People work with {name.lower()} every day and need all of it. " * 30 for name in ("Trip planning", "Station tower", "Trip recording", "Fuel purchases"))
+    assert len(request) >= rb.LONG and not rb.epics(request)
+    writer, asked = Writer(), []
+    areas = [{"title": t, "operations": [f"create a {t}", f"close a {t}"]} for t in ("Trip planning", "Station tower", "Trip recording", "Fuel purchases")]
+
+    def reply(body):
+        text = "\n".join(m["content"] for m in body["messages"] if m["role"] == "user")
+        if text.startswith(rb.PLAN):
+            asked.append(text)
+            return json.dumps({"epics": [*areas[:3], {"title": "Reports", "operations": ["print a list"]}] if len(asked) == 1 else areas})
+        return writer(body)
+    fake_server.replies = reply
+    p = factory.pipelines.start(project_id=pid, request=request, created_by="admin")
+    drive(factory)
+    st = stage(factory, p, "requirements")
+    assert st["status"] == "succeeded", st
+    assert len(asked) == 2 and "Fuel purchases" in asked[1].split("Validation error")[1] and "Technology" not in asked[1].split("Validation error")[1]
+    document = (factory.orchestrator.workspace(pid) / "docs/aai/REQUIREMENTS.md").read_text(encoding="utf-8")
+    assert [e["title"] for e in rb.epics(document)] == [a["title"] for a in areas]

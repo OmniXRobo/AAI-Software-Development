@@ -22,6 +22,7 @@ from ..pipeline.artifacts import ARTIFACTS, validate
 from ..pipeline.breakdown import _stems
 from .qa_batches import _json, _requirements_excerpt
 
+PLAN = "Divide this request into epics"
 SECTION = "Write the requirements of ONE epic"
 STORIES = "Write the user stories of ONE epic"
 DETAIL = "Write the detailed specification of ONE user story"
@@ -42,6 +43,10 @@ _MODULE_HEAD = re.compile(r"^(?:modules?|epics?|(?:functional|business) areas?|f
 _LABEL = re.compile(r"^(?:description|purpose|fields?|actions?|buttons?|validations?|notes?|roles?|users?|access|permissions?|logic|source|filters?|columns?|layout|navigation|inputs?|outputs?|rules?|displays?|content|الوصف|الحقول|الإجراءات|التحقق|ملاحظة)\s*:", re.I)
 _SCREEN_ID = re.compile(r"^(?:screen|page|شاشة)(?:\s+(?:id|name))?\s*[:#-]\s*(?=\S)", re.I)
 MIN_MODULES = 2
+# A request of this many characters needs a document that one answer of a small model cannot hold. Found with Qwen3.6-35B: the answer
+# ended at its limit in the third chapter, and the agent went on without the others.
+LONG = 6000
+_NO_AREA = re.compile(r"\b(?:technolog|architect|design|appearance|language|locali[sz]ation|securit|data(?:base)?\b|scope|overview|introduction|objective|purpose|test|quality|deliver)", re.I)
 
 
 def _clean(text: str) -> str:
@@ -146,7 +151,7 @@ def mode(agent: Any, task: dict[str, Any], workspace: Any) -> str:
         if "save_artifact kind 'user_stories'" in text:
             f = workspace / ARTIFACTS["requirements"]
             return "user_stories" if f.is_file() and epics(f.read_text(encoding="utf-8")) else ""
-        return "requirements" if "save_artifact kind 'requirements'" in text and epics(_request(text), MIN_EPICS) else ""
+        return "requirements" if "save_artifact kind 'requirements'" in text and (len(_request(text)) >= LONG or epics(_request(text), MIN_EPICS)) else ""
     return "all" if re.search(r"user stor(?:y|ies)|\bepics?\b", f"{task.get('title', '')} {text}", re.I) and epics(text, MIN_EPICS) else ""
 
 
@@ -200,6 +205,20 @@ def _without_values(functions: list[str], cover: list[str]) -> list[str]:
         line = next((c for c in cover if sum(bool(w) and w <= _stems(c) for w in own) * 2 > len(own)), "")
         out.append(line or f)
     return list(dict.fromkeys(out))
+
+
+def _parse_plan(text: str, request: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """(epics, chapters of the request that no epic is about)."""
+    items = _object(text).get("epics")
+    out: dict[str, dict[str, Any]] = {}
+    for i in items if isinstance(items, list) else []:
+        if isinstance(i, dict) and len(title := _clean(" ".join(str(i.get("title") or "").split()))) > 2:
+            one = out.setdefault(title.lower(), {"title": title[:80], "cover": []})
+            one["cover"] = list(dict.fromkeys([*one["cover"], *(x[:200] for x in _texts(i.get("operations")))]))
+    plan = [e for e in out.values() if e["cover"]]
+    if len(plan) < MIN_EPICS:
+        raise ValueError(f"'epics' needs at least {MIN_EPICS} business areas, each with its operations")
+    return plan, _open([h for _, h, _ in _sections(request) if h and not _NO_AREA.search(h)], json.dumps(plan, ensure_ascii=False))
 
 
 def _parse_section(text: str, cover: list[str] | None = None) -> dict[str, Any]:
@@ -328,7 +347,30 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
         with_document = what == "requirements" or work.get("document", what == "all" and unusable)
         work["document"] = with_document
         text = now if what == "user_stories" else asked
-        plan = epics(text)
+        plan = work.get("plan") or epics(text)
+        if not plan and what == "requirements":
+            best: list[Any] = []
+
+            def plan_of(reply: str) -> list[dict[str, Any]]:
+                got, open_ = _parse_plan(reply, asked)
+                if not best or len(open_) < len(best[1]):
+                    best[:] = [got, open_]
+                if open_:
+                    raise ValueError("No epic is about these chapters of the request, add them: " + "; ".join(open_))
+                return got
+            ask_plan = (PLAN + ". Return exactly one JSON object {\"epics\": [{\"title\": \"Book loans\", \"operations\": [\"lend a book\", \"return a book\"]}]}. An epic is one business"
+                        " area with its own screens, such as one that a team could build alone. 5 to 16 epics in the order of the work, each with 2 to 10 operations: short, in the words of the"
+                        " request. Every operation, screen, step of a workflow and dashboard of the request stands in exactly one epic. Technology, appearance and languages are no epics."
+                        + rules + "\nREQUEST\n" + untrusted(asked[:max(6000, window * 2 - 6000)]))
+            state["step"] += 1
+            try:
+                plan = ask(ask_plan, plan_of)
+            except ValueError:
+                if not best:
+                    raise
+                plan = best[0]
+            work["plan"] = plan
+            hooks.checkpoint(state["step"], state)
         if not plan:
             raise ValueError("The request no longer names its epics")
         stories = json.loads(story_file.read_text(encoding="utf-8")) if story_file.is_file() else []
