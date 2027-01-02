@@ -10,7 +10,7 @@ import { go } from './route'
 import { useApp, type Text } from './text'
 import type { Ask, Behind, Detail, Labels, Meta, Page, Report, ReportRows, Scope, Value } from './types'
 
-interface Task { entity: string; id: number; title: string; action: string; by: string; since: string }
+interface Task { entity: string; id: number; title: string; action: string; by: string; since: string; state?: string | null }
 interface OpenAlert extends Labels { key: string; entity: string; id: number; title: string; since: string }
 interface Board { alerts?: OpenAlert[]; tasks: Task[]; reports: ReportRows[]; notes: number }
 export interface Note { id: number; at: string; entity: string; record_id: number; message: string; message_ar: string; seen: boolean }
@@ -153,7 +153,7 @@ export function HomePage({ at, on = '' }: { at: URL; on?: string }) {
                 <section className="card"><header><h2>{text.say('tasks')}</h2>{b.tasks.length > 0 && <span className="count">{b.tasks.length}</span>}</header>
                   {b.tasks.length === 0 ? <Empty icon="done">{text.say('no_tasks')}</Empty> : <ul className="list">{b.tasks.map(t => {
                     const e = meta.entities[t.entity]
-                    const step = e?.workflow?.transitions[t.action]
+                    const step = t.state ? e?.workflow?.states[t.state] : e?.workflow?.transitions[t.action]
                     return <li key={`${t.entity}${t.id}`}><span className="avatar" aria-hidden="true"><Icon name={iconOf(t.entity)} /></span><div><Link to={`/e/${t.entity}/${t.id}`}>{e ? text.label(e) : t.entity}: <span dir="auto">{t.title}</span></Link>
                       <small>{step ? text.label(step) : t.action} · {text.say('by', { n: t.by })} · {text.say('since', { n: text.time(t.since) })}</small></div></li>
                   })}</ul>}

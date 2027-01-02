@@ -1203,6 +1203,10 @@ def test_the_running_application_counts_the_days_of_people(tmp_path):
         refused(ask(ali, "2031-12-31", "2032-01-05"), 422, "check")
         equal(ask(omar, "2031-12-22", "2032-01-30")[0], 201)
         refused(ask(omar, "2032-02-01", "2032-02-01"), 422, "check")
+        # The supervisor sees what waits for a decision; the person who asked does not.
+        waits = [t for t in boss.ask("GET", "dashboard")[1]["tasks"]]
+        assert any(t["id"] == last[1]["id"] and t["state"] == "pending" and t["by"] == "Ali" for t in waits), waits
+        equal([c.ask("GET", "dashboard")[1]["tasks"] for c in (ali, hr)], [[], []])
         # A refused request gives its days back, and takes them again when it is opened once more.
         i = last[1]["id"]
         equal(boss.act("request", i, "refuse", "Too many people are away")[0], 200)

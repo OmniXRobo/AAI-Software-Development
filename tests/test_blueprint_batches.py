@@ -66,6 +66,8 @@ def answer(prompt: str) -> dict:
         return {"tables": [*TABLES[re.search(r"EPIC: (\w+)", prompt)[1]]]}  # a copy: a test may add to it
     if prompt.startswith(bb.MERGE):
         return {"same": []}
+    if prompt.startswith(bb.NAMES):
+        return {"names": [{"name": n, "name_ar": f"اسم {i}"} for i, n in enumerate(re.findall(r"^\s*(?!<)(\S.*)$", prompt.split("NAMES\n")[1], re.M), 1)]}
     if prompt.startswith(bb.ROLES):
         return {"roles": [{"key": "librarian", "label": "Librarian"}] + ([{"key": "library_clerk", "label": "Library Clerk"}] if last else [])}
     if prompt.startswith(bb.STATES):
@@ -241,6 +243,7 @@ def test_a_large_idea_becomes_an_application_with_a_design_in_pieces(factory, fa
     assert asked and "Propose the data model" not in plain.seen
     body = factory.models.in_effect(pid, "blueprint")[0]["body"]
     assert set(body["data_model"]["entities"]) == {"book", "member", "loan", "loan_fine"} and body["entities"]["loan"]["bookings"]
+    assert body["project"]["name_ar"].startswith("اسم") and all(m["label_ar"].startswith("اسم") for m in body["modules"])
     assert body["stack"]["database"] == "sqlserver" and {r["id"] for r in body["requirements"]}
     assert (factory.orchestrator.workspace(pid) / "docs/openapi.json").is_file()
 

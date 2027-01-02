@@ -697,11 +697,27 @@ public sealed partial class Records(Database db, Person person)
                          .Add(" ORDER BY id").Add(db.Page(100))))
             {
                 var p = FlowOf(r)!.Pending!;
-                if (p.By != person.Username) tasks.Add(new { entity = name, id = r["id"], title = Named(name, r), action = p.Action, by = p.By, since = p.At });
+                if (p.By != person.Username) tasks.Add(new { entity = name, id = r["id"], title = Named(name, r), action = p.Action, by = p.By, since = p.At, state = (string?)null });
             }
+            foreach (var r in Deciding(name, e))
+                tasks.Add(new { entity = name, id = r["id"], title = Named(name, r), action = "", by = NameOf((long)r["sys_owner"]!), since = Definition.Iso(r["sys_updated_at"]), state = (string?)r["sys_state"] });
         }
         return tasks;
     }
+
+    private static readonly string[] Backwards = ["cancel", "withdraw", "reopen", "void", "archive"];
+
+    /// <summary>Records of other people whose next step this person may take. A step that only ends or repeats the work keeps nobody waiting.</summary>
+    private IEnumerable<Row> Deciding(string name, Entity e)
+    {
+        var states = e.Workflow!.Transitions.Where(t => person.Has(t.Value.Roles) && !Definition.Automatic(name, t.Key) && !Backwards.Any(t.Key.Contains)).SelectMany(t => t.Value.From).Distinct().ToList();
+        if (states.Count == 0) return [];
+        return db.Rows(new Sql($"SELECT * FROM {name} WHERE sys_waiting IS NULL AND sys_reverses IS NULL AND sys_owner <> ? AND ", person.Id).Add(Access.In("sys_state", [.. states])).Add(" AND ").Add(_access.Limit(name, "read"))
+                .Add(" ORDER BY id").Add(db.Page(100)))
+            .Where(r => Actions(name, r).Any(a => !Backwards.Any(a.Contains)));
+    }
+
+    private string NameOf(long id) => db.Rows(new Sql("SELECT name FROM sys_users WHERE id = ?", id)).Select(u => (string)u["name"]!).FirstOrDefault("");
 
     public List<object> Audit(string entity, long id)
     {

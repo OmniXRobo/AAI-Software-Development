@@ -27,6 +27,7 @@ INCOMPLETE = "Design incomplete"
 ATTEMPTS = 3
 TABLES, FIELDS, ROLES, ACCESS = "Name the tables of ONE epic", "Write the fields of ONE table", "Write the roles of the application", "Say who may work with these tables"
 STATES, STEPS, RULES, MERGE = "Find the records that go through states", "Write the steps of ONE workflow", "Write the checks of ONE table", "Find tables that stand twice in this list"
+NAMES = "Translate these names into Arabic"
 # What every generated application has already.
 BUILT_IN = re.compile(r"^(app_|sys_)?(users?|user_accounts?|accounts?|roles?|permissions?|user_roles?|role_permissions?|user_\w+|role_\w+|sessions?|passwords?|logins?|login_\w+|sign_in_\w+|audits?|audit_\w+|\w+_audit|"
                       r"\w*notifications?|alerts?|alert_\w+|\w+_alerts?|dashboards?|\w+_dashboards?|reports?|report_\w+|\w+_reports?|settings?|system_\w+|configurations?|\w+_settings?|defects?|defect_\w+|secrets?|secret_\w+|(password|security|system)_polic(y|ies)|(\w+_)?polic(y|ies)_values?|\w*(parameters?|reference_formats?|alert_days?)|error_logs?|\w+_logs?|"
@@ -695,7 +696,7 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
     design = {**design, "tables": tables, "fields": fields_of}
     roles, notes = design["roles"], []
     every = [r["key"] for r in roles]
-    bp: dict[str, Any] = {"format": 1, "project": {"name": project["name"]}, "roles": [dict(r) for r in roles], "data_model": {"entities": {}}, "entities": {}, "fields": {}, "workflows": {}, "business_rules": {}, "terminology": [],
+    bp: dict[str, Any] = {"format": 1, "project": {"name": project["name"], **({"name_ar": ar} if (ar := design.get("arabic", {}).get(project["name"])) else {})}, "roles": [dict(r) for r in roles], "data_model": {"entities": {}}, "entities": {}, "fields": {}, "workflows": {}, "business_rules": {}, "terminology": [],
                           "localization": {"languages": ["en", "ar"], "currency": "AED", "timezone": "Asia/Dubai"}}
     for n, fields in design["fields"].items():
         links = [x["spec"] for x in fields.values() if x["spec"]["type"] == "reference" and x["spec"]["to"] in design["fields"]]
@@ -730,7 +731,7 @@ def assemble(design: dict[str, Any], project: dict[str, Any], text: str) -> tupl
     modules: dict[str, Any] = {}
     for n in bp["data_model"]["entities"]:
         title = tables[n]["epic"]
-        modules.setdefault(title, {"key": _name(title), "label": title, "entities": []})["entities"].append(n)
+        modules.setdefault(title, {"key": _name(title), "label": title, **({"label_ar": ar} if (ar := design.get("arabic", {}).get(title)) else {}), "entities": []})["entities"].append(n)
     bp["modules"] = list(modules.values())
     for key, rule in ((k, r) for rules in design["rules"].values() for k, r in rules.items()):
         if rule.get("beyond"):
@@ -1056,6 +1057,16 @@ def run(runner: Any, agent: Any, task: dict[str, Any], ctx: Any, hooks: Any, res
             work["left_out"] = list(dict.fromkeys(lacking))  # a second time: the rest is not lost for it, and a person reads what is missing
         project = ctx.services.get("project") or {"name": knowledge.db.one("SELECT name FROM projects WHERE id=?", (ctx.project_id,))["name"]}
         work["said"] = [x for a in plan for x in a["functions"]]
+        if names := [x for x in dict.fromkeys([project["name"], *(t["epic"] for t in tables.values())]) if x and not _arabic(x) and x not in work.get("arabic", {})]:
+            def translated(reply: str) -> dict[str, str]:
+                by_word = {x.lower(): x for x in names}
+                out = {by_word[k]: a for i in _items(reply, "names") if (k := str(i.get("name") or "").strip().lower()) in by_word and (a := _arabic(i.get("name_ar")))}
+                if not out:
+                    raise ValueError("Give name_ar in Arabic for each name.")
+                return out
+            work["arabic"] = {**work.get("arabic", {}), **(ask(NAMES, "all", NAMES + ". They are the titles of an application and of its menus. Return {\"names\": [{\"name\": \"Book loans\", \"name_ar\": \"إعارة الكتب\"}]}."
+                                                                 " Each name once, written exactly as in the list.\nNAMES\n" + untrusted("\n".join(names)), translated) or {})}
+            saved(names=len(work["arabic"]))
         body, left = assemble(work, project, whole)
         if wrong := blueprint.problems(body):
             raise ValueError("The design does not fit together: " + "; ".join(wrong[:5]))
