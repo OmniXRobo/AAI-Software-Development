@@ -150,6 +150,7 @@ def test_a_test_result_is_shown_with_its_proof_and_a_failure_is_not_success(live
     x.agents.say["Regression Testing Agent"] = PASSED[:]
     pg = enter(browser, x)
     expect(pg.locator(BY("voice-button"))).to_be_disabled()  # no speech recognition: it says so, and typing works
+    pg.uncheck(BY("cm-aloud"))  # Windows has its own voices: while one reads an answer, the falcon shows "speaking" and not the error
     pg.select_option(BY("cm-project"), str(pid))
     send(pg, "Run the functional tests")
     expect(pg.locator(BY("cm-log"))).to_contain_text("Tests: passed", timeout=30_000)
