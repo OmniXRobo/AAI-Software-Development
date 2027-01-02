@@ -1,4 +1,4 @@
-AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.9.0 (code patch-069)
+AAI SOFTWARE FACTORY - UPGRADE TO VERSION 2.10.0 (code patch-070)
 ===============================================================
 
 TO INSTALL (Windows): unpack this ZIP anywhere and double-click APPLY_PATCH.cmd.
@@ -17,7 +17,10 @@ AFTER INSTALLING: open AAI and press Ctrl+F5 once. Your projects, pipelines, sig
 A pipeline continues at the row where it was. An approved document that was changed since is approved again before the next
 deployment. Whoever started a delivery cannot approve its production release, and AAI never releases to production
 without a person. If you work alone, add a second user with the role Release manager.
-NEW IN 2.9.0: pages for daily work in ASP.NET Core applications that AAI generates: one page that creates a record with all its
+NEW IN 2.10.0: AAI makes a whole application from one prompt with a local model such as Qwen, offline: shorter steps for the
+model, nothing lost between the agents, and days of people, such as annual leave with a limit in a year. The database of AAI
+stays at version 26.
+SINCE 2.9.0: pages for daily work in ASP.NET Core applications that AAI generates: one page that creates a record with all its
 lines, work lists for each role, a map, plan and reality side by side, a falcon that plans with you in English and Arabic, F1
 manual and F2 videos, and Entity Framework Core classes. AAI writes the requirements package from the blueprint. The database of
 AAI stays at version 26.
@@ -85,6 +88,6 @@ person who has only such a role can do nothing until you give a built-in one.)
 (The C++ runtime files of step 6b stay; they are only newer copies.)
 If you want your data as it was before the upgrade too, use RESTORE_AAI.cmd with the backup named in step 5.
 
-What is new, and what was tested: docs\RELEASE_NOTES_V2.9.0.md in your AAI folder.
+What is new, and what was tested: docs\RELEASE_NOTES_V2.10.0.md in your AAI folder.
 
 A log of each run is saved in AAI's home\logs folder (patch_installer_*.log).

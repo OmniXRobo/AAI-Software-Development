@@ -1130,6 +1130,110 @@ def test_the_running_aspnet_application_limits_the_hours_of_people(tmp_path):
         equal(duty("2031-03-04T01:00:00", "2031-03-04T11:30:00")[0], 201)
 
 
+def leave():
+    """What a person asks for in whole days. 30 annual days a year; sick days are only counted."""
+    everybody = ["driver", "supervisor", "hr"]
+    return {"format": 1, "project": {"name": "Leave"}, "roles": [{"key": r, "label": r.title()} for r in everybody],
+            "localization": {"languages": ["en", "ar"], "currency": "AED", "timezone": "Asia/Dubai"},
+            "data_model": {"entities": {"request": {"fields": {
+                "kind": {"type": "text", "length": 20, "values": ["ANNUAL", "SICK"], "required": True}, "starts": {"type": "date", "required": True}, "ends": {"type": "date", "required": True}},
+                "access": {"create": ["driver"], "read": everybody, "update": ["driver"], "delete": []}}}},
+            "entities": {"request": {"label": "Leave request", "label_ar": "طلب إجازة", "title": ["kind"], "number": "LR", "scopes": {"driver": "own"}, "person_days": {
+                "from": "starts", "to": "ends", "apart": True, "kind": "kind", "free_states": ["rejected"], "limits": [{"setting": "annual_days", "value": "ANNUAL"}]}}},
+            "fields": {"request": {"kind": {"label": "Kind", "label_ar": "النوع", "values": {"ANNUAL": {"label": "Annual", "label_ar": "سنوية"}, "SICK": {"label": "Sick", "label_ar": "مرضية"}}}}},
+            "settings": {"annual_days": {"label": "Annual days a year", "default": 30, "minimum": 0, "maximum": 366}},
+            "workflows": {"request_status": {"entity": "request", "initial": "pending", "states": {"pending": {}, "approved": {"final": True}, "rejected": {}}, "transitions": {
+                "grant": {"from": ["pending"], "to": "approved", "roles": ["supervisor"], "not_by": ["start"]}, "refuse": {"from": ["pending"], "to": "rejected", "roles": ["supervisor"], "comment": True},
+                "reopen": {"from": ["rejected"], "to": "pending", "roles": ["supervisor"]}}}},
+            "reports": [{"key": "days", "label": "Leave days of each person", "label_ar": "أيام الإجازة", "entity": "request", "measure": "person_days", "chart": "table", "roles": everybody},
+                        {"key": "my_days", "label": "My leave days", "label_ar": "أيام إجازتي", "entity": "request", "measure": "person_days", "chart": "table", "dashboard": True, "roles": everybody}]}
+
+
+def test_days_of_people_name_dates_kinds_and_settings():
+    assert not blueprint.problems(leave()), blueprint.problems(leave())
+    for change, said in (
+            ({"from": "kind"}, "must be a required date"), ({"free_states": ["gone"]}, "not a state"), ({"kind": "starts"}, "fixed values"),
+            ({"limits": [{"setting": "nothing", "value": "ANNUAL"}]}, "not one of the settings"), ({"limits": [{"setting": "annual_days", "value": "PAID"}]}, "is not a value"),
+            ({"apart": False, "limits": []}, "give a limit")):
+        (bp := leave())["entities"]["request"]["person_days"].update(change)
+        assert any(said in p for p in blueprint.problems(bp)), (said, blueprint.problems(bp))
+    del (bp := leave())["entities"]["request"]["person_days"]
+    assert any("person_days" in p for p in blueprint.problems(bp))  # the report needs them
+    for stack in ("laravel", "spring"):
+        with pytest.raises(g.GeneratorError):
+            g.generate(leave(), stack)
+
+
+def test_the_manual_explains_the_days_of_people(tmp_path):
+    from aai.pipeline import generated_manual
+    g.into(tmp_path, leave(), "aspnet")
+    made = generated_manual.build(tmp_path)
+    for part in ("One person cannot have two records for the same days.", "30. This is counted for each person.", "These records take no days: Rejected."):
+        assert part in made["en"]
+    assert "لا يمكن أن يكون للشخص الواحد سجلان للأيام نفسها." in made["ar"]
+
+
+@pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
+def test_the_running_application_counts_the_days_of_people(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    refused, equal = conformance.refused, conformance.equal
+    with _aspnet(tmp_path, leave(), "leave-aspnet") as app:
+        w = conformance.World(app.base)
+        ali, omar, boss, hr = (w.person(n, "A-SALES", r) for n, r in (("ali", "driver"), ("omar", "driver"), ("boss", "supervisor"), ("hanna", "hr")))
+
+        def ask(who, start, end, kind="ANNUAL"):
+            return who.ask("POST", "records/request", {"values": {"kind": kind, "starts": start, "ends": end}})
+        first = ask(ali, "2031-03-01", "2031-03-10")
+        equal(first[0], 201)
+        for start, end in (("2031-03-10", "2031-03-12"), ("2031-02-20", "2031-03-01"), ("2031-03-04", "2031-03-05"), ("2031-02-01", "2031-04-01")):
+            got = ask(ali, start, end, "SICK")
+            refused(got, 422, "check")
+            assert "2031-03-01 – 2031-03-10" in got[1]["error"]["message"]
+        equal(ask(ali, "2031-03-11", "2031-03-12", "SICK")[0], 201)  # the day after is free
+        equal(ask(omar, "2031-03-01", "2031-03-10")[0], 201)  # another person
+        # 10 of 30 are used: 21 are too many, 20 fit, and then nothing is left. Sick days have no limit.
+        got = ask(ali, "2031-05-01", "2031-05-21")
+        refused(got, 422, "check")
+        equal(got[1]["error"]["message"], "Kind: Annual: 21 days are asked for in 2031, and 20 of 30 are left.")
+        last = ask(ali, "2031-05-01", "2031-05-20")
+        equal(last[0], 201)
+        refused(ask(ali, "2031-06-01", "2031-06-01"), 422, "check")
+        equal(ask(ali, "2031-06-01", "2031-07-30", "SICK")[0], 201)
+        # Over the end of a year each year counts for itself.
+        refused(ask(ali, "2031-12-31", "2032-01-05"), 422, "check")
+        equal(ask(omar, "2031-12-22", "2032-01-30")[0], 201)
+        refused(ask(omar, "2032-02-01", "2032-02-01"), 422, "check")
+        # The supervisor sees what waits for a decision; the person who asked does not.
+        waits = [t for t in boss.ask("GET", "dashboard")[1]["tasks"]]
+        assert any(t["id"] == last[1]["id"] and t["state"] == "pending" and t["by"] == "Ali" for t in waits), waits
+        equal([c.ask("GET", "dashboard")[1]["tasks"] for c in (ali, hr)], [[], []])
+        # A refused request gives its days back, and takes them again when it is opened once more.
+        i = last[1]["id"]
+        equal(boss.act("request", i, "refuse", "Too many people are away")[0], 200)
+        equal(ask(ali, "2031-05-20", "2031-05-25")[0], 201)
+        refused(boss.act("request", i, "reopen"), 422, "check")
+        # Changing the days of an own request is checked, and its own days are not counted twice.
+        one = first[1]
+        equal(ali.ask("PUT", f"records/request/{one['id']}", {"version": one["version"], "values": {"ends": "2031-03-09"}})[0], 200)
+        refused(ali.ask("PUT", f"records/request/{one['id']}", {"version": one["version"] + 1, "values": {"ends": "2031-03-11"}}), 422, "check")
+        # Two requests at the same moment: only one fits.
+        with ThreadPoolExecutor(2) as pool:
+            equal(sorted(x[0] for x in pool.map(lambda _: ask(omar, "2033-01-01", "2033-01-20"), range(2))), [201, 422])
+        # A driver sees only the own days; HR sees everybody, also people without a request.
+        w.person("zaid", "A-SALES", "driver")
+        scope = {"scope": json.dumps({"to": "2031-12-31"})}
+
+        def days(who, report="days"):
+            return {(r["label"], r["kind"]): (r["value"], r["allowed"], r["left"]) for r in who.ask("GET", f"reports/{report}", params=scope)[1]["rows"]}
+        equal(days(ali), {("Ali", "Annual"): (15, 30, 15), ("Ali", "Sick"): (62, None, None)})
+        equal(days(hr), {**days(ali), ("Omar", "Annual"): (20, 30, 10), ("Omar", "Sick"): (0, None, None), ("Zaid", "Annual"): (0, 30, 30), ("Zaid", "Sick"): (0, None, None)})
+        equal(days(ali, "my_days"), days(ali))
+        equal({label for label, _ in days(hr, "my_days")}, {"Hanna"})  # the first page shows only the own days
+        equal(hr.ask("GET", "reports/days/export", params={**scope, "format": "xlsx"})[0], 200)
+        equal(omar.ask("GET", f"records/request/{i}")[0], 404)
+        refused(ali.act("request", one["id"], "grant"), 403)
+
+
 @pytest.mark.skipif(not REAL, reason="builds real applications; set AAI_REAL_APPS=1")
 def test_the_running_application_proves_checks_and_exports(tmp_path):
     from concurrent.futures import ThreadPoolExecutor

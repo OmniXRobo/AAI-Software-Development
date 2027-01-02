@@ -594,7 +594,8 @@ class Filler:
                     values |= {w["field"]: True for w in c["where"] if w.get("value") is True and w.get("field") in e["fields"] and e["fields"][w["field"]]["write_roles"] != []}
             if variant == TRIES - 1:
                 values = {f: v for f, v in values.items() if e["fields"][f]["required"]}
-            status, got = self.staff[0].ask("POST", f"records/{n}", {"values": values})
+            who = self.staff[(k + variant) % len(self.staff)] if e.get("person_days") else self.staff[0]  # nobody is away twice at the same time
+            status, got = who.ask("POST", f"records/{n}", {"values": values})
             if status == 201:
                 row.id, row.version, row.state, row.values = got["id"], got["version"], got["state"], got["values"]
                 if self._master(n) and not start:

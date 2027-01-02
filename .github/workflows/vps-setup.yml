@@ -1,0 +1,89 @@
+# Runs the complete setup for an empty Windows server on a Windows server, with a real Ollama and a very small real model.
+name: vps-setup
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - installer/vps/**
+      - .github/workflows/vps-setup.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.24.0"
+      - run: python -m pip install setuptools wheel -r requirements.txt
+      - name: Make the package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -sSfL -o python.nupkg https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg
+          git=MinGit-2.55.0.2-64-bit.zip
+          curl -sSfL -O https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.2/$git
+          published=$(gh api repos/git-for-windows/git/releases/tags/v2.55.0.windows.2 --jq ".assets[]|select(.name==\"$git\").digest")
+          echo "published $published"; [ "$published" = "sha256:$(sha256sum $git | cut -d' ' -f1)" ]
+          python installer/build_installer.py --target win_amd64 --runtime-nupkg python.nupkg --out /d/made/aai > aai.log 2>&1 &
+          one=$!
+          python -m aai.harness.runtime_bundle stage /d/made/AAI_Portable_Runtime_Windows_x64 --os windows --tools jdk,maven,node --allow-network > java.log 2>&1 &
+          two=$!
+          python tools/make_dotnet_bundle.py --out /d/made > dotnet.log 2>&1 &
+          three=$!
+          python tools/make_app_packages.py --out /d/made > app.log 2>&1 &
+          four=$!
+          ok=0; for p in $one $two $three $four; do wait $p || ok=1; done
+          tail -n 4 aai.log java.log dotnet.log app.log; [ $ok = 0 ]
+          python installer/vps/build_vps.py --aai /d/made/aai/*_Installer.zip --java /d/made/AAI_Portable_Runtime_Windows_x64 --dotnet /d/made/AAI_Portable_Runtime_DotNet_Windows_x64 --app-packages /d/made/AAI_App_Packages_DotNet_Windows_x64 --git $git --out /d/made/vps --folder-only
+      - name: Set up the server as its person does, twice
+        shell: cmd
+        env:
+          AAI_ADMIN_PASSWORD: Install-Check-2026!
+        run: |
+          rem Only what Windows itself has: the tools of this build machine must not help.
+          set "PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\WindowsPowerShell\v1.0"
+          set "JAVA_HOME="
+          for /d %%d in (D:\made\vps\*) do set "P=%%d"
+          call "%P%\SETUP_VPS.cmd" -AdminUser admin -Model qwen2.5-coder:0.5b || exit /b 1
+          echo ======================== again
+          call "%P%\SETUP_VPS.cmd" -AdminUser admin -Model qwen2.5-coder:0.5b || exit /b 1
+      - name: Check what it left
+        shell: pwsh
+        run: |
+          $log = Get-Content "$env:TEMP\AAI_vps_setup.log" -Raw
+          if ($log -match "(?m)^(WARN|FAIL)") { $log; throw "warnings or failures" }
+          $root = "$env:USERPROFILE\AAI_Software_Factory"
+          $py = "$root\runtime\venv\Scripts\python.exe"
+          $tools = & $py -m aai.harness.portable_runtime report | Out-String | ConvertFrom-Json
+          $tools | Format-Table tool, status, version, path
+          foreach ($t in "java", "javac", "mvn", "node", "npm", "dotnet", "git") {
+            $r = $tools | Where-Object tool -eq $t
+            if ($r.path -notlike "$root\development_tools\*") { throw "$t does not come from the package: $($r.path)" }
+          }
+          $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+          $body = @{ username = "admin"; password = "Install-Check-2026!" } | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:8790/api/auth/login -Method Post -Body $body -ContentType application/json -WebSession $s | Out-Null
+          "projects: " + (Invoke-WebRequest http://127.0.0.1:8790/api/projects -WebSession $s).StatusCode
+          $open = Get-NetTCPConnection -State Listen -LocalPort 8790, 11434
+          $open | Format-Table LocalAddress, LocalPort
+          if ($open | Where-Object LocalAddress -notin "127.0.0.1", "::1") { throw "reachable from outside" }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Startup'))\AAI Software Development.lnk")) { throw "no start at sign-in" }
+          if (Get-ChildItem C:\AAI_setup_* -ErrorAction SilentlyContinue) { throw "temporary folder left" }
+      - name: Log
+        if: failure()
+        shell: pwsh
+        run: Get-Content "$env:TEMP\AAI_vps_setup.log", "$env:TEMP\AAI_install.log" -Tail 150 -ErrorAction SilentlyContinue

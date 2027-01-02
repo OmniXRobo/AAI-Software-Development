@@ -177,6 +177,9 @@
                              "label": {"type": "string"}, "label_ar": {"type": "string"}, "roles": {"$ref": "#/$defs/names"}, "people": {"type": "array", "items": {"$ref": "#/$defs/people"}}, "text": {"type": "string"}, "text_ar": {"type": "string"}}}}}},
           "number_by": {"type": "object", "required": ["link", "format"], "additionalProperties": false, "properties": {"link": {"$ref": "#/$defs/name"}, "format": {"$ref": "#/$defs/name"}}},
           "steps": {"type": "object", "additionalProperties": {"$ref": "#/$defs/step"}},
+          "person_days": {"type": "object", "required": ["from", "to"], "additionalProperties": false, "properties": {
+            "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"}, "free_states": {"$ref": "#/$defs/names"}, "apart": {"type": "boolean"}, "kind": {"$ref": "#/$defs/name"},
+            "limits": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["setting"], "additionalProperties": false, "properties": {"setting": {"$ref": "#/$defs/name"}, "value": {"type": "string"}}}}}},
           "hours": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["key", "resource", "from", "to", "setting", "message"], "additionalProperties": false, "properties": {
             "key": {"$ref": "#/$defs/name"}, "resource": {"$ref": "#/$defs/name"}, "period_of": {"$ref": "#/$defs/name"}, "from": {"$ref": "#/$defs/name"}, "to": {"$ref": "#/$defs/name"},
             "real_from": {"$ref": "#/$defs/name"}, "real_to": {"$ref": "#/$defs/name"}, "less": {"$ref": "#/$defs/name"},
@@ -257,7 +260,7 @@
         "type": "object", "required": ["key", "label", "entity", "measure"], "additionalProperties": false,
         "properties": {
           "key": {"$ref": "#/$defs/name"}, "label": {"type": "string"}, "label_ar": {"type": "string"}, "entity": {"$ref": "#/$defs/name"},
-          "group_by": {"$ref": "#/$defs/name"}, "measure": {"enum": ["count", "sum", "average", "minimum", "maximum", "days"]}, "field": {"$ref": "#/$defs/name"},
+          "group_by": {"$ref": "#/$defs/name"}, "measure": {"enum": ["count", "sum", "average", "minimum", "maximum", "days", "person_days"]}, "field": {"$ref": "#/$defs/name"},
           "where": {"type": "array", "items": {"$ref": "#/$defs/condition"}}, "roles": {"$ref": "#/$defs/names"},
           "chart": {"enum": ["bar", "table", "figure", "list"]}, "columns": {"$ref": "#/$defs/names"}, "sort": {"$ref": "#/$defs/name"}, "descending": {"type": "boolean"}, "dashboard": {"type": "boolean"},
           "on": {"$ref": "#/$defs/name"}, "by": {"enum": ["day", "month"]}, "period": {"$ref": "#/$defs/path"}, "every": {"type": "array", "items": {"$ref": "#/$defs/condition"}}

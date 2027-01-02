@@ -343,6 +343,10 @@ LANGUAGE = {"python": "python", "php": "php", "java": "java", "dotnet": "dotnet"
 SOURCE_SKIP = {".git", ".aai", ".aai_human", ".aai_deploy", ".aai_green", ".pytest_cache", "node_modules", "bin", "obj", "target", "dist", "build", "__pycache__", ".venv", "vendor"}
 
 
+NEEDS_RECORDS = re.compile(r"overlap|double[- ]book|already booked|same (?:days?|dates?|times?|period)|(?:more|longer) than|at most|maximum|\blimit|balance|quota|remaining|days? (?:that are )?left"
+                           r"|\bper (?:day|week|month|year)|\ba (?:day|week|month|year)\b|expir|نفس (?:الأيام|اليوم|الوقت)|تداخل|الحد الأقصى|رصيد|المتبقي", re.I)
+
+
 def source_hash(root: Path) -> str:
     """SHA-256 over the workspace source (paths + contents), used to bind deployment approvals to code."""
     h = hashlib.sha256()
@@ -926,6 +930,9 @@ class PipelineEngine(FullAuto, Generation):
         before = ev.get("artifact_before")
         if before and hashlib.sha256(f.read_bytes()).hexdigest() == before and d["artifact"] != "dev_plan":
             return f"{rel} is unchanged since this stage started: you have not saved it (kind '{d['artifact']}')."
+        for extra in d.get("extra_artifacts", []):  # the stage failed for it after the task had ended
+            if not (self._workspace(p) / ARTIFACTS[extra]).exists():
+                return f"{ARTIFACTS[extra]} has not been saved (save_artifact kind '{extra}')."
         thin = self._thin_breakdown(p) if d["artifact"] == "user_stories" else None
         if thin:
             return (f"the breakdown is too thin. {thin['message']} Add epics, features and stories for everything the"
@@ -1752,6 +1759,12 @@ class PipelineEngine(FullAuto, Generation):
         found = next((o for o in TECH_OPTIONS if o["language"] == {"typescript": "javascript"}.get(language, language)), None)
         if found:
             return dict(found), "the project's programming language"
+        if NEEDS_RECORDS.search(str(p["request"])):
+            # "No two leave requests for the same days", "30 days a year": only one generator looks into the other records. Found with a request for driver leave: the
+            # standard was taken, and its generator has no such checks.
+            k, stack = next((k, s) for k, s in generation.STACK_OF.items() if s in generators.WORK)
+            if not self._tools(p, stacks.commands(stack))["missing"]:
+                return dict(by_id[k]), "the request has limits or bookings that are checked against other records, and AAI's generator for this technology can do that"
         for k, stack in generation.STACK_OF.items():  # PHP with Laravel is the standard; the next one when its tools are missing here
             if not self._tools(p, stacks.commands(stack))["missing"]:
                 return dict(by_id[k]), "AAI's standard, as neither the request nor the project names a supported language" if k == "php" else (
@@ -2488,12 +2501,14 @@ class PipelineEngine(FullAuto, Generation):
             "stages": [{"key": s["key"], "status": s["status"], "task_id": s["task_id"], "message": s["message"]}
                        for s in affected if s["status"] != "pending"]})
         for s in affected:
-            if s["task_id"]:
-                # Stop the old stage's agent: otherwise it keeps running beside the new task (found in the
-                # Bus Trip acceptance test: a retry of test design left the UI/UX task running twice).
+            # Stop the old stage's agents, those that write its rules and data model included: otherwise they keep running beside
+            # the new task (found in the Bus Trip acceptance test: a retry of test design left the UI/UX task running twice).
+            for task_id in [s["task_id"], *((s.get("evidence") or {}).get("proposals") or {}).values()]:
+                if not task_id:
+                    continue
                 try:
-                    if self.orch.task(s["task_id"])["status"] in ("queued", "running", "paused", "pause_requested"):
-                        self.orch.control(s["task_id"], "cancel", f"pipeline:{pid}")
+                    if self.orch.task(task_id)["status"] in ("queued", "running", "paused"):
+                        self.orch.control(task_id, "cancel", f"pipeline:{pid}")
                 except (OrchestratorError, KeyError):
                     pass
             gone = {"blocked_on", "proposals"} & set(s.get("evidence") or {})

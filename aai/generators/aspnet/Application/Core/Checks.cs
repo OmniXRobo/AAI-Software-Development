@@ -51,6 +51,7 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
                 else if (h.PeriodOf != "" && e.Fields[h.PeriodOf].To == entity) foreach (var line in db.Rows($"SELECT id FROM {name} WHERE {h.PeriodOf} = ? ORDER BY id", id)) Worked(name, (long)line["id"]!, h);
             }
         }
+        if (Definition.Of(entity).PersonDays is { } days && action is not ("delete" or "total")) Apart(entity, id, days, before);
         return [.. _failed];
     }
 
@@ -156,6 +157,44 @@ public sealed partial class Checks(Database db, Access access, Func<string, long
         static string Long(double minutes) => $"{(int)minutes / 60}:{(int)minutes % 60:00}";
         string Filled(string text) => text.Replace("{worked}", Long(most)).Replace("{limit}", Long(limit));
         _failed.Add(new("check", Said(entity, row, Filled(h.Message)), Said(entity, row, Filled(h.MessageAr), "", true), []) { About = (entity, id) });
+    }
+
+    /// <summary>The days of the person to whom this record belongs: no day twice, and no more in a year than the limits say. Days that are still waiting for a decision count as well.</summary>
+    private void Apart(string entity, long id, PersonDays d, Row before)
+    {
+        var (row, e) = (db.Row($"SELECT * FROM {entity} WHERE id = ?", id)!, Definition.Of(entity));
+        bool Free(object? state) => state is string s && d.FreeStates.Contains(s);
+        if (row[d.From] is not string from || row[d.To] is not string to || Free(row["sys_state"])) return;
+        // Who only decides about a record is not stopped by it; what counts is new days, another kind, or a record that counts again.
+        var same = new[] { d.From, d.To, d.Kind }.All(n => n == "" || Equals(before.GetValueOrDefault(n), row[n]));
+        if (same && !Free(before.GetValueOrDefault("sys_state"))) return;
+        // Two requests of one person at the same moment wait for each other here.
+        db.Rows($"SELECT id FROM {db.Locked("sys_users")} WHERE id = ?{db.Lock}", row["sys_owner"]);
+        var mine = new Sql($"SELECT * FROM {entity} WHERE sys_owner = ? AND id <> ?", row["sys_owner"], id).Add(DaysOf.Counting(d));
+        if (d.Apart)
+        {
+            var twice = db.Rows(new Sql("").Add(mine).Add($" AND {d.From} <= ? AND {d.To} >= ? ORDER BY id{db.Page(5)}", to, from));
+            if (twice.Count > 0)
+            {
+                string Periods() => string.Join(", ", twice.Select(r => $"{r[d.From]} – {r[d.To]}"));
+                _failed.Add(new("check", $"{e.Label}: these days are already taken by {Periods()}.", $"{e.LabelAr}: هذه الأيام مأخوذة بالفعل: {Periods()}.", [.. twice.Select(r => LinkTo(entity, r)).OfType<Link>()]) { About = (entity, id) });
+            }
+        }
+        var (first, last) = (DaysOf.Date(from), DaysOf.Date(to));
+        foreach (var limit in d.Limits.Where(x => x.Value == "" || Equals(row[d.Kind], x.Value)))
+        {
+            var most = Preferences.Of(db, limit.Setting, 0);
+            for (var year = first.Year; year <= last.Year; year++)
+            {
+                var others = new Sql("").Add(mine).Add($" AND {d.From} <= ? AND {d.To} >= ?", $"{year:0000}-12-31", $"{year:0000}-01-01");
+                if (limit.Value != "") others.Add($" AND {d.Kind} = ?", limit.Value);
+                var (used, asked) = (db.Rows(others).Sum(r => DaysOf.In(year, r[d.From], r[d.To])), DaysOf.In(year, from, to));
+                if (used + asked <= most) continue;
+                var (what, whatAr) = DaysOf.Named(e, d, limit.Value);
+                var left = Math.Max(0, most - used);
+                _failed.Add(new("check", $"{what}: {asked} days are asked for in {year}, and {left} of {most} are left.", $"{whatAr}: المطلوب {asked} يوماً في {year}، والمتبقي {left} من {most}.", []) { About = (entity, id) });
+            }
+        }
     }
 
     /// <summary>A text with the values of the record in its places, such as {vehicle.code}.</summary>

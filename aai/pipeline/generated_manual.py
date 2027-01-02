@@ -47,6 +47,11 @@ T: dict[str, tuple[str, str]] = {
     "files": ("You can attach files to a record.", "يمكنك إرفاق ملفات بالسجل."),
     "step": ("**{step}**: from {froms} to {to}, by {roles}{more}.", "**{step}**: من {froms} إلى {to}، بواسطة {roles}{more}."),
     "comment": (", with a comment", "، مع تعليق"),
+    "another": (", never by the person who made the record", "، ولا يقوم بها أبدًا من أنشأ السجل"),
+    "apart": ("One person cannot have two records for the same days.", "لا يمكن أن يكون للشخص الواحد سجلان للأيام نفسها."),
+    "limit": ("{what}: {days}. This is counted for each person. The application refuses a record with more days than are left. An administrator can change the number under Settings.",
+              "{what}: {days}. يُحسب ذلك لكل شخص. يرفض التطبيق السجل الذي يطلب أيامًا أكثر من المتبقية. يمكن لمسؤول النظام تغيير الرقم في «الإعدادات»."),
+    "free": ("These records take no days: {states}.", "هذه السجلات لا تستهلك أيامًا: {states}."),
     "approvals": (", then approvals", "، ثم الموافقات"),
     "reports": ("Dashboards and reports", "لوحات المعلومات والتقارير"),
     "reports_0": ("The first page shows the figures that belong to your roles. A click on a figure opens the records behind it.",
@@ -84,7 +89,8 @@ def _simple(e: dict[str, Any]) -> bool:
     return not e["workflow"] and not e["children"] and len([f for f in e["fields"].values() if not f["given"]]) <= 3
 
 
-def _one(app: dict[str, Any], arabic: bool) -> str:
+def _one(app: dict[str, Any], arabic: bool, others: dict[str, set[str]]) -> str:
+    """``others``: the steps of each workflow that the person who made the record may not take."""
     entities, roles = app["entities"], app["roles"]
 
     def t(key: str, **values: str) -> str:
@@ -111,10 +117,15 @@ def _one(app: dict[str, Any], arabic: bool) -> str:
             lines.append(t("below", pages=names(below)))
         if e["attachments"]:
             lines.append(t("files"))
-        out = [f"### {name(e, 'plural')}", "", *(f"- {x}" for x in lines)]
         flow = e["workflow"]
-        for s in (flow["transitions"].values() if flow else []):
-            more = (t("approvals") if s["approvals"] else "") + (t("comment") if s["comment"] else "")
+        if days := e.get("person_days"):
+            lines += [t("apart")] if days["apart"] else []
+            lines += [t("limit", what=name(app["settings"][x["setting"]]), days=str(app["settings"][x["setting"]]["default"])) for x in days["limits"]]
+            if flow and days["free_states"]:
+                lines.append(t("free", states=names([name(flow["states"][x]) for x in days["free_states"]])))
+        out = [f"### {name(e, 'plural')}", "", *(f"- {x}" for x in lines)]
+        for key, s in (flow["transitions"].items() if flow else []):
+            more = (t("approvals") if s["approvals"] else "") + (t("comment") if s["comment"] else "") + (t("another") if key in others.get(flow["key"], ()) else "")
             out.append("- " + t("step", step=name(s), froms=names([name(flow["states"][x]) for x in s["from"]]), to=name(flow["states"][s["to"]]),
                                 roles=of_roles(s["roles"]), more=more))
         return [*out, ""]
@@ -152,8 +163,10 @@ def _one(app: dict[str, Any], arabic: bool) -> str:
 
 def build(ws: Path) -> dict[str, str]:
     from ..generators import definition, output
-    app = definition.define(output.last_blueprint(Path(ws)) or {})
-    return {"en": _one(app, False), "ar": _one(app, True)}
+    bp = output.last_blueprint(Path(ws)) or {}
+    app = definition.define(bp)
+    others = {k: {n for n, s in w["transitions"].items() if "start" in s.get("not_by", [])} for k, w in bp.get("workflows", {}).items()}
+    return {"en": _one(app, False, others), "ar": _one(app, True, others)}
 
 
 def runbook(ws: Path, production_url: str = "") -> str:

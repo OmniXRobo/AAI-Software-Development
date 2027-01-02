@@ -118,6 +118,19 @@ class Adapter:
         self._client.close()
 
 
+# JSON without indentation, for a llama.cpp server. Measured with Qwen3.6-35B: a third of each answer was indentation, asking for less did not
+# help, and a computer without a graphics card writes 8 tokens a second.
+COMPACT_JSON = r"""root ::= object
+value ::= object | array | string | number | "true" | "false" | "null"
+object ::= "{" ( pair ( "," " "? pair )* )? "}"
+pair ::= string ":" " "? value
+array ::= "[" ( value ( "," " "? value )* )? "]"
+string ::= "\"" char* "\""
+char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )
+number ::= "-"? ( "0" | [1-9] [0-9]{0,15} ) ( "." [0-9]{1,15} )? ( [eE] [-+]? [0-9]{1,3} )?
+"""
+
+
 def _messages_openai(messages: list[ChatMessage], native_tools: bool) -> list[dict[str, Any]]:
     out = []
     for m in messages:
@@ -151,6 +164,16 @@ def _parse_args(raw: Any) -> dict[str, Any]:
 
 class OpenAICompatibleAdapter(Adapter):
     kind = "openai_compatible"
+    _is_llama_cpp: bool | None = None
+
+    def _llama_cpp(self) -> bool:
+        """A llama.cpp server, which takes a grammar; asked once. Other servers refuse or ignore the field."""
+        if self._is_llama_cpp is None:
+            try:
+                self._is_llama_cpp = any(str(m.get("owned_by")) == "llamacpp" for m in self._get("/v1/models").get("data", []))
+            except (LLMError, AttributeError, TypeError, ValueError):
+                return False  # not reachable now: asked again with the next answer
+        return self._is_llama_cpp
 
     def chat(self, model: dict[str, Any], req: ChatRequest) -> ChatResponse:
         native = bool(model.get("native_tools")) and bool(req.tools)
@@ -161,7 +184,10 @@ class OpenAICompatibleAdapter(Adapter):
         if native:
             body["tools"] = [t.openai() for t in req.tools]
         if req.json_mode and not native:
-            body["response_format"] = {"type": "json_object"}
+            if self._llama_cpp():
+                body["grammar"] = COMPACT_JSON
+            else:
+                body["response_format"] = {"type": "json_object"}
         t0 = time.monotonic()
         # An answer in the engine's native tool format arrives in one piece; any other is read while it is written, so
         # that an answer that only repeats itself can be stopped.
