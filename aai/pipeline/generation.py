@@ -416,7 +416,7 @@ class Generation:
         ws, body, ctx = self._workspace(p), version["body"], p["context"]
         was, made, point = output.record(ws), None, None
         again = ctx.pop("write_again", None)
-        if again or was is None or was.get("blueprint") != blueprint.digest(body) or was.get("stack") != stack:
+        if again or was is None or was.get("blueprint") != blueprint.digest(body) or was.get("stack") != stack or was.get("generator") != generators.VERSION:
             store = self.orch.services.get("checkpoints")
             if store is not None:
                 point = store.create(p["project_id"], label=f"Before generating blueprint version {version['version']}", actor="pipeline")

@@ -16,7 +16,7 @@ from ..engineering import blueprint, datamodel, screen_layout
 from ..ui_kit import design
 from . import aspnet, definition, efcore, extras, laravel, output, spring
 
-VERSION = 2  # one more whenever a delivery that waits with findings gets better by writing its application again
+VERSION = 3  # one more whenever a delivery that waits with findings gets better by writing its application again
 HERE = Path(__file__).parent
 BACKENDS: dict[str, ModuleType] = {"laravel": laravel, "spring": spring, "aspnet": aspnet}
 FRONT_OWN = ("frontend/src/custom.tsx",)
