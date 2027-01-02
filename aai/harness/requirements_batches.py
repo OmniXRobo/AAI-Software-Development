@@ -219,7 +219,8 @@ def _parse_plan(text: str, request: str) -> tuple[list[dict[str, Any]], list[str
     plan = [e for e in out.values() if e["cover"] and not _LAYER.search(e["title"])]  # a layer of the program repeats what the areas need
     if len(plan) < MIN_EPICS:
         raise ValueError(f"'epics' needs at least {MIN_EPICS} business areas, each with its operations")
-    return plan, _open([h for _, h, _ in _sections(request) if h and not _NO_AREA.search(h)], json.dumps(plan, ensure_ascii=False))
+    have = _stems(json.dumps(plan, ensure_ascii=False))
+    return plan, [h for _, h, _ in _sections(request) if (w := _stems(h)) and not w & have and not _NO_AREA.search(h)]  # one word in common is enough: headings are long
 
 
 def _parse_section(text: str, cover: list[str] | None = None) -> dict[str, Any]:
